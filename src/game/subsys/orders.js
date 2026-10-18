@@ -3,6 +3,7 @@
 // layer FUN_00046a75 / FUN_00046e55. Static addresses in comments; every original branch that
 // is not translated stops with g.unsupported.
 import { S } from '../memory.js';
+import { feetOnWater } from './idle.js';
 import { rand } from '../core.js';
 import { randAltEax, randAltRange, randRange } from './fxcommon.js';
 import { speechRequest } from './speech.js';
@@ -328,23 +329,13 @@ export function issueCommand(g) {
       return;
     }
   }
-  if (g.b(0x134e88) !== 0) {
-    g.unsupported(0x46bd3, 'command with 0x134e88 set');
-    return;
-  }
+  if (g.b(0x134e88) !== 0) { immediateCommand(g); return; }
   if (g.b(0xfe91e) !== 0) {
     g.unsupported(0x46ab1, 'multiplayer command queue');
     return;
   }
   if (g.b(0xf3f39) !== 0) {
-    if (g.b(0x1436c4) !== 0) {
-      // 0x46bd3: release the CPU-queue entries of the unit's group, then execute
-      const ebp = g.d(0xf4048);
-      const ebx = S(GROUP0) + ((0x48 * g.m.u8((ebp + 0x5d) >>> 0)) & 0xffff);
-      releaseCpuQueue(g, ebx);
-      executeCommand(g);
-      return;
-    }
+    if (g.b(0x1436c4) !== 0) { immediateCommand(g); return; }
     if (s8(g.b(0xff210)) > -1 && (g.m.u8((g.d(0xf4048) + 0x31) >>> 0) & 3) === 1) {
       g.unsupported(0x46bcd, 'command for a team-1 unit (FUN_000965f4)');
       return;
@@ -352,6 +343,15 @@ export function issueCommand(g) {
   }
   executeCommand(g);
   g.setb(0x1d5abb, 1);
+}
+
+// 0x46bd3: release the CPU-queue entry of the unit's group, then execute at once (0x1d5abb
+// stays 0)
+function immediateCommand(g) {
+  const ebp = g.d(0xf4048);
+  const ebx = S(GROUP0) + ((0x48 * g.m.u8((ebp + 0x5d) >>> 0)) & 0xffff);
+  releaseCpuQueue(g, ebx);
+  executeCommand(g);
 }
 
 // FUN_00096779: free the first CPU-queue entry (0xd6a68, 240 x 16) whose +4 = EBX
@@ -504,12 +504,7 @@ function selectAck(g, ebp) {
 // FUN_000628b1: state 0x2a (acknowledge animation) unless standing in water/bridge cells
 function salute(g, ebp) {
   const m = g.m;
-  // FUN_000622c6: plane-1 cell under the unit's feet
-  const ax = (m.u16(ebp + 0x2c) + 5) & 0xffff;
-  const bx = (m.u16(ebp + 0x2e) + 0xb) & 0xffff;
-  const esi = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8;
-  const al = m.u8(esi + 0x4000) & 0x7f;
-  if (al === 0x9 || al === 0x26 || al === 0x27 || al === 0x2a) return;
+  if (feetOnWater(g, ebp)) return; // FUN_000622c6
   m.w8(ebp + 0x85, 0x25);
   m.w8(ebp + 0x35, 0x2a);
   m.w8(ebp + 0x86, 4);
