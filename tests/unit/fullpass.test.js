@@ -53,7 +53,7 @@ async function wholePass(name, passNo, perturb) {
 
 const show = (d) => d.runs.slice(0, 10).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
 
-for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
+for (const [name, passNo] of [['p001'], ['p200'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
   test(`whole pass ${name}: runPass reproduces the next loop head`, async () => {
     const { r, d } = await wholePass(name, passNo);
     assert.equal(r, 'continue');
@@ -62,7 +62,7 @@ for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg
 }
 
 // Passes that still reach untranslated original code: they must stop exactly there.
-for (const [name, passNo, where] of [['../scenarios/select_move/seg_200', 200, 0x9979f],
+for (const [name, passNo, where] of [['../scenarios/select_move/seg_200', 200, 0x2ea06],
   ['../scenarios/select_move/seg_205', 205, 0x4d16e]]) {
   test(`whole pass ${name} stops at the untranslated path 0x${where.toString(16)}`, async () => {
     await assert.rejects(wholePass(name, passNo), new RegExp(`unsupported original code path at 0x${where.toString(16)}:`));

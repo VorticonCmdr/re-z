@@ -641,3 +641,69 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   - Gated: the computer player's later choice (+6 bit 1 set, +0xc > 1000: FUN_00097f41,
     FUN_00027779, FUN_00027748, list 0x1437ea / FUN_0009c791), production completion
     (0x41710 + 0x41aa6 unit creation, unchanged gate). [static]
+## Computer player turn (FUN_00099740; src/game/subsys/cpuplayer.js, cpuplan.js, cpuorders.js)
+
+Evidence tag **[oracle]**: the Unicorn development oracle (tools/oracle, run on a pass-capture
+state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capture.
+
+- Frequency: the turn runs when `animation` left 0xfe91b = 0, i.e. every second pass (single
+  player, [0xf3f39] = 1, [0xfe91e] = 0). It runs in p001 and select_move seg_200/seg_205, not in
+  p200, p400, seg_230. [obs] [reg]
+- Countdown [0x14382c]: reloaded by FUN_0009bc5c to (0x7f - [0x1f94b0]) * 2 = 0x90 in level 1
+  (0x1f94b0 = 0x37), decremented once per turn; the planning block 0x99885.. runs when the DEC
+  goes negative, i.e. every 0x91 turns = 290 passes. First firing at loop-head pass 289 (loop
+  head with [0x14382c] = 0 and 0xfe91b = 0xff). Consistent with l1s_runC: tick201 -> tick400
+  [0x14382c] 0x2c -> 0x59, [0x143b86] 1 -> 0 (toggled once per planning), [0x1f94ac] 0x90 -> 0.
+  No existing capture contains a planning pass (select_move ends at 260). [obs]
+- Every turn: FUN_0009bb0f (per active CPU record 0x17e734: +0 = the territory of its team-1
+  leader, -1 without one, unchanged outside every territory; +0x10 bit 3 = leader not boarded),
+  FUN_000975e2 (flag territories, FUN_00097625 / FUN_00098019), FUN_00099d72 (+0x13 countdown;
+  a leader within 0x80 px of a foreign territory's flag cell walks there, FUN_0007a04e), and
+  with [0x1437ce] FUN_00099f59 (radar range marks +0x1d bit 0), 96c38, 96d00.
+  [reg: p001 (bb0f writes records 120..122), seg_200/205 (rewrites; overwrite controls)]
+- Planning block: FUN_00096509 (difficulty-weighted strength of the 0x80-flagged territories),
+  964ac (team totals 0xd6a60/4, lead percent 0x143858), 99bd5 (attack budget), 972b4 (list of
+  target territories by value / distance weight table [0xf4028], attack launch when the
+  nearest idle records reach 2*strength+value, reinforcement of threatened CPU territories,
+  regroup, give-up, building attack with command 5, flag-object fetching with an RNG coin
+  flip for territories outside radar), then 9aae9..9b671 (engineer jobs, intruder defence,
+  retreats, vehicle repair, releases). 9a372 returning CF skips the rest. [oracle: seg_200,
+  seg_205, seg_230 (0xfe91b forced 0), p001 with [0x14382c] forced 0, and ~45 perturbed record
+  and territory states; final 0x67193 marker equal]
+- CPU record states (+0x11): 0xff idle, 0 attack, 1/3 moving to the target, 2 gather, 4
+  reinforce, 5 fetch a flag object, 6 attack a building, 7/9 engineer jobs, 8 sent home,
+  0xa defend, 0xb repair. [static]
+- Quirks [static unless noted]:
+  - Soldiers have unit +8 = -1, so FUN_0007a04e (0x7a0a3) and FUN_0007a326 (0x7a341) write
+    linear 0x16 (+8 + 0x17 wrapping). The port wraps these addresses. [oracle]
+  - FUN_00099f59 steps the 0x50-byte building table by 0x1e and only handles entries whose
+    offset is a multiple of 0x50 (DIV DL remainder).
+  - FUN_00098682 calls FUN_00078d2a with a stale EBP (gated, 0x9870d).
+  - FUN_00098583 loops ECX = count times starting from DEC to 0: count 0 would run 2^32 times
+    (never reached: callers check the count).
+  - FUN_0009a372 tests [EBP+0x5c] with the EBP FUN_0009aa4e leaves (end of the CPU record
+    table, 0x17fc30 = 0xff in level 1). [oracle]
+  - 9b0ba, 9b3a5, 9a164, 9a101, 9748e and 982a9 ignore the CF of FUN_0009c1c5 and use
+    TERR_END (0x17e608) as a territory.
+  - FUN_0009af0a's four cell-0x2b probes 0x9af79..0x9afd4 are dead (PUSHAD/POPAD, both
+    outcomes reach 0x9afd9). 0x9ad71 writes [EAX+0x11] = 8 even when FUN_0009a641 failed
+    (EAX = -1: linear 0x10, then a DIV overflow).
+  - FUN_0009b1df passes AX = 1 into FUN_0009b988 (0xf3e13 = 1); other callers pass 0.
+  - FUN_00046a75: 0x46b88 calls FUN_00075882 and falls through; with [0x134e88] or
+    [0x1436c4] set the group's queued order is dropped and the command executes at once
+    (0x46bd3); otherwise team-1 commands are queued (FUN_000965f4).
+- Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9870d, 0x9b2ec (retreat
+  without own territory), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch),
+  0x9a153 (group +0xc = -1), 0x9b6b7 (FUN_0009b6c2, list 0x1fb3b0 is empty in level 1).
+  Translated but not oracle-executed (static only): parts of 9bb7a (0x9bc06), state-2
+  gathering and regroupAttack (0x97c1d, 0x97cd9), defence reinforcement 0x976eb, 972f1/973a7
+  (front defence), 98d5d building attack, 978db/98483, 97720 timeout.
+- FUN_00099efd (records over the attack budget in FUN_00099bd5 are recalled to [0x143850])
+  is translated (was gated at 0x99d40). [oracle: states K2, G]
+- Exploratory oracle runs on real dumps (planning forced): select_move tick260 and l1s_runC
+  tick401 (about 110 passes after the real planning at pass 289; [0x143b86] = 0 phase), the
+  latter also with the countdown not forced: 0 differing bytes, no gate reached. [oracle]
+- Capture wanted: idle level 1 (scenes off, New Game, no input), the pass whose loop head has
+  [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
+  that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
+  [0x143b86], read by FUN_00096d00).

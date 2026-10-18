@@ -13,6 +13,7 @@ import './birds.js';
 import './robots.js';
 import './unitsprites.js';
 import './upkeep.js';
+import './cpuplayer.js';
 import './draw.js';
 import './hud.js';
 import './timers.js';

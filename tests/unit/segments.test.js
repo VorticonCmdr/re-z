@@ -110,7 +110,7 @@ const CASES = [
   [0x1751b, 0x4c5a4], // RET
   [0x17578, 0x46a5c], // sync_wait (single player)
   [0x176bb, 0x1836b], // FUN_0001836b (single player)
-  [0x15692, 0x99740], // computer player (prologue)
+  [0x15692, 0x99740], // computer player (odd pass: no turn; see cpuplayer.test.js)
   // src/game/subsys/music.js, misc2.js
   [0x16ef9, 0x4591d], // music mood (both fort scans, same mood: countdown 0x115ea6)
   [0x14e55, 0x12e2f], // draw_forts (drawing state only)
