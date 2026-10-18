@@ -56,9 +56,28 @@ function gameFiles() {
   };
 }
 
+// Dev-only: the captured level-1 start state (local/captures/calls/level_start/call0.out.bin,
+// memory at the first main-loop head) until the boot path is ported. Never part of a build.
+function devStates() {
+  const files = { 'level_start.bin': 'local/captures/calls/level_start/call0.out.bin' };
+  return {
+    name: 'z-dev-states',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__dev/', (req, res, next) => {
+        const rel = files[decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '')];
+        const file = rel && path.resolve(rel);
+        if (!file || !fs.existsSync(file)) return next();
+        res.setHeader('content-type', 'application/octet-stream');
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [gameFiles()],
+  plugins: [gameFiles(), devStates()],
   server: { port: 5173 },
   build: { outDir: 'dist', emptyOutDir: true },
 });
