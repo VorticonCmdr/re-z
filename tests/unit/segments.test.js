@@ -89,6 +89,18 @@ const CASES = [
   [0x174b8, 0x85928], // RET
   [0x1751b, 0x4c5a4], // RET
   [0x15692, 0x99740], // computer player (prologue)
+  // src/game/subsys/music.js, misc2.js
+  [0x16ef9, 0x4591d], // music mood (both fort scans, same mood: countdown 0x115ea6)
+  [0x14e55, 0x12e2f], // draw_forts (drawing state only)
+  [0x15cbc, 0x12cc2], // draw_fort_overlays (one sprite-list entry)
+  [0x156f6, 0x13614], // vehicle list 0x17cbc8 (no unit with +0x79 = 1)
+  [0x15d19, 0x42bbf], // overlay animations (both records idle)
+  [0x17114, 0x4366e], // panel message lines (none)
+  [0x175d4, 0x82629], // fly_fade (no fade running)
+  [0x1763c, 0x17d93], // show_recorder_status (recorder off)
+  [0x15ad2, 0x943b0], // multi_frame_router (idle)
+  [0x15057, 0x95d54], // do_replay (not replaying: key table cleared)
+  [0x17032, 0x69ae2], // [0xf436c] = 0x69ae2 (RET; asserted below)
 ];
 
 // The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
@@ -144,3 +156,67 @@ for (const [name, site, fn, perturb] of NEGATIVE) {
     assert.ok(d.count > 0, 'perturbation not detected');
   });
 }
+
+// ---- music.js / misc2.js / panel.js controls ----
+// Overwrite controls: a byte the subsystem rewrites (with the same value on p200) is
+// perturbed before the call; the port must still be byte-exact and a no-op must not be.
+const OVERWRITE = [
+  ['music mood: distance scratch 0xf40c0', 0x16ef9, 0x4591d, (g) => g.setd(0xf40c0, 0x12345678)],
+  ['vehicle list count 0xff358', 0x156f6, 0x13614, (g) => g.setb(0xff358, 5)],
+  ['overlay animations: 0x1da47c', 0x15d19, 0x42bbf, (g) => g.setb(0x1da47c, 0)],
+  ['fly_fade: 0xff30a', 0x175d4, 0x82629, (g) => g.setb(0xff30a, 1)],
+  ['do_replay: key table 0x1cceac and pointer 0x1cd2ac', 0x15057, 0x95d54, (g) => {
+    g.setd(0x1cceac + 0x3f8, 0xdeadbeef);
+    g.setd(0x1cd2ac, 0);
+  }],
+  ['draw_fort_overlays: the list slot at [0xf4010]', 0x15cbc, 0x12cc2, (g) => g.m.w32(g.d(0xf4010), 0x55aa55aa)],
+  ['draw_forts: SVGA bank 0x1e6652', 0x14e55, 0x12e2f, (g) => g.setw(0x1e6652, g.w(0x1e6652) ^ 1)],
+];
+
+for (const [name, site, fn, perturb] of OVERWRITE) {
+  test(`overwrite control: ${name} is rewritten by the port, not by a no-op`, async () => {
+    const impl = IMPL.get(fn);
+    const port = await segmentDiff(site, withEnv((g) => { perturb(g); return impl(g); }, strictEnv()));
+    assert.equal(port.count, 0, `port leaves ${port.count} differing bytes`);
+    const noop = await segmentDiff(site, (g) => perturb(g));
+    assert.ok(noop.count > 0, 'a no-op is not detected');
+  });
+}
+
+// Input controls: a perturbed input must reach a gate (throw) or make the port differ in more
+// bytes than the perturbed input itself (diff, N = bytes of the perturbation).
+const INPUT = [
+  ['music mood: countdown 0x115ea6 at 1 -> new track (RNG, 0xd7969)', 0x16ef9, 0x4591d,
+    (g) => g.setd(0x115ea6, 1), 'diff', 2],
+  ['music mood: level progress 0xd6a58 = 5 -> mood 7', 0x16ef9, 0x4591d, (g) => g.setw(0xd6a58, 5), 'diff', 1],
+  ['music mood: multiplayer flag', 0x16ef9, 0x4591d, (g) => g.setb(0xfe91e, 1), 'throw'],
+  ['draw_fort_overlays: fort flag 0x10d43d clear -> sprite 0x69b', 0x15cbc, 0x12cc2,
+    (g) => g.setb(0x10d43d, 0), 'diff', 1],
+  ['vehicle list: unit 0 made a vehicle', 0x156f6, 0x13614,
+    (g) => g.m.w8(S(0x162e54) + 0x79, 1), 'throw'],
+  ['show_recorder_status: replay state 3', 0x1763c, 0x17d93, (g) => g.setb(0x1a4709, 3), 'throw'],
+  ['multi_frame_router: state 1', 0x15ad2, 0x943b0, (g) => g.setb(0x1f21bc, 1), 'throw'],
+  ['do_replay: replay state 2', 0x15057, 0x95d54, (g) => g.setb(0x1a4709, 2), 'throw'],
+  // the fader state 0x1fb7dc..0x1fc3e6 lies inside STACK_RANGE (excluded): only 0xff30a shows
+  ['fly_fade: two steps left -> 0xff30a = 1', 0x175d4, 0x82629, (g) => g.setw(0x1fc3dc, 2), 'diff', 0],
+  ['overlay animations: record position set', 0x15d19, 0x42bbf, (g) => g.setd(0x1d6271, 0x100), 'throw'],
+];
+
+for (const [name, site, fn, perturb, kind, n] of INPUT) {
+  test(`input control: ${name}`, async () => {
+    const impl = IMPL.get(fn);
+    const env = strictEnv();
+    env.video.setDac = () => {};
+    const run = () => segmentDiff(site, withEnv((g) => { perturb(g); return impl(g); }, env));
+    if (kind === 'throw') await assert.rejects(run, /unsupported original code path/);
+    else {
+      const port = await run();
+      assert.ok(port.count > n, `port differs in ${port.count} bytes, perturbation ${n}`);
+    }
+  });
+}
+
+test('the indirect step 0x17032 calls [0xf436c] = 0x69ae2 (RET) in p200', async () => {
+  const { g } = await runStepSegment('p200', 0x17032, () => {});
+  assert.equal(g.d(0xf436c) - (S(0x10000) - 0x10000), 0x69ae2);
+});
