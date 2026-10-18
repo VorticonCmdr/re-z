@@ -439,7 +439,7 @@ const OBJ_ENTRY = new Map([ // type word -> [dx, dy, +0x5b]
   [0x145e, [8, 0xfffc, 3]], [0x1434, [8, 0xfffc, 3]], [0x679, [0xc, 0xc, 1]], [0x669, [0xc, 0xc, 1]],
   [0x1685, [0xc, 0xc, 1]], [0x1431, [8, 0xfffc, 3]], [0x1430, [8, 0xfffc, 3]], [0x16ca, [8, 0xfffc, 3]],
   [0x145f, [8, 0xfffc, 3]], [0x160, [8, 0xfffc, 1]], [0x142d, [8, 0xfffc, 3]]]);
-function useObject(g, ebp, dh) {
+export function useObject(g, ebp, dh) {
   const m = g.m;
   const fail = () => { m.w8(ebp + 0x34, 0xff); return true; };
   if (m.u8(ebp + 0xa5) !== 0 || (m.u8(ebp + 0x31) & 0x68) || (m.u8(ebp + 0x62) & 8)) return fail();
@@ -495,7 +495,7 @@ function useObject(g, ebp, dh) {
 
 // FUN_000771af: CF = leave object dh alone (a leader whose move order targets a marker, or
 // dh is the unit's object +0x99). A leader whose order targets dh itself does use it.
-function ignoreObject(g, ebp, dh) {
+export function ignoreObject(g, ebp, dh) {
   const m = g.m;
   if (!(m.u8(ebp + 0x5c) & 0x80)) return false;
   const r = objectAtGroupTarget(g, ebp, dh);

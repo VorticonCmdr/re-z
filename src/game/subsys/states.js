@@ -1,6 +1,8 @@
 // Unit state handlers (table 0x1391f4, indexed by +0x35). Static addresses in comments.
 import { S } from '../memory.js';
 import { rand } from '../core.js';
+import { randRange } from './fxcommon.js';
+import { useObject, ignoreObject } from './walk.js';
 import { findEnemyObject, findCritter, findEnemyUnit } from './targeting.js';
 import { newWaypoint, followPath, startMove, leaveSlot, regroup } from './movement.js';
 
@@ -102,7 +104,7 @@ function lookAround(g, ebp) {
   const k = m.u8(ebp + 0x79);
   if (k !== 2 && k !== 1) {
     const r = findEnemyObject(g, ebp, 0);
-    if (inRange(g, ebp, r)) { g.unsupported(0x76ff4, 'object target in range (FUN_000771af)'); return; }
+    if (inRange(g, ebp, r) && !ignoreObject(g, ebp, r.dh) && !useObject(g, ebp, r.dh)) return;
   }
   const r = findCritter(g, ebp, 0);
   if (inRange(g, ebp, r)) { g.unsupported(0x7702d, 'critter target in range (FUN_00068f92)'); return; }
@@ -152,10 +154,31 @@ function scan(g, ebp, al) {
   if (k === 2) m.w8(ebp + 0x32, 0);
   else if (k !== 1) {
     const r = findEnemyObject(g, ebp, al);
-    if (inRange(g, ebp, r)) { g.unsupported(0x77110, 'object target in range (FUN_000771af)'); return; }
+    if (inRange(g, ebp, r) && !ignoreObject(g, ebp, r.dh) && !useObject(g, ebp, r.dh)) return; // 0x77111
   }
   const r = findEnemyUnit(g, ebp, al);
   if (inRange(g, ebp, r)) { g.unsupported(0x77147, 'enemy unit in range (FUN_0009a349)'); return; }
   if (g.b(0xff36d) === 3) { g.unsupported(0x771a2, 'FUN_000771d0 (game mode 3)'); return; }
   regroup(g, ebp);
+}
+
+// FUN_00076e10: state 0 (just arrived / created): become idle (FUN_00076e31), or state 0xf
+// while waiting for a path (+0x31 bit 6)
+export function stateArrived(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x31) & 0x40) {
+    m.w8(ebp + 0x35, 0xf);
+    if (s8(m.u8(ebp + 0x5c)) < 0) {
+      const ebx = g.d(0xf3f84);
+      m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+    }
+    return;
+  }
+  m.w8(ebp + 0x35, 1);
+  m.w16(ebp + 0x32, 1);
+  m.w8(ebp + 0x3d, 8);
+  m.w8(ebp + 0x3c, rand(g, 0x76e44) & 3);
+  m.w8(ebp + 0x40, m.u8(ebp + 0x39));
+  m.w8(ebp + 0x41, 0);
+  m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
 }

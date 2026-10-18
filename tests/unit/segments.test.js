@@ -153,8 +153,8 @@ async function segmentDiff(site, impl, capture = 'p200') {
   return diffMemory(g.m, expected, segmentExclusions(), lo);
 }
 
-// p400: idle pass 400 (a sample is playing; unit 6 arrives, state 0 not yet ported)
-const P400_SKIP = new Set([0x15634, 0x17724, 0x16481, 0x16a6b]); // 0x17724: pass tail, see the dedicated test below
+// p400: idle pass 400 (a sample is playing; unit 6 arrives: state 0, then an object in range)
+const P400_SKIP = new Set([0x17724, 0x16481, 0x16a6b]); // 0x17724: pass tail, see the dedicated test below
 
 // 0x16481 (show_selected_name: only 0x11d6e0 += 1 here) and 0x16a6b (display_waypoints: off)
 // run while the playing sample's interrupt updates Miles bytes outside SOUND_ISR_RANGES:

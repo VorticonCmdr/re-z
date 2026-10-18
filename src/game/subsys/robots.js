@@ -5,7 +5,7 @@ import { calcMapPosAndSpeed } from '../units.js';
 import { setAnimTables } from '../spawn.js';
 import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } from './unitsprites.js';
 import { rand } from '../core.js';
-import { stateIdle } from './states.js';
+import { stateIdle, stateArrived } from './states.js';
 import { stateVehicleGuard33 } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
 
@@ -285,6 +285,7 @@ function orderStep(g, ebp) {
 
 // state handlers (table at static 0x1391f4)
 export const STATE_HANDLERS = new Map([
+  [0, stateArrived], // FUN_00076e10
   [1, stateIdle], // FUN_00076eaf
   [0x33, stateVehicleGuard33], // FUN_00027b24
   [2, stateWalk], // FUN_00078f98
