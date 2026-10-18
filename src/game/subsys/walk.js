@@ -242,7 +242,7 @@ function arrived(g, ebp) {
 
 // FUN_0007b3b5: an order (+0x5a, sign = pending/active) may be complete; a leader then
 // takes over the group's order (+0x3a).
-function orderDone(g, ebp) {
+export function orderDone(g, ebp) {
   const m = g.m;
   const ebx = g.d(0xf3f84);
   let al = m.u8(ebp + 0x5a);
@@ -418,19 +418,21 @@ function typeIndex(g, p) {
   return q & 0xff;
 }
 
-// FUN_00079145: a leader whose group order is 1 may board a vehicle (+0x5b/+0x36). The
-// result (CF) is not used by state 2.
-function boarding(g, ebp) {
+// FUN_00079145: a leader whose group order is 1 may board a vehicle (+0x5b/+0x36). Returns
+// CF (true with +0x87 bit 4 set; the move order handler then does not check completion).
+// The result is not used by state 2.
+export function boarding(g, ebp) {
   const m = g.m;
-  if (m.u8(ebp + 0x87) & 0x10) return;
-  if (m.u8(ebp + 0x5c) !== 0xff) return;
+  if (m.u8(ebp + 0x87) & 0x10) return true;
+  if (m.u8(ebp + 0x5c) !== 0xff) return false;
   const dh = m.u8(ebp + 0x36);
   g.setb(0x1c51a5, dh);
   const r = objectAtGroupTarget(g, ebp, dh);
-  if (!r.cf) return;
-  if (m.u8(ebp + 0x5b) === 0) return;
-  if ((r.eax & 0xff) !== dh) return;
+  if (!r.cf) return false;
+  if (m.u8(ebp + 0x5b) === 0) return false;
+  if ((r.eax & 0xff) !== dh) return false;
   g.unsupported(0x79185, 'leader boarding the vehicle at the group target');
+  return true;
 }
 
 // FUN_00060508: walk into / onto object dh (vehicle, gun, building...) found in range.

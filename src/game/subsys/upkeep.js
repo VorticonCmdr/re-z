@@ -1,6 +1,7 @@
 // Small per-pass unit subsystems (static addresses in comments).
 import { S } from '../memory.js';
 import { register } from '../pass.js';
+import { executeCommand } from './orders.js';
 
 const s16 = (v) => (v << 16) >> 16;
 
@@ -31,9 +32,32 @@ export function checkCpuQueue(g) {
     m.w32(edi, m.u32(edi) - 1);
     m.w32(esi, m.u32(esi) - 1);
     if (!(m.u32(esi) & 0x80000000)) continue;
-    g.unsupported(0x966ae, 'queued computer order due (FUN_000966c1)');
+    queuedOrderDue(g, esi, edi); // FUN_000966c1
     m.w8(esi + 0xe, 0xff);
   }
+}
+
+// FUN_000966c1: execute a due queue entry (+4 group, +8 x/y dwords, +0xc extra word, +0xe
+// command) for the group's leader. The copy at 0xd0c74 must agree and the leader must be on
+// team 1, else FUN_000967d5 (FUN_000648c9: a stack switch out of the main loop, not
+// translated). Quirk: the last comparison is dead (JZ tests the flags of the +8 comparison,
+// MOV does not change them) and [0xf3e13] takes the copy's +0xc word.
+function queuedOrderDue(g, esi, edi) {
+  const m = g.m;
+  const al = m.u8(esi + 0xe);
+  if (m.u8(edi + 0xe) !== al) { g.unsupported(0x966d0, 'CPU queue copy mismatch (+0xe, FUN_000967d5)'); return; }
+  g.setb(0xff210, al);
+  const ebx = m.u32(esi + 4);
+  if (ebx !== m.u32(edi + 4)) { g.unsupported(0x966e9, 'CPU queue copy mismatch (+4, FUN_000967d5)'); return; }
+  if (m.u8(ebx + 0x13) === 0xff || m.u8(ebx + 0x12) === 0) return;
+  const ebp = S(0x162e54) + ((0xb8 * m.u8(ebx + 0x13)) & 0xffff);
+  g.setd(0xf4048, ebp);
+  if ((m.u8(ebp + 0x31) & 3) !== 1) { g.unsupported(0x96726, 'queued order for a unit not on team 1 (FUN_000967d5)'); return; }
+  const xy = m.u32(esi + 8);
+  if (xy !== m.u32(edi + 8)) { g.unsupported(0x9673a, 'CPU queue copy mismatch (+8, FUN_000967d5)'); return; }
+  g.setd(0xf3e0f, xy);
+  g.setw(0xf3e13, m.u16(edi + 0xc));
+  executeCommand(g); // FUN_00046e55
 }
 
 // FUN_00061315 do_deaths: 15 death animations at 0xf4740 (8 bytes: sprite word, frames

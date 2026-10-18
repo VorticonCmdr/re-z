@@ -826,3 +826,68 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   (portrait cache 0x12e9b2 -1 -> -2, 0x12e9e8 = 1 with 0x10cbf6 = 0xff, gun caches -1 -> 4):
   0 differing bytes; a no-op differs in 27129. The whole pass p000 (strict runPass) is now
   byte-exact. [reg: segments.test.js, fullpass.test.js]
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
+## Idle level 1 up to pass 177: idle animations, route-graph order step, queued CPU orders (src/game/subsys/idle.js, unitorders.js, upkeep.js, route.js)
+
+Evidence: scenario idle_long (51 loop-head dumps, docs/evidence/scenarios/idle_long.json).
+`tools/dev/scenpairs.mjs` runs whole passes between consecutive dumps (non-strict, recoveries
+listed). Run from the level start (`call0.out.bin`), the port's unit table, groups, RNG word and
+waypoint pool equal the original's at every dump from 85 to 177; 4341..5545 other bytes differ
+(mostly static 0x64e4xx..0x64eexx = live 0x84c4xx.., the HSAMPLE pool, and heap 0x7d5700 /
+0x7d6800), not classified. A strict session started from loop head 85 runs to pass 258 and
+stops at pass 259 at 0x79185. [obs]
+
+- Idle animation (FUN_0005fa8e -> table 0x1395eb, 5 rows of 4 starters, row = group +0x41,
+  column = rand & 3): every level-1 squad has +0x41 = 2, so only row 2 runs (0x6288d / 0x628dd).
+  The starters check FUN_000622c6 (feet on a water / bridge cell: plane-1 classes 9, 0x26, 0x27,
+  0x2a; shared with the select salute), then mostly start state 0x2a (turn to facing 4) with
+  +0x85 = the animation state: 0x6288d -> 0x22, 0x628dd -> 0x26 (+0x7d = rand in [0x64, 0x96]),
+  0x623f8 -> 0x2d, 0x62803 -> 0x1d, 0x62568 -> 0x1c, 0x6252c -> 0x1b, 0x624e4 -> 0x1a; 0x6284b
+  starts state 0x1f directly, 0x62979 state 0x2b (if FUN_0006149e allows). Quirk: the `JS
+  0x625bc` in 0x62568 follows `AND AX,0xff` and is dead (the 0x1e variant never starts there).
+  [reg: idle_long pass 86 whole pass] [static: rows 0, 3, 4; follow-up states 0x1a..0x1f, 0x2b,
+  0x2d not translated (generic state-handler gate); 0x5fb8d (row 1, group gathering, state
+  0x19) gated]
+- State 0x22 FUN_0006200e (FUN_00062047 = state 0x23 has the same bytes): on passes with
+  0xfe91b = 0, frame +0x32 toggles 0/1; each full cycle counts +0x7b bits 0-2 down, at 0 the
+  unit stands (FUN_000775fd). State 0x26 FUN_00062116: frame up to 3, held for +0x7d passes.
+  Both stop at once when FUN_0006149e returns CF. [reg: passes 88, 89]
+- FUN_0006149e: CF for leaders / units without a group, group +9 bit 0, +0x3d, +0x3a (unless
+  [0x115728]), +0x10 with members, or an enemy unit (FUN_00077515, AL = 0) within twice +4. It
+  stores DX of FUN_00077515 at 0xf3e99 (0xff7f with no enemy) [static: the word is rewritten
+  later in the same pass (0x248 / 0x24a at loop heads 89 / 90), so the store is not observable
+  in loop-head pairs]. On FUN_00077515's early exits DL is the caller's register: gated
+  (0x614f1). [reg: pass 89 runs the scan; units / RNG byte-exact]
+- Order step FUN_0007a5c4 without a new order, with [0x1f21bd] set (the pass the route graph
+  rebuild completes, cleared by do_robots): FUN_0007b659 (leader takes the group order +0x3a),
+  then the whole step again if +0x5a > 0 (0x7a652 JG 0x7a5c4). FUN_0007b659 also runs after the
+  state handler when +0x67 bit 5 was set (0x5fa84). [reg: pass 98: all 20 units, no order
+  pending; negative control with a pending group order]
+- check_CPU_queue FUN_00096693 / FUN_000966c1: a due entry (dword +0 < 0) runs command +0xe for
+  the leader of group +4 with x/y dword +8 -> [0xf3e0f] and FUN_00046e55 directly. The copy at
+  0xd0c74 must match (+0xe, +4, +8) and the leader must be on team 1, else FUN_000967d5 ->
+  FUN_000648c9 (stack switch out of the main loop; gated). Quirk: `MOV AX,[ESI+c]; MOV
+  AX,[EDI+c]; JZ` tests the flags of the +8 comparison, so the +0xc check is dead and
+  [0xf3e13] is the copy's word. [reg: pass 144 (command 1), copy/main perturbation controls]
+- Route smoothing FUN_0004bc51 (end of the route planner unless [0x135211]): point list at
+  0x134f90 (unit, waypoints, -1); cost FUN_00027b7c (sum over segments of FUN_00027bce, total
+  0x1e5880) of the route against the straight line unit -> target. Straight line cost <= route
+  cost: the chain is freed and the first record is the only waypoint (FUN_0004bd84); else +0x98
+  bit 7 (outside the path preview). Level 5: >= 2 cells of class 0x34 / 0x28 on the line ->
+  0xfffffff. FUN_00027bce: 3D Bresenham over cells (FUN_00027cd9 set-up, z always 0 here, start
+  = lower-x end, steps 0x27e59 / 0x27ed3 / 0x27f4d through [0xf4070]), cost byte [[0xf41e8] +
+  class] per cell before the end, from 0xa on halved after another such cell ([0x1e5884]);
+  a negative coordinate returns the stale [0x1e587c]. [reg: pass 144; control [0x135211] = 1]
+- Translated, not yet seen in the original's captured passes [static]:
+  - FUN_00068f92 (state 1 look-around 0x7702d, a critter within range): order 0xc at the
+    critter's position issued at once ([0x1436c4] = [0x134e88] = 1: FUN_00046a75 -> 0x46bd3,
+    release the group's CPU queue entry, FUN_00046e55; 0x1d5abb stays 0), then +0x98 bit 3.
+    Order handler 0xc FUN_0007ab06: type-4 units (all level-1 squads) go to 0x7a95f (members
+    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a): gated;
+    others set +0x67 bit 5 and FUN_0007b3b5 clears the order.
+  - Move order with nothing to follow (0x7acfe): FUN_00079145 (now returns CF; STC with +0x87
+    bit 4), on CLC FUN_0007b3b5; +0x5a stays positive.
+- Next blocker in the headless run from the level start (non-strict): 0x79185 (leader boarding
+  the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
+  the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
+  at pass 259 is not verified. [obs: port run]

@@ -9,6 +9,8 @@ import { stopUnit } from './orders.js';
 import { leaveSlot, followPath, newWaypoint } from './movement.js';
 import { buildingAt } from './unitsprites.js';
 import { planRoute } from './route.js';
+import { takeGroupOrder } from './states.js';
+import { boarding, orderDone } from './walk.js';
 
 const UNIT0 = 0x162e54;
 const s8 = (v) => (v << 24) >> 24;
@@ -35,12 +37,17 @@ function dropChains(g, ebp) {
   m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);
 }
 
-// FUN_0007a5c4: order step for +0x5a > 0 (a new order: 1 = move, ...)
+// FUN_0007a5c4: order step for +0x5a > 0 (a new order: 1 = move, ...). Without a new order,
+// in the pass the route graph was rebuilt ([0x1f21bd], cleared again at the end of do_robots)
+// a leader takes over its group's order (FUN_0007b659) and, if that gives one, the whole step
+// starts again (0x7a652 JG 0x7a5c4).
 export function orderStep(g, ebp) {
   const m = g.m;
-  if (m.s8(ebp + 0x5a) <= 0) {
-    if (g.b(0x1f21bd) !== 0) g.unsupported(0x7a647, 'order step with 0x1f21bd set (FUN_0007b659)');
-    return;
+  for (;;) {
+    if (m.s8(ebp + 0x5a) > 0) break;
+    if (g.b(0x1f21bd) === 0) return;
+    takeGroupOrder(g, ebp);
+    if (m.s8(ebp + 0x5a) <= 0) return;
   }
   m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
   const f98 = m.u8(ebp + 0x98);
@@ -157,8 +164,10 @@ function orderMove(g, ebp) {
   detourBuildingPath(g, ebp); // FUN_0007add3
   detourRuinPath(g, ebp); // FUN_0007adfb
   if (m.u8(ebp + 0x5c) === 0xff) leaderOrderStart(g, ebp); // 0x7ac64
-  if (followPath(g, ebp)) { // FUN_0007a2d3 CF
-    g.unsupported(0x7acfe, 'move order: nothing to follow (FUN_00079145 / FUN_0007b3b5)');
+  if (followPath(g, ebp)) { // FUN_0007a2d3 CF: nothing to follow
+    // 0x7acfe: FUN_00079145 (a leader may board the vehicle at the group target); without
+    // boarding the order may already be complete (JMP FUN_0007b3b5). +0x5a stays positive.
+    if (!boarding(g, ebp)) orderDone(g, ebp);
     return;
   }
   // 0x7ad0b (AL = 0)
@@ -220,8 +229,23 @@ function leaderOrderStart(g, ebp) {
   m.w8(ebx + 8, m.u8(ebx + 0x3c));
 }
 
+// Order handler 0xc (FUN_0007ab06, set by FUN_00068f92 for a critter in range): soldiers of
+// type 4 go to 0x7a95f (the group turns to the target and fires: FUN_0007a9f7, states 0x14 /
+// 0x42), not translated; other units set +0x67 bit 5 (the unit update then runs
+// FUN_0007b659 after the state handler) and FUN_0007b3b5 clears the order.
+function orderCritter(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x30) === 4) {
+    g.unsupported(0x7a95f, 'order 0xc of a type-4 unit: group fires at the target (0x7a95f)');
+    return;
+  }
+  m.w8(ebp + 0x67, m.u8(ebp + 0x67) | 0x20);
+  orderDone(g, ebp);
+}
+
 const ORDER_HANDLERS = new Map([
   [1, orderMove],
+  [0xc, orderCritter],
 ]);
 
 // ---- unit states started by selections and orders --------------------------------------

@@ -11,6 +11,8 @@ import { stateVehicleGuard33 } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
+import { takeGroupOrder } from './states.js';
+import { IDLE_ANIMS, stateIdleToggle, stateIdleHold } from './idle.js';
 
 const UNITS = 0x162e54;
 const UNIT = 0xb8;
@@ -269,7 +271,7 @@ export function updateUnit(g, ebp) {
   h(g, ebp);
   if (m.u8(ebp + 0x67) & 0x20) {
     m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0xdf);
-    g.unsupported(0x7b659, 'FUN_0007b659 after state handler');
+    takeGroupOrder(g, ebp); // FUN_0007b659
   }
   appendUnitSprites(g, ebp);
 }
@@ -283,6 +285,9 @@ export const STATE_HANDLERS = new Map([
   [7, stateWalkBack], // FUN_000763c7
   [0x2a, stateTurn], // FUN_0006151b (unitorders.js)
   [0x25, stateAcknowledge], // FUN_000620eb (unitorders.js)
+  [0x22, stateIdleToggle], // FUN_0006200e (idle.js)
+  [0x23, stateIdleToggle], // FUN_00062047: the same bytes as FUN_0006200e
+  [0x26, stateIdleHold], // FUN_00062116 (idle.js)
 ]);
 
 register(0x5f8ad, doRobots);
@@ -311,11 +316,10 @@ function idleAnimation(g, ebp) {
   let t = m.u8(S(GROUPS) + ((GROUP * grp) & 0xffff) + 0x41);
   if (t >= 5) t = 0;
   const fn = g.d(0x1395eb + t * 16 + (rand(g, 0x5fb85) & 3) * 4) - 0x20f000;
-  const impl = IDLE_ANIMS.get(fn);
+  const impl = IDLE_ANIMS.get(fn); // src/game/subsys/idle.js
   if (!impl) { g.unsupported(fn, 'idle animation (table 0x1395eb)'); return; }
   impl(g, ebp);
 }
-const IDLE_ANIMS = new Map(); // targets 0x623f8, 0x62803, 0x5fb8d, 0x6288d, ... not ported yet
 
 // FUN_00076710: the group's hold timer ran out: every member regroups (FUN_00077331) with
 // group flag bit 0 set and bit 4 clear; the flags byte +9 is restored afterwards
