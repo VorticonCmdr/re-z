@@ -3,12 +3,16 @@
 // tests drive it. All game state lives in the Memory; the session only supplies inputs:
 //   - 70 Hz timer ticks (host clock, or a recorded schedule),
 //   - INT 33h mouse driver events (driver coordinates, as the original's callback sees them),
-//   - Miles audio calls (recorded; samples are not played yet),
+//   - the Miles environment calls (src/game/ail.js: XMIDI and the .DIG driver; the sample
+//     library itself is ported and writes the HSAMPLE records), recorded, no sound output yet,
+//   - optionally a synchronous file layer (SyncFS) for files the game loads during play,
 //   - VGA DAC uploads (palette output) and the screen pixels under the pointer.
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import '../game/subsys/index.js';
 import { runPass } from '../game/pass.js';
+import { referenceAudio, installDigDriver } from '../game/ail.js';
+import { dosboxLowMemory } from '../game/dos.js';
 import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
 import { drawStateFromLoopHead } from '../render/loophead.js';
@@ -20,7 +24,7 @@ export class Session {
   // strict = false is the demo mode: untranslated original paths are skipped and recorded in
   // g.recoveries (as are Miles calls, answered with 0); the state may then diverge from the
   // original
-  constructor(mem, { strict = true } = {}) {
+  constructor(mem, { strict = true, fs = null } = {}) {
     this.g = new Game(mem, { strict });
     this.fb = new Framebuffer();
     this.dac = new Uint8Array(768);
@@ -41,19 +45,16 @@ export class Session {
         },
       },
       input: { takeMouseEvents: () => session.mouse.splice(0) },
-      audio: new Proxy({}, {
-        get: (_, name) => (...args) => {
-          session.audioCalls.push([String(name), ...args]);
-          if (strict) throw new Error(`Miles call ${String(name)} not supported by the host yet`);
-          session.g.recoveries.push(`Miles call ${String(name)} answered with 0 (no audio yet)`);
-          return 0;
-        },
-      }),
+      audio: recording(referenceAudio(), session.audioCalls),
+      fs,
+      lowMemory: dosboxLowMemory(),
       video: {
         setDac: (i, r, gg, b) => { session.dac[i * 3] = r; session.dac[i * 3 + 1] = gg; session.dac[i * 3 + 2] = b; },
         framePixels: (x, y, w, h) => session.pixels(x, y, w, h),
       },
     };
+    // driver structure fields the sample library reads (environment values, see ail.js)
+    installDigDriver(this.g);
   }
 
   // DAC as left by the level-start fade: cur (9.7 fixed point) >> 7 for 256 x 3 components
@@ -104,4 +105,11 @@ export class Session {
     this.fb.setPalette6(this.dac);
     return this.fb;
   }
+}
+
+// wrap an audio provider so every call is recorded (for a later sound output)
+function recording(provider, log) {
+  const out = {};
+  for (const [k, f] of Object.entries(provider)) out[k] = (...args) => { log.push([k, ...args]); return f(...args); };
+  return out;
 }
