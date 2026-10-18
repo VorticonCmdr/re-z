@@ -1,0 +1,238 @@
+// Loop-head snapshot -> draw-time state, for verifying the playfield renderer against
+// captures taken at the main-loop head (static 0x14741).
+//
+// The frame displayed at loop head k was drawn during pass k-1. Several draw routines
+// update their own counters AFTER drawing (simulation state kept next to the drawing
+// code), so a snapshot taken at loop head k holds the updated values. This module undoes
+// exactly those updates, on a copy, where the original code makes the drawn value
+// derivable; everything else is reported in `ambiguous` (nothing is guessed).
+// The renderer itself (playfield.js) reads the state as it is when each routine runs,
+// which is the contract for a future in-pass simulation port.
+//
+// Facts used (static addresses):
+// - 0xfe91b is toggled only by `animation` (0x1a900), which runs before every draw of
+//   the pass, so the loop-head value is the one the draws saw.
+// - The markers' counter, the type-8 building part counters, the production counter of
+//   the fort factory and the track lives are the only draw-time updates of the
+//   translated draw routines (see docs/evidence/playfield.md for each).
+import { Memory, S } from '../game/memory.js';
+import { Playfield } from './playfield.js';
+
+const sx16 = (v) => (v << 16) >> 16;
+
+export function drawStateFromLoopHead(mem, sprites) {
+  const copy = new Memory(mem.u8a.length);
+  copy.u8a.set(mem.u8a);
+  const pf = new Playfield(copy, sprites, { strict: true });
+  pf.initState();
+  const g = pf.g;
+  const m = copy;
+  const ambiguous = [];
+  const amb = (where, a, detail) => ambiguous.push(`0x${where.toString(16)} @${(a >>> 0).toString(16)}: ${detail}`);
+  const fe91b = g.b(0xfe91b) !== 0;
+
+  // draw_markers (0x2b525): visible animated markers advance 1..15 (0 -> 1) after the
+  // draw. post 2..15 <- pre post-1. post 1 <- pre 15, or pre 16 for a marker initialised
+  // with 16 (0x2b3e0 draws 1..16) that was never on screen before: ambiguous.
+  for (const [a] of pf.visibleMarkers()) {
+    const v = m.u8(a + 5);
+    if (v === 0) continue;
+    if (v >= 2 && v <= 15) m.w8(a + 5, v - 1);
+    else amb(0x2b525, a, `visible marker counter ${v}`);
+  }
+
+  // do_tracks (0x7d914/0x7da82/0x7db0f): with 0xfe91b clear, every live track's life is
+  // decremented after the draw (freed when it runs out: such a track drawn in the last
+  // pass has x = 0xffff now and cannot be recovered - structural limit, see the doc).
+  // Tracks are created by the simulation after do_tracks with life 0x32 (0x7d5bb/0x7d651,
+  // flag 0x40) or 0x7c (0x7d6e6, flag 0x80); with 0xfe91b clear such a value means
+  // "created after the draw" (not drawn). With 0xfe91b set nothing was decremented and a
+  // visible track at its initial life may or may not have existed at draw time.
+  {
+    const initial = (a) => (m.u8(a + 5) & 0x80 ? 0x7c : 0x32);
+    const isNew = new Set();
+    for (let i = 0; i < 500; i++) {
+      const a = S(0x17b520) + i * 6;
+      if (m.u16(a) === 0xffff || (m.u16(a + 2) & 0x8000)) continue;
+      if (m.u8(a + 4) === initial(a)) isNew.add(a);
+    }
+    if (!fe91b) {
+      for (const a of isNew) m.w16(a, 0xffff);
+      for (let i = 0; i < 500; i++) {
+        const a = S(0x17b520) + i * 6;
+        if (m.u16(a) === 0xffff || (m.u16(a + 2) & 0x8000)) continue;
+        m.w8(a + 4, m.u8(a + 4) + 1);
+      }
+    } else {
+      for (const t of pf.visibleTracks()) if (isNew.has(t.a)) amb(0x7d914, t.a, 'visible track at its initial life');
+    }
+  }
+
+  // draw_buildings, handler 0x40c02: part counters updated after each part's draw, only
+  // when that part is in view (0x40d54/0x40dd0/0x40e28).
+  for (let i = 0; i < 0x23; i++) {
+    const a = S(0x17c0d8) + i * 0x50;
+    if (m.u8(a + 4) === 0xff || pf.buildingHandler(a) !== 0x40c02) continue;
+    if (m.u16(a + 0x1c) === 0) continue;
+    const p = pf.buildingPos(a, -0x30);
+    if (!p) continue;
+    const [x, y] = p;
+    const inView = (dx, dy) => {
+      const ax = sx16((x + dx) & 0xffff);
+      const bx = sx16((y + dy) & 0xffff);
+      return !(ax > sx16(pf.st.xmax & 0xffff) || bx > sx16(pf.st.ymax & 0xffff) || ax <= -0x10 || bx <= -0x20);
+    };
+    const team = m.u8(m.u32(a + 0x1e) + 8);
+    const powered = team <= 3; // 0x4258d
+    const max = m.u16(a + 0x1a);
+    const hp = m.u16(a + 0x1c);
+    const d5 = Math.floor(max / 5);
+    // +0x11 := cond after the draw: the drawn value was stored by the pass before; it is
+    // derivable only if the condition still gives the stored value.
+    if (inView(0x29, 0)) {
+      const cond = powered && hp > ((max - d5 * 4) & 0xffff) ? 1 : 0;
+      if (m.u8(a + 0x11) !== cond) amb(0x40d9a, a, `+0x11 = ${m.u8(a + 0x11)}, condition ${cond}`);
+    }
+    if (fe91b && inView(0x10, 0x16)) {
+      const v = m.u8(a + 0x13);
+      if (v <= 1) m.w8(a + 0x13, v ^ 1);
+      else amb(0x40e1f, a, `+0x13 = ${v}`);
+    }
+    if (fe91b && inView(0x12, 0xe) && powered && hp > ((max - d5 * 3) & 0xffff)) {
+      const v = m.u8(a + 0x12);
+      if (v <= 11) m.w8(a + 0x12, v === 0 ? 11 : v - 1);
+      else amb(0x40ea7, a, `+0x12 = ${v}`);
+    }
+  }
+
+  // draw_buildings, handler 0x413ca (fort factory): the production counter +0x22 is
+  // decremented by the rate after the clock is drawn (0x41594), unless 0x2776f refused
+  // the step. When it runs out the unit is produced in the same call: +0x22 = 0,
+  // +0x34 = 0x44 (the building loop decrements +0x34 before the handler, 0x3f35b).
+  const clockRecs = [];
+  for (let i = 0; i < 0x23; i++) {
+    const a = S(0x17c0d8) + i * 0x50;
+    if (m.u8(a + 4) === 0xff || pf.buildingHandler(a) !== 0x413ca) continue;
+    if (m.u16(a + 0x34) === 0x44) {
+      // completed after the draw: drawn by the countdown path with a remaining count
+      // below one rate step (0 seconds, "0:00"). +0x34 was 0 (DEC from 0 clamps to 0).
+      m.w16(a + 0x34, 0);
+      m.w32(a + 0x22, 0); // any value in [0, rate) shows 0:00
+      if (m.u8(a + 7) === 0xff && pf.fortClock(a) === null) {
+        // +7 may have been reset after the production (0x4167b); its drawn value is lost
+        // (only "!= 0xff" matters for the clock): not derivable
+        amb(0x4167b, a, 'production completed and +7 reset');
+      }
+    }
+    const c = pf.fortClock(a);
+    if (!c) continue;
+    clockRecs.push(a);
+    if (c.kind !== 'time' || m.u16(a + 0x34) !== 0) continue;
+    const rate = pf.productionRate(a);
+    const post = m.s32(a + 0x22);
+    const show = (v) => Math.floor(Math.floor(v / rate) / 17);
+    if (show(post) === show(post + rate)) m.w32(a + 0x22, post + rate);
+    else clockRecs.ambiguous = (clockRecs.ambiguous || []).concat([[a, post, rate]]);
+  }
+  // tie-break: 0x421ae stores the drawn minutes/seconds in 0x13d78f/0x13d793 (0x27083
+  // overwrites the seconds with 59 for 10+ minutes); they belong to the last clock drawn.
+  for (const [a, post, rate] of clockRecs.ambiguous || []) {
+    const last = clockRecs[clockRecs.length - 1];
+    const disp = (secs) => {
+      const mm = Math.floor(secs / 60);
+      return mm >= 10 ? [mm, 59] : [mm, secs % 60];
+    };
+    const want = [g.d(0x13d78f), g.d(0x13d793)];
+    const fits = [post, post + rate].filter((v) => {
+      const [mm, ss] = disp(Math.floor(Math.floor(v / rate) / 17));
+      return mm === want[0] && ss === want[1];
+    });
+    if (a === last && fits.length === 1) m.w32(a + 0x22, fits[0]);
+    else amb(0x41594, a, 'production clock: decrement after the draw not determinable');
+  }
+
+  // Draw state inherited by the first draws of a pass (markers use the team-colour remap
+  // without selecting a colour): set_team_colours (0x438d0, called at 0x17038 and 0x17326
+  // after all playfield draws) selects colour slot [0xfe948]; the pointer draw in swap_wait
+  // saves and restores the 16 remap bytes (0x5f385/0x5f39e). So the remap and 0xff324 seen
+  // by pass k-1's first draws are those left by pass k-2's set_team_colours, which the
+  // loop-head values reproduce while [0xfe948] is unchanged. Checked, not assumed:
+  {
+    const slot = g.b(0xfe948);
+    const want = slot < 4 ? [0x10, 0x20, 0x30, 0x40][slot] : slot === 8 ? 0x50 : -1;
+    const remap = m.get(S(0xd0008) + 0x10, 16);
+    if (want < 0 || remap.some((v, i) => v !== want + i)) amb(0x438d0, S(0xd0018), `remap 0x10..0x1f does not match colour slot ${slot}`);
+    if (slot < 4 && g.b(0xff324) !== 0) amb(0x438d0, S(0xff324), '0xff324 set at the loop head');
+  }
+
+  // background_animation (0x1a96b) runs AFTER do_scr: map cells it changed in pass k-1
+  // are in the loop-head map but were drawn only in pass k. Entries (16 bytes at
+  // 0x15eed4, [0xf3f4c] of them, a null definition pointer ends the table): +0 live pointer
+  // to the definition (+1 delay byte, +2.. up to 16 tile words, -1 terminated), +4 frame
+  // counter, +5 delay, +6 frame, +7 frame period, +8 map index, +0xa/+0xb neighbour flags
+  // (0x20: also write the cell to the right / below), +0xc start countdown. Entries whose
+  // row is within the scrolled window run 0x1a9e8, which writes a cell exactly when it
+  // leaves the counters at (+4 = +7, +5 = 0) (0x1aa04/0x1aa1c/0x1aa5f paths); the previous
+  // cell is the previous frame (frame 0 -> the last frame of the definition). The one pass
+  // in which +0xc reaches 0 cannot be told apart and is treated as running (see the doc).
+  {
+    const sy = g.w(0xf3f64);
+    let lo = sy - 0x20;
+    if (lo & 0x8000 || lo < 0) lo = 0;
+    lo = ((lo & 0xfff0) << 3) & 0xffff;
+    let hi = (sy + (g.d(0xf4108) & 0xffff) + 0x20) & 0xffff;
+    if (sx16(hi) > sx16(g.w(0xf3d19))) hi = g.w(0xf3d19);
+    hi = ((hi & 0xfff0) << 3) & 0xffff;
+    const n = g.d(0xf3f4c);
+    for (let i = 0; i < n; i++) {
+      const e = S(0x15eed4) + i * 16;
+      const def = m.u32(e);
+      if (def === 0) break;
+      const idx = m.u16(e + 8);
+      if (sx16(lo) > sx16(idx) || sx16(hi) < sx16(idx)) continue;
+      if (m.u8(e + 0xc) !== 0) continue;
+      if (!(m.u8(e + 4) === m.u8(e + 7) && m.u8(e + 5) === 0)) continue;
+      const frames = [];
+      for (let f = 0; f < 16; f++) {
+        const t = m.u16(def + 2 + 2 * f);
+        if (t === 0xffff) break;
+        frames.push(t);
+      }
+      const f = m.u8(e + 6);
+      if (frames.length === 0 || f >= frames.length) { amb(0x1aa70, e, `animation frame ${f}/${frames.length}`); continue; }
+      const prev = frames[f === 0 ? frames.length - 1 : f - 1];
+      const cur = frames[f];
+      const cell = S(0xf6910) + idx;
+      if (m.u8(cell) !== (cur & 0xff) || (m.u8(cell + 0x4000) & 0x80) !== ((cur >> 8) & 0x80) || ((cur >> 8) & 0x7f) || ((prev >> 8) & 0x7f)) {
+        amb(0x1aa70, e, 'animated cell does not hold the frame just written');
+        continue;
+      }
+      const put = (off, t) => {
+        m.w8(cell + off, t & 0xff);
+        m.w8(cell + off + 0x4000, (m.u8(cell + off + 0x4000) & 0x7f) | ((t >> 8) & 0x80));
+      };
+      put(0, prev);
+      const b = m.u8(e + 0xb) === 0x20;
+      const a = m.u8(e + 0xa) === 0x20;
+      // neighbours (0x1ab17..): AL+0x14 below; AL+1 right; both: right AL+1, below AL+0x14,
+      // diagonal AL+0x15 (AL = low byte, AH unchanged)
+      const lo8 = (t, d) => (t & 0xff00) | ((t + d) & 0xff);
+      if (b && !a) put(0x80, lo8(prev, 0x14));
+      else if (!b && a) put(1, lo8(prev, 1));
+      else if (b && a) { put(1, lo8(prev, 1)); put(0x80, lo8(prev, 0x14)); put(0x81, lo8(prev, 0x15)); }
+    }
+  }
+
+  // Not derivable, deliberately not flagged (they would be flagged in every quiet pass):
+  // target_aquired (0x729c1) and the message box of 0x4366e (0x1c5177) count down to 0
+  // after their test, so a loop-head 0 hides a last draw in the previous pass. The pointer
+  // position (0xf3cdb/0xf3cdd) is also written after swap_wait (check_rbut 0x69614, mouse
+  // polls 0x6edff): the pointer is exact only while the mouse did not move in between.
+
+  // The building panel (draw_building_box 0x25974, active while [0x11eab4] != 0) previews
+  // a unit through 0x270e6, which resets and reuses the sprite list after do_sprite_list:
+  // the loop-head list is then not the one drawn.
+  if (g.d(0x11eab4) !== 0) amb(0x270e6, S(0xf4978), 'sprite list reused by the building panel');
+
+  return { mem: copy, ambiguous };
+}

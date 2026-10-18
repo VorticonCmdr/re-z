@@ -9,8 +9,13 @@ level-start scroll position (208, 924), with the level palette after the gamma t
 fade from black. Arrow keys move the view in 16 px steps. This is a **debug binding**, not
 the original's scrolling.
 
-Not yet in the browser: sprites (units, forts, buildings, objects), HUD panels, cursor, the
-simulation, input semantics, audio, menus.
+Playfield renderer (`src/render/playfield.js`, not yet wired into the browser route): draws
+the 544×368 viewport (terrain, markers, forts, buildings, objects, the sprite list with
+units, the mouse pointer) from a game state in memory, pixel-exact against DOSBox
+captures (`docs/evidence/playfield.md`). Untranslated drawers (combat effects, selection
+UI, messages) are gated with `unsupported`.
+
+Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 
 ## Ported game code (verified headlessly)
 
@@ -21,7 +26,7 @@ simulation, input semantics, audio, menus.
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
-| playfield rendering | main-loop draw subsystems | in progress (separate agent) | tick captures run C |
+| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
 | per-pass simulation | main loop 0x14741..0x17d93 | started: pass segmentation capture | `local/captures/passes/p200` |
 
 ## Supported build
@@ -45,9 +50,16 @@ Details: `docs/re/NOTES.md`.
 
 | Command | Level | What it checks |
 |---|---|---|
-| `npm test` | routine/segment | formats, palette, terrain cells vs frames, LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes |
-| `npm run test:browser` | browser acceptance | boot, palette = DAC, terrain cells = capture (524), keyboard reaches the view |
-| `npm run verify` | all + asset hashes | strict: non-zero exit on any failure, skip or zero-test run |
+| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes |
+| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view |
+| `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
+
+## Verified scenarios
+
+- `docs/evidence/scenarios/level1_start.json`: level 1 at the scroll the game set itself
+  (208, 924).
+- `docs/evidence/scenarios/level1_topleft.json`: level 1 with the scroll **injected** to
+  (0, 0) (conditional evidence: view position only).
 
 ## Known limitations / approximations
 

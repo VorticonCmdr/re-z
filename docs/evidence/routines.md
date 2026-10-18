@@ -17,3 +17,7 @@ execute breakpoint at `[ESP]` conditioned on `ESP == entry ESP + 4`, so recursio
 Level: **routine/segment comparison**. The routine's inputs (rosters, ROBOTS.DAT in the
 heap, per-level tables) come from the captured entry state, not from the port's own
 level init.
+
+Playfield rendering is verified against main-loop-head frames instead of single calls:
+`docs/evidence/playfield.md` (tests/unit/playfield.test.js, 0 mismatching pixels on
+l1s_runC passes 60/61/200/201/400/401).
