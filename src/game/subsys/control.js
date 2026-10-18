@@ -239,6 +239,9 @@ const HOTSPOT = new Map([
   [0x67d9a, (g) => playfieldLeftClick(g)], // FUN_00067d9a: left click in the playfield
 ]);
 
+// handlers of other screens (the front end registers its menu hot spots)
+export function registerHotspot(addr, f) { HOTSPOT.set(addr, f); }
+
 // FUN_00069bc4: the second playfield hotspot releases the left latch while a drag box, a
 // building box or 0xd6876 is active
 function playfieldLeftLatch(g) {

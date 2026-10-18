@@ -35,6 +35,29 @@ export const DOS4GW_REFERENCE = {
   // clock() measures from it. The RNG seed (main, 0x1386c) is clock() = 0xc0 in the reference
   // run: a separate input (docs/evidence/boot.md).
   startTime: 0x5b619d,
+  // --- from the game's main on ---
+  // [obs] ESP at main entry (boot capture registers; set up by cstart and C main)
+  mainEsp: 0x4015cc,
+  // [obs] high word of EBX at main entry (left by C main), visible in [0xf3fe4] = EBX after
+  // INT 21h/62h (BX = PSP selector 0x28)
+  pspEbxHigh: 0x0027,
+  // [obs] clock() at 0x1386c = 0xc0 hundredths since startup (the RNG seed)
+  clockAtMain: 0xc0,
+  // [obs] DOS/4GW protected-mode vectors the game saves: INT 2 / 9 at 0080:0D49 (0x144fa0,
+  // 0x1d59f4), INT 24h at 0080:5D36 (0x1c543f); real-mode INT 9 at 0188:0020 (0x1d5a0c)
+  pmVectors: { 0x02: [0x80, 0xd49], 0x09: [0x80, 0xd49], 0x24: [0x80, 0x5d36] },
+  rmVectors: { 0x09: [0x0188, 0x0020] },
+  // [obs] DPMI 0100h BX=FFFFh fails with BX = 0x924b paragraphs (local/traces/dpmi.json #7)
+  dosLargestBlock: 0x924b,
+  // [obs] DPMI 0500h: 0xbf6 free pages before the pool, 0xe90 linear pages (0x10cc53 in the
+  // level_load capture holds 0x7b4 = 0xbf6 - 0x442 after the 0x441300-byte pool)
+  freePages: 0xbf6,
+  linearPages: 0xe90,
+  // [obs] DPMI 0100h for the obj2 copy: segment 0x0dad, selector 0x1f8 (dpmi.json #11)
+  obj2Block: { seg: 0x0dad, sel: 0x1f8 },
+  // [obs] CPU detection: CPUID present, "GenuineIntel", family 4 (0x139914/0x139915/0x11b60c);
+  // the PIT speed measurement of 0xbeaf8 gave 0x3ea (0x139916)
+  cpu: { cpuid: true, vendor: 'GenuineIntel', family: 4, speed: 0x3ea },
   // [obs] DOS/4GW's free-memory bookkeeping visible in not yet allocated extended memory at the
   // hand-over: the dword 5AF00FA5h at offset 0x3ff0 of every 16 KB page from 0x404000 to
   // 0x860000, and two block headers. Parts survive into the level (the pool and sound blocks are
@@ -44,6 +67,26 @@ export const DOS4GW_REFERENCE = {
     bytes: [[0x40a005, [0xf6, 0x0b]], [0x40aff4, [0x01, 0xf5, 0x0b]]],
   },
 };
+
+// DPMI 0501h answers of the reference run (local/traces/dpmi.json): the game heap pool at
+// 0x40a000 (handle 0001:9897), temporary file buffers <= 0x4000 bytes at 0x1a0000 and larger
+// ones at 0x855000 (handle 0001:9899).
+export function dpmiBlock(size) {
+  if (size === 0x441300) return { addr: 0x40a000, si: 1, di: 0x9897 };
+  if (size <= 0x4000) return { addr: 0x1a0000, si: 1, di: 0x9899 };
+  if (size === 0x10520 || size === 0x10d00) return { addr: 0x855000, si: 1, di: 0x9899 };
+  throw new Error(`DPMI 0501h of 0x${size.toString(16)} bytes: no reference answer`);
+}
+
+// INT 33h of DOSBox's mouse driver as the game sees it [obs: 0xff35a/0xfe978 = 0xff from
+// BX = FFFFh (two buttons) of function 0, 0x1c4c8e = 4 (PS/2) and 0x1c4c8d = 0 from function
+// 24h]; other functions leave the registers (position set/get through the input contract)
+export function dosboxMouse(r) {
+  const f = r.eax & 0xffff;
+  if (f === 0) return { ...r, eax: 0xffff, ebx: 0xffff };
+  if (f === 0x24) return { ...r, ebx: 0x0626, ecx: 0x0400 };
+  return r;
+}
 
 // Bytes DOS/4GW leaves in free extended memory (part of the initial memory image).
 export function writeFreeMemory(mem, env = DOS4GW_REFERENCE) {

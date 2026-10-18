@@ -11,6 +11,7 @@ import { S } from './memory.js';
 import { cstr } from './crt.js';
 import { selectDir } from './files.js';
 import { fopen, fclose, fseek, ftell, fread, fgets, sscanf } from './stdio.js';
+import { dos } from './dos.js';
 
 const SEQ = 0x1e0fbc;
 const SMP = 0x1e101c;
@@ -25,7 +26,8 @@ const blk = (i) => BLK + i * 8;
 // AIL_allocate_sequence_handle -> 0x404040 [obs: static 0x1e0fc4 in the level_load and
 // level_start captures], AIL_MDI_driver_type -> 2 [obs: the sequence names carry the prefix
 // 'C' = 'A' + 2, 0x13456e "Cbattle.xmi"]; every other call's result is unused or 0.
-export const AIL_REFERENCE = { sequenceHandle: 0x404040, mdiDriverType: 2 };
+export const AIL_REFERENCE = { sequenceHandle: 0x404040, mdiDriverType: 2, digDriver: 0x19f1b8,
+  mdiDriver: 0x19f430, timer: 8, divisor: 0x174e, sampleHandle: 0x84c100 };
 
 export function referenceAil(p = AIL_REFERENCE) {
   const zero = () => 0;
@@ -44,10 +46,38 @@ export function referenceAil(p = AIL_REFERENCE) {
     AIL_end_sample: zero, // 0xa149c (sample)
     AIL_release_sample_handle: zero, // 0xa1071 (sample)
     AIL_set_digital_master_volume: zero, // 0xa1b5a (dig, volume)
+    // start-up (FUN_0002345d) and shutdown (FUN_000235ef); [obs] the handles the game stored in
+    // the boot capture: DIG 0x19f1b8 (0x1e4888), MDI 0x19f430 (0x1e4890), timer 8 (0x1e488c),
+    // interrupt divisor 0x174e (0x1e4894). Installing the drivers leaves one DOS file open
+    // (handle 6 from the first start-up on [obs: the loaders after it get 7]).
+    AIL_startup: zero, // 0x9f909
+    AIL_shutdown: zero, // 0x9fa85
+    AIL_set_preference: zero, // 0x9fb18 (number, value)
+    AIL_install_DIG_INI: () => ({ status: 0, driver: p.digDriver }), // 0xa0c42 (&dig)
+    AIL_install_MDI_INI: () => ({ status: 0, driver: p.mdiDriver }), // 0xa277e (&mdi)
+    AIL_register_timer: () => p.timer, // 0xa0372 (callback)
+    AIL_set_timer_frequency: zero, // 0xa05c6 (timer, hz)
+    AIL_start_timer: zero, // 0xa0790 (timer)
+    AIL_interrupt_divisor: () => p.divisor, // 0xa06b2
+    AIL_release_timer_handle: zero, // 0xa092e (timer)
+    // streamed cutscene audio (FUN_00022d21 ..): the sample handle is released before any
+    // capture point (not observable); a free buffer is always available; the play position
+    // is the environment's time (see boot-input.js)
+    AIL_allocate_sample_handle: () => p.sampleHandle, // 0xa0e8d (dig)
+    AIL_init_sample: zero, // 0xa10de
+    AIL_set_sample_type: zero, // 0xa12d3
+    AIL_set_sample_playback_rate: zero, // 0xa1509
+    AIL_set_sample_pan: zero, // 0xa15f5
+    AIL_set_sample_volume: zero, // 0xa157f
+    AIL_register_EOB_callback: zero, // 0xa2263
+    AIL_sample_buffer_ready: () => 0, // 0xa1ea7
+    AIL_load_sample_buffer: zero, // 0xa1f8c
+    AIL_sample_position: zero, // 0xa2091
+    heldDosFile: true,
   };
 }
 
-function ail(g) {
+export function ail(g) {
   if (!g.env.ail) g.env.ail = referenceAil();
   return g.env.ail;
 }
@@ -59,6 +89,7 @@ function frame(g) {
     return;
   }
   if (g.env.waitRetrace) g.env.waitRetrace();
+  if (g.env.frame) g.env.frame(g);
 }
 
 // --- allocator ---------------------------------------------------------------------------
@@ -76,7 +107,7 @@ function freeSpace(g) {
 }
 
 // FUN_00021d6d: first fit; returns the live address or 0
-function alloc(g, size) {
+export function alloc(g, size) {
   size |= 0;
   if (g.d(0x11de68) === 0 || size === 0) return 0;
   let n = 0;
@@ -103,7 +134,7 @@ function alloc(g, size) {
 }
 
 // FUN_00021f13 (via FUN_000220f7, which skips 0)
-function free(g, p) {
+export function free(g, p) {
   if (p === 0) return;
   let i = 0;
   while (i < NBLK && g.d(blk(i)) !== p) i++;
@@ -172,7 +203,7 @@ function releaseSample(g, i) {
 }
 
 // FUN_0002223e
-function releaseSamples(g) {
+export function releaseSamples(g) {
   if (g.d(0x11de54) === 0) return;
   for (let i = 0; i < 0xfa; i++) releaseSample(g, i);
 }
@@ -330,7 +361,7 @@ export function fn229b5(g) {
 }
 
 // FUN_00022c1c
-function digitalVolume(g, v) {
+export function digitalVolume(g, v) {
   if (g.d(0x11de54) !== 0) ail(g).AIL_set_digital_master_volume(g.d(0x1e4888), v);
 }
 
@@ -346,7 +377,7 @@ export function stopSequence(g, i) {
 }
 
 // FUN_000232ed
-function stopSequences(g) {
+export function stopSequences(g) {
   for (let i = 0; i < 8; i++) stopSequence(g, i);
 }
 
@@ -361,7 +392,7 @@ function releaseSequence(g, i) {
 }
 
 // FUN_0002302f
-function releaseSequences(g) {
+export function releaseSequences(g) {
   for (let i = 0; i < 8; i++) releaseSequence(g, i);
 }
 
@@ -509,4 +540,145 @@ function initSequence(g) {
   loadSequence(g, 0, S(0x1c4c6d));
   startSequence(g, 0);
   for (let i = 0; i < 0x3c; i++) frame(g);
+}
+
+// --- start-up and shutdown ---------------------------------------------------------------
+
+// FUN_00021c3b: empty the block table
+function clearBlocks(g) {
+  for (let i = 0; i < NBLK; i++) { g.setd(blk(i), 0); g.setd(blk(i) + 4, 0); }
+}
+
+// FUN_00021c8e: the module's memory region
+export function setRegion(g, addr, size) {
+  g.setd(0x11de68, addr);
+  g.setd(0x11de6c, size);
+  clearBlocks(g);
+}
+
+// DOS file kept open by the installed AIL drivers (environment: g.env.ail.heldDosFile)
+function holdDriverFile(g, on) {
+  if (!ail(g).heldDosFile) return;
+  const d = dos(g);
+  if (on && g.env.ailHandle === undefined) g.env.ailHandle = d.hold('AIL driver file');
+  if (!on && g.env.ailHandle !== undefined) { d.close(g.env.ailHandle); g.env.ailHandle = undefined; }
+}
+
+// FUN_0002345d: start the sound system: rate `eax`, timer frequency `edx`, timer callback
+// `ebx` (live address, 0 = none). 0, or -3 (no region), -6 / -7 (driver install failed).
+export function soundStartup(g, eax, edx, ebx) {
+  if (g.d(0x11de68) === 0) return -3;
+  freeSpace(g); // result unused
+  g.setw(0x11de80, eax);
+  selectDir(g, 0); // FUN_000113e0
+  // FUN_0002211f: channel table
+  for (let i = 0; i < 0xc0; i++) g.setb(CHN + i, 0);
+  for (let i = 0; i < 0x10; i++) { g.setd(CHN + i * 0xc, 0); g.setd(CHN + i * 0xc + 4, 0); }
+  for (let i = 0; i < 8; i++) g.setd(seq(i), 0); // FUN_0002217c
+  const a = ail(g);
+  a.AIL_startup();
+  g.setd(0x11de58, 1);
+  a.AIL_set_preference(1, (eax << 16) >> 16);
+  a.AIL_set_preference(7, 1);
+  const dig = a.AIL_install_DIG_INI();
+  holdDriverFile(g, true);
+  g.setd(0x1e4888, dig.driver);
+  if (dig.status === 0) { g.setd(0x11de54, 1); g.setb(0x115e5b, 1); }
+  else if (dig.status === 1) { g.setd(0x11de54, 0); g.setb(0x115e5b, 0); }
+  else { a.AIL_shutdown(); g.setd(0x11de58, 0); return -6; }
+  const mdi = a.AIL_install_MDI_INI();
+  g.setd(0x1e4890, mdi.driver);
+  if (mdi.status === 0) { g.setd(0x11de5c, 1); g.setb(0x115e5c, 1); }
+  else if (mdi.status === 1) { g.setd(0x11de5c, 0); g.setb(0x115e5c, 0); }
+  else { a.AIL_shutdown(); g.setd(0x11de58, 0); return -7; }
+  if (ebx !== 0) {
+    g.setd(0x1e488c, a.AIL_register_timer(ebx));
+    a.AIL_set_timer_frequency(g.d(0x1e488c), (edx << 16) >> 16);
+    a.AIL_start_timer(g.d(0x1e488c));
+    if (g.env.startTimer) g.env.startTimer(ebx);
+    g.setd(0x11de60, 1);
+    g.setd(0x1e4894, a.AIL_interrupt_divisor());
+  }
+  return 0;
+}
+
+// FUN_000235ef: stop the sound system
+export function soundShutdown(g) {
+  stopSequences(g);
+  fn229b5(g);
+  if (g.d(0x11de60) !== 0) {
+    ail(g).AIL_release_timer_handle(g.d(0x1e488c));
+    if (g.env.stopTimer) g.env.stopTimer();
+    g.setd(0x11de60, 0);
+  }
+  if (g.d(0x11de58) === 1) { ail(g).AIL_shutdown(); holdDriverFile(g, false); }
+  releaseSequences(g);
+  releaseSamples(g);
+  clearBlocks(g);
+}
+
+export const digitalVolumeOf = (g, v) => digitalVolume(g, v);
+
+// --- streamed sample (cutscene audio) ------------------------------------------------------
+
+// FUN_00022ccb: rate `eax`, stereo `edx`; returns the buffer size 0x4000 (0 without digital sound)
+export function streamSetup(g, eax, edx) {
+  if (g.d(0x11de54) === 0) return 0;
+  streamStop(g);
+  g.setd(0x1e4884, eax);
+  g.setd(0x1e486c, edx);
+  g.setd(0x1e4870, 0);
+  return 0x4000;
+}
+
+// FUN_00022ebc: true when AIL has a free buffer (index in [0x1e4870])
+function streamReady(g) {
+  if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return true;
+  if (g.d(0x1e4870) !== 0xffffffff) return true;
+  const b = ail(g).AIL_sample_buffer_ready(g.d(0x11de86));
+  g.setd(0x1e4870, b);
+  return (b | 0) !== -1;
+}
+
+// FUN_00022d21: start streaming the ring `eax` .. `edx` (EOB callback 0x22c51)
+export function streamStart(g, eax, edx) {
+  if (g.d(0x11de54) === 0 || eax === 0 || edx === 0) return;
+  const a = ail(g);
+  const s = a.AIL_allocate_sample_handle(g.d(0x1e4888)) >>> 0;
+  g.setd(0x11de86, s);
+  if (s === 0) { g.unsupported(0x22d6c, 'no AIL sample handle (fatal error FUN_0002364c)'); return; }
+  a.AIL_init_sample(s);
+  a.AIL_set_sample_type(s, g.d(0x1e486c) === 0 ? 0 : 2, 0);
+  a.AIL_set_sample_playback_rate(s, g.d(0x1e4884));
+  a.AIL_set_sample_pan(s, 0x40);
+  a.AIL_set_sample_volume(s, 0x7f);
+  a.AIL_register_EOB_callback(s, S(0x22c51));
+  g.setd(0x1e4874, eax);
+  g.setd(0x1e4878, eax);
+  g.setd(0x1e487c, edx);
+  g.setd(0x1e4870, 0xffffffff);
+  while (!streamReady(g)) { /* the environment answers immediately */ }
+  a.AIL_load_sample_buffer(s, g.d(0x1e4870), g.d(0x1e4878), 0x4000);
+  g.setd(0x1e4880, 0);
+  g.setd(0x1e4878, (g.d(0x1e4878) + 0x4000) >>> 0);
+}
+
+// FUN_00022e61: stop and release the streamed sample
+export function streamStop(g) {
+  if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return;
+  ail(g).AIL_register_EOB_callback(g.d(0x11de86), 0);
+  ail(g).AIL_release_sample_handle(g.d(0x11de86));
+  g.setd(0x11de86, 0);
+  g.setd(0x1e4870, 0xffffffff);
+}
+
+// FUN_00022a8c: number of sample channels (0..16)
+export function setChannels(g, eax) {
+  if (g.d(0x11de54) === 0) return 0;
+  fn229b5(g);
+  eax |= 0;
+  if (eax < 0) eax = 0;
+  if (eax > 0x10) eax = 0x10;
+  g.setd(0x11de82, eax);
+  return eax;
 }

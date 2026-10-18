@@ -449,7 +449,7 @@ function ext(g, name, addr) {
 }
 
 // FUN_00081890: choose and probe the SVGA mode ([0xf4128] index, [0xf412c] height)
-function svgaProbe(g) {
+export function svgaProbe(g) {
   if (g.b(0xff352) === 0) return;
   const has = (tbl) => g.w(tbl + g.d(0xf4128) * 2) !== 0;
   let h;

@@ -6,6 +6,17 @@
 // sound drivers, launchers and the launcher's per-device driver configs are not game data
 const SKIP = /\.(EXE|DIG|MDI|PIF|ICO|LST|INI|BAT)$|^(SB16|MT32|SC55)\//i;
 
+// cutscenes the boot path opens (English edition: language letter E)
+const BOOT_CUTSCENES = ['E_LOGO.JV', 'E_INTRO.JV'];
+const CUTSCENE_PREFIX = 0x200000;
+
+// a file of which only the first bytes are loaded: `length` is the real size; reading past the
+// loaded part throws (dos.js)
+function partialFile(data, length) {
+  data.partialLength = length;
+  return data;
+}
+
 export class SyncFS {
   constructor() {
     this.hd = new Map(); // upper-case relative path -> bytes
@@ -21,6 +32,17 @@ export class SyncFS {
     for (const path of p.roots.cd.keys()) {
       if (!path.toUpperCase().startsWith('Z/')) continue; // cutscenes (CUTS/*.JV) are streamed separately
       s.cd.set(path.toUpperCase(), await p.read('cd', path));
+    }
+    // the boot intro (E_LOGO.JV, E_INTRO.JV): only the start of each file is read before the
+    // player sees the Esc key (header, frame index, first read ring), see jv.js
+    const cd = p.roots.cd;
+    if (cd.readPrefix) {
+      for (const name of BOOT_CUTSCENES) {
+        const key = 'CUTS/' + name;
+        if (!cd.has(key)) continue;
+        const data = await cd.readPrefix(key, CUTSCENE_PREFIX);
+        s.cd.set(key, partialFile(data, cd.size(key)));
+      }
     }
     return s;
   }

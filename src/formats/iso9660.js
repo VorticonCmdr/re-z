@@ -62,4 +62,16 @@ export class Iso9660 {
     const data = await this.sectors(f.lba, Math.ceil(f.size / 2048));
     return data.slice(0, f.size);
   }
+  size(path) {
+    const f = this.files.get(path.toUpperCase());
+    return f ? f.size : -1;
+  }
+  // the first `len` bytes of a file (whole sectors read)
+  async readPrefix(path, len) {
+    const f = this.files.get(path.toUpperCase());
+    if (!f) throw new Error('ISO: no file ' + path);
+    const n = Math.min(len, f.size);
+    const data = await this.sectors(f.lba, Math.ceil(n / 2048));
+    return data.slice(0, n);
+  }
 }

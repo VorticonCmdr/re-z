@@ -35,6 +35,7 @@ ap.add_argument('--maxins', type=int, default=20_000_000_000)
 ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70 Hz tick')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
+ap.add_argument('--poke', default='')
 ap.add_argument('--low', default=None, help='memory 0..0x2ce000 from emu_boot.py (OUT.low.bin) instead of tick0.mem')
 ap.add_argument('--clock', type=lambda x: int(x, 0), default=0xc0, help='clock() at 0x1185d (RNG seed)')
 args = ap.parse_args()
@@ -53,6 +54,8 @@ low = open(args.low, 'rb').read() if args.low else open(os.path.join(DR, 'local/
 img[0:len(low)] = low
 inp = open(args.start_mem, 'rb').read() if args.start_mem else open(os.path.join(capdir, 'call0.in.bin'), 'rb').read()
 img[LO:LO + len(inp)] = inp
+for pk in args.poke.split(','):  # experiments: static=value byte pokes into the start state
+    if pk: a, v = pk.split('='); img[live(int(a, 16))] = int(v, 16)
 # selector fixups (LE types 2 and 6): DOS/4GW's selectors obj1 0x160, obj3 0x168, obj2 (16-bit
 # object at 0x19d000) a data selector of the model (0x2f0)
 SEL = {1: 0x160, 2: 0x2f0, 3: 0x168}
@@ -271,7 +274,7 @@ def int21():
     if ah == 0x4c: raise Exception('exit %d stack %s' % (al, stackstr()))
     if ah == 0x48: raise Exception('DOS alloc at %x' % stat(caller()))
     raise Exception('int21 ah=%02x eax=%x at %x stack %s' % (ah, eax, stat(caller()), stackstr()))
-PM_VECTORS = {}
+PM_VECTORS = {0x02: (0x80, 0xd49), 0x09: (0x80, 0xd49), 0x24: (0x80, 0x5d36)}  # DOS/4GW defaults [obs: 0x144fa0, 0x1d59f4, 0x1c543f]
 
 # ---------------- DPMI ----------------
 trace = json.load(open(os.path.join(DR, 'local/traces/dpmi.json')))['calls']
@@ -279,7 +282,7 @@ dpmi_queue = collections.defaultdict(collections.deque)
 for c in trace[7:]:  # 0..6 happen before main (emu_boot.py)
     dpmi_queue[c['in']['eax'] & 0xffff].append(c)
 dpmi_log = []
-rm_vectors = {0x10: (0x0ab1, 0x1127), 0x2f: (0x0ab1, 0x11e9), 0x1b: (0x062e, 0x1168), 0x23: (0x062e, 0x1188)}
+rm_vectors = {0x09: (0x0188, 0x0020), 0x10: (0x0ab1, 0x1127), 0x2f: (0x0ab1, 0x11e9), 0x1b: (0x062e, 0x1168), 0x23: (0x062e, 0x1188)}
 free_pages = [0xbf6]
 dpmi_last855 = [False]
 # DPMI memory answers by rule (observed values, local/traces/dpmi.json and the captures)
@@ -391,7 +394,7 @@ mouse = {'x': 0, 'y': 0, 'b': 0, 'handler': None, 'mask': 0}
 def int33():
     eax = R(UC_X86_REG_EAX); ax = eax & 0xffff
     if args.trace: L('int33 ax=%x at %x' % (ax, stat(caller())))
-    if ax == 0x0000: W(UC_X86_REG_EAX, 0xffffffff); W(UC_X86_REG_EBX, 2); return  # driver present, 2 buttons
+    if ax == 0x0000: W(UC_X86_REG_EAX, 0xffffffff); W(UC_X86_REG_EBX, 0xffff); return  # driver present, 2 buttons
     if ax == 0x0003: W16(UC_X86_REG_EBX, mouse['b']); W16(UC_X86_REG_ECX, mouse['x']); W16(UC_X86_REG_EDX, mouse['y']); return
     if ax == 0x0004: mouse['x'] = R(UC_X86_REG_ECX) & 0xffff; mouse['y'] = R(UC_X86_REG_EDX) & 0xffff; return
     if ax == 0x000c:
@@ -504,6 +507,8 @@ def mkail(a):
         if args.trace: L('AIL %x args %s from %x' % (a, ' '.join(hex(x) for x in st[1:5]), stat(st[0])))
         for x in st[1:5]:
             pass
+        if a in (0xa0c42, 0xa277e) and ail_handle[0] is None: ail_handle[0] = newhandle(); handles[ail_handle[0]] = [b'', 0, 'AIL driver file']; L('AIL holds DOS handle', ail_handle[0])
+        if a == 0x9fa85 and ail_handle[0] is not None: handles.pop(ail_handle[0], None); L('AIL releases DOS handle', ail_handle[0]); ail_handle[0] = None
         if a == 0xa0790: timer_on[0] = True; L('AIL_start_timer: 70 Hz callback on at tick', ticks[0])
         mu.reg_write(UC_X86_REG_ESP, esp + 4)
         if a in AIL_OUT: mu.mem_write(st[1], struct.pack('<I', AIL_OUT[a]))
@@ -519,6 +524,7 @@ def mkail(a):
     return h
 for a in AIL: mu.hook_add(UC_HOOK_CODE, mkail(a), None, live(a), live(a))
 timer_on = [False]
+ail_handle = [None]  # [obs] a DOS handle stays open while AIL drivers are installed (6 at level start)
 
 # ---------------- interrupts delivered by the harness ----------------
 MAGIC = 0x8f8000

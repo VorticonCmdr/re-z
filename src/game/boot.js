@@ -15,7 +15,7 @@ import { S } from './memory.js';
 import { cstr, writeStr } from './crt.js';
 import { dos } from './dos.js';
 import { chdirDrive, watcomMode } from './files.js';
-import { DOS4GW_REFERENCE } from './dos4gw.js';
+import { DOS4GW_REFERENCE, dpmiBlock } from './dos4gw.js';
 
 // live address of an obj1 code location (return addresses, handler addresses)
 const CODE = (a) => S(a);
@@ -23,9 +23,11 @@ const CODE = (a) => S(a);
 // Boot environment profile for dos.js: only the standard handles are open at the hand-over.
 export const BOOT_DOS = (env = DOS4GW_REFERENCE) => ({
   busyHandles: [0, 1, 2, 3, 4],
-  dpmiBlock: () => { throw new Error('DPMI 0501h not expected before main'); },
-  dpmiHandle: { si: 0, di: 0 },
-  dpmiFreeHeader: {},
+  dpmiBlock: (size) => dpmiBlock(size).addr,
+  dpmiAllocator: dpmiBlock,
+  dpmiHandle: { si: 1, di: 0x9899 },
+  // [obs] after DPMI 0502h the first 8 bytes of the freed block at 0x855000
+  dpmiFreeHeader: { 0x855000: [0, 0, 0, 0, 0, 0xab, 0x07, 0] },
   cwd: { ...env.cwd },
   drive: env.drive,
 });

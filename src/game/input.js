@@ -1,3 +1,4 @@
+import { S } from './memory.js';
 // Mouse input environment of ZED.EXE.
 //
 // The original installs an INT 33h event handler (function 0Ch) whose protected-mode
@@ -123,6 +124,46 @@ function doubleClick(g, bl, cx, dx) {
   g.setb(0x1d5a2b, 1);
   g.setw(0x1d5a22, 0xfc18);
   g.setw(0x1d5a24, 0xfc18);
+}
+
+// Keyboard: the protected-mode INT 9 handler 0x6e5c7 (installed by FUN_0006e511) with the
+// scan code `al` the host's keyboard controller delivers (port 0x60). Its state lives in the
+// obj2 copy in DOS memory ([0xf4158] + static obj2 offsets): shift/ctrl/alt flags 0xc00ea..
+// 0xc00ee, the last key word 0xc00f0 (scan << 8 | translated character from the table at
+// 0xc00f2, pairs of bytes per scan code), the key-down flags in the table's second bytes.
+export function keyEvent(g, al) {
+  al &= 0xff;
+  if (al === 0xe0) return; // extended prefix: ignored (0x6e5d4)
+  const m = g.m;
+  const o = (off) => (g.d(0xf4158) + S(off)) >>> 0; // [EDI + obj2 static offset]
+  if (al === 0x1d) m.w8(o(0xc00eb), 1);
+  if (al === 0x9d) m.w8(o(0xc00eb), 0);
+  if (al === 0x38) m.w8(o(0xc00ea), 1);
+  if (al === 0xb8) m.w8(o(0xc00ea), 0);
+  if (al === 0x2a) m.w8(o(0xc00ec), 1);
+  if (al === 0xaa) m.w8(o(0xc00ec), 0);
+  if (al === 0x36) m.w8(o(0xc00ed), 1);
+  if (al === 0xb6) m.w8(o(0xc00ed), 0);
+  m.w8(o(0xc00ee), m.u8(o(0xc00ed)) | m.u8(o(0xc00ec)));
+  let stored = false;
+  if (al !== 0) {
+    let esi = o(0xc00f2) + (al & 0x7f) * 2;
+    if (esi <= o(0xc01a4)) {
+      const ch = m.u8(esi);
+      esi++;
+      m.w8(esi, 0);
+      if (!(al & 0x80)) {
+        m.w16(o(0xc00f0), (al << 8) | ch);
+        m.w8(esi, 0xff);
+        stored = true;
+      }
+    }
+  }
+  if (!stored) m.w8(o(0xc0c3e), 0xff);
+  if (m.u8(o(0xc00eb)) === 1 && g.b(0x10d40e) === 0) {
+    if (m.u8(o(0xc00f0)) === 0x1b) g.unsupported(0x6e6ab, 'Ctrl+Esc in the keyboard handler (FUN_0006e6f5)');
+  }
+  // FUN_0006e6e6: acknowledge (ports only)
 }
 
 // Apply all pending host events (called by runPass at the loop head)

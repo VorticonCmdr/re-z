@@ -160,11 +160,13 @@ function fadeStep(g) {
   return 1;
 }
 
-// FUN_00082640: [0xf4350] (0x82476 waits for the vertical retrace: port reads only), then
-// the 256 DAC entries from the fader buffer (value >> 7), each after a retrace wait.
+// FUN_00082640: [0xf4350] (0x82476 SVGA / 0x82445 VGA: the vertical retrace wait, one frame
+// of the environment), then the 256 DAC entries from the fader buffer (value >> 7), each after
+// a display-enable wait (port reads only).
 function uploadDac(g) {
   const w = g.d(0xf4350) - CODE;
-  if (w !== 0x82476) g.unsupported(0x82640, `video entry [0xf4350] = 0x${w.toString(16)}`);
+  if (w !== 0x82476 && w !== 0x82445) g.unsupported(0x82640, `video entry [0xf4350] = 0x${w.toString(16)}`);
+  if (g.env.frame) g.env.frame(g); // the retrace wait: one frame of the environment (screen.envFrame)
   const v = g.env.video;
   if (!v || typeof v.setDac !== 'function') {
     g.unsupported('env.video', 'DAC upload has no environment provider');
