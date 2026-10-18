@@ -39,6 +39,8 @@ const CASES = [
   // src/game/subsys/critters.js
   [0x15a6c, 0x2be21], // do_stationary_effects
   [0x15b34, 0x872db], // do_animals
+  // src/game/subsys/random.js
+  [0x15c56, 0x85e1a], // start_random (one RNG draw > 10: no spawn)
 ];
 
 // Harness gaps handled here (src/game/pass.js / tests/unit/segment.js are shared; reported to the
