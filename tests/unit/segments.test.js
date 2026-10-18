@@ -10,6 +10,11 @@ const CASES = [
   [0x148e7, 0x1b173],
   [0x1494e, 0x19f1b],
   [0x15d82, 0x7c057], // do_sprite_list (sort + drawing state)
+  [0x15570, 0x96693], // check_CPU_queue
+  [0x155d7, 0x75ba1], // update_group_timers
+  [0x157b9, 0x1a286], // check_movable
+  [0x15817, 0x4b426], // pathfinder (idle scan)
+  [0x15874, 0x61315], // do_deaths
 ];
 
 for (const [site, fn] of CASES) {

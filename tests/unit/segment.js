@@ -3,7 +3,7 @@
 // the keyboard drain after it, inline code, and the next step's marker writes.
 import { loadPass, memoryFrom } from './passes.js';
 import { Game } from '../../src/game/core.js';
-import { STEPS, keyboardDrain, INLINE_AFTER } from '../../src/game/pass.js';
+import { STEPS, keyboardDrain, INLINE_AFTER, marker } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
 
 // Bytes changed by asynchronous interrupt handlers, not by the code of the segment.
@@ -44,11 +44,6 @@ export async function runStepSegment(passName, site, impl) {
   const inl = INLINE_AFTER.get(site);
   if (inl) inl(g);
   const next = STEPS[i + 1];
-  if (next && next[2]) {
-    if (next[3]) g.m.copy(S(0x67157), S(next[3]), 60);
-    const v = (S(next[2]) - S(0x1001f)) >>> 0;
-    g.setd(0x11d530, v);
-    g.setd(0x10cbe9, v);
-  }
+  if (next && next[2]) marker(g, next[2], next[3], next[0]);
   return { g, expected: pass.stateAt(k + 1), lo: pass.lo };
 }
