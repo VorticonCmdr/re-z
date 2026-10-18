@@ -9,6 +9,7 @@ import { stateIdle, stateArrived } from './states.js';
 import { regroup } from './movement.js';
 import { stateVehicleGuard33 } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
+import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
 
@@ -283,6 +284,7 @@ export const STATE_HANDLERS = new Map([
   [7, stateWalkBack], // FUN_000763c7
   [0x2a, stateTurn], // FUN_0006151b (unitorders.js)
   [0x25, stateAcknowledge], // FUN_000620eb (unitorders.js)
+  [0x21, stateSalute], // FUN_00061fae (flags.js)
 ]);
 
 register(0x5f8ad, doRobots);

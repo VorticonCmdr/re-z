@@ -497,7 +497,7 @@ function oneDigit(g, eax, edi, ecx) {
 
 // FUN_00027985: number of gun slots (+0x4b..+0x4e != 0xff) of the live buildings of team
 // `dl`, plus one when [0xff37d + team] is not negative
-function gunCount(g, edx) {
+export function gunCount(g, edx) {
   const m = g.m;
   let eax = 0;
   let ebp = S(0x17c0d8);

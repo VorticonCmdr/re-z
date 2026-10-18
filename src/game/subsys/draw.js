@@ -1025,7 +1025,7 @@ function itemValue(g, esi) {
 
 // FUN_00041710: production time of the item +7 (0xff: 0x11111111): +0x26 = value * 0xdd
 // (low 32 bits) / [0xf3d81], +0x22 = |+0x26 - +0x2a| (at least 1), the wobble +0xa = 0
-function productionTime(g, ebp) {
+export function productionTime(g, ebp) {
   const m = g.m;
   const al = m.u8(ebp + 7);
   let eax = al === 0xff ? 0x11111111 : itemValue(g, itemRecord(g, al));
