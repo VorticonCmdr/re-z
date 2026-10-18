@@ -3,6 +3,8 @@
 // Static addresses in comments; see docs/evidence/level-init.md for the call classification.
 import { S } from './memory.js';
 import { loadFile, levelDir, fileExists, allocTemp, freeTemp } from './files.js';
+import { EXT as X } from './level-ext.js';
+export { startLevel } from './levelstart.js';
 
 const b8 = (v) => v & 0xff;
 // MOVSB from static to static
@@ -135,7 +137,7 @@ export function loadMap(g) {
 }
 
 // CALL dword ptr [0xf430c]: the radar image builder of the current video mode
-function levelCallback(g) {
+export function levelCallback(g) {
   const target = g.d(0xf430c) - 0x20f000;
   if (target === 0x5b809) return radarImage(g);
   g.unsupported(0x725d8, `CALL [0xf430c] -> 0x${target.toString(16)}`);
@@ -263,22 +265,74 @@ export function fortPositions(g) {
   }
 }
 
-// FUN_0009bd3a
-function cpuPlayersInit(g) {
-  g.unsupported(0x9bd3a, 'CPU player init not yet translated');
+const cpuPlayersInit = (g) => X.cpuPlayersInitLoad(g); // FUN_0009bd3a
+
+// FUN_00056518: per roster entry (240) the class byte at 0xfea7b (highest class-descriptor
+// byte +1 among the entry's 21 type slots), clear +0x78/+0xf0, the 5-byte stat record at
+// 0xfed4b and, for class 2, the member count at 0xfec5b
+export function rosterClasses(g) {
+  let esi = 0xfe98b;
+  let edi = 0xfea7b;
+  for (let ecx = 0xf0; ecx > 0; ecx--) {
+    let al = g.b(esi++);
+    if (al !== 0xff) {
+      g.setw(0x139f80, (al * 0x52) & 0xffff);
+      const r = bestClass(g);
+      if (!r) return;
+      // FUN_00056560
+      const rec = 0xfed4b + (edi - 0xfea7b) * 5;
+      const ebp = r.ebp;
+      g.setb(rec, r.bl);
+      g.setb(rec + 1, (g.m.u16(ebp + 2) >> 3) & 0xff);
+      g.setb(rec + 2, g.m.u8(ebp + 4));
+      g.setb(rec + 3, g.m.u8(ebp + 5));
+      g.setb(rec + 4, g.m.u8(ebp + 0x20));
+      al = r.bl;
+    }
+    g.setb(edi++, al);
+    g.setb(edi + 0x77, 0);
+    g.setb(edi + 0xef, 0);
+    if (al === 2) memberCount(g, edi);
+  }
 }
 
-// FUN_00056518
-function rosterClasses(g) {
-  g.unsupported(0x56518, 'roster classes not yet translated');
+// FUN_000565c3: BL = highest descriptor byte +1 (signed compare) over the type record's 21
+// slots, EBP = that descriptor (ROBOTS.DAT: types at +0x4650 (0x52 bytes), entries of 0x2c,
+// class descriptors of 0x2a at +0x55f0)
+function bestClass(g) {
+  const base = g.d(0xf3f94);
+  let esi = (g.w(0x139f80) + base + 0x466c) >>> 0;
+  let bl = 0xff;
+  let ebp = null;
+  if (g.m.u8(esi - 0x1c) === 0) {
+    g.unsupported(0x565e1, 'roster type with empty name: EBP keeps a stale value');
+    return null;
+  }
+  for (let ecx = 0x15; ecx > 0; ecx--, esi += 2) {
+    const t = g.m.u16(esi);
+    if (t === 0xffff) continue;
+    const e = (((0x2c * t) & 0xffff) + base) >>> 0;
+    const c = g.m.u8(e + 0x22);
+    if (c === 0xff) continue;
+    const d = ((((c * 0x2a) & 0xffff) + 0x55f0) & 0xffff) + base;
+    const al = g.m.u8(d + 1);
+    if (((bl << 24) >> 24) > ((al << 24) >> 24)) continue;
+    bl = al;
+    ebp = d >>> 0;
+  }
+  if (ebp === null) {
+    g.unsupported(0x56621, 'no class descriptor found: EBP keeps a stale value');
+    return null;
+  }
+  return { bl, ebp };
 }
 
-// FUN_00088eb2
-function loadingScreen(g) {
-  g.unsupported(0x88eb2, 'loading screen not yet translated');
+// FUN_00056588: number of used type slots (of 21) for a class-2 entry
+function memberCount(g, edi) {
+  let esi = (g.w(0x139f80) + g.d(0xf3f94) + 0x466c) >>> 0;
+  let bl = 0;
+  for (let i = 0; i < 0x15; i++, esi += 2) if (g.m.u16(esi) !== 0xffff) bl = (bl + 1) & 0xff;
+  g.setb(edi - 0xfea7c + 0xfec5b, bl);
 }
 
-// 0x56018 .. 0x14741
-export function startLevel(g) {
-  g.unsupported(0x56018, 'not yet translated');
-}
+const loadingScreen = (g) => X.loadingScreen(g); // FUN_00088eb2

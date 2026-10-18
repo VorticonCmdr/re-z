@@ -88,7 +88,15 @@ function scratch(g) {
 function openRetry(g, nameAddr) {
   g.setd(0x1dec24, 1);
   g.setd(0x1dec24, 0);
-  return dos(g).open(cstr(g.m, nameAddr));
+  const h = dos(g).open(cstr(g.m, nameAddr));
+  if (h !== -1) watcomMode(g, h, 0x4041);
+  return h;
+}
+
+// Watcom open/close keep a mode dword per handle in the table at [0x143f4c] (FUN_000a9a23;
+// table size [0x143ef8]); raw INT 21h/3Eh closes do not touch it
+function watcomMode(g, h, v) {
+  if (h <= g.d(0x143ef8)) g.m.w32(g.d(0x143f4c) + h * 4, v);
 }
 
 // FUN_000118d7: open a file: the patch directory first (dir >= 3), then directory `dir`
@@ -105,7 +113,7 @@ export function openFile(g, nameAddr, dir) {
 // FUN_000119bc: like openFile, but only tests for existence (closes the handle again)
 export function fileExists(g, nameAddr, dir) {
   const h = openFile(g, nameAddr, dir);
-  if (h !== -1) dos(g).close(h);
+  if (h !== -1) { dos(g).close(h); watcomMode(g, h, 0x4000); } // Watcom close (FUN_0009e26b)
   return h;
 }
 
