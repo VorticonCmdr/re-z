@@ -223,13 +223,11 @@ export function drawStateFromLoopHead(mem, sprites) {
     }
   }
 
-  // Counters of gated (untranslated) drawers that are updated before their test:
-  // show_selected_name (0x19062) increments 0x11d6e0 when [0xf3f68] = 0, then draws while
-  // it is <= 0x22: the entry value is one less.
-  if (g.d(0xf3f68) === 0) g.setd(0x11d6e0, (g.d(0x11d6e0) - 1) >>> 0);
   // Not derivable, deliberately not flagged (they would be flagged in every quiet pass):
   // target_aquired (0x729c1) and the message box of 0x4366e (0x1c5177) count down to 0
-  // after their test, so a loop-head 0 hides a last draw in the previous pass.
+  // after their test, so a loop-head 0 hides a last draw in the previous pass. The pointer
+  // position (0xf3cdb/0xf3cdd) is also written after swap_wait (check_rbut 0x69614, mouse
+  // polls 0x6edff): the pointer is exact only while the mouse did not move in between.
 
   // The building panel (draw_building_box 0x25974, active while [0x11eab4] != 0) previews
   // a unit through 0x270e6, which resets and reuses the sprite list after do_sprite_list:

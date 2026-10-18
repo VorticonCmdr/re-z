@@ -6,6 +6,16 @@
 // a 64 KB bank use the per-row table 0x131af1). That is a hardware artefact: the pixels are
 // the same in a linear framebuffer, so only the linear behaviour is reproduced.
 //
+// Contract: each routine reads the state exactly as the original's drawing instructions see
+// it, i.e. after the bookkeeping the original runs before drawing in the same pass. A
+// caller (the future in-pass simulation) must have applied, before calling render():
+//   `animation` 0x1a900 (0xfe91b, 0xfe92e, 0xf3d07, ...), scroll_screen, the fort position
+//   copy at 0x14741, background_animation AFTER drawing the terrain, the building loop's
+//   +0x34 decrement (0x3f35b) and 0x41cd1 for fort factories, draw_objects' frame advance,
+//   show_selected_name's counter increment, and the whole simulation step (do_robots ...)
+//   before the sprite list / objects. Post-draw updates (marker, track, building part and
+//   production counters) are NOT done here; they belong to the simulation port.
+//
 // Draw-time state: the original's draw routines keep state in globals while they run (the
 // remap table 0xd0008, the silhouette flag 0xff324, the clip window 0xf40fc..0xf4108, the
 // rotozoom angle/zoom 0xf4130/0xd052c). They are modelled in `this.st`, seeded from memory,
@@ -975,7 +985,7 @@ export class Playfield {
       dragBox: () => g.b(0xff37c) !== 0, // 0x68a38
       commandSelect: () => g.w(0xf3ce1) !== 0, // call_command_select -> 0x4d074
       targetAcquired: () => g.b(0xfe928) !== 0, // 0x729c1
-      selectedName: () => g.d(0xf3f68) === 0 && g.w(0xf3ce1) !== 0 && g.d(0x11d6e0) + 1 <= 0x22, // 0x19059 (INC, then test)
+      selectedName: () => g.d(0xf3f68) === 0 && g.w(0xf3ce1) !== 0 && g.d(0x11d6e0) <= 0x22, // 0x19059 (value after its INC)
       pointedName: () => g.d(0x1dfc8d) !== 0 && g.d(0xf3f68) === 0, // 0x19098
       objectName: () => g.d(0xf3f68) === 0 && g.d(0x1dfc91) !== 0 && (m.u8(m.u32(g.d(0x1dfc91) + 4) + 0x12) & 0x20) !== 0, // 0x19256
       cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0, // draw_cursor_object 0x4d79b

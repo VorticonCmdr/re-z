@@ -42,6 +42,12 @@ markers 1225, forts 25229, buildings 2223 (type 8 + fort clock), objects 384, sp
 tracks, bridges (level 1 has none), squashed robots, `print_conf_cursor`,
 `print_made_guns_list`, the silhouette mode, the 0x4106f building handler.
 
+Code check [obs]: the live obj1 in the captures (passes 60 and 400) differs from the
+relocated ZED.EXE image in 443 bytes (203 runs, mostly 2-byte patches); inside the
+translated routines only the sprite core's local variables 0x3cf46..0x3cf52 differ. The
+listing is therefore the executing code for every translated routine, including the
+ones no capture exercises, and for the row-mode jump tables.
+
 ## Translated routines
 
 | routine | what | evidence |
@@ -88,14 +94,25 @@ the test):
 | 0x40c02 parts: +0x13 toggles, +0x12 advances (0xfe91b set), +0x11 := condition (only parts in view) | +0x13 ^= 1, +0x12 −1 (mod 12) | +0x11 ≠ its condition (the drawn value was stored a pass earlier) |
 | 0x413ca: production counter −rate after the clock (0x41594); completion sets +0x34 = 0x44 | counter + rate when both candidates show the same time; tie-break with the drawn minutes/seconds kept in 0x13d78f/0x13d793 (last clock drawn); +0x34 = 0x44 → drawn "0:00" | ambiguous clock not resolved by the globals; completion with +7 reset |
 | background_animation 0x1a96b runs after do_scr and writes map cells | entries in the scrolled row window whose counters show a write this pass (+4 = +7, +5 = 0, +0xc = 0) get the previous frame back (and the right/below neighbours) | cell not holding the frame just written; high byte with attribute bits. The single pass in which +0xc reaches 0 is not distinguishable (documented, not flagged) |
-| show_selected_name increments 0x11d6e0 before its test | −1 when [0xf3f68] = 0 | – |
 | inherited remap: markers draw with the remap left by the previous pass (160 pixels per capture) | – (checked) | remap[0x10..0x1f] or 0xff324 not what set_team_colours (slot [0xfe948], 0x17038/0x17326) leaves |
 | building panel reuses the sprite list | – | `[0x11eab4]` ≠ 0 |
 
 Known blind spots, not flagged because they would fire in every quiet pass:
 target_aquired (0xfe928) and the message box of 0x4366e (0x1c5177) count down after
-their test; a loop-head 0 can hide a last draw. Objects and markers removed during the
+their test; a loop-head 0 can hide a last draw. The pointer position 0xf3cdb/0xf3cdd is
+written after swap_wait too (check_rbut 0x69614, mouse polls 0x6edff from 0x6eac6), so the
+pointer is exact only while the mouse does not move between the swap and the loop head
+(true in the captures: no input). Objects and markers removed during the
 previous pass after they were drawn are invisible in the snapshot (as tracks).
+
+Track creators (life 0x32/0x7c: 0x7d56c, 0x7d600, 0x7d696, 0x7d6ee) are called only from
+the robot movement code (0x7db23..0x7e14e, reached from 0x573ad and 0x57466, the latter
+through the handler table 0x139218), i.e. from do_robots after do_tracks; the table's
+indexed access was not traced further. [static, partial]
+
+Renderer contract: every routine reads the state its drawing instructions see, after the
+original's pre-draw bookkeeping of the same pass (listed in the header of playfield.js);
+the adapter only undoes updates made after drawing.
 
 Timing facts used: 0xfe91b is toggled only by `animation` 0x1a900, which runs before all
 draws of a pass, so its loop-head value is the one the draws saw. The fort positions
