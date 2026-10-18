@@ -94,11 +94,23 @@ export function spawnCritter(g, r) {
   m.w8(edi + 0x33, 0);
   if (r.edi >>> 0 !== 0xffffffff) {
     m.w8(edi + 0x35, m.u8(edi + 0x35) | 0x44);
-    if (r.edi >>> 0 < 0x100000) g.unsupported(0x85ded, `colour word read from low memory 0x${r.edi.toString(16)}`);
-    const w = m.u16(r.edi);
+    const w = r.edi >>> 0 < 0x1000 ? lowMemoryWord(g, r.edi) : m.u16(r.edi);
     if (w !== 0x7e && w !== 0x7d && w !== 0x7c) m.w8(edi + 0x33, w >> 8);
   }
   return true;
+}
+
+// Some spawn sites pass EDI = 0, so the original reads the word at linear address 0: the
+// real-mode interrupt vector table (INT 0 vector) of the DOS environment. It is not part of the
+// game's memory captures; it comes from the environment (g.env.lowMemory.u16(addr)).
+// Reference setup: 0x1060 (vector F000:1060) [obs: l1s_runA/B/C tick0.mem bytes 0..3 = 60 10 00 f0].
+function lowMemoryWord(g, addr) {
+  const lm = g.env.lowMemory;
+  if (!lm || typeof lm.u16 !== 'function') {
+    g.unsupported(0x85ded, `word at linear 0x${addr.toString(16)} (real-mode IVT) needs env.lowMemory`);
+    return 0;
+  }
+  return lm.u16(addr) & 0xffff;
 }
 
 // FUN_00086feb: CF = map plane1 cell at (AX, BX) has a non-zero type

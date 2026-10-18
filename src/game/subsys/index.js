@@ -3,3 +3,5 @@ import './misc.js';
 import './effects.js';
 import './critters.js';
 import './random.js';
+import './particles.js';
+import './fx.js';

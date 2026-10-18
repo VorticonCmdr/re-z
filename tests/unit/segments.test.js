@@ -39,6 +39,13 @@ const CASES = [
   // src/game/subsys/critters.js
   [0x15a6c, 0x2be21], // do_stationary_effects
   [0x15b34, 0x872db], // do_animals
+  // src/game/subsys/fx.js, particles.js (idle: empty lists)
+  [0x15939, 0x841a3], // do_explosions
+  [0x1599d, 0x7e34c], // do_exhaust_fumes
+  [0x159ff, 0x59e01], // do_sand_spurts
+  [0x15de1, 0x6c1b4], // do_pixel_fx
+  [0x15f05, 0x59465], // do_missile_trails
+  [0x160f6, 0x135d9], // fort_doors
   // src/game/subsys/random.js
   [0x15c56, 0x85e1a], // start_random (one RNG draw > 10: no spawn)
 ];
