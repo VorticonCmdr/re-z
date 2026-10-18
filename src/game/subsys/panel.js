@@ -675,6 +675,9 @@ function faceTalk(g, esi, edi) {
   }
 }
 
+// FUN_0002cd6f on its own (tests)
+export function faceFrame(g) { return face(g); }
+
 // FUN_0002cd6f: talking face (state block [0x129d8c]; frame drawer by speech state [0x129d94]
 // from the jump table 0x2ce0a, entry 0 = 0x2ce09 = RET)
 function face(g) {
@@ -694,7 +697,51 @@ function face(g) {
   const target = g.m.u32(S(0x2ce0a) + st * 4) - (S(0x10000) - 0x10000);
   if (target === 0x2ce09) return; // RET
   if (target === 0x2cfc4) return faceTalk(g, esi, edi);
+  if (target === 0x2d2d3) return faceSwitch(g, esi, edi, true);
+  if (target === 0x2d230) return faceSwitch(g, esi, edi, false);
   g.unsupported(target, `face frame drawer (speech state ${st})`);
+}
+
+// FUN_0002cebe: speech state EAX (>= 5: 0, and no phrase), restart its clock 0x129dac from the
+// 70 Hz counter; state 4 (start a phrase, EBX = phrase number) is not translated
+function setSpeechState(g, eax) {
+  if (eax >>> 0 >= 5) {
+    eax = 0;
+    g.setd(0x129dbb, 0xffffffff);
+  }
+  g.setd(0x129d94, eax);
+  g.setd(0x129d98, 0);
+  g.setw(0x129dac, g.d(0xf3f13));
+  if (eax === 4) g.unsupported(0x2cefe, 'speech state 4: phrase start');
+}
+
+// 0x2d2d3 (speech state 1, the scope switching on) / 0x2d230 (state 2, switching off): the
+// ticks since the state began, t = [0x129d98], pick a row of the table 0x1210a6 (SVGA:
+// 0x1210d6; 16 entries of 3 counts summing to 0x26 / 0x4c rows): blank rows (colour 0), rows of colour 0x50 + min(t, 15)
+// (off: 0x5f - min(t, 15)), blank rows, all flat rows of FUN_0002c532 (EBX = the remaining
+// count of the run, used only as the unused phase). Entry t & 15 switching on, 15 - t (0 when
+// negative) switching off. After 16 ticks the scope talks (state 3); after 17 it is off
+// (state 0).
+function faceSwitch(g, esi, edi, on) {
+  phraseEnd(g);
+  const t = ((g.d(0xf3f13) & 0xffff) - g.w(0x129dac)) & 0xffff;
+  g.setd(0x129d98, t);
+  const c = t < 0x10 ? t : 0xf;
+  const colour = on ? c + 0x50 : 0x5f - c;
+  let ebp = on ? t : 0xf - t;
+  if (!on && ebp < 0) ebp = 0;
+  // FUN_0002d287
+  const ent = S(svga(g) ? 0x1210d6 : 0x1210a6) + (ebp & 0xf) * 3;
+  for (const [k, eax] of [[0, 0], [1, colour], [2, 0]]) {
+    const n = g.m.u8(ent + k);
+    if (n === 0) { g.unsupported(0x2d2b2, 'scope run of 0 rows (DEC EBX / JNZ wraps)'); return; }
+    for (let ebx = n; ebx > 0; ebx--) edi = scopeRow(g, eax, ebx, esi, edi);
+  }
+  if (on) {
+    if (g.d(0x129d98) >= 0x10) setSpeechState(g, 3);
+  } else if (g.d(0x129d98) >= 0x11) {
+    setSpeechState(g, 0);
+  }
 }
 
 // FUN_0004cb0c: production rings of the player's type-8 buildings on the radar

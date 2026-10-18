@@ -297,7 +297,8 @@ const INPUT = [
   ['vehicle list: unit 0 made a vehicle', 0x156f6, 0x13614,
     (g) => g.m.w8(S(0x162e54) + 0x79, 1), 'throw'],
   ['show_recorder_status: replay state 3', 0x1763c, 0x17d93, (g) => g.setb(0x1a4709, 3), 'throw'],
-  ['multi_frame_router: state 1', 0x15ad2, 0x943b0, (g) => g.setb(0x1f21bc, 1), 'throw'],
+  // start: the graph is copied into the work buffer [0x1f2408] and its next hops cleared
+  ['multi_frame_router: state 1 -> work buffer rebuilt', 0x15ad2, 0x943b0, (g) => g.setb(0x1f21bc, 1), 'diff', 1],
   ['do_replay: replay state 2', 0x15057, 0x95d54, (g) => g.setb(0x1a4709, 2), 'throw'],
   // the fader state 0x1fb7dc..0x1fc3e6 lies inside STACK_RANGE (excluded): only 0xff30a shows
   ['fly_fade: two steps left -> 0xff30a = 1', 0x175d4, 0x82629, (g) => g.setw(0x1fc3dc, 2), 'diff', 0],
