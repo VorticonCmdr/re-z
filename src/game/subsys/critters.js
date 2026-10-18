@@ -104,7 +104,7 @@ export function spawnCritter(g, r) {
 // real-mode interrupt vector table (INT 0 vector) of the DOS environment. It is not part of the
 // game's memory captures; it comes from the environment (g.env.lowMemory.u16(addr)).
 // Reference setup: 0x1060 (vector F000:1060) [obs: l1s_runA/B/C tick0.mem bytes 0..3 = 60 10 00 f0].
-function lowMemoryWord(g, addr) {
+export function lowMemoryWord(g, addr) {
   const lm = g.env.lowMemory;
   if (!lm || typeof lm.u16 !== 'function') {
     g.unsupported(0x85ded, `word at linear 0x${addr.toString(16)} (real-mode IVT) needs env.lowMemory`);

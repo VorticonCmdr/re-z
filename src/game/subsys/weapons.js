@@ -302,4 +302,18 @@ export function doBullets(g) {
   }
 }
 
+// ---------------------------------------------------------------- projectiles
+// 50 records of 0x2c bytes at 0x16db8c (+0 x, 0xffff = free). The per-projectile routine
+// FUN_0005898f is not ported: its prologue FUN_00058d97 makes soldiers near the target duck
+// (FUN_00062979, unit logic), impacts apply damage (FUN_00082e0c), and a projectile in flight
+// is drawn unconditionally with a colour slot and the rotozoom routine (draw-time state).
+export function doProjectiles(g) {
+  let ebp = S(0x16db8c);
+  for (let n = 0x32; n > 0; n--, ebp += 0x2c) {
+    if (g.m.u16(ebp) === 0xffff) continue;
+    g.unsupported(0x5898f, 'projectile update FUN_0005898f (unit reactions, impact damage, rotozoom draw)');
+  }
+}
+
 register(0x59f76, doBullets);
+register(0x5896f, doProjectiles);

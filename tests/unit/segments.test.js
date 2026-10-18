@@ -39,6 +39,7 @@ const CASES = [
   // src/game/subsys/critters.js
   [0x15a6c, 0x2be21], // do_stationary_effects
   [0x15b34, 0x872db], // do_animals
+  [0x15b94, 0x87e8c], // do_birds (detail level 0xff36d = 1: gate)
   // src/game/subsys/fx.js, particles.js (idle: empty lists)
   [0x15939, 0x841a3], // do_explosions
   [0x1599d, 0x7e34c], // do_exhaust_fumes
@@ -54,6 +55,7 @@ const CASES = [
   [0x16942, 0x46672], // random_atmosphere (code flag byte 0x466a7 = 0)
   // src/game/subsys/weapons.js
   [0x15e3f, 0x59f76], // do_bullets (no bullet in flight)
+  [0x15f67, 0x5896f], // do_projectiles (none in flight)
   // src/game/subsys/fort.js
   [0x15bf2, 0x83850], // do_fort_fx (fort tables walked; no damage, no active record)
   [0x1615a, 0x1267b], // do_fort_sequence (no sequence running)
