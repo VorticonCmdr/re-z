@@ -474,3 +474,45 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
   check_hotspots segment before the read, so that case runs with the segment-end timer
   counters. [obs]
+## Level initialisation (docs/evidence/level-init.md)
+
+- FUN_0005637a (load) and 0x56018..0x14741 (start) are translated; both captures are
+  reproduced with 0 differing bytes outside the documented exclusions (ISR timing, AIL driver
+  state, Watcom heap). [reg]
+- Directory indices of FUN_00011cb3: 0/8 home (C:\Z), 1 \stats, 2 \hiscore, 3 CD (D:\z), 4 the
+  level directory (D:\z\levelNN, path built at 0x1dea5c), 5 \audio, 6 none, 7 \patch (tried
+  first for every open with dir >= 3). [static] [reg]
+- FUN_00043bea loads level files loose from the CD level directory when they exist there
+  ([0xff31e] = 1 checks first), otherwise from main.pac, then wardata.pac. [static] [reg]
+- JMP2 reader FUN_0006ce4d: the 4 KB LZSS ring at 0x1ef180 is never cleared between files (its
+  contents persist and are compared); 8 KB read buffer 0x1f0180, pointers 0x139908/0x13990c,
+  DOS handle in 0x139910 (7 in the reference run). [static] [reg]
+- FUN_0006dce8 zeroes the DPMI block it allocates; FUN_0007257c (map) uses 0x1052 paragraphs,
+  FUN_00055c08 (loading picture) 0x10d0, the sprite loader 0x140; blocks > 0x4000 bytes land
+  at 0x855000. After 0502h DOS/4GW leaves 00 00 00 00 00 ab 07 00 at the block start. [obs] [reg]
+- Watcom open/close keep a mode dword per handle at [0x143f4c] = 0x143efc (0x4041 open,
+  0x4000 closed); raw INT 21h/3Eh closes leave it. [static] [reg]
+- CPUPLRnn.DAT at 0x17de88: 64 territory records of 0x1e bytes (+0..+6 cell rectangle,
+  +8 owner, +0x12/+0x13 flag cell, +0x18 flags: bits 0-3 start territory of players 1-4,
+  0x10 holds a building/flag, 0x40 enclosed). FUN_0009c206 is a flood fill keeping its stack
+  on the CPU stack (entry ESP saved at 0x1fb138). [static] [reg]
+- FUN_00096867 returns v ± v·r/128 with r from the main RNG temporarily seeded with v; both
+  draws are logged in the RNG debug ring. [static] [reg]
+- Sprite cache: SPRITES.RSC = word + dword offsets (sprite i at file offset i*4+2), pointers
+  at 0x19cd68 (-1 = not loaded), group-loaded flags 0x162d54, conversion flags 0x1dccf0
+  (0 to convert, 1 done, 0xff never). During loading [0xf4370] = FUN_00069ae2 (RET);
+  FUN_0001abf0 installs FUN_0003c5e1 and FUN_00081b25 then splits every loaded sprite into
+  its 4 VGA planes in place. [static] [reg]
+- Sound module: own allocator over [0x11de68] (live 0x5bff00, 0x161800 bytes) with the block
+  table 0x1e3efc (0x116 entries); sequence records 0x1e0fbc (8 x 12 bytes), sample records
+  0x1e101c (250 x 0x30). Effect lists *FX.LST are parsed with "%d %s %d %c %d %d %d". The
+  music file name's first letter is 'A' + AIL MDI driver type (2 = OPL3 -> 'C'). [static] [reg]
+- [0xf4350] = FUN_00082445 (VGA retrace wait), [0xf430c] = FUN_0005b809 (radar images from
+  map plane 1 into [0xf4098]) in VGA mode. [obs] [static] [reg]
+- FUN_00088eb2 (loading screen) switches to VGA ([0xff352] = 0) and restores the flag on
+  return; [0x140059] cycles through the 4 loading pictures of the level's set. [static] [reg]
+- The level_load and level_start captures come from two runs; level_load's exit and
+  level_start's entry differ in 5330 bytes (ISR counters, AIL driver state, the AIL mixing
+  area at static 0x42c210..0x42d6bb, and 0xf4000, 0x1d59ea, 0x1fe14c). [obs]
+- obj2 (the 16-bit object) is based at live 0x19d000 and copied by FUN_0006e490 to
+  conventional memory ([0xf40f4] = 0xdad0); [0xf4158] = copy - obj2 base. [obs]
