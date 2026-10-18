@@ -7,6 +7,7 @@ import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } fro
 import { rand } from '../core.js';
 import { stateIdle } from './states.js';
 import { stateVehicleGuard33 } from './vehicles.js';
+import { stateWalk, stateWalkBack } from './walk.js';
 
 const UNITS = 0x162e54;
 const UNIT = 0xb8;
@@ -286,6 +287,8 @@ function orderStep(g, ebp) {
 export const STATE_HANDLERS = new Map([
   [1, stateIdle], // FUN_00076eaf
   [0x33, stateVehicleGuard33], // FUN_00027b24
+  [2, stateWalk], // FUN_00078f98
+  [7, stateWalkBack], // FUN_000763c7
 ]);
 
 register(0x5f8ad, doRobots);

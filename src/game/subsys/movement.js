@@ -329,7 +329,7 @@ export function startMove(g, ebp, ax, bx) {
 
 // FUN_000773d5: this member's formation spot (rotated by the group heading) next to the
 // leader. Returns {cf, ax, bx}
-function formationSpot(g, ebp) {
+export function formationSpot(g, ebp) {
   const m = g.m;
   const none = { cf: true, ax: 0, bx: 0 };
   if (m.u8(ebp + 0x31) & 8) return none;

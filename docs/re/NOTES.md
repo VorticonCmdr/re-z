@@ -278,3 +278,53 @@ heap pointers equal the original's.
   record position and fire, 0x6373b / 0x7698b), 0x76af4 (+0x31 bit 4, +0x62 bit 3 or +0x67
   bit 7), 0x76888 (target in range: 0x9c181, 0x75635, 0x7483c, 0x63764, 0x74020, shot
   creation 0x7698b).
+## Walking (unit states 2 and 7; src/game/subsys/walk.js)
+
+- State 2 (FUN_00078f98) and state 7 (FUN_000763c7) move a unit with one stepper call per
+  pass: table 0x139320 indexed by +0x7e (0 = 0x79e06 right/x-major, 2 = 0x79e7b right/
+  y-major, 4 = 0x79ef0 left/x-major, 6 = 0x79f65 left/y-major; odd kinds skip the step in
+  state 2). Bresenham over +0x48 (remaining), +0x4a/+0x4c/+0x4e (error terms), y sign byte
+  +0x40, at most +0x60 pixels per pass (0 = no step). The position is in the globals
+  0xf3dbb/0xf3dbd, copied back to +0x2c/+0x2e by the caller. [static] [reg: p200]
+- The terrain callback [0xf3fd8] (0x63517; robots in state 7 use 0x788d9) runs **once per
+  pass after the steps**, with DL/DH = signed x/y pixels moved. It looks up plane-1 map
+  cells (0xfa910) through the terrain table +0x1c (XLAT of cell & 0x7f, negative = blocked)
+  after FUN_00064174 swapped +0x1c to a direction variant (+0x154 for facing 3/4/5, +0x2a8
+  for 7/0/1, only for the 15 base tables 0x1066b6..). The table bytes at [+0x1c] + +0x61
+  (the unit's own class) + {0, 0x2d, 0x35, 0x36, 0x37} are zeroed for the check and then set
+  to 0xff (not restored). FUN_00056cb5 is a constant CLC, so the failure branch 0x635eb is dead.
+  [static] [reg: p200 exercises the remap and the right/left/up/down and diagonal checks]
+- On a blocked step (0x79901) FUN_000634d5 retries when the blocking cell (0xf40d8 / 0xf40dc)
+  is one height class (+0x18 table vs +0x61) above or below. [static]
+- At +0x48 = 0, 0x79855 sets state 0 (soldiers) and FUN_0007b3b5 checks order completion;
+  state 2 then continues at 0x793f8 (path, regroup, formation spot), state 7 restores its
+  walk frame +0x32 / counter +0x3c around the step and the regroup, so it stays in state 7
+  until the walk counter is 0 and the group is no longer moving (FUN_000775fd -> state 1).
+  [static] [reg: p200 units 11/12 reach +0x48 = 0 inside the state-7 step]
+- Regression evidence (tests/unit/walk.test.js): p200 do_robots with all units in states
+  1/2/7, the waypoint pool, groups and RNG byte-exact (21 remaining bytes from the unported
+  state-0x33 units, classified); select_move segmented passes 200 (walking units, pool,
+  groups, RNG) and 205 (walking units, incl. leader 10 with +0x5a = -1). [reg]
+- 0x790aa writes dword [0x11d530] = 1 (the profiling slot) on both continuations; it shows
+  up in the RNG ring records of later units. [reg: p200 ring]
+- Leaders in state 2 with group order 1 check the group target (FUN_00063987): inside an
+  object listed in 0x10746f (FUN_00029255 with [0x11d769] = 1) or within 8 px of a marker
+  record at 0x17fbd4 (FUN_0002b70a, loop counter in the global 0xf4140, hit in 0xd6a48).
+  [reg: p200 (marker scan, no hit)]
+  Quirk: when the target is inside an object whose 0x10746f flag is 0, the marker probe
+  uses the object record's +0x2c/+0x2e (ESI was overwritten at 0x639d2), i.e. the next
+  record's type pointer words, not the group target. [static]
+- An object found in range by a walking unit goes through FUN_000771af / FUN_00060508
+  (walk into a vehicle, gun or building door by object type word; other types set +0x34 =
+  0xff). [reg: p200 unit 7, object 28 of type 0x1753 -> rejected]
+- Exploratory whole-pass comparisons (tools/dev/tick_units.mjs: do_robots on a loop-head
+  dump after the `animation` toggle of 0xfe91b/0xf3d07, compared with the next loop head)
+  show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
+  select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
+  regression test: other subsystems of the pass are not run]
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), the blocked
+  step when no height change resolves it (0x7993a: 0x63190 / regroup / state 0xf), leader
+  boarding (0x79185), order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3
+  order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
+  units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
+  pending order after the walk back (0x7765c).
