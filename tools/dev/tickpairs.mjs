@@ -32,5 +32,10 @@ for (const [a, b] of pairs) {
   }
   console.log(`${run} ${a}->${b}: diff ${n}${err ? ' THROW ' + err : ''}`);
   for (const [r, c] of counts) console.log('   ', c, r.slice(0, 140));
+  for (const r of (process.env.REGIONS || '').split(',').filter(Boolean)) {
+    const [lo, hi] = r.split('-').map((x) => S(parseInt(x, 16)));
+    let k = 0; for (let x = lo; x < hi; x++) if (mem.u8(x) !== exp[x]) k++;
+    console.log(`    region ${r}: ${k} differing`);
+  }
   console.log('    top', [...buckets].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, c]) => k.toString(16) + ':' + c).join(' '));
 }

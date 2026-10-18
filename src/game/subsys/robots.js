@@ -6,6 +6,7 @@ import { setAnimTables } from '../spawn.js';
 import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } from './unitsprites.js';
 import { rand } from '../core.js';
 import { stateIdle, stateArrived } from './states.js';
+import { regroup } from './movement.js';
 import { stateVehicleGuard33 } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
 // order step and order-started states: src/game/subsys/unitorders.js
@@ -239,7 +240,7 @@ export function updateUnit(g, ebp) {
       m.w8(ebp + 0x6c, v);
       if (m.u8(eax + 0x3f) !== 0) {
         m.w8(eax + 0x3f, m.u8(eax + 0x3f) - 1);
-        if (m.u8(eax + 0x3f) === 0) g.unsupported(0x5f9fd, 'group timer 0x3f expiry (FUN_00076710)');
+        if (m.u8(eax + 0x3f) === 0) groupRegroup(g, eax); // FUN_00076710
       }
       const v40 = m.u8(eax + 0x40);
       if (v40 !== 0 && !(v40 & 0x80)) {
@@ -315,3 +316,17 @@ function idleAnimation(g, ebp) {
   impl(g, ebp);
 }
 const IDLE_ANIMS = new Map(); // targets 0x623f8, 0x62803, 0x5fb8d, 0x6288d, ... not ported yet
+
+// FUN_00076710: the group's hold timer ran out: every member regroups (FUN_00077331) with
+// group flag bit 0 set and bit 4 clear; the flags byte +9 is restored afterwards
+function groupRegroup(g, grp) {
+  const m = g.m;
+  const saved = m.u8(grp + 9);
+  m.w8(grp + 9, (saved | 1) & 0xef);
+  for (let i = 0; i < 0x14; i++) {
+    const idx = m.u8(grp + 0x14 + i);
+    if (idx === 0xff) continue;
+    regroup(g, S(UNITS) + ((idx * UNIT) & 0xffff));
+  }
+  m.w8(grp + 9, saved);
+}
