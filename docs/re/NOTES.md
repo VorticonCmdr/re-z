@@ -191,11 +191,12 @@ heap pointers equal the original's.
 ## Effects, critters, weapons, sound (details: docs/evidence/subsys-effects.md)
 
 - RNG call forms: FUN_0006f2ec is `CALL 0x6f215` falling through into FUN_0006f2f1 (map AX
-  into [BX, CX] with two 16-bit DIVs), so the ring logs 0x6f2f1 as the caller. FUN_0006f329 =
-  FUN_0006f178 + FUN_0006f2f1, & 0xffff. FUN_0006f215 returns EAX with the high word of
-  [0x11d530] (its last 32-bit load). [static] [reg: p200 do_animals, start_random]
-- Main-loop markers: 44 of them store only 0x11d530, not 0x10cbe9 (e.g. before
-  draw_bridges 0x14de2..0x14df1). [static: listing scan] [reg: p200 0x14d8f segment]
+  into [BX, CX] with two 16-bit DIVs), so the ring logs 0x6f2f1 as the caller.
+  [reg: p200 start_random] FUN_0006f329 = FUN_0006f178 + FUN_0006f2f1, & 0xffff. [static]
+  FUN_0006f215 returns EAX with the high word of [0x11d530] (its last 32-bit load). [static]
+- Main-loop markers: 44 of them are a single store to 0x11d530 (no 0x10cbe9), made only when
+  [0xfe91e] = 0; the name copy is unconditional (e.g. before draw_bridges 0x14de2..0x14df1).
+  Modelled by SINGLE_MARKER in src/game/pass.js. [static: listing scan] [reg: p200 0x14d8f]
 - background_animation (0x1a96b): table 0x15eed4, 16-byte entries (+0 animation pointer,
   +4/+5/+6/+7 countdowns/frame/reload, +8 cell index, +0xa/+0xb neighbour flags, +0xc start
   delay), [0xf3f4c] entries; only rows within the view +-2 rows advance. Frame tiles are

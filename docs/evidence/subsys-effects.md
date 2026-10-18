@@ -26,8 +26,8 @@ the test comment runs in p200: the case proves no throw and no stray write, noth
 | site | fn | subsystem | what p200 exercises |
 |---|---|---|---|
 | 0x14a87 | 0x1a900 | animation | full routine (0xfe92e, 0x1c5420/4, 0xfe91b, 0xf3d07, 0xfe988, 0xfe92d) |
-| 0x14d8f | 0x1a96b | background_animation | entry walk, frame countdowns, frame advance into map planes, neighbour cells, 0x13c96e from FUN_00082d00 (no sound triggered) |
-| 0x15b34 | 0x872db | do_animals | full per-critter logic for the level-1 critters: sprite-list and chain writes, RNG draws, turning, scare/unit tests |
+| 0x14d8f | 0x1a96b | background_animation | entry walk, start delays, frame countdowns, frame advance into map planes, neighbour cells, 0x13c96e from FUN_00082d00. Not reached (coverage): even-pass delay countdown, end-of-list delay reload, the water sound trigger |
+| 0x15b34 | 0x872db | do_animals | measured with --experimental-test-coverage: wait countdown, sprite-list writes, sector list + scare box (no unit inside), speed tick, frame range, step move, step tick, nest test (no hit), idle/turn decisions with RNG, turn loop (cell test). Not reached: frame callbacks, forward/reverse end of animation, water splash, homing (bit 0 of +0x35), units-near and bird-near hits, kind-1 death + dust, out-of-range retry, chain records |
 | 0x15c56 | 0x85e1a | start_random | first draw only (rand 1..100 > 10, 0xf40c0 = tileset) |
 | 0x15a6c | 0x2be21 | do_stationary_effects | list walk (no active effect) |
 | 0x15b94 | 0x87e8c | do_birds | gate (detail 0xff36d = 1) |
@@ -66,6 +66,11 @@ Harness notes:
   the driver), so a future path change that starts a sample cannot pass silently.
 
 ## Translated, not exercised by p200
+
+Line coverage of the p200 cases (node --experimental-test-coverage): critters.js 50 %,
+effects.js 71 %, random.js 28 %, sound.js 45 % (only nearView/panToScreenX entry), the other
+modules mostly list walks.
+
 
 Everything in the modules beyond the paths in the table: background_animation's sound
 trigger and delay reload, do_animals' death/dust/callback chains, start_random's spawn
