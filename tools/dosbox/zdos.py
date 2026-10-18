@@ -133,8 +133,10 @@ def live(static, deltas):
     raise ValueError('address %x not in obj1/obj3' % static)
 
 
-def bp_add(addr_live, **kw):
-    body = {'type': 'execute', 'segment': CODE_SEL, 'offset': addr_live}
+def bp_add(addr_live, segment=CODE_SEL, **kw):
+    # segment 0 = plain linear address; required when the breakpoint is created before the
+    # program runs in protected mode (the location is resolved at creation time)
+    body = {'type': 'execute', 'segment': segment, 'offset': addr_live}
     body.update(kw)
     return req('POST', '/debug/breakpoints', body)
 

@@ -24,20 +24,21 @@ export async function loadCall(name, i = 0) {
     if (h !== want) throw new Error(`SETUP FAILURE: ${name} call${i} checksum mismatch`);
   }
   const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
-  mem.set(CAP_LO, inp);
+  const lo = parseInt(meta.range[0], 16);
+  mem.set(lo, inp);
   const regs = meta.regs_in.registers || meta.regs_in;
   return { meta, mem, regs, out: new Uint8Array(out), g: new Game(mem, { strict: true }) };
 }
 
 // Compare memory with an expected capture over [CAP_LO, CAP_HI) minus exclusions.
 // Returns {count, runs: [[liveStart, len]]}.
-export function diffMemory(mem, expected, exclusions = []) {
+export function diffMemory(mem, expected, exclusions = [], lo = CAP_LO) {
   let count = 0;
   const runs = [];
   let start = -1;
   let last = -10;
   for (let i = 0; i < expected.length; i++) {
-    const a = CAP_LO + i;
+    const a = lo + i;
     if (exclusions.some(([lo, hi]) => a >= lo && a < hi)) continue;
     if (mem.u8(a) !== expected[i]) {
       count++;

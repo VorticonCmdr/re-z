@@ -136,3 +136,19 @@ after loading (FUN_0004903f, for network sync) confirm the destinations:
   0x4ffdb (a vehicle). Level 1 spawns 20 units. [obs: execute breakpoint trace]
 - The code contains self-modifying displacements (`[ESI+0x12345678]` placeholders patched at
   runtime). The flat image is therefore not the executing code for those routines.
+
+## Allocator (environment input)
+
+The DPMI INT 31h/0501h allocations from boot to the level-1 main loop
+(tools/dosbox/trace_dpmi.py, local/traces/dpmi.json) [obs]:
+
+| size | linear address | site | use |
+|---|---|---|---|
+| 0x1000 | 0x0019f000 | 0xb40dd (Watcom rt) | |
+| 0x8000 | 0x00402000 | 0xb40dd | |
+| 0x441300 | 0x0040a000 | 0x6e266 | **game heap pool**, sub-allocated by the game (ROBOTS.DAT at 0x40b000, map buffer 0x41ee90, ...) |
+| 0x9000 | 0x0084c000 | 0xb40dd | |
+| 0x1400 / 0x4000 / 0x10d00 | 0x001a0000 / 0x00855000 | 0x6dd0b (FUN_0006dce8) | temporary file buffers, freed after each load |
+
+The port's Memory covers 0..0x880000 and places the pool at the same address, so stored
+heap pointers equal the original's.

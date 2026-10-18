@@ -12,7 +12,9 @@ export const D_DATA = OBJ3_LIVE - 0xd0000;
 export const S = (a) => (a >= 0xd0000 ? a + D_DATA : a + D_CODE);
 
 export class Memory {
-  constructor(size = 0x480000) {
+  // covers code, data and the DPMI blocks the original allocates (pool ends at 0x84b300,
+  // sound block 0x84c000..0x855000); see docs/re/NOTES.md 'Allocator'
+  constructor(size = 0x880000) {
     this.u8a = new Uint8Array(size);
     this.dv = new DataView(this.u8a.buffer);
   }

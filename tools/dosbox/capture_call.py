@@ -13,7 +13,7 @@ import zdos as z
 import boot
 
 LOOP = 0x14741
-LO, HI = 0x2ce000, 0x480000
+LO, HI = 0x2ce000, 0x860000  # obj3 data .. end of the DPMI blocks (pool 0x40a000+0x441300, 0x84c000+0x9000)
 
 
 def wait_stop(since, timeout_ms=15000):
@@ -34,6 +34,7 @@ def main():
     ap.add_argument('name'); ap.add_argument('func')
     ap.add_argument('--skip', type=int, default=0); ap.add_argument('--count', type=int, default=1)
     ap.add_argument('--after-loop', type=int, default=0)
+    ap.add_argument('--until', default=None, help='segment mode: capture exit at this static address instead of the return')
     a = ap.parse_args()
     func = int(a.func, 16)
     out = os.path.join(z.ROOT, 'local/captures/calls', a.name)
@@ -63,13 +64,22 @@ def main():
             i = len(index)
             regs_in, mem_in = snap()
             esp = regs_in['esp'] if 'esp' in regs_in else regs_in['registers']['esp']
-            ret = int.from_bytes(z.mem(esp, 4), 'little')
-            # run to the return address at the same stack depth (handles recursion)
-            bp = z.req('POST', '/debug/breakpoints', {'type': 'execute', 'segment': z.CODE_SEL, 'offset': ret,
-                                                       'condition': {'register': 'esp', 'op': 'eq', 'value': esp + 4}})
+            if a.until:
+                ret = z.live(int(a.until, 16), d)
+                bp = z.req('POST', '/debug/breakpoints', {'type': 'execute', 'segment': z.CODE_SEL, 'offset': ret})
+            else:
+                ret = int.from_bytes(z.mem(esp, 4), 'little')
+                # run to the return address at the same stack depth (handles recursion)
+                bp = z.req('POST', '/debug/breakpoints', {'type': 'execute', 'segment': z.CODE_SEL, 'offset': ret,
+                                                           'condition': {'register': 'esp', 'op': 'eq', 'value': esp + 4}})
             sid2 = z.req('GET', '/debug/status')['stop']['stop_id']
             z.req('POST', '/debug/continue')
             st = wait_stop(sid2, 15000)
+            if st and a.until is None:
+                pass
+            # the entry breakpoint may fire again before the exit (re-entry); skip such stops
+            while st and st['registers']['eip'] != ret:
+                sid2 = st['stop_id']; z.req('POST', '/debug/continue'); st = wait_stop(sid2, 15000)
             if not st:
                 raise SystemExit('call did not return within timeout')
             z.req('DELETE', '/debug/breakpoints', {'id': bp['id']})

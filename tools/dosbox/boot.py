@@ -31,7 +31,8 @@ def frame():
     return z.status().get('frame')
 
 
-def boot_to_menu():
+def prepare():
+    """Fresh working copy, mounts and CPU settings; leaves the DOS prompt at C:\\Z."""
     fresh_copy()
     z.req('POST', '/drive/mount', {'drive': 'C', 'path': os.path.join(ROOT, 'local/dosrun'), 'readonly': False})
     z.req('POST', '/drive/mount', {'drive': 'X', 'path': os.path.join(ROOT, 'game'), 'readonly': True})
@@ -39,7 +40,25 @@ def boot_to_menu():
     # normal core: execute breakpoints are not honoured mid-block by the dynamic core
     z.type_text('config -set cpu core normal\n')
     z.type_text('config -set cpu cycles fixed 60000\n')
-    z.type_text('c:\ncd \\z\nz\n')
+    z.type_text('c:\ncd \\z\n')
+
+
+def launch():
+    z.type_text('z\n')
+
+
+def skip_intro():
+    # logo + intro videos: skip with Esc until the main menu is up
+    z.wait_frames(400)
+    for i in range(6):
+        z.key('KBD_esc')
+        z.wait_frames(150)
+    z.wait_frames(200)
+
+
+def boot_to_menu():
+    prepare()
+    launch()
     # logo + intro videos: skip with Esc until the main menu is up
     z.wait_frames(400)
     for i in range(6):

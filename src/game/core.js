@@ -10,9 +10,12 @@ export class UnsupportedPath extends Error {
 }
 
 export class Game {
-  constructor(mem, { strict = true } = {}) {
+  // env: injected environment. env.fs (SyncFS: find(name, level) -> bytes|null) for file
+  // reads; further providers (input, timer ticks, audio status) are added as they are ported.
+  constructor(mem, { strict = true, env = {} } = {}) {
     this.m = mem;
     this.strict = strict;
+    this.env = env;
     this.recoveries = []; // non-strict mode: every substituted behaviour is recorded here
   }
   // Called where the port has not translated an original branch. Strict mode stops with a
