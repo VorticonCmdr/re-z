@@ -3,7 +3,9 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { calcMapPosAndSpeed } from '../units.js';
 import { setAnimTables } from '../spawn.js';
-import { appendUnitSprites } from './unitsprites.js';
+import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } from './unitsprites.js';
+import { rand } from '../core.js';
+import { stateIdle } from './states.js';
 
 const UNITS = 0x162e54;
 const UNIT = 0xb8;
@@ -247,7 +249,7 @@ export function updateUnit(g, ebp) {
     }
   }
   if (m.u8(ebp + 0x67) & 0x40) return;
-  if (g.b(0xff374) !== 0) g.unsupported(0x5fa49, 'FUN_0005fa8e (0xff374 set)');
+  if (g.b(0xff374) !== 0) idleAnimation(g, ebp); // FUN_0005fa8e
   calcMapPosAndSpeed(g, ebp);
   let v78 = (m.u8(ebp + 0x78) - 1) & 0xff;
   if (v78 === 0xff) v78 = 0;
@@ -280,6 +282,38 @@ function orderStep(g, ebp) {
 }
 
 // state handlers (table at static 0x1391f4)
-export const STATE_HANDLERS = new Map();
+export const STATE_HANDLERS = new Map([
+  [1, stateIdle], // FUN_00076eaf
+]);
 
 register(0x5f8ad, doRobots);
+
+// FUN_0005fa8e: idle soldiers (state 1) count +0x7a down and then pick an idle animation
+const IDLE_TYPES = [0xf, 0x10, 0x12, 0x11, 3, 0];
+function idleAnimation(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x35) !== 1) return;
+  const k = m.u8(ebp + 0x79);
+  if (k === 1 || k === 2) return;
+  if (m.u8(ebp + 0x87) & 0x30) return;
+  if (!IDLE_TYPES.includes(k)) return;
+  if (m.u8(ebp + 0x7a) === 0 || g.w(0xf3d07) !== 0) return;
+  m.w8(ebp + 0x7a, m.u8(ebp + 0x7a) - 1);
+  if (m.u8(ebp + 0x7a) !== 0 || m.u8(ebp + 0x5c) === 0xff) return;
+  m.w8(ebp + 0x7b, (rand(g, 0x5fb12) & 7) | 2);
+  m.w8(ebp + 0x7c, 0);
+  if (m.u8(ebp + 0x5c) === 0) return;
+  const ax = rand(g, 0x5fb28) & 3; // the water starters preserve AX (PUSHAD)
+  if (ax === 0 && waterIdle626ae(g, ebp)) return;
+  if (ax !== 3 && waterIdle625ce(g, ebp)) return;
+  if (ax !== 2 && waterIdle62757(g, ebp)) return;
+  const grp = m.u8(ebp + 0x5d);
+  if (grp === 0xff) return;
+  let t = m.u8(S(GROUPS) + ((GROUP * grp) & 0xffff) + 0x41);
+  if (t >= 5) t = 0;
+  const fn = g.d(0x1395eb + t * 16 + (rand(g, 0x5fb85) & 3) * 4) - 0x20f000;
+  const impl = IDLE_ANIMS.get(fn);
+  if (!impl) { g.unsupported(fn, 'idle animation (table 0x1395eb)'); return; }
+  impl(g, ebp);
+}
+const IDLE_ANIMS = new Map(); // targets 0x623f8, 0x62803, 0x5fb8d, 0x6288d, ... not ported yet

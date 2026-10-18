@@ -1,0 +1,161 @@
+// Unit state handlers (table 0x1391f4, indexed by +0x35). Static addresses in comments.
+import { S } from '../memory.js';
+import { rand } from '../core.js';
+import { findEnemyObject, findCritter, findEnemyUnit } from './targeting.js';
+import { newWaypoint, followPath, startMove, leaveSlot, regroup } from './movement.js';
+
+const s8 = (v) => (v << 24) >> 24;
+const w16 = (v) => v & 0xffff;
+
+// FUN_00063608 / FUN_00063641: CF = +0x02 (resp. +0x3e) < (rand & 0x7f)
+const roll02 = (g, ebp) => g.m.u8(ebp + 2) < (rand(g, 0x6360d) & 0x7f);
+const roll3e = (g, ebp) => g.m.u8(ebp + 0x3e) < (rand(g, 0x63646) & 0x7f);
+
+// target found within twice the range byte +0x04 (ADD DL,DL; CMP DL,[EBP+4]; JA)
+const inRange = (g, ebp, r) => r.dh !== 0xff && ((r.dl * 2) & 0xff) <= g.m.u8(ebp + 4);
+
+// FUN_0007b659: a leader picks up the group's pending order (+0x3a) into +0x5a/+0x50..
+function takeGroupOrder(g, ebp) {
+  const m = g.m;
+  const ebx = g.d(0xf3f84);
+  if (m.u8(ebx + 0x3a) === 0 || m.u8(ebp + 0x5c) !== 0xff) return;
+  if (m.u8(ebp + 0x5a) !== 0xc && (m.u8(ebp + 0x67) & 0x80)) return;
+  // +0x31 bit 4: FUN_00057a18 is TEST EBP,EBP, never zero here
+  const al = m.u8(ebx + 0x3a); // FUN_0007586c only executes a NOP for vehicles
+  m.w8(ebp + 0x5a, al);
+  m.w16(ebp + 0x50, m.u16(ebx + 0x2c));
+  m.w16(ebp + 0x52, m.u16(ebx + 0x2e));
+  m.w16(ebp + 0x54, m.u16(ebx + 0x30));
+}
+
+// FUN_00079fff: a leader walks halfway towards unit DH, and the group target is cleared
+function approachHalfway(g, ebp, dh) {
+  const m = g.m;
+  if (m.u8(ebp + 0x5c) !== 0xff) return;
+  const esi = S(0x162e54) + ((dh * 0xb8) & 0xffff);
+  const ebx = g.d(0xf3f84);
+  const x = m.u16(ebp + 0x2c);
+  const y = m.u16(ebp + 0x2e);
+  const ax = w16((((w16(x - m.u16(esi + 0x2c)) << 16) >> 17)) + x);
+  const bx = w16((((w16(y - m.u16(esi + 0x2e)) << 16) >> 17)) + y);
+  newWaypoint(g, ebp, ax, bx, true);
+  m.w8(ebp + 0x89, 4); // FUN_00079fde
+  followPath(g, ebp);
+  m.w8(ebx + 0x3b, 0xff);
+}
+
+// FUN_00076eaf: state 1, standing / looking around
+export function stateIdle(g, ebp) {
+  const m = g.m;
+  if (s8(m.u8(ebp + 0x5c)) > 0) { // group member
+    const ebx = g.d(0xf3f84);
+    if (m.u8(ebx + 0x3d) !== 0) { regroup(g, ebp); return; }
+    if (m.u8(ebx + 0x3b) !== 0xff && (m.u8(ebp + 0x3f) !== 0 || (m.u8(ebp + 0x62) & 0x10)) && !roll02(g, ebp)) {
+      g.unsupported(0x76eea, 'member engages the group target (FUN_000747ca)');
+      return;
+    }
+  } else {
+    if (m.u8(ebp + 0x62) & 0x20) {
+      if (!(m.u8(ebp + 0x31) & 8)) {
+        const esi = m.u16(ebp + 0x50);
+        const ax = w16(m.u16(S(0x162e80) + esi) + 8);
+        const bx = w16(m.u16(S(0x162e82) + esi) + 8);
+        newWaypoint(g, ebp, ax, bx, true);
+        m.w8(ebp + 0x89, 4);
+        followPath(g, ebp);
+        return;
+      }
+    } else {
+      takeGroupOrder(g, ebp);
+      let ebx = g.d(0xf3f84);
+      let toL88 = false;
+      if (m.u8(ebx + 0x3b) !== 0xff && m.u8(ebx + 0x3e) === 0) {
+        if (!(m.u8(ebp + 0x62) & 0x10)) toL88 = true;
+        else if (!roll02(g, ebp)) {
+          g.unsupported(0x76f64, 'leader engages the group target (FUN_000747ca)');
+          return;
+        }
+      }
+      if (toL88 || !(m.u8(ebp + 0x62) & 0x10)) {
+        if (!toL88) ebx = g.d(0xf3f84);
+        if (m.u8(ebx + 0x3b) !== 0xff) {
+          approachHalfway(g, ebp, m.u8(ebx + 0x3b));
+          return;
+        }
+      }
+    }
+  }
+  lookAround(g, ebp);
+}
+
+// 0x76f9b: turn towards +0x40 one step at a time, then scan for targets
+function lookAround(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x5f, 4);
+  let al = m.u8(ebp + 0x39);
+  if (al === m.u8(ebp + 0x40)) { idleCount(g, ebp); return; }
+  if (g.b(0xfe91b) === 0) return;
+  al = (al + m.u8(ebp + 0x41)) & 7;
+  m.w8(ebp + 0x39, al);
+  m.w8(ebp + 0x32, 0);
+  if (al !== m.u8(ebp + 0x40)) { scan(g, ebp, 0); return; }
+  const k = m.u8(ebp + 0x79);
+  if (k !== 2 && k !== 1) {
+    const r = findEnemyObject(g, ebp, 0);
+    if (inRange(g, ebp, r)) { g.unsupported(0x76ff4, 'object target in range (FUN_000771af)'); return; }
+  }
+  const r = findCritter(g, ebp, 0);
+  if (inRange(g, ebp, r)) { g.unsupported(0x7702d, 'critter target in range (FUN_00068f92)'); return; }
+  const esi = S(0x13b5de) + al * 4;
+  const ax = w16(m.u16(esi) + m.u16(ebp + 0x2c));
+  const bx = w16(m.u16(esi + 2) + m.u16(ebp + 0x2e));
+  leaveSlot(g, ebp);
+  m.w8(ebp + 0x89, 2); // FUN_00079fe6
+  startMove(g, ebp, ax, bx);
+  if (m.u8(ebp + 0x5c) === 0xff) {
+    const ebx = g.d(0xf3f84);
+    m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+  }
+}
+
+// 0x77087: facing the wanted direction: count down, sometimes pick a new direction
+function idleCount(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x34, 0xff);
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (!(c & 0x80) && c !== 0) return;
+  m.w8(ebp + 0x3c, 7);
+  const d = (m.u8(ebp + 0x3d) - 1) & 0xff;
+  m.w8(ebp + 0x3d, d);
+  if (d & 0x80) {
+    m.w8(ebp + 0x3d, 7);
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+    if (!roll3e(g, ebp)) {
+      let dir;
+      if (roll02(g, ebp) && (rand(g, 0x770ba) & 1)) dir = rand(g, 0x770c3) & 7;
+      else dir = (m.u8(ebp + 0x39) + 5) & 7;
+      m.w8(ebp + 0x40, dir);
+      m.w8(ebp + 0x41, ((rand(g, 0x770d6) & 2) - 1) & 0xff);
+    }
+  }
+  const r = rand(g, 0x770e2);
+  const al = (r & 1) + ((r >> 8) & 1);
+  m.w8(ebp + 0x32, al);
+  scan(g, ebp, al);
+}
+
+// 0x770eb: target scans with direction offset AL, then regroup
+function scan(g, ebp, al) {
+  const m = g.m;
+  const k = m.u8(ebp + 0x79);
+  if (k === 2) m.w8(ebp + 0x32, 0);
+  else if (k !== 1) {
+    const r = findEnemyObject(g, ebp, al);
+    if (inRange(g, ebp, r)) { g.unsupported(0x77110, 'object target in range (FUN_000771af)'); return; }
+  }
+  const r = findEnemyUnit(g, ebp, al);
+  if (inRange(g, ebp, r)) { g.unsupported(0x77147, 'enemy unit in range (FUN_0009a349)'); return; }
+  if (g.b(0xff36d) === 3) { g.unsupported(0x771a2, 'FUN_000771d0 (game mode 3)'); return; }
+  regroup(g, ebp);
+}

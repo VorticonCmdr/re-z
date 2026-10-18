@@ -88,6 +88,11 @@ export function appendUnitSprites(g, ebp) {
   new UnitSprites(g, ebp).run();
 }
 
+// Water idle starters used by FUN_0005fa8e; true = started (CF clear)
+export const waterIdle626ae = (g, ebp) => new UnitSprites(g, ebp).drown626ae();
+export const waterIdle625ce = (g, ebp) => new UnitSprites(g, ebp).drown625ce();
+export const waterIdle62757 = (g, ebp) => new UnitSprites(g, ebp).water62757();
+
 const CHAIN_CLASSES = [0x1e, 0x1f, 0x2c, 0x3e, 0x3f, 0x40, 0x41, 0x42];
 const CHAIN_CLASSES_24 = [0x30, 0x32, 0x2f, 0x39, 0x3a, 0x38];
 const SHALLOW = [0x09, 0x26, 0x27, 0x2a]; // FUN_000622f9: terrain classes with CF clear
@@ -520,29 +525,40 @@ class UnitSprites {
     const g = this.g;
     const m = this.m;
     const set = this.levelSet();
-    if (set !== 4 && set !== 2) return;
+    if (set !== 4 && set !== 2) return false;
     let found = false;
     for (let p = S(0x1396b6); m.u8(p) !== 0xff; p++) if (this.ub(0x35) === m.u8(p)) { found = true; break; }
-    if (!found) return;
+    if (!found) return false;
     const cell = mapCell(this.uw(0x2c) + 5, this.uw(0x2e) + 0xb);
-    if (!SHALLOW.includes(m.u8(cell + 0x3f80) & 0x7f) || !SHALLOW.includes(m.u8(cell + 0x3f00) & 0x7f)) return;
-    this.startDrowning(0x44, false, 2, 0x62746);
+    if (!SHALLOW.includes(m.u8(cell + 0x3f80) & 0x7f) || !SHALLOW.includes(m.u8(cell + 0x3f00) & 0x7f)) return false;
+    this.startDrowning(0x44, false, 2, 1, 0x62746);
+    return true;
   }
 
   // FUN_000625ce: level sets 0/1, states 0/1, water on the 3x4 cells around the unit
   drown625ce() {
     const g = this.g;
     const m = this.m;
-    if (this.ub(0x35) !== 0 && this.ub(0x35) !== 1) return;
+    if (this.ub(0x35) !== 0 && this.ub(0x35) !== 1) return false;
     const set = this.levelSet();
-    if (set !== 0 && set !== 1) return;
+    if (set !== 0 && set !== 1) return false;
     const cell = mapCell(this.uw(0x2c) + 5, this.uw(0x2e) + 0xb);
     const col = (c) => [0x4000, 0x4080, 0x4100, 0x4180].every((o) => SHALLOW.includes(m.u8(c + o) & 0x7f)); // 0x62676
-    if (!col(cell) || !col(cell - 1) || !col(cell + 1)) return;
-    this.startDrowning(0x43, true, 3, 0x62665);
+    if (!col(cell) || !col(cell - 1) || !col(cell + 1)) return false;
+    this.startDrowning(0x43, true, 3, 1, 0x62665);
+    return true;
   }
 
-  startDrowning(kind, clear81, base, ret) {
+  // FUN_00062757: level set 1, water at the cell 2 rows below the unit
+  water62757() {
+    if (this.levelSet() !== 1) return false;
+    const cell = mapCell(this.uw(0x2c) + 5, this.uw(0x2e) + 0xb);
+    if (!SHALLOW.includes(this.m.u8(cell + 0x4100) & 0x7f)) return false;
+    this.startDrowning(0x45, false, 0x10, 3, 0x627c6);
+    return true;
+  }
+
+  startDrowning(kind, clear81, base, mask, ret) {
     this.setub(0x85, kind);
     this.setub(0x35, 0x2a);
     this.setub(0x86, 4);
@@ -551,7 +567,7 @@ class UnitSprites {
     if (clear81) this.setub(0x81, 0xff);
     this.setub(0x7b, randRange(this.g, 5, 7));
     this.setub(0x7c, 0);
-    this.setub(0x7d, (rand(this.g, ret) & 1) + base);
+    this.setub(0x7d, (rand(this.g, ret) & mask) + base);
   }
 
   // ---- 0x7c8e0: composite units (state 9, or +0x79 = 1), by unit type +0x30 ----
@@ -817,7 +833,7 @@ function mapCell(x, y) {
 
 // FUN_00028e6e (alive buildings) / FUN_00028f3f (destroyed ones): building whose footprint
 // contains (x, y): [0xf4154] = its record, CF. Both store x/y at 0xf3e93/0xf3e95.
-function buildingAt(g, x, y, destroyed) {
+export function buildingAt(g, x, y, destroyed) {
   const m = g.m;
   g.setw(0xf3e93, x);
   g.setw(0xf3e95, y);
@@ -839,9 +855,9 @@ function buildingAt(g, x, y, destroyed) {
     if (sx16(ax) < sx16(g.w(0xf3e93))) continue;
     if (sx16(bx) < sx16(g.w(0xf3e95))) continue;
     g.setd(0xf4154, a);
-    return true;
+    return { ax: (si + m.u8(te + 0x32)) & 0xffff, bx: (di + m.u8(te + 0x33)) & 0xffff }; // AX/BX on CF
   }
-  return false;
+  return null;
 }
 
 // FUN_0006f2ec: rand (its CALL returns to 0x6f2f1), then FUN_0006f2f1 maps it to [bx, cx]
