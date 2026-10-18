@@ -115,7 +115,7 @@ const CASES = [
 // The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
 // the keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a, site 0x1778f) belong to
 // it; the shared harness stops at the next STEPS entry, so the test applies them.
-async function segmentDiff(site, impl) {
+async function segmentDiff(site, impl, capture = 'p200') {
   const i = STEPS.findIndex((s) => s[0] === site);
   const next = STEPS[i + 1];
   const wrapped = (g) => {
@@ -127,7 +127,7 @@ async function segmentDiff(site, impl) {
     }
     return r;
   };
-  const { g, expected, lo } = await runStepSegment('p200', site, wrapped);
+  const { g, expected, lo } = await runStepSegment(capture, site, wrapped);
   return diffMemory(g.m, expected, segmentExclusions(), lo);
 }
 
@@ -197,3 +197,43 @@ for (const [name, site, fn, perturb] of NEGATIVE) {
     assert.ok(d.count > 0, 'perturbation not detected');
   });
 }
+
+// select_move scenario, pass 200 (tools/dosbox/capture_scenario.py): the squad of unit 0 is
+// selected during this pass with the pointer over it, so the selection drawers run: the
+// pointed name (every pass while hovering), the selected name (first pass), the lock markers
+// (line drawers), and the pointer test over a unit. Steps whose code is gated on this pass
+// (draw_cursor_type at 0x16417: own unit pointed with a selection) are not listed.
+const SELECT_200 = 'scenarios/select_move/seg_200';
+const SELECT_CASES = [
+  [0x1512a, 0x192e2], // draw_cursor_type: pointer over an own unit, no selection yet
+  [0x1621f, 0x5eb6a], // print_lock: lock markers of the selected squad
+  [0x16481, 0x19059], // show_selected_name: name of the selected unit
+  [0x164ea, 0x19098], // draw_pointed_name: name of the unit under the pointer
+  [0x14bf3, 0x3c257], [0x14c58, 0x2b472], [0x14cc2, 0x3efca], [0x14d23, 0x7d876], [0x14df3, 0x2a649],
+  [0x14f24, 0x3f0a3], [0x14f90, 0x495ea], [0x14ffa, 0x4d149], [0x15758, 0x2b772], [0x158d8, 0x49b5e],
+  [0x15fc9, 0x4c891], [0x16280, 0x68a38], [0x16552, 0x19256], [0x16678, 0x4d79b], [0x16a6b, 0x18c6a],
+  [0x16cde, 0x274a6], [0x16e1f, 0x27333], [0x14ae7, 0x6730a], [0x14b48, 0x67a5c],
+];
+
+for (const [site, fn] of SELECT_CASES) {
+  test(`select_move pass 200 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
+    const d = await segmentDiff(site, withEnv(IMPL.get(fn), strictEnv()), SELECT_200);
+    const show = d.runs.slice(0, 12).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
+    assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
+  });
+}
+
+// negative controls for the selection drawers: without the drawing state (bank of the lock
+// lines / of the name text)
+for (const [name, site, fn] of [['print_lock', 0x1621f, 0x5eb6a], ['show_selected_name', 0x16481, 0x19059]]) {
+  test(`negative control: select_move ${name} without commitDrawState is detected`, async () => {
+    DRAW_CONTROL.commit = false;
+    try {
+      const d = await segmentDiff(site, withEnv(IMPL.get(fn), strictEnv()), SELECT_200);
+      assert.ok(d.count > 0, 'omission not detected');
+    } finally {
+      DRAW_CONTROL.commit = true;
+    }
+  });
+}
+

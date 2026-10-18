@@ -42,6 +42,76 @@ export class Draw {
     }
     this.pf.blit(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
+  // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
+  // AX, BX, length CX, colour DL; state effect = the SVGA bank (row window table 0x131cd1,
+  // row bank 0x131371 + the carry of offset + x; straddling rows 0x131551 switch on wrap)
+  hline(ax, bx, cx) {
+    this.lineTarget(0xf432c, 0x3d673);
+    const g = this.g;
+    let eax = s16(ax & 0xffff);
+    let ebx = s16(bx & 0xffff);
+    let ecx = s16(cx & 0xffff);
+    if (ecx === 0) return;
+    if ((ebx >>> 0) >= g.d(0xf4108)) return;
+    if (eax < 0) {
+      ecx += eax;
+      if (ecx <= 0) return;
+      eax = 0;
+    }
+    const ebp = (eax + ecx - (g.d(0xf4104) | 0)) | 0;
+    if (ebp >= 0) {
+      ecx -= ebp;
+      if (ecx <= 0) return;
+    }
+    let di = this.lineStart(eax, ebx);
+    if (g.w(0x131551 + 2 * (ebx + (g.d(0x13134d) | 0))) === 0) return;
+    for (let k = 0; k < ecx; k++) {
+      di = (di + 1) & 0xffff;
+      if (di === 0) this.pf.selectBank((this.pf.st.bank + 1) & 0xffff);
+    }
+  }
+  vline(ax, bx, cx) {
+    this.lineTarget(0xf4330, 0x3d70d);
+    const g = this.g;
+    const eax = s16(ax & 0xffff);
+    let ebx = s16(bx & 0xffff);
+    let ecx = s16(cx & 0xffff);
+    if (ecx === 0) return;
+    if ((eax >>> 0) >= g.d(0xf4104)) return;
+    if (ebx < 0) {
+      ecx += ebx;
+      if (ecx <= 0) return;
+      ebx = 0;
+    }
+    const ebp = (ebx + ecx - (g.d(0xf4108) | 0)) | 0;
+    if (ebp >= 0) {
+      const c = (ecx - ebp) & 0xffff; // SUB CX,BP
+      ecx = (ecx & ~0xffff) | c;
+      if (s16(c) <= 0) return;
+    }
+    let di = this.lineStart(eax, ebx);
+    for (let k = 0; k < ecx; k++) {
+      di += 0x280;
+      if (di > 0xffff) {
+        di &= 0xffff;
+        this.pf.selectBank((this.pf.st.bank + 1) & 0xffff);
+      }
+    }
+  }
+  lineTarget(ptr, want) {
+    const t = codeTarget(this.g, ptr);
+    if (t !== want) this.g.unsupported(ptr, `line drawer -> 0x${t.toString(16)}`);
+  }
+  // 0x3d6aa..0x3d6d0: window offset of the first pixel and its bank
+  lineStart(eax, ebx) {
+    const g = this.g;
+    eax = (eax + g.d(0x131349)) | 0;
+    ebx = (ebx + g.d(0x13134d)) | 0;
+    const sum = (g.m.u32(S(0x131cd1) + ebx * 4) & 0xffff) + (eax & 0xffff);
+    const carry = sum > 0xffff ? 1 : 0;
+    this.pf.selectBank((g.b(0x131371 + ebx) + carry + g.d(0x131365)) & 0xffff);
+    return sum & 0xffff;
+  }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
     this.pf.setColour(slot);
@@ -420,7 +490,11 @@ export function printHardwareManufactured(g) {
 // 0x131361 (left by the last row drawer), and the SVGA bank: [0x131365] selected first,
 // then +1 at every 64 KB carry inside a straddling pixel row (table 0x131911 by screen row;
 // the straddle drawers check the carry after each tile's last dword, e.g. 0x3c019).
-// Only the x offset 0 variant (0x3b51c/0x3b5c3/0x3b618/0x3bfe5) is translated.
+// The four variants have the same state effects: each straddle drawer checks the carry
+// after the dword ending at tile boundary 16k (k = 1..[0x131359]) whatever the x phase
+// (0x3c019, 0x3c088/0x3c0bd, 0x3c12a/0x3c15f, 0x3c1cc/0x3c201); only they switch banks; the
+// second/third drawer of each variant writes 0x131361 like 0x3b5c3/0x3b618. [static; reg:
+// offset 0 (p200), offset 4 (select_move pass 205)]
 const SCR_VARIANTS = [
   [0x3b51c, 0x3b5c3, 0x3b618, 0x3bfe5],
   [0x3b676, 0x3b83c, 0x3b8e7, 0x3c038],
@@ -435,7 +509,6 @@ export function doScr(g) {
   const variant = (g.w(0xf3f60) & 0xf) >> 2;
   const ptrs = SCR_VARIANTS[variant];
   for (let i = 0; i < 4; i++) g.setd(0x132455 + 4 * i, S(ptrs[i]));
-  if (variant !== 0) g.unsupported(0x3c2ae, `terrain x offset ${variant * 4}`);
   const tiles = g.d(0xf4188);
   const cols = g.d(0x131359);
   let last = null; // value of 0x131361
@@ -1672,9 +1745,22 @@ export function drawCursorType(g) {
   }
   g.setd(0x1dfc89, 0);
   g.setd(0x1dfc8d, 0);
-  if (unitAtPointer(g) !== null) {
-    g.unsupported(0x1945a, 'pointer over a unit');
-    return;
+  const ebp = unitAtPointer(g);
+  if (ebp !== null) {
+    const m = g.m;
+    g.setd(0x1dfc89, ebp);
+    if (m.u8(ebp + 0xa5) === 0 && !(m.u8(ebp + 0x67) & 0x40) && !unitPointerExcluded(m, ebp)) {
+      g.setd(0x1dfc89, ebp);
+      g.setd(0x1dfc8d, ebp);
+      if ((m.u8(ebp + 0x31) & 3) === g.b(0xfe91d)) {
+        if (g.w(0xf3ce1) === 0) {
+          arrow();
+          return;
+        }
+        g.unsupported(0x194ad, 'pointer over an own unit with a selection');
+        return;
+      }
+    }
   }
   if (g.w(0xf3ce1) === 0) {
     arrow();
@@ -1690,19 +1776,143 @@ export function showSelectedName(g) {
   g.setd(0x11d6e0, g.d(0x11d6e0) + 1);
   if (g.d(0x11d6e0) > 0x22) return;
   if (g.w(0xf3ce1) === 0) return;
-  g.unsupported(0x1907b, 'name of the selected unit');
+  const saved = g.d(0x1dfc8d); // PUSH/POP around the call
+  g.setd(0x1dfc8d, selectedUnit(g));
+  drawPointedName(g);
+  g.setd(0x1dfc8d, saved);
 }
 
-// FUN_00019098 draw_pointed_name
+// FUN_000676b2: the selected unit [0xf3ce1]-1 (MUL CX: AX only)
+function selectedUnit(g) {
+  return S(0x162e54) + ((((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) & 0xffff);
+}
+
+// FUN_00068cae: CF = the unit is not pointable (+0x96 = 0xfe, or state 0x24 in the sub-states
+// 0x2f/0x30/0x32/0x38/0x39/0x3a, unless +0x28 = 0x2084)
+function unitPointerExcluded(m, ebp) {
+  if (m.u8(ebp + 0x96) === 0xfe) return true;
+  if (m.u32(ebp + 0x28) === 0x2084) return false;
+  if (m.u8(ebp + 0x30) !== 0x24) return false;
+  const al = m.u8(m.u32(ebp + 0x10)) & 0x7f;
+  return [0x32, 0x2f, 0x30, 0x3a, 0x38, 0x39].includes(al);
+}
+
+// FUN_00019098 draw_pointed_name: the unit's name (small font 0x5b9d0) centred above it and
+// its rank icon 0x2ce + [+0x43] after the text; the squad record (0x1857a4) in 0xf40c0, the
+// half width base in 0x11d6dc. The names "BMT"/"VTB"/"APC" (by language 0x10d44b) come from
+// [0x141394]; a "Flamer" name is rewritten to "Pyros" in place (original quirk).
 export function drawPointedName(g) {
   const m = g.m;
   if (g.d(0x1dfc8d) === 0) return;
   if (g.d(0xf3f68) !== 0) return;
-  const ebp = g.d(0x1dfc8d);
+  let ebp = g.d(0x1dfc8d);
   if (g.b(0xfe91d) !== (m.u8(ebp + 0x31) & 3) && !(m.u8(ebp + 0x87) & 0x80)) return;
   const esi = (S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff)) >>> 0;
   if (m.u8(esi + 0x13) === 0xff) return;
-  g.unsupported(0x190ed, 'name of the pointed unit');
+  ebp = S(0x162e54) + ((0xb8 * m.u8(esi + 0x13)) & 0xffff);
+  const edi = esi;
+  g.setd(0xf40c0, edi);
+  let eax = (m.u32(esi) + 2) >>> 0;
+  const lang = g.b(0x10d44b);
+  const tag = lang === 3 ? [0x4d42, 0x54] : lang === 2 ? [0x5456, 0x42] : [0x5041, 0x43];
+  if (m.u16(eax) === tag[0] && m.u8(eax + 2) === tag[1]) eax = g.d(0x141394);
+  if (m.u32(eax) === 0x6d616c46 && m.u16(eax + 4) === 0x7265) {
+    m.w32(eax, 0x6f727950);
+    m.w8(eax + 4, 0x73);
+    m.w8(eax + 5, 0);
+  }
+  const str = eax;
+  let ax = 0xfffffff6;
+  let bx = 0xfffffff5;
+  g.setd(0x11d6dc, 0xe);
+  if (m.u8(ebp + 0x79) !== 0 && m.u8(ebp + 0x79) !== 3) {
+    ax = 0xfffffff8;
+    g.setd(0x11d6dc, 0x12);
+  }
+  const lo = (r, v) => ((r & 0xffff0000) | (v & 0xffff)) >>> 0; // 16-bit ops on AX/BX
+  ax = lo(ax, ax + m.u16(ebp + 0x2c) - 1 - g.w(0xf3f60));
+  bx = lo(bx, bx + m.u16(ebp + 0x2e) - 1 - g.w(0xf3f64));
+  // FUN_00019235: offsets by unit kind (table 0x11d8fd via 0x1394e8)
+  if (m.u8(ebp + 0x30) !== 0xff) {
+    const c = g.b(0x1394e8 + m.u8(ebp + 0x30));
+    ax = lo(ax, ax + g.w(0x11d8fd + c * 4));
+    bx = lo(bx, bx + g.w(0x11d8ff + c * 4));
+  }
+  ax = lo(ax, ax + 3);
+  bx = lo(bx, bx + 2);
+  const dx = (g.d(0x11d6dc) - (textWidth(g, str) >>> 1)) >>> 0;
+  ax = lo(ax, ax + dx);
+  const d = new Draw(g);
+  smallText(d, ax, bx, str, 0x1272, 0x80); // 0x5b9d0
+  const cx = (m.u8(g.d(0xf40c0) + 0x43) + 0x2ce) >>> 0;
+  d.sprite(0xf42ec, g.w(0x138de1) + 2, g.w(0x138de3) + 2, cx);
+  d.done();
+}
+
+// FUN_0005bba6: width of a string in the small font (advance table 0x138e02)
+function textWidth(g, esi) {
+  let bp = 0;
+  for (;;) {
+    let al = g.m.u8(esi++);
+    if (al === 0x93) al = 0x6f;
+    else if (al === 0x9a) al = 0x75;
+    else if (al === 0x84) al = 0x61;
+    if (al === 0 || al & 0x80) return bp & 0xffff;
+    if (al > 0x5a) al -= 0x20;
+    bp = (bp + g.b(0x138e02 + al)) & 0xffff;
+  }
+}
+
+// characters FUN_0005c439 draws from extra sprites (accents, symbols): not translated
+const SMALL_FONT_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c,
+  0x93, 0x96, 0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae,
+  0xaf, 0xa8, 0xad, 0xa5, 0xa4, 0x02, 0x23, 0x24, 0x5f, 0x26, 0x7e, 0x5e, 0x5c, 0x7c, 0x9c]);
+
+// FUN_0005bd14: text at (EAX, EBX) with the font ECX - 0x20 (0x138dcc), stopping past
+// EAX + EDX (0x138dd0); character count 0x138de5, last position 0x138de1/0x138de3
+function smallText(d, eax, ebx, esi, ecx, edx) {
+  const g = d.g;
+  const m = g.m;
+  g.setb(0x138de5, 0);
+  ecx = (ecx - 0x20) >>> 0;
+  g.setd(0x138dcc, ecx);
+  if (g.b(0x1d5b1c) !== 0) {
+    if (ecx === 0x1252) {
+      g.setd(0x138dcc, 0x1aeb);
+      g.setb(0x1d5b1c, 2);
+    } else if (ecx === 0x133f) {
+      g.setd(0x138dcc, 0x1b40);
+      g.setb(0x1d5b1c, 2);
+    }
+  }
+  g.setd(0x138dd0, (edx + eax) >>> 0);
+  for (;;) {
+    let dl = m.u8(esi++);
+    if (dl === 0) return;
+    const font = g.d(0x138dcc);
+    if (font === 0x12ea || font === 0x1aeb) {
+      g.unsupported(font === 0x12ea ? 0x5bde3 : 0x5bdd6, `small font 0x${font.toString(16)}`);
+      return;
+    }
+    if (font === 0x1252) {
+      // FUN_0005c439
+      g.setd(0x1cce99, 0);
+      g.setd(0x1d59bd, 0);
+      if (SMALL_FONT_SPECIAL.has(dl)) {
+        g.unsupported(0x5c44d, `small font special character 0x${dl.toString(16)}`);
+        return;
+      }
+    }
+    if (((dl << 24) >> 24) > 0x5a) dl -= 6;
+    d.sprite(0xf42ec, eax, ebx, (dl + g.d(0x138dcc)) & 0xffff);
+    g.setw(0x138de5, g.w(0x138de5) + 1);
+    const adv = g.b(0x138e02 + dl);
+    eax = (eax + adv) >>> 0;
+    if (g.b(0x1d5b1c) === 2) eax = (eax + adv) >>> 0;
+    g.setw(0x138de1, eax);
+    g.setw(0x138de3, ebx);
+    if (!((eax | 0) < (g.d(0x138dd0) | 0))) return;
+  }
 }
 
 // FUN_00019256 draw_object_name
@@ -1738,13 +1948,81 @@ export function showCurrentOrder(g) {
 
 // FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9
 export function printLock(g) {
+  const m = g.m;
   if (g.w(0xf3ce1) !== 0) {
-    g.unsupported(0x5eb78, 'lock markers of the selection');
+    const ebp = selectedUnit(g);
+    const d = new Draw(g);
+    let group = null;
+    if (m.s8(ebp + 0x5c) < 0) group = squadGroup(g, m.u8(ebp + 0x5d)); // FUN_0006dae1
+    if (group === null) {
+      lockMarker(g, d, ebp);
+    } else {
+      for (let i = 1; i <= 0xf0; i++) {
+        const b = m.u8(group + i);
+        if (b === 0xff) continue;
+        const rec = S(0x1857a4) + ((0x48 * b) & 0xffff);
+        lockMarker(g, d, S(0x162e54) + ((0xb8 * m.u8(rec + 0x13)) & 0xffff));
+      }
+    }
+    d.done();
     return;
   }
   if (g.w(0xf3de9) === 0) return;
   if (g.sb(0xfe92e) > 4) return;
   g.unsupported(0x5ebf9, 'lock marker of the followed unit');
+}
+
+// FUN_0006dae1: the squad group record (0xf0 records of 0xf4 bytes at 0x18e804, first byte
+// 0xff = free) that holds AL in its first 0xf1 bytes, or null (CF)
+function squadGroup(g, al) {
+  const m = g.m;
+  if (al === 0xff) return null;
+  let esi = S(0x18e804);
+  for (let n = 0xf0; n > 0; n--, esi += 0xf4) {
+    if (m.u8(esi) === 0xff) continue;
+    if (m.u8(esi) === al) return esi;
+    for (let i = 1; i <= 0xf0; i++) if (m.u8(esi + i) === al) return esi;
+  }
+  return null;
+}
+
+// FUN_0005ec72: the corner brackets of the lock marker around unit EBP, in the colour
+// (+0x62 & 3) * 16 + 0x18, then the colour slot +0x62 & 3; box from FUN_0005ed26 (unit kind
+// offsets, table [0xf404c] = 0x13963b, via 0x78f25)
+function lockMarker(g, d, ebp) {
+  const m = g.m;
+  let ax = (m.u16(ebp + 0x2c) - 1 - g.w(0xf3f60)) & 0xffff;
+  let bx = (m.u16(ebp + 0x2e) - 1 - g.w(0xf3f64)) & 0xffff;
+  let si = 0;
+  let di = 0;
+  if (m.u8(ebp + 0x30) !== 0xff) {
+    g.setd(0xf404c, S(0x13963b));
+    const t = (g.d(0xf404c) + ((m.u8(S(0x1394e8) + m.u8(ebp + 0x30)) << 2) & 0xff)) >>> 0;
+    const a = (ax + m.s8(t)) & 0xffff;
+    const b = (bx + m.s8(t + 1)) & 0xffff;
+    si = (((ax + m.s8(t + 2)) & 0xffff) - a) & 0xffff;
+    di = (((bx + m.s8(t + 3)) & 0xffff) - b) & 0xffff;
+    ax = a;
+    bx = b;
+  }
+  const team = m.u8(ebp + 0x62) & 3;
+  d.hline(ax, bx, 5);
+  d.vline(ax, bx, 5);
+  ax = (ax + 0xe + si) & 0xffff;
+  d.hline(ax, bx, 4);
+  ax = (ax + 4) & 0xffff;
+  d.vline(ax, bx, 5);
+  ax = (ax - 0x12 - si) & 0xffff;
+  bx = (bx + 0x12 + di) & 0xffff;
+  d.hline(ax, bx, 5);
+  bx = (bx - 4) & 0xffff;
+  d.vline(ax, bx, 4);
+  ax = (ax + 0x12 + si) & 0xffff;
+  d.vline(ax, bx, 4);
+  ax = (ax - 4) & 0xffff;
+  bx = (bx + 4) & 0xffff;
+  d.hline(ax, bx, 5);
+  d.colour(team);
 }
 
 // FUN_00068a38 draw_drag_box

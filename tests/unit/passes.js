@@ -8,7 +8,9 @@ import { DATA_ROOT, gameFile } from './fixtures.js';
 import { buildMemory } from '../../src/game/image.js';
 
 export function loadPass(name) {
-  const dir = path.join(DATA_ROOT, 'local/captures/passes', name);
+  // a bare name is a pass capture in local/captures/passes; a path (with '/') is relative to
+  // local/captures, e.g. scenarios/select_move/seg_205 (tools/dosbox/capture_scenario.py)
+  const dir = name.includes('/') ? path.join(DATA_ROOT, 'local/captures', name) : path.join(DATA_ROOT, 'local/captures/passes', name);
   const ip = path.join(dir, 'index.json');
   if (!fs.existsSync(ip)) throw new Error(`SETUP FAILURE: missing pass capture ${dir} (tools/dosbox/capture_pass.py)`);
   const index = JSON.parse(fs.readFileSync(ip, 'utf8'));
