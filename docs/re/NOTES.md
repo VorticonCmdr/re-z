@@ -914,6 +914,29 @@ byte for byte with the port's function on the same input (stack excluded); not a
   0x3a gated elsewhere) stand on captured flags; with the handler the unit table,
   territories, waypoints and groups differ only in five / two bytes of units 11 and 15 left by
   the state 0x3a gate. Before: +0x20/+0x60/+0xa6/+0xb2 of units 10, 11, 15 differed. [reg]
+- FUN_00079145 (leader on the way to its group target, state 2 and the move-order check):
+  past the object/marker test, 0x79185 continues only for an object of type word 0x1435;
+  otherwise CLC. Level 1's case (pass 259 of the headless run: leader 10 heading for vehicle
+  object 11, type word 0x145e) is the CLC exit. The 0x1435 takeover (0x791a0: FUN_00079749,
+  0x63f27 direction search, FUN_00057379, FUN_000792ed) is gated. [static] [oracle: port
+  state of pass 259, byte-exact]
+- Vehicle entry 0x795d0 (+0x5b = 3 or 1, within 20 px): (type pointer - 0xd5974) DIV 0x19,
+  AX (quotient and remainder) in [0xf3e93]; object gone or [0x10746f + type] = 0: +0x5b = 0.
+  Else the unit moves to the object position + word table 0x13b6c0[[0xf3e93]] (+2 for y),
+  FUN_00078d78, FUN_00077c48, object x = 0xffff, +0x8a = old +0x30, +0x30 = type index. +0x5b
+  = 3 (FUN_0007979d): FUN_00062c6e (stat slot FUN_00062f31 filled from the object record,
+  class set-up by type: 0x21 -> FUN_00062e81 = state 0x3a, +0x30 0x22, kind 1), +0x39 = 6,
+  slot +0x15 = 6, [0x1d5bb4] = 0, FUN_00075d85 (leave the group; member path translated:
+  FUN_000760f9, slot, group list/count, +9 |= 0x40; last unit 0x75e2c and leader 0x75e1c
+  gated), FUN_00076278 (lead a free group: the team's block of 0x78 groups with [0x10d567 +
+  group] = 0, then all groups; FUN_00076588, FUN_0009bfab, +0x3f = 4, group +0 = a free
+  0x52-byte record at 0x189b24 with 13 words from table 0x13ad36 / 0x13ae6e; quirk: [0xf4138]
+  is read from group 0xff, i.e. 0x1857a4 + 0x47b8), FUN_0009bfab, then [0xf3f84] = the new
+  group, FUN_00069da3, +0x5a = 0, FUN_0007a326, speech 0x834, +0x5b = 0. +0x5b = 1 with a
+  building/gun type (5, 0x15..0x17) is gated (0x79690). [static] [oracle: port state of pass
+  368, unit 11 into vehicle object 11: the unit update FUN_0005f92f byte-exact, 180 bytes]
+  Strict play from the level start then stops at pass 368 in the vehicle proximity loop
+  0x13628; non-strict reaches state 0x3a (0x25124) next. [obs]
 - The original captured territories 0, 1, 2 (team 1) between ticks 177 and 421; unit 11 had
   become vehicle type 0x22 by 421 and unit 15 between 421 and 477 (+0x5b = 3 at object 0x14).
   [obs: idle_long dumps]

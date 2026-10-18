@@ -24,7 +24,7 @@ const w16 = (v) => v & 0xffff;
 
 // FUN_00046324 / 46428 / 46468 / 464a8: speech request (mode 4) about unit ebp of the local
 // player's team (0xfe91d): 0x831 flag taken, 0x833, 0x834, 0x835 crate picked up
-function teamMessage(g, ebp, code) {
+export function teamMessage(g, ebp, code) {
   if (g.d(0xf3f68) !== 0) return;
   if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
   if ((g.m.u8(ebp + 0x31) & 3) !== g.b(0xfe91d)) return;

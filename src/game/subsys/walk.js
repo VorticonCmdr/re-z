@@ -7,6 +7,7 @@ import { findEnemyObject, findEnemyUnit } from './targeting.js';
 import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint, dropChains, dropSecondary } from './movement.js';
 import { randRange } from './unitsprites.js';
 import { roll02 } from './states.js';
+import { enterObject } from './board.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -785,7 +786,7 @@ function boardingEnded(g, ebp) {
     m.w8(ebp + 0x5b, 0);
     return true;
   }
-  g.unsupported(0x795d0, `walk ended at a vehicle / building to enter (+0x5b = ${k})`);
+  enterObject(g, ebp, esi); // 0x795d0 (board.js)
   return true;
 }
 

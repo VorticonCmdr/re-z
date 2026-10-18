@@ -19,7 +19,7 @@ let seen = 0;
 for (let p = 0; p < N; p++) {
   if (p === dumpAt) fs.writeFileSync(process.argv[4], s.g.m.u8a.subarray(0x2ce000, 0x860000));
   s.addTicks(s.ticksPerPass());
-  s.pass();
+  try { s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); break; }
   if (process.env.STATE) { // report units in that state at the loop head
     const want = parseInt(process.env.STATE, 16);
     for (let i = 0; i < 240; i++) {
