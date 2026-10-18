@@ -1070,3 +1070,34 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   oracle (--stub 25124) the do_robots comparisons above have no residue; without it the
   residue is written under 0x25130 (writers 0x7d62b, 0x7d689, 0x82d27, 0x6f1ad), checked
   with --watch.
+- A shot critter (FUN_00087143 / FUN_00085fce, already ported) leaves burning debris
+  (FUN_0006b2b7); its expiry 0x6b2fa runs the blast FUN_00085003 with DL = 0xa ([0x13c967] =
+  1), then on water a splash explosion (FUN_00082e0c with DL = 0), else 4..7 debris
+  particles (rand & 3 + 4); the particle is freed. (src/game/subsys/blast.js)
+- FUN_00085003: [0x13c968] = DL, explosion with [0x13c940] = 1, critters within 0x18 of
+  (x - 0xa, y - 5) die, units in (x - 0xa .. + 0x40, y - 5 .. + 0x2e) (FUN_0006381d) are
+  damaged (0x85086 vehicle / 0x852b8 soldier: gated), [0x13c96a] = [0x13c96b] = 0.
+- FUN_00082e0c (explosion, translated where level 1 reached it): returns outside the map
+  (CMP AX,-0x20; JS and [0xf3d17]/[0xf3d19] <= x/y, signed); [0xf3e99] = DL, [0xf3e97] = 0;
+  sample from the 8-entry ring 0x13c970 ([0x13c96d]) when near the view and [0x107dc8],
+  [0x13c96c], [0x13c964] are clear and sound is on ([0x107dc8] = 1); objects at four corners
+  (FUN_000838df: FUN_000291d1 probes, [0xf4134] = record or table end; hit gated), live
+  building (FUN_0003f7cb, [0x13ad0c] = 1 around FUN_00028e6e; hit gated), forts
+  (FUN_0008363d: team-0 box [0xf3d1b] - 0x10 .. + 0xc0 and the 0xa0 square of the fort of the
+  other team than EBP+0x1e; hits gated), trees (FUN_00028aa3: 50 records at 0x184854, d^2 <=
+  0x40; hit gated); smoke (FUN_0006bf68/0x6bf93 when DL != 0: 12 / 6 / 3 + rand & 7 puffs by
+  detail [0xff36d]); the ground (cell (x + 0xc, y + 0x20) and its four neighbours: bridge,
+  tree/rock, road gated; grass -> FUN_00083deb crater: 16 crater tiles in 0x10782a, class
+  table 0x107625; writing a crater tile (FUN_0004443a) and joining craters (FUN_00083f23)
+  gated); [0x13c940] = 0 (explosion record 0x83207..) gated. EBP is the caller's record:
+  for the debris expiry the particle, so FUN_0008363d reads the particle's +0x1e. [oracle:
+  do_pixel_fx pass 472 of the headless run (blast of the critter's debris: critter 8 dies,
+  new burning debris, smoke, 7 debris, grass cell without crater) byte-exact]
+- Particle draws in do_pixel_fx (src/game/subsys/particles.js), state effects: pixel
+  drivers [0xf4324] = FUN_0003d5d9, [0xf4328] = 0x3d646 (2x2), [0xf4384] = FUN_000801c0
+  (shaded 2x2: tileset colours [0x105e32 + [0x1078bc] * 4] + DL * 4 into 0x13c6fb..0x13c6fd)
+  change only the SVGA bank; sprite particles: colour slot +0x1b & 3, sprite or rotozoom
+  (+0x18 bit 3 at detail > 1; zoom [0xd052c] = -(+4) >> 3, angle +0x1e += +0x20 at detail
+  > 2) through draw.js Draw, then frame +0x19 + 1 wrapping after +0x1a (signed) unless +0x10;
+  sprite 0xfa particles advance +0x19 & 3. All skipped draws with [[0xf4158] + 0xc00ea].
+  [oracle: pass 472, incl. the sprite core locals 0x3cf46.. and the bank]

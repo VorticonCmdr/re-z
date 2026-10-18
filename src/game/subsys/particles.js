@@ -8,6 +8,8 @@ import { S, D_CODE } from '../memory.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { callCode, CODE_CALLBACKS, randEax, s16, s8 } from './fxcommon.js';
+import { putPixel } from './control.js';
+import { Draw } from './draw.js';
 
 const FREE = 0xfc18;
 
@@ -64,6 +66,50 @@ export function spawnParticles(g, cx) {
     m.w16(ebp + 0x20, 0);
     m.w16(ebp + 0x1e, 0);
     callCode(g, g.d(0xf409c), { ebp }, 0x6bf5a);
+  }
+}
+
+// FUN_0006bf68: smoke puffs (12 at detail [0xff36d] >= 1, 6 below 0, else 3 + rand & 7)
+export function spawnSmoke(g) {
+  let ecx = 0xc;
+  const d = g.sb(0xff36d);
+  if (!(d >= 1)) {
+    ecx = 6;
+    if (d === 0) ecx = 3 + (rand(g, 0x6bf8e) & 7);
+  }
+  smokeParticles(g, ecx);
+}
+
+// FUN_0006bf93: CX smoke particles at 0xf3d47/0xf3d49 with the parameters of FUN_0006beaf's
+// globals, own motion and lifetime (no init routine)
+function smokeParticles(g, cx) {
+  if (g.b(0xff33a) !== 0) return;
+  const m = g.m;
+  for (let n = cx & 0xffff; ;) {
+    const ebp = freeParticle(g);
+    if (ebp === null) return;
+    m.w16(ebp, 0);
+    m.w16(ebp + 2, 0);
+    m.w16(ebp + 4, 0);
+    m.w8(ebp + 0x19, rand(g, 0x6bfc6) & 3);
+    m.w16(ebp + 6, g.w(0xf3d47));
+    m.w16(ebp + 8, g.w(0xf3d49));
+    const r = rand(g, 0x6bfe4);
+    m.w8(ebp + 0xa, ((r & 0xf) - 8) & 0xff);
+    m.w8(ebp + 0xb, (((r >> 8) & 0xf) - 8) & 0xff);
+    m.w8(ebp + 0xc, -((rand(g, 0x6bff9) & 7) + 4) & 0xff);
+    m.w8(ebp + 0xd, 1);
+    m.w8(ebp + 0xe, 1);
+    m.w32(ebp + 0x14, S(0x6c05a));
+    m.w8(ebp + 0x18, g.b(0xff32d));
+    m.w8(ebp + 0x1b, g.b(0xff32e));
+    m.w16(ebp + 0x1c, g.w(0xf3ebf));
+    m.w16(ebp + 0x12, (rand(g, 0x6c030) & 0xf) + 0x2f);
+    m.w8(ebp + 0xf, g.b(0xff32c));
+    m.w8(ebp + 0x10, g.b(0xff32f));
+    m.w8(ebp + 0x11, g.b(0xff32f));
+    n = (n - 1) & 0xffff; // DEC CX; JNZ
+    if (n === 0) return;
   }
 }
 
@@ -217,6 +263,71 @@ export function doPixelFx(g) {
   }
 }
 
+// [[0xf4158] + 0xc00ea] (DOS-memory copy): set = the sprite calls are skipped
+const drawSkipped = (g) => g.m.u8((g.d(0xf4158) + S(0xc00ea)) >>> 0) !== 0;
+
+// CALL [ptr] of a particle plot with AX, BX, colour DL: the SVGA pixel drivers are put-pixel
+// FUN_0003d5d9, the 2x2 dot 0x3d646 and the shaded 2x2 dot FUN_000801c0 (colours from the
+// tileset table [0x105e32 + [0x1078bc] * 4] + DL * 4 into 0x13c6fb..0x13c6fd, none for 0xff);
+// only their bank switching and these colour bytes are game memory
+function pixelDriver(g, ptr, site, ax, bx, dl) {
+  const t = (g.d(ptr) - D_CODE) >>> 0;
+  if (t === 0x3d5d9) { putPixel(g, ax, bx); return; }
+  if (t === 0x3d646) {
+    putPixel(g, ax, bx);
+    putPixel(g, ax + 1, bx);
+    putPixel(g, ax + 1, bx + 1);
+    putPixel(g, ax, bx + 1);
+    return;
+  }
+  if (t === 0x801c0) {
+    const m = g.m;
+    const tb = m.u32(S(0x105e32) + g.w(0x1078bc) * 4);
+    if (m.u8((tb + dl * 4) >>> 0) === 0xff) return;
+    for (let i = 0; i < 3; i++) g.setb(0x13c6fb + i, m.u8((tb + dl * 4 + i) >>> 0));
+    putPixel(g, ax, bx);
+    putPixel(g, ax, bx + 1);
+    putPixel(g, ax + 1, bx);
+    putPixel(g, ax + 1, bx + 1);
+    return;
+  }
+  drawBoundary(g, site, `particle plot [0x${ptr.toString(16)}] = 0x${t.toString(16)}`);
+}
+
+// 0x6c3ef..0x6c4c9: colour slot +0x1b & 3 ([0xf44dc + slot * 4]), then sprite +0x19 + +0x1c
+// at (AX, BX): rotated/zoomed (zoom -(+4) >> 3, angle +0x1e += +0x20 at detail > 2) for +0x18
+// bit 3 at detail [0xff36d] > 1, else plain; frame +0x19 advances (wrapping after +0x1a,
+// signed) unless +0x10 is set
+function particleSprite(g, ebp, ax, bx) {
+  const m = g.m;
+  const d = new Draw(g);
+  d.colour(m.u8(ebp + 0x1b) & 3);
+  const cx = (m.u8(ebp + 0x19) + m.u16(ebp + 0x1c)) & 0xffff;
+  if ((m.u8(ebp + 0x18) & 8) && g.b(0xff36d) > 1) {
+    d.done();
+    g.setw(0xd052c, ((-m.u8(ebp + 4)) & 0xff) >> 3);
+    g.setd(0xf4130, 0);
+    if (g.b(0xff36d) > 2) {
+      const dx = (m.u16(ebp + 0x1e) + m.u16(ebp + 0x20)) & 0xff;
+      m.w16(ebp + 0x1e, dx);
+      g.setd(0xf4130, dx);
+    }
+    if (!drawSkipped(g)) {
+      const d2 = new Draw(g);
+      d2.rotozoom(ax, bx, cx);
+      d2.done();
+    }
+    g.setd(0xf4130, 0);
+  } else {
+    if (!drawSkipped(g)) d.sprite(0xf42ec, ax, bx, cx);
+    d.done();
+  }
+  if (m.u8(ebp + 0x10) !== 0) return;
+  const f = (m.u8(ebp + 0x19) + 1) & 0xff;
+  m.w8(ebp + 0x19, f);
+  if (!(s8(m.u8(ebp + 0x1a)) >= s8(f))) m.w8(ebp + 0x19, 0);
+}
+
 // 0x6c212..0x6c60f: draw decision and motion of one particle; returns 'next' or 'expire'
 function particleStep(g, ebp) {
   const m = g.m;
@@ -231,13 +342,22 @@ function particleStep(g, ebp) {
     if (ax > g.sw(0xf40fc) && bx > g.sw(0xf4100)) {
       if (k & 2 || k & 0x80) {
         if (ax < s16(g.w(0xf4104) - 1) && bx < s16(g.w(0xf4108) - 1)) {
-          drawBoundary(g, k & 2 ? 0x6c2e2 : 0x6c316, 'particle 2x2 plot');
+          pixelDriver(g, k & 2 ? 0xf4328 : 0xf4384, k & 2 ? 0x6c2e2 : 0x6c316, ax, bx, m.u8(ebp + 0xf));
         }
-      } else if (ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) drawBoundary(g, 0x6c2ae, 'particle pixel plot');
+      } else if (ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) pixelDriver(g, 0xf4324, 0x6c2ae, ax, bx, m.u8(ebp + 0xf));
     }
   } else if (m.u16(ebp + 0x1c) === 0xfa) {
     if (ax > g.sw(0xf40fc) && bx > g.sw(0xf4100) && ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) {
-      drawBoundary(g, 0x6c530, 'particle sprite');
+      // 0x6c4ef: frame +0x19 of the height step (-(+4) >> 5, at most 4) from sprite 0xfa
+      let dl = (((-m.u8(ebp + 4)) & 0xff) >> 5) & 0xff;
+      if (s8(dl) > 4) dl = 4;
+      const cx = (m.u8(ebp + 0x19) + dl * 4 + 0xfa) & 0xffff;
+      if (!drawSkipped(g)) {
+        const d = new Draw(g);
+        d.sprite(0xf42ec, ax, bx, cx);
+        d.done();
+      }
+      m.w8(ebp + 0x19, (m.u8(ebp + 0x19) + 1) & 3);
     }
   } else {
     const f1b = m.u8(ebp + 0x1b);
@@ -263,7 +383,7 @@ function particleStep(g, ebp) {
         bx = s16(bx + 0xc8);
         if (bx > g.sw(0xf4100)) {
           bx = s16(bx - 0x10e);
-          if (bx < g.sw(0xf4108)) drawBoundary(g, 0x6c3fe, 'particle colour slot + sprite/rotozoom');
+          if (bx < g.sw(0xf4108)) particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
         }
       }
     }
