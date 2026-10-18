@@ -69,6 +69,13 @@ const CASES = [
   [0x15817, 0x4b426], // pathfinder (idle scan)
   [0x15874, 0x61315], // do_deaths
   [0x15634, 0x5f8ad], // do_robots (all 20 units)
+  [0x152be, 0x1beee], // wibble_near_timer
+  [0x1531c, 0x4533e], // crap_timer
+  [0x1537a, 0x4539c], // fort_timer
+  [0x153e0, 0x45430], // commentary timer
+  [0x1543d, 0x42f5f], // random remark
+  [0x154a6, 0x4551d], // make_all_robots_cheer
+  [0x1550d, 0x455cf], // make_all_robots_boo
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
