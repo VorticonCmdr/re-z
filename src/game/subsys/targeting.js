@@ -219,7 +219,7 @@ function traceLine(g) {
   return false;
 }
 
-function setupLine(g) { // FUN_0006caef; returns [AX, BX, CX] as left in the registers
+export function setupLine(g) { // FUN_0006caef; returns [AX, BX, CX] as left in the registers
   if (g.w(0xf3e8b) !== 0) g.setw(0xf3e8b, g.w(0xf3e8b) + 1);
   if (g.w(0xf3e91) !== 0) g.setw(0xf3e91, g.w(0xf3e91) + 1);
   for (const a of [0xf3e87, 0xf3e89, 0xf3e8d, 0xf3e8f]) g.setw(a, g.w(a) >> 4);
@@ -263,7 +263,7 @@ function setupLine(g) { // FUN_0006caef; returns [AX, BX, CX] as left in the reg
 }
 
 // [0xf4070]: one of the three step functions 0x6cc5e / 0x6ccd8 / 0x6cd52
-function lineStep(g) {
+export function lineStep(g) {
   const f = g.d(0xf4070) - 0x20f000;
   let ax = g.w(0xf3e87), bx = g.w(0xf3e89), dx = g.w(0xf3e8b);
   const a1 = g.w(0xf3ea1), a3 = g.w(0xf3ea3), a5 = g.w(0xf3ea5);

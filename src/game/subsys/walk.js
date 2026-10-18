@@ -8,6 +8,7 @@ import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, fo
 import { randRange } from './unitsprites.js';
 import { roll02 } from './states.js';
 import { enterObject } from './board.js';
+import { setGroupOrderWord } from '../spawn.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -264,7 +265,10 @@ export function orderDone(g, ebp) {
   const ga = m.u8(ebx + 0x3a);
   if (ga === 1) {
     if (w16(m.u16(ebp + 0x2c) + 8) === m.u16(ebx + 0x2c) && w16(m.u16(ebp + 0x2e) + 8) === m.u16(ebx + 0x2e)) {
-      g.unsupported(0x7b44e, 'group move order reached (FUN_00069da3)');
+      // 0x7b44e: the group's move is complete
+      m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
+      setGroupOrderWord(g, ebp); // FUN_00069da3
+      m.w8(ebx + 0x3a, 0);
       return;
     }
   } else if (ga === 5 || ga === 2 || ga === 0xc) {

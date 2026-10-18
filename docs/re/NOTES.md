@@ -1053,3 +1053,20 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   (0x18c, 0x44a), +0xa/+0xb/+0xc = 5/0xf/0xf, height 1 — the port's bullets of pass 392
   except the target. Dumps 421..424 hold none, so the original's shot lies between loop heads
   424 and 477 (the port's at 392: the runs differ after pass 177). [obs]
+- Group move complete (0x7b44e, in FUN_0007b3b5): a leader at the group target (+0x2c/+0x2e
+  + 8 = group +0x2c/+0x2e with group order 1) clears +0xb1 bit 0, sets the order word
+  (FUN_00069da3: 0xabb, or 0xacb with +0xb1 bit 0, into +0xa3 of the leader and its listed
+  members) and clears group +0x3a. [oracle: do_robots pass 477 of the headless run, byte-exact
+  with the state-0x3a handler stubbed on both sides]
+- Route shortcut FUN_0004bde7 (more than 5 links, signed byte [0xff34f]): for the chain list
+  0x134f90 (record pointers, end [0xf40e8]) entries 0..2 and then end-0x10..end-8, the line
+  between the outer two (FUN_0006c89c: FUN_0006caef 3D line set-up in cells, [0xf3e9f] steps
+  of [0xf4070], every cell ((y << 7) + x) & 0xffff of plane 1 a road class 7 / 0x33 / 0x17)
+  drops the middle record: outer.next = third, middle x/y and next = -1, [0xff34f] - 1. A
+  zero-length line would LOOP 2^32 times (gated). [oracle: do_robots pass 1074 of the
+  pre-combat headless run (6 links, both lines blocked) and the same state with plane-1
+  cells x = 49, y = 32..54 made road (second record dropped): byte-exact]
+- Oracle method: with the state-0x3a handler (another agent's gate) stubbed by RET in the
+  oracle (--stub 25124) the do_robots comparisons above have no residue; without it the
+  residue is written under 0x25130 (writers 0x7d62b, 0x7d689, 0x82d27, 0x6f1ad), checked
+  with --watch.
