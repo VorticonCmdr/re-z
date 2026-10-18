@@ -243,11 +243,15 @@ for (const [name, site, fn, perturb, kind, n] of INPUT) {
 // the sound driver's periodic interrupt work (0x144c40.., 0x144f79, live 0x402038..: the
 // same runs appear in every fifth segment of that pass, e.g. after check_CPU_queue and
 // do_animals); 0x42bbf takes the same idle path there as on seg_200.
+// 0x170a2 (panel) on seg_205/seg_230 runs the talking face and the speech scope (speech
+// states 4 and 3) and the selection bar; on seg_200 it reaches the gated redraw of the
+// selected-unit panel (asserted below).
 const SELECT_MOVE = [0x16ef9, 0x14e55, 0x15cbc, 0x156f6, 0x15d19, 0x17114, 0x175d4, 0x1763c, 0x15ad2,
-  0x15057, 0x17032];
+  0x15057, 0x17032, 0x170a2];
 for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
   for (const site of SELECT_MOVE) {
     if (pn === 'seg_205' && site === 0x15d19) continue;
+    if (pn === 'seg_200' && site === 0x170a2) continue;
     test(`select_move ${pn} segment at 0x${site.toString(16)} is byte-exact`, async () => {
       const st = STEPS.find((s) => s[0] === site);
       const impl = (g) => IMPL.get(st[1] < 0 ? g.d(-st[1]) - (S(0x10000) - 0x10000) : st[1])(g);
@@ -256,6 +260,26 @@ for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
       assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
     });
   }
+}
+
+test('select_move seg_200 panel step stops at the selected-unit panel redraw gate (0x2ea06)', async () => {
+  await assert.rejects(segmentDiff(0x170a2, withEnv(IMPL.get(0x36b19), strictEnv()), '../scenarios/select_move/seg_200'),
+    /0x2ea06/);
+});
+
+// Overwrite controls on seg_230: the scope row and the face buffer are redrawn by the port.
+for (const [name, perturb] of [
+  ['first scope row pixel', (g) => g.m.w8((g.d(0x129f10) + 0xfc2 + 4) >>> 0, 0xee)],
+  ['LCG 0x120a24', (g) => g.setw(0x120a24, g.w(0x120a24) ^ 0x100)],
+]) {
+  test(`select_move seg_230 panel: ${name} perturbed is detected or rewritten`, async () => {
+    const pn = '../scenarios/select_move/seg_230';
+    const port = await segmentDiff(0x170a2, withEnv((g) => { perturb(g); return IMPL.get(0x36b19)(g); }, strictEnv()), pn);
+    const noop = await segmentDiff(0x170a2, (g) => perturb(g), pn);
+    assert.ok(noop.count > 0, 'a no-op is not detected');
+    if (name.startsWith('LCG')) assert.ok(port.count > 0, 'an LCG perturbation is not detected');
+    else assert.equal(port.count, 0, `port leaves ${port.count} differing bytes`);
+  });
 }
 
 test('the indirect step 0x17032 calls [0xf436c] = 0x69ae2 (RET) in p200', async () => {

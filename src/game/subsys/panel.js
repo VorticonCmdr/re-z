@@ -442,6 +442,239 @@ function counters(g) {
   }
 }
 
+// ---------------------------------------------------------------------------------------
+// Talking face and speech scope (speech states 3 and 4: FUN_0002cd6f -> 0x2cfc4). The face
+// is composed from parts into the face buffer [0x11f8a8]; the scope is drawn row by row into
+// the main panel. Random numbers come from 16-bit LCGs (x * 0x5e5 + 0x29) at 0x120a24..2c.
+
+function lcg(g, a) {
+  const v = (Math.imul(g.w(a), 0x5e5) + 0x29) & 0xffff;
+  g.setw(a, v);
+  return v;
+}
+
+// FUN_0002d31f: face part EAX (>= 0x320000: from the second part file) at (EBX, ECX) of the
+// face buffer, EDX = 0 opaque and unclipped, else colour 0 transparent and clipped to the
+// window 0x120a2e..0x120a3a. Part file: +2 count, 8-byte entries at +4 (offset, height, width).
+function facePart(g, eax, ebx, ecx, edx) {
+  const s = svga(g);
+  if (s) {
+    ebx *= 2;
+    ecx *= 2;
+  }
+  g.setd(0x120a2e, s ? 4 : 2);
+  g.setd(0x120a32, s ? 0x5e : 0x2d);
+  g.setd(0x120a36, s ? 4 : 2);
+  g.setd(0x120a3a, s ? 0x4e : 0x27);
+  g.setd(0x120a3e, s ? 0x60 : 0x30);
+  let x = ebx | 0, y = ecx | 0;
+  let esi;
+  if (eax >>> 0 < 0x320000) {
+    esi = g.d(0x129d8c) === 1 ? g.d(0x12136c) : g.d(0x121374);
+  } else {
+    esi = g.d(0x129d8c) === 1 ? g.d(0x121388) : g.d(0x121384);
+    eax = (eax - 0x320000) >>> 0;
+  }
+  const m = g.m;
+  if ((eax & 0xffff) >= m.u16(esi + 2)) return;
+  const ent = (esi + eax * 8) >>> 0;
+  const stride = m.u16(ent + 0xa);
+  let w = stride;
+  let h = m.u16(ent + 8);
+  esi = (esi + m.u32(ent + 4)) >>> 0;
+  const pitch = g.d(0x120a3e);
+  if (edx === 0) {
+    let edi = (g.d(0x11f8a8) + Math.imul(y, pitch) + x) >>> 0;
+    if (h === 0) g.unsupported(0x2d4d6, 'face part of height 0 (DEC EBX / JNZ wraps)');
+    for (let r = 0; r < h; r++) {
+      m.copy(edi, esi, w);
+      esi = (esi + stride) >>> 0;
+      edi = (edi + pitch) >>> 0;
+    }
+    return;
+  }
+  const x0 = g.d(0x120a2e) | 0, x1 = g.d(0x120a32) | 0, y0 = g.d(0x120a36) | 0, y1 = g.d(0x120a3a) | 0;
+  if (x > x1) return;
+  if (x + w <= x0) return;
+  if (y > y1) return;
+  if (y + h <= y0) return;
+  let d = x - x0;
+  if (d < 0) {
+    w += d;
+    esi = (esi - d) >>> 0;
+    x = x0;
+  }
+  d = x + w - (x1 + 1);
+  if (d > 0) w -= d;
+  d = y - y0;
+  if (d < 0) {
+    h += d;
+    esi = (esi - Math.imul(d, stride)) >>> 0;
+    y = y0;
+  }
+  d = y + h - (y1 + 1);
+  if (d > 0) h -= d;
+  let edi = (g.d(0x11f8a8) + Math.imul(y, pitch) + x) >>> 0;
+  if (h <= 0 || w <= 0) g.unsupported(0x2d4f0, `face part clipped to ${w}x${h} (counter wraps)`);
+  for (let r = 0; r < h; r++) {
+    for (let i = 0; i < w; i++) {
+      const al = m.u8(esi + i);
+      if (al !== 0) m.w8(edi + i, al);
+    }
+    esi = (esi + stride) >>> 0;
+    edi = (edi + pitch) >>> 0;
+  }
+}
+
+// FUN_0002d514: compose the face from the expression word [0x129dc3] (mouth, eyes, brows,
+// ...), the voice [0x129dc5] and the speaker kind [0x129dc9]; only when they changed
+// (0x129dcd)
+function faceCompose(g) {
+  const key = ((g.b(0x129dc9) << 24) | (g.b(0x129dc5) << 16) | g.w(0x129dc3)) >>> 0;
+  if (key === g.d(0x129dcd)) return;
+  g.setd(0x129dcd, key);
+  const s = svga(g);
+  const c = g.w(0x129dc3);
+  const l18 = ((c & 3) << 2) * (s ? 2 : 1);
+  let l14 = (c >> 2) & 3;
+  const l8 = ((c >> 4) & 3) * (s ? 2 : 1);
+  const t = (c >> 6) & 3;
+  let l4, l1c;
+  if (t < 3) {
+    l4 = t;
+    l1c = 0xffffffff;
+  } else {
+    l4 = 0;
+    l1c = c & 0xf;
+    l14 = 0xffffffff;
+  }
+  let l10 = (c >> 8) & 0xf;
+  let lc = (c >> 12) & 0xf;
+  if (l4 !== 0) {
+    lc = 0xffffffff;
+    l10 = 0xffffffff;
+  }
+  const esi = g.d(0x129dc5);
+  const tb = (a) => g.b(a + esi * 2);
+  const kind = g.d(0x129dc9);
+  if (kind < 6) facePart(g, kind + 0x320000, 0, 0, 0);
+  if (l4 < 3) facePart(g, l4 + 1, tb(0x121306), tb(0x121307) + l8, 1);
+  if (lc >>> 0 < 0x10) facePart(g, lc + 4, tb(0x12131a), tb(0x12131b) + l8, 0);
+  if (l10 >>> 0 < 0xb) facePart(g, l10 + 0x14, tb(0x121324), tb(0x121325) + l8, 1);
+  facePart(g, 0, tb(0x121310), tb(0x121311), 1);
+  if (l14 >>> 0 < 2) facePart(g, l14 + 0x1f, tb(0x12132e), tb(0x12132f) + l18, 1);
+  if (l1c >>> 0 < 0x10) {
+    const e = l1c * 3;
+    facePart(g, g.b(0x121338 + e) + 0x21, g.b(0x121339 + e), g.b(0x12133a + e), 1);
+  }
+}
+
+// colour table of the scope: 0xd0008 (remap) when [0x129d90] = 0, else 0x121206 (= 1) or
+// 0x121106
+function scopeTable(g, none) {
+  const v = g.d(0x129d90);
+  if (v < 1) return none;
+  return v === 1 ? S(0x121206) : S(0x121106);
+}
+
+// FUN_0002c532: one scope row at EDI (returned advanced by the row pitch). EAX < 0x100: a
+// flat row of colour AL; 0x100: the source row (ESI + row offset of phase EBX); 0x101: the
+// source row ORed with one of 16 noise rows (0x120a42); [0x129da0] shifts the copied row
+function scopeRow(g, eax, ebx, esi, edi) {
+  const s = svga(g);
+  const m = g.m;
+  esi = (esi + g.d((s ? 0x120844 : 0x120984) + ebx * 4)) >>> 0;
+  const [j0, j1, pitch] = s ? [4, 0x59, 0x60] : [2, 0x2c, 0x30];
+  if (eax < 0x100) {
+    let al = eax & 0xff;
+    const t = scopeTable(g, null);
+    if (t !== null) al = m.u8(t + al);
+    m.fill(edi + j0, j1 - j0 + 1, al);
+    return (edi + pitch) >>> 0;
+  }
+  const buf = S(0x121042);
+  const n = s ? 0x60 : 0x30;
+  if (!(g.d(0x129da0) === 0 && eax === 0x100)) {
+    if (eax === 0x101) {
+      const edx = S(0x120a42) + (lcg(g, 0x120a24) & 0xf) * 0x30;
+      for (let i = 0; i < n; i += 4) m.w32(buf + i, (m.u32(esi + i) | m.u32(edx + (i % 0x30))) >>> 0);
+      esi = buf;
+    } else {
+      m.copy(buf, esi, n);
+      esi = buf;
+      const sh = g.d(0x129da0) | 0;
+      if (sh !== 0) {
+        const src = buf + (s ? 4 : 2);
+        m.copy((src + sh) >>> 0, src, s ? 0x2a : 0x2d); // REP MOVSB, direction chosen as memmove
+      }
+    }
+  }
+  const t = scopeTable(g, S(0xd0008));
+  for (let j = j0; j <= j1; j++) m.w8(edi + j, m.u8(t + m.u8(esi + j)));
+  return (edi + pitch) >>> 0;
+}
+
+// FUN_0002cf79: end of a phrase
+function phraseEnd(g) {
+  g.setd(0x129d9c, 0xffffffff);
+  g.setd(0x129da0, 0);
+  g.setd(0x129da4, 0xffffffff);
+  if (g.d(0x129dbb) !== 0xffffffff) g.setw(0x129dc3, 0xf);
+  g.setd(0x129dbb, 0xffffffff);
+}
+
+// two blink-like timers: [cnt] = -1 idle (start when LCG byte < [chance]), else the 70 Hz
+// ticks since [start] (16-bit), idle again after [0x120840]
+function faceTimer(g, cnt, rnd, chance, start) {
+  if (g.d(cnt) === 0xffffffff) {
+    if ((lcg(g, rnd) & 0xff) < g.b(chance)) {
+      g.setd(cnt, 0);
+      g.setw(start, g.d(0xf3f13)); // 70 Hz counter (timer input)
+    }
+    return;
+  }
+  const eax = ((g.d(0xf3f13) & 0xffff) - g.w(start)) & 0xffff;
+  g.setd(cnt, eax);
+  if (eax >= g.d(0x120840)) g.setd(cnt, 0xffffffff);
+}
+
+// 0x2cfc4: speech states 3/4 (ESI = face source, EDI = scope position in the main panel)
+function faceTalk(g, esi, edi) {
+  const s = svga(g);
+  g.setd(0x120840, s ? 0x4a : 0x25);
+  if (g.d(0x129dbb) !== 0xffffffff) {
+    const ebx = g.d(0x129dbb);
+    const eax = g.d(0x129db3);
+    if (eax < g.d(0x129db7)) g.setw(0x129dc3, g.m.u16((ebx + 0x28 + eax * 2) >>> 0));
+    else {
+      phraseEnd(g);
+      g.setd(0x129d94, 3);
+    }
+  }
+  faceTimer(g, 0x129d9c, 0x120a26, 0x129daf, 0x129da8);
+  faceTimer(g, 0x129da4, 0x120a2a, 0x129db1, 0x129daa);
+  faceCompose(g);
+  if (g.d(0x129d8c) === 0) return;
+  let ebx = g.d(0x129d9c);
+  if (ebx & 0x80000000) ebx = 0;
+  const rows = g.d(0x120840);
+  for (let ecx = 0; ecx !== rows; ecx++) {
+    g.setd(0x129da0, 0);
+    const tbl = g.b(0x129db2) < 0x80 ? 0x2cfb4 : 0x2cfbc;
+    if ((lcg(g, 0x120a2c) & 0xff) < g.b(0x129db2)) {
+      g.setd(0x129da0, ((g.b(tbl + (lcg(g, 0x120a2c) & 7)) << 24) >> 24) >>> 0);
+    }
+    let eax;
+    if (ecx === g.d(0x129da4)) eax = 0;
+    else eax = (lcg(g, 0x120a24) & 0xff) < g.b(0x129dae) ? 0x101 : 0x100;
+    edi = scopeRow(g, eax, ebx, esi, edi);
+    if ((lcg(g, 0x120a28) & 0xff) >= g.b(0x129db0)) {
+      ebx++;
+      if (ebx >= rows) ebx = 0;
+    }
+  }
+}
+
 // FUN_0002cd6f: talking face (state block [0x129d8c]; frame drawer by speech state [0x129d94]
 // from the jump table 0x2ce0a, entry 0 = 0x2ce09 = RET)
 function face(g) {
@@ -452,12 +685,16 @@ function face(g) {
   } else {
     g.setd(0x121374, g.m.u32((S(0x11f8d0) + ebx * 4) >>> 0));
   }
-  const esi = g.d(0x129d8c) === 0 ? g.d(0x11f8b0) : g.d(0x11f8ac);
+  let esi = g.d(0x129d8c) === 0 ? g.d(0x11f8b0) : g.d(0x11f8ac);
   g.setd(0x11f8a8, esi);
+  esi = (esi + (svga(g) ? 0x180 : 0x60)) >>> 0;
+  const edi = (g.d(0x129f10) + (svga(g) ? 0xfc2 : 0x3f1)) >>> 0;
   const st = g.d(0x129d94);
   if (st > 4) g.unsupported(0x2ce01, `face jump table index ${st}`);
   const target = g.m.u32(S(0x2ce0a) + st * 4) - (S(0x10000) - 0x10000);
-  if (target !== 0x2ce09) g.unsupported(target, `face frame drawer (speech state ${st})`);
+  if (target === 0x2ce09) return; // RET
+  if (target === 0x2cfc4) return faceTalk(g, esi, edi);
+  g.unsupported(target, `face frame drawer (speech state ${st})`);
 }
 
 // FUN_0004cb0c: production rings of the player's type-8 buildings on the radar
