@@ -520,7 +520,8 @@ function wibbleNearTimer(g) {
 }
 
 register(0x1beee, wibbleNearTimer);
-register(0x438d0, setTeamColours); // set_team_colours (0x17038, 0x17326)
+// set_team_colours 0x438d0 as a main-loop step is registered by the drawing/team-colour work
+// (branch commit cf81b21); setTeamColours above is only used inside call_command_select.
 register(0x46a5c, multiplayerOnly(0x46a65)); // sync_wait
 register(0x85928, () => {}); // RET
 register(0x4c5a4, () => {}); // RET

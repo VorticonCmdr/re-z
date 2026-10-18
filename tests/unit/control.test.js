@@ -73,8 +73,6 @@ all(0x173f5, 0x479bd); // check_command_queue (empty)
 all(0x1745b, 0x47793); // check_for_commands (single player: RET)
 all(0x176bb, 0x1836b); // multiplayer only
 all(0x152be, 0x1beee); // wibble_near_timer (not due)
-all(0x17038, 0x438d0); // set_team_colours (player slot)
-all(0x17326, 0x438d0);
 all(0x17578, 0x46a5c); // sync_wait (single player: RET)
 all(0x174b8, 0x85928); // RET
 all(0x1751b, 0x4c5a4); // RET
@@ -141,7 +139,8 @@ const NEGATIVE = [
     (g) => g.m.w8(S(0x162e54 + 0x3b), g.m.u8(S(0x162e54 + 0x3b)) + 1)],
   ['test_lock_validity: selected unit moved off the map', S205, 0x1602f, 0x67992,
     (g) => g.m.w16(S(0x162e54 + 0x2c), 0x900)],
-  ['set_team_colours: colour slot 2 instead of the player slot', P200, 0x17326, 0x438d0, (g) => g.setb(0xfe948, 2)],
+  ['call_command_select: team colour slot 2 instead of the player slot', S200, 0x162e7, 0x1a23d,
+    (g) => g.setb(0xfe948, 2)],
 ];
 
 for (const [name, pass, site, fn, perturb, opts = {}] of NEGATIVE) {
@@ -150,3 +149,16 @@ for (const [name, pass, site, fn, perturb, opts = {}] of NEGATIVE) {
     assert.ok(r.count > 0, 'perturbation not detected');
   });
 }
+
+// Negative controls for the two special kinds of check above.
+test('negative control: an extra byte inside a classified range breaks the exact class count', async () => {
+  const opts = CASES.find(([p, site]) => p === S205 && site === 0x15193)[3];
+  const a = 0x854ff0; // sound block byte the capture leaves unchanged in this segment
+  const r = await runCase(S205, 0x15193, 0x69ae3, opts, (g) => g.m.w8(a, g.m.u8(a) ^ 0xff));
+  assert.equal(inside(r.addrs, SPEECH_PLAY).length, 1036);
+});
+
+test('negative control: without the segment-end timer counters seg_200 check_hotspots differs exactly at 0x129dac', async () => {
+  const r = await runCase(S200, 0x15193, 0x69ae3, {});
+  assert.deepEqual(r.addrs.map((a) => (a - 0x1fe000).toString(16)), ['129dac']);
+});

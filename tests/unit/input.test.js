@@ -71,10 +71,10 @@ const CALLBACK_BYTES = [[0xf3ef5, 8], [0xf3cdb, 4], [0xfe968, 1], [0xfe97d, 2], 
 // Move/release passes have full dumps only (before pass k and before a later pass). None of
 // the bytes the callback writes is written by the main loop in these passes except where
 // listed, so the callback's result must already be the later dump's value.
-async function eventFromDump(k, later) {
+async function eventFromDump(k, later, change = (e) => e) {
   const mem = await memoryFrom(dump(k), LO);
   const g = new Game(mem, { strict: true });
-  for (const e of eventsOf(k)) mouseEvent(g, e);
+  for (const e of eventsOf(k)) mouseEvent(g, change(e));
   const exp = dump(later);
   const diffs = [];
   for (const [a, n] of CALLBACK_BYTES) {
@@ -104,12 +104,25 @@ test('select_move pass 196: move event sets the cursor to driver/4', async () =>
   assert.deepEqual([g.w(0xf3cdb), g.w(0xf3cdd)], [292, 110]);
 });
 
-test('negative control: a release at another position is detected', async () => {
-  const mem = await memoryFrom(dump(201), LO);
+test('negative control: a release at another position is detected by the callback-byte check', async () => {
+  const { diffs } = await eventFromDump(201, 202, (e) => ({ ...e, cx: e.cx + 8 }));
+  assert.ok(diffs.includes('1d5a22'), `diffs ${diffs}`);
+});
+
+test('select_move pass 203: move event to open ground (callback bytes equal the dump before pass 205)', async () => {
+  const dumps = new Set(JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')).spec.dumps);
+  assert.ok(dumps.has(202) && dumps.has(205));
+  // tick202 is before pass 202; no event in 202 or 204, the move is delivered at 203
+  const mem = await memoryFrom(dump(202), LO);
   const g = new Game(mem, { strict: true });
-  for (const e of eventsOf(201)) mouseEvent(g, { ...e, cx: e.cx + 8 });
-  const exp = dump(202);
-  assert.notEqual(g.w(0x1d5a22), exp[S(0x1d5a22) - LO] | (exp[S(0x1d5a22) - LO + 1] << 8));
+  for (const e of eventsOf(203)) mouseEvent(g, e);
+  const exp = dump(205);
+  const diffs = [];
+  for (const [a, n] of CALLBACK_BYTES) {
+    for (let i = 0; i < n; i++) if (g.m.u8(S(a + i)) !== exp[S(a + i) - LO]) diffs.push((a + i).toString(16));
+  }
+  assert.deepEqual(diffs, []);
+  assert.deepEqual([g.w(0xf3cdb), g.w(0xf3cdd)], [150, 250]);
 });
 
 // Host contract: runPass drains g.env.input.takeMouseEvents() at the loop head, in order.

@@ -66,7 +66,7 @@ function routeFail(g) {
 // FUN_0004bec2: road point for (ax, bx): the cell itself when it is a road (0x134f88 = 1),
 // else the nearest road hit by 8 rays (cost = cells, +16 when a blocked cell was crossed,
 // diagonals x1.5), snapped by FUN_0004c3ab. null = no road found (CF).
-function nearestRoad(g, ebp, ax, bx) {
+export function nearestRoad(g, ebp, ax, bx) {
   const m = g.m;
   for (let i = 0; i < 8; i++) g.setw(0x135030 + i * 2, 0xffff);
   g.setw(0xf3e93, ax);
@@ -195,7 +195,7 @@ function snapToRoad(g, ax, bx) {
 }
 
 // FUN_0004b969: region (0x60 records of 0x88 bytes at [0xf40a8]) whose box contains (ax, bx)
-function regionAt(g, ax, bx) {
+export function regionAt(g, ax, bx) {
   const m = g.m;
   let esi = g.d(0xf40a8);
   for (let dl = 0; dl < 0x60; dl++, esi += 0x88) {
@@ -208,7 +208,7 @@ function regionAt(g, ax, bx) {
 }
 
 // FUN_0004bb07: next region from `from` towards `to`
-function nextHop(g, from, to) {
+export function nextHop(g, from, to) {
   return g.m.u8(((0x88 * from + g.d(0xf40a8)) >>> 0) + 0x28 + to);
 }
 
