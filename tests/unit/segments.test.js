@@ -80,6 +80,14 @@ const CASES = [
   [0x17038, 0x438d0], // set_team_colours
   [0x17326, 0x438d0], // set_team_colours (second site)
   [0x172c2, 0x43e0d], // set_distortion_level
+  [0x165b1, 0x1bf63], // cheat code A
+  [0x1660e, 0x1c07c], // cheat code B
+  [0x169a3, 0x1bfd4], // cheat message A
+  [0x16a02, 0x1c0ed], // cheat message B
+  [0x1717d, 0x43280], // multiplayer messages
+  [0x1724a, 0x69bf4], // RET
+  [0x174b8, 0x85928], // RET
+  [0x1751b, 0x4c5a4], // RET
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
