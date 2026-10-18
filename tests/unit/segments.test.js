@@ -52,6 +52,8 @@ const CASES = [
   [0x16877, 0x43f9a], // monitor_speech (pending request 2 while state 0: return)
   [0x168dd, 0x44153], // monitor_box_speech (no box: return)
   [0x16942, 0x46672], // random_atmosphere (code flag byte 0x466a7 = 0)
+  // src/game/subsys/weapons.js
+  [0x15e3f, 0x59f76], // do_bullets (no bullet in flight)
   // src/game/subsys/fort.js
   [0x15bf2, 0x83850], // do_fort_fx (fort tables walked; no damage, no active record)
   [0x1615a, 0x1267b], // do_fort_sequence (no sequence running)

@@ -264,17 +264,24 @@ function crittersInBlast(g, ax, bx) {
     if (cx & 0x8000) cx = -cx & 0xffff;
     if (dx & 0x8000) dx = -dx & 0xffff;
     if (cx > 0x18 || dx > 0x18) continue;
-    m.w8(esi + 0x2e, 0);
-    m.w8(esi + 0x35, 0);
-    m.w8(esi + 0x36, 0x10);
-    m.w8(esi + 0x3a, 0);
-    ax = m.u16(esi);
-    m.w16(esi, 0xffff);
-    bx = m.u16(esi + 2);
-    let c = m.u16(esi + 0x16);
-    if (c & 0x8000) c = -c & 0xffff;
-    critterDeath(g, ax, bx, c);
+    ({ ax, bx } = critterDeathAt(g, esi));
   }
+}
+
+// 0x87199 / 0x87233: kill critter ESI (frame reset, record freed, death effects)
+export function critterDeathAt(g, esi) {
+  const m = g.m;
+  m.w8(esi + 0x2e, 0);
+  m.w8(esi + 0x35, 0);
+  m.w8(esi + 0x36, 0x10);
+  m.w8(esi + 0x3a, 0);
+  const ax = m.u16(esi);
+  m.w16(esi, 0xffff);
+  const bx = m.u16(esi + 2);
+  let c = m.u16(esi + 0x16);
+  if (c & 0x8000) c = -c & 0xffff;
+  critterDeath(g, ax, bx, c);
+  return { ax, bx };
 }
 
 // FUN_00085fce: death of a critter: two samples (if near the view) and burning debris

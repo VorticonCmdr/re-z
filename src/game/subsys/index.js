@@ -8,3 +8,4 @@ import './fx.js';
 import './speech.js';
 import './shwing.js';
 import './fort.js';
+import './weapons.js';
