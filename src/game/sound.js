@@ -1,6 +1,6 @@
 // Sound module, game side: ZED.EXE C code 0x21c3b..0x23ba5 (sample/sequence tables and the
 // module's own allocator) and the assembly wrappers 0x45491..0x458c0. The Miles AIL API
-// (0x9f74f..0xa4000, cdecl) is environment: every call goes to g.env.ail (see referenceAil),
+// (0x9f74f..0xa4000, cdecl) goes through ../ail.js (ported sample library + g.env.audio),
 // the frame wait [0xf4350] (FUN_00082445, VGA retrace polling) to g.env.waitRetrace.
 //
 // Tables (static addresses): sequences 0x1e0fbc (8 x 12 bytes: data, size, AIL handle),
@@ -8,6 +8,7 @@
 // blocks 0x1e3efc (0x116 x 8 bytes: address, size; sorted, dense) over the region
 // [0x11de68]..+[0x11de6c].
 import { S } from './memory.js';
+import { ail } from './ail.js';
 import { cstr } from './crt.js';
 import { selectDir } from './files.js';
 import { fopen, fclose, fseek, ftell, fread, fgets, sscanf } from './stdio.js';
@@ -20,37 +21,6 @@ const NBLK = 0x116;
 const seq = (i) => SEQ + Math.imul(i, 0xc);
 const smp = (i) => SMP + Math.imul(i, 0x30);
 const blk = (i) => BLK + i * 8;
-
-// Values the reference setup's AIL returned (SBPRO2.MDI, digital driver installed):
-// AIL_allocate_sequence_handle -> 0x404040 [obs: static 0x1e0fc4 in the level_load and
-// level_start captures], AIL_MDI_driver_type -> 2 [obs: the sequence names carry the prefix
-// 'C' = 'A' + 2, 0x13456e "Cbattle.xmi"]; every other call's result is unused or 0.
-export const AIL_REFERENCE = { sequenceHandle: 0x404040, mdiDriverType: 2 };
-
-export function referenceAil(p = AIL_REFERENCE) {
-  const zero = () => 0;
-  return {
-    AIL_allocate_sequence_handle: () => p.sequenceHandle, // 0xa29bd (mdi)
-    AIL_release_sequence_handle: zero, // 0xa2aa2 (seq)
-    AIL_init_sequence: zero, // 0xa2b0f (seq, data, track) -> status, unused
-    AIL_start_sequence: zero, // 0xa2c08 (seq)
-    AIL_stop_sequence: zero, // 0xa2c75 (seq)
-    AIL_end_sequence: zero, // 0xa2d4f (seq)
-    AIL_set_sequence_volume: zero, // 0xa2e3e (seq, volume, ms)
-    AIL_set_XMIDI_master_volume: zero, // 0xa32ca (mdi, volume)
-    AIL_MDI_driver_type: () => p.mdiDriverType, // 0xa351e (mdi)
-    AIL_branch_index: zero, // 0xa3d39 (seq, marker)
-    AIL_register_trigger_callback: zero, // 0xa3e9c (seq, callback live address)
-    AIL_end_sample: zero, // 0xa149c (sample)
-    AIL_release_sample_handle: zero, // 0xa1071 (sample)
-    AIL_set_digital_master_volume: zero, // 0xa1b5a (dig, volume)
-  };
-}
-
-function ail(g) {
-  if (!g.env.ail) g.env.ail = referenceAil();
-  return g.env.ail;
-}
 
 // CALL [0xf4350] = FUN_00082445: wait for the VGA retrace; no memory effect
 function frame(g) {
@@ -162,7 +132,7 @@ function loadBlob(g, name, putSize) {
 // --- samples -----------------------------------------------------------------------------
 
 // FUN_000221ba: release sample `i` (the data only when not shared with another entry)
-function releaseSample(g, i) {
+export function releaseSample(g, i) {
   if (g.d(0x11de54) === 0 || g.d(smp(i) + 0xc) === 0) return;
   if (g.d(smp(i) + 0x10) === 0) free(g, g.d(smp(i) + 0xc));
   g.setd(smp(i) + 0xc, 0);
@@ -218,7 +188,7 @@ function strnieq(a, b, n) {
 }
 
 // FUN_00022282: define sample `i` from file `name`; 0, or -1 (bad index), -4 (load failed)
-function defineSample(g, i, name, prio, stereo, count, freq, vol) {
+export function defineSample(g, i, name, prio, stereo, count, freq, vol) {
   if (g.d(0x11de54) === 0) return 0;
   if (i < 0 || i >= 0xfa) return -1;
   releaseSample(g, i);
@@ -313,8 +283,8 @@ function releaseChannel(g, i) {
   if ((i | 0) < 0 || (i | 0) >= (g.d(0x11de82) | 0)) return;
   const h = g.d(CHN + Math.imul(i, 0xc));
   if (h === 0) return;
-  ail(g).AIL_end_sample(h);
-  ail(g).AIL_release_sample_handle(g.d(CHN + Math.imul(i, 0xc)));
+  ail(g, 'AIL_end_sample', h);
+  ail(g, 'AIL_release_sample_handle', g.d(CHN + Math.imul(i, 0xc)));
   g.setd(CHN + Math.imul(i, 0xc), 0);
   g.setd(CHN + Math.imul(i, 0xc) + 4, 0);
 }
@@ -331,7 +301,7 @@ export function fn229b5(g) {
 
 // FUN_00022c1c
 function digitalVolume(g, v) {
-  if (g.d(0x11de54) !== 0) ail(g).AIL_set_digital_master_volume(g.d(0x1e4888), v);
+  if (g.d(0x11de54) !== 0) ail(g, 'AIL_set_digital_master_volume', g.d(0x1e4888), v);
 }
 
 // --- sequences ---------------------------------------------------------------------------
@@ -342,7 +312,7 @@ const seqLoaded = (g, i) => g.d(0x11de5c) !== 0 && g.d(seq(i)) !== 0;
 export function stopSequence(g, i) {
   if (!seqLoaded(g, i)) return;
   if (g.d(0x11de64) !== 0) fn229b5(g);
-  ail(g).AIL_stop_sequence(g.d(seq(i) + 8));
+  ail(g, 'AIL_stop_sequence', g.d(seq(i) + 8));
 }
 
 // FUN_000232ed
@@ -353,8 +323,8 @@ function stopSequences(g) {
 // FUN_00022fae: end the sequence, release its handle, free its data (the handle stays stored)
 function releaseSequence(g, i) {
   if (!seqLoaded(g, i)) return;
-  ail(g).AIL_end_sequence(g.d(seq(i) + 8));
-  ail(g).AIL_release_sequence_handle(g.d(seq(i) + 8));
+  ail(g, 'AIL_end_sequence', g.d(seq(i) + 8));
+  ail(g, 'AIL_release_sequence_handle', g.d(seq(i) + 8));
   free(g, g.d(seq(i)));
   g.setd(seq(i), 0);
   g.setd(seq(i) + 4, 0);
@@ -367,7 +337,7 @@ function releaseSequences(g) {
 
 // FUN_000239f8: the MIDI driver letter that prefixes sequence file names ('A' + type)
 function driverLetter(g) {
-  let t = ail(g).AIL_MDI_driver_type(g.d(0x1e4890)) & 0xff;
+  let t = ail(g, 'AIL_MDI_driver_type', g.d(0x1e4890)) & 0xff;
   if (t === 3) t = 5;
   if (t === 0) {
     g.unsupported(0x23a27, 'MDI driver type 0: FUN_00023a68 reads MDI.INI (AIL_read_INI 0xa0019)');
@@ -389,12 +359,12 @@ function loadSequence(g, i, name) {
   const p = loadBlob(g, cstr(g.m, name), (v) => g.setd(seq(i) + 4, v));
   g.setd(seq(i), p);
   if (p === 0) return -2;
-  const h = ail(g).AIL_allocate_sequence_handle(g.d(0x1e4890)) >>> 0;
+  const h = ail(g, 'AIL_allocate_sequence_handle', g.d(0x1e4890)) >>> 0;
   if (h === 0) {
     g.unsupported(0x2310d, 'no AIL sequence handle (fatal error FUN_0002364c)');
     return -2;
   }
-  ail(g).AIL_init_sequence(h, g.d(seq(i)), 0);
+  ail(g, 'AIL_init_sequence', h, g.d(seq(i)), 0);
   g.setd(seq(i) + 8, h);
   return 0;
 }
@@ -403,8 +373,8 @@ function loadSequence(g, i, name) {
 function startSequence(g, i) {
   if (!seqLoaded(g, i)) return 0;
   g.setd(0x11de7c, 0);
-  ail(g).AIL_register_trigger_callback(g.d(seq(i) + 8), S(0x2314e));
-  ail(g).AIL_start_sequence(g.d(seq(i) + 8));
+  ail(g, 'AIL_register_trigger_callback', g.d(seq(i) + 8), S(0x2314e));
+  ail(g, 'AIL_start_sequence', g.d(seq(i) + 8));
   return 0;
 }
 
@@ -414,7 +384,7 @@ export function fn231a8(g, eax, ebx, edx) {
   g.setd(0x11de7c, 0);
   if ((edx | 0) < 0 || (edx | 0) > 0x7f) return;
   if (ebx !== 0) {
-    ail(g).AIL_branch_index(g.d(seq(eax) + 8), edx);
+    ail(g, 'AIL_branch_index', g.d(seq(eax) + 8), edx);
     return;
   }
   g.setb(0x1e489a, edx);
@@ -423,13 +393,13 @@ export function fn231a8(g, eax, ebx, edx) {
 
 // FUN_000233d9
 function midiVolume(g, v) {
-  if (g.d(0x11de5c) !== 0) ail(g).AIL_set_XMIDI_master_volume(g.d(0x1e4890), v);
+  if (g.d(0x11de5c) !== 0) ail(g, 'AIL_set_XMIDI_master_volume', g.d(0x1e4890), v);
 }
 
 // FUN_0002340e: fade sequence `eax` to volume 0 over `edx` seconds
 export function fadeSequence(g, eax, edx) {
   if (!seqLoaded(g, eax)) return;
-  ail(g).AIL_set_sequence_volume(g.d(seq(eax) + 8), 0, Math.imul(edx, 1000));
+  ail(g, 'AIL_set_sequence_volume', g.d(seq(eax) + 8), 0, Math.imul(edx, 1000));
 }
 
 // --- assembly wrappers -------------------------------------------------------------------

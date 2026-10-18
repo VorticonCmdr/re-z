@@ -30,8 +30,8 @@ export const LEVEL_EXCLUSIONS = [
   isr(0x1f242c, 8, 'four word tick counters'),
   { lo: 0x129dac + D, hi: 0x129dae + D, tests: ALL,
     reason: 'low word of the ISR tick counter 0xf3f13 copied by FUN_0002cebe (timing derived)' },
-  // --- Miles AIL sound driver state (the port does not emulate the driver; AIL API calls are
-  // environment, see src/game/sound.js g.env.ail). No game code references these addresses
+  // --- Miles AIL sound driver state (the port does not emulate the runtime-loaded driver; see
+  // src/game/ail.js for the AIL contract). No game code references these addresses
   // (tools/xref.py: none, or only library code at 0x9f74f..0xb7000).
   { lo: 0x143cba + D, hi: 0x143cd5 + D, tests: ALL, reason: 'AIL/C library data (written by library code, e.g. 0xb66c1)' },
   { lo: 0x144150 + D, hi: 0x144156 + D, tests: ALL, reason: 'AIL driver state (no game references)' },

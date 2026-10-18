@@ -14,6 +14,7 @@ import { exclusionMask, diffMasked, showRuns } from './level-exclusions.js';
 import { nodeSyncFS } from './nodefs.js';
 import { loadLevel, startLevel } from '../../src/game/level.js';
 import { DOSBOX_VIDEO } from '../../src/game/screen-vesa.js';
+import { referenceAudio } from '../../src/game/ail.js';
 
 // Environment inputs of the presentation code (docs/evidence/level-init.md, Environment):
 // the VBE ModeInfoBlock DOSBox returned (the SVGA library keeps a copy at static 0x1e6773; read
@@ -35,6 +36,7 @@ const EXPECTED = { load: 0, start: 0, chain: 0 };
 async function run(name, test, fn, perturb) {
   const c = await loadCall(name, 0);
   c.g.env.fs = await nodeSyncFS();
+  c.g.env.audio = referenceAudio();
   c.g.env.video = videoEnvironment(test);
   if (perturb) perturb(c.g);
   fn(c.g); // strict: any untranslated original path throws
@@ -65,6 +67,7 @@ test('negative controls: a perturbed input is detected in both comparisons', asy
 test('chain: level_load entry -> loadLevel -> startLevel compared with the level_start exit', async () => {
   const c = await loadCall('level_load', 0);
   c.g.env.fs = await nodeSyncFS();
+  c.g.env.audio = referenceAudio();
   c.g.env.video = videoEnvironment('load');
   loadLevel(c.g);
   c.g.env.video.retraceCalibration = RETRACE.start;

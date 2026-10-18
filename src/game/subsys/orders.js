@@ -667,7 +667,7 @@ function buildingAt(g, ax, bx) {
 
 // FUN_00029090: is the map point (esi, edi) inside the own fort area (0xa0 square from the
 // team's fort corner 0xf3d1b..) on a cell the unit cannot stand on? CF
-function nearOwnFort(g, ebp, esi, edi) {
+export function nearOwnFort(g, ebp, esi, edi) {
   const t = g.b(0xfe91d);
   const corner = t === 0 ? 0xf3d1f : t === 2 ? 0xf3d23 : t === 3 ? 0xf3d27 : 0xf3d1b;
   const ax = g.w(corner), bx = g.w(corner + 2);
@@ -827,7 +827,7 @@ function fortEntrance(g, ax, bx) {
 
 // FUN_00068fff: is any corner (+-7) of the target blocked for the selected unit's terrain
 // table +0x18 (0xf415c)? CF
-function targetBlocked(g, ax, bx) {
+export function targetBlocked(g, ax, bx) {
   const m = g.m;
   const ebp = selectedUnit(g);
   g.setd(0xf415c, m.u32(ebp + 0x18));

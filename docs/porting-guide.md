@@ -31,7 +31,7 @@ Read `CLAUDE.md` and `docs/re/NOTES.md` first.
   `src/render/loophead.js` and `docs/evidence/playfield.md` for the known ones). Do not
   duplicate pixel code.
 - Audio: anything that talks to the Miles sound driver becomes an explicit environment hook
-  on `g.env` (for example `g.env.audio.play(sample, ...)`, or a status query whose result is
+  on `g.env` (Miles: always through `src/game/ail.js`, whose provider is `g.env.audio`; or a status query whose result is
   a recorded input). Never let host audio timing silently change game state.
 
 ## Verification

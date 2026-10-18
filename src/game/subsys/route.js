@@ -221,10 +221,9 @@ function addWaypoint(g, esi, ax, bx) {
   for (;;) {
     if (m.u32(edi + 4) === 0xffffffff) break;
     edi += 8;
-    if (edi >= S(0xe10db)) {
-      if (g.b(0x10cbe3) === 1) g.unsupported(0x4bda0, 'extended waypoint pool');
-      return null;
-    }
+    // past the order pool 0xd7adb..0xe10db only the path preview (0x10cbe3 = 1, FUN_0005eefa)
+    // may continue, up to the end of its records 0x139394..0x139484
+    if (edi >= S(0xe10db) && !(g.b(0x10cbe3) === 1 && edi < S(0x139484))) return null;
   }
   m.w16(edi, ax);
   m.w16(edi + 2, bx);

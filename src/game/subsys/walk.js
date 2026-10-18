@@ -363,7 +363,7 @@ function pointInObject(g, dh, ax, bx) {
 // FUN_0002b70a: the first of the 0x40 six-byte records at 0x17fbd4 (x, y, id; x = 0xffff
 // unused) whose point (x + 4, y + 8) lies within 8 pixels of (ax, bx). The loop counter
 // [0xf4140] is a global. Returns the id byte (and [0xd6a48] = record) or null.
-function markerNear(g, ax, bx) {
+export function markerNear(g, ax, bx) {
   const m = g.m;
   let ebp = S(0x17fbd4);
   g.setd(0xf4140, 0x40);

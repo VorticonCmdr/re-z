@@ -3,6 +3,11 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { Draw, s16 } from './draw.js';
+import { groupSum78d2a } from './control.js';
+import { markerNear } from './walk.js';
+import { targetBlocked, nearOwnFort } from './orders.js';
+import { buildingAt as buildingAtUS } from './unitsprites.js';
+import { planRoute } from './route.js';
 
 // ---- selection / pointer HUD ----------------------------------------------------------
 // The paths below run only with a selection, a pointed unit/object, a drag box, a held
@@ -161,7 +166,128 @@ export function drawCursorType(g) {
     arrow();
     return;
   }
-  g.unsupported(0x19539, 'pointer shape with a selection');
+  pointerWithSelection(g);
+}
+
+// 0x1952b: the pointer over the ground (or over a unit that is not an own pointable one) with
+// a selection. Translated: a soldier/plain unit (+0x79 = 0 or 0x10, group sum 0) over open
+// ground: the move pointer (0x19dda) with the path preview, or the "no" pointer (0x19c0c) when
+// the target is blocked, inside a type-0 building of another team or in the own fort area.
+function pointerWithSelection(g) {
+  const m = g.m;
+  let ebp = selectedUnit(g); // 0x19539
+  const t30 = m.u8(ebp + 0x30);
+  if (t30 === 0x26) return g.unsupported(0x19659, 'pointer with a selected unit of type 0x26');
+  if (t30 !== 0x16) {
+    if (groupSum78d2a(g, ebp) !== 0) return g.unsupported(0x19579, 'pointer with a selected group carrying +0x95');
+    if (t30 === 0x22) return g.unsupported(0x1977b, 'pointer with a selected unit of type 0x22');
+    const v = m.u8(ebp + 0x79);
+    if (v !== 0 && v !== 0x10) return g.unsupported(0x19579, `pointer with a selected unit of class 0x${v.toString(16)}`);
+  }
+  // 0x19a2b (+0x30 = 0x26 was excluded above, so the JZ 0x19bcd is not taken)
+  if (m.u8(ebp + 0x79) === 2) return g.unsupported(0x19a4b, 'pointer with a boarded unit selected');
+  if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
+  // 0x19adf: an enemy unit under the pointer gives the attack pointer
+  const pu = g.d(0x1dfc89);
+  if (pu !== 0 && m.u8(pu + 0xa5) === 0 && !(m.u8(pu + 0x67) & 0x40) && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) {
+    return g.unsupported(0x19d0c, 'attack pointer over an enemy unit (path preview)');
+  }
+  // 0x19b09
+  ebp = selectedUnit(g);
+  const v = m.u8(ebp + 0x79);
+  if (v === 2) return g.unsupported(0x19c38, 'pointer with a boarded unit selected');
+  if (v !== 1) {
+    const ax = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
+    const bx = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
+    g.setb(0x11d769, 1);
+    if (objectAt(g, ax, bx)) return g.unsupported(0x19b4f, 'pointer over an object with a selection');
+  }
+  // 0x19bc2
+  if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
+  // 0x19bcd (0xf3ce1 != 0 here)
+  ebp = selectedUnit(g);
+  if (m.u8(ebp + 0x79) === 2) return noPointer(g);
+  {
+    const ax = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
+    const bx = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
+    if (targetBlocked(g, ax, bx)) return noPointer(g); // FUN_00068fff CF
+  }
+  // FUN_00068fff left ECX = 7 (the dx of its last corner probe, all four passed)
+  const ecx = 7;
+  // 0x19d9f
+  if (nearOwnFort(g, ebp, g.w(0x11d6f7), g.w(0x11d6fb))) return noPointer(g); // FUN_00029090 CF
+  // FUN_00028cce (PUSHAD): an alive building at the point whose type byte +4 is 0
+  const b = buildingAtUS(g, g.w(0x11d6f7), g.w(0x11d6fb), false);
+  if (b !== null && m.u8(g.d(0xf4154) + 4) === 0 && g.b(0xfe91d) !== (ecx & 0xff)) return noPointer(g);
+  // 0x19dda: the move pointer
+  g.setb(0xfe974, 1);
+  g.setw(0xf3d5d, 0);
+  g.setw(0xf3db7, 3);
+  g.setw(0xf3d5f, 0xfff8);
+  g.setw(0xf3d61, 0xfff8);
+  pathPreview(g);
+}
+
+// 0x19c0c: the "no" pointer
+function noPointer(g) {
+  g.setb(0xfe974, 1);
+  g.setw(0xf3d5d, 6);
+  g.setw(0xf3db7, 0xae4);
+  g.setw(0xf3d5f, 0xfffa);
+  g.setw(0xf3d61, 0xfffa);
+}
+
+// FUN_0001bf29: a marker record (FUN_0002b70a) near the pointer's map position? The 32-bit
+// sums use the dword scroll variables. 0x11d769 is set around the probe.
+function markerAtPointer(g) {
+  const ax = (g.w(0xf3e9b) + g.d(0xf3f60)) >>> 0;
+  const bx = (g.w(0xf3e9d) + g.d(0xf3f64)) >>> 0;
+  g.setb(0x11d769, 1);
+  const r = markerNear(g, ax | 0, bx | 0);
+  g.setb(0x11d769, 0);
+  return r !== null;
+}
+
+// FUN_0005eefa: path preview of the selected unit to the cursor: the route planner on the
+// preview record 0x139394 (0x1e records filled with -1; 0x10cbe3 = 1 lets FUN_0004bd84 use
+// them), then the point list 0xf41ec (unit position, the route, -1 -1) for the radar.
+// [0xf41d0] = CL + 4 with ECX as FUN_000676b2 leaves it: ((+0x62 & 3) << 4) + 0x14.
+function pathPreview(g) {
+  const m = g.m;
+  g.setb(0x10cbe3, 1);
+  const ebp = selectedUnit(g);
+  if (m.u8(ebp + 0x79) !== 2) {
+    g.setd(0xf41d0, (((m.u8(ebp + 0x62) & 3) << 4) + 0x14 + 4) & 0xff);
+    const rec = S(0x139394);
+    m.fill(rec, 0x3c * 4, 0xff);
+    let ax = g.w(0xf3cdb), bx = g.w(0xf3cdd);
+    if (g.b(0xfe97b) !== 0) {
+      ax = g.w(0xf3d51);
+      bx = g.w(0xf3d53);
+    }
+    m.w16(rec, ax + g.w(0xf3f60));
+    m.w16(rec + 2, bx + g.w(0xf3f64));
+    m.w32(rec + 4, 0);
+    g.setb(0x1d5bb5, 1);
+    planRoute(g, ebp, rec); // FUN_0004b9a2 (EBX = rec + 4, ECX = 0x13); CF unused
+    g.setb(0x1d5bb5, 0);
+    let edi = S(0xf41ec);
+    m.w32(edi, m.u16(ebp + 0x2c));
+    m.w32(edi + 4, m.u16(ebp + 0x2e));
+    edi += 8;
+    let esi = rec;
+    for (let n = 0x1e; esi !== 0;) {
+      m.w32(edi, m.u16(esi)); // EAX/EBX high words are 0 (XOR before the first loads)
+      m.w32(edi + 4, m.u16(esi + 2));
+      edi += 8;
+      esi = m.u32(esi + 4);
+      if (esi === 0xffffffff) break;
+      if (--n === 0) break;
+    }
+    m.w32(edi, 0xffffffff);
+    m.w32(edi + 4, 0xffffffff);
+  }
+  g.setb(0x10cbe3, 0);
 }
 
 // 0x19c83: the "select" pointer
@@ -347,7 +473,37 @@ export function showCurrentOrder(g) {
   g.setd(0x13527c, 0xffffffff);
   if (g.w(0xf3ce1) === 0) return;
   if (g.b(0x135281) === 0) return;
-  g.unsupported(0x4d16e, 'current order path of the selection');
+  const m = g.m;
+  const ebp = selectedUnit(g); // FUN_000676b2
+  // point list (dword x, y pairs) built downwards from 0x1a43fc; -1, -1 terminates it
+  let edi = S(0x1a43fc);
+  m.w32(edi, 0xffffffff);
+  m.w32(edi + 4, 0xffffffff);
+  edi -= 8;
+  let esi = m.u32(ebp + 0x14); // waypoint chain (+0 x, +2 y words, +4 next)
+  g.setb(0x115670, 0);
+  if (m.u8(ebp + 0x31) & 0x20) {
+    esi = m.u32(ebp + 0xc);
+    g.setb(0x115670, 1);
+  }
+  if (esi === 0 || esi === 0xffffffff) return;
+  if (m.u32(esi + 4) === 0xffffffff) return;
+  // 0x4d1c0: the unit's own position (+8, +8), then every waypoint; the waypoint loads are
+  // 16-bit MOVs into AX/BX, so the high words stay those of the position sums
+  let eax = m.u16(ebp + 0x2c) + 8;
+  let ebx = m.u16(ebp + 0x2e) + 8;
+  m.w32(edi, eax);
+  m.w32(edi + 4, ebx);
+  edi -= 8;
+  while (esi !== 0 && esi !== 0xffffffff) {
+    eax = (eax & 0xffff0000) | m.u16(esi);
+    ebx = (ebx & 0xffff0000) | m.u16(esi + 2);
+    m.w32(edi, eax);
+    m.w32(edi + 4, ebx);
+    edi -= 8;
+    esi = m.u32(esi + 4);
+  }
+  g.unsupported(0x4d1f7, 'drawing the order path of the selection (0x804c2 / 0x80516 / 0x4d424)');
 }
 
 // FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9

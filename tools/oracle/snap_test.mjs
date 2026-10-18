@@ -14,6 +14,7 @@ import { buildMemory } from '../../src/game/image.js';
 import { Game } from '../../src/game/core.js';
 import { gameFile } from '../../tests/unit/fixtures.js';
 import { nodeSyncFS } from '../../tests/unit/nodefs.js';
+import { referenceAudio } from '../../src/game/ail.js';
 
 const [prefix, modPath, exportName, argsJson] = process.argv.slice(2);
 const LO = 0x2ce000;
@@ -24,6 +25,7 @@ const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
 mem.set(LO, inp);
 const g = new Game(mem, { strict: process.env.STRICT === '1' });
 g.env.fs = await nodeSyncFS();
+g.env.audio = referenceAudio();
 const mod = await import(path.resolve(modPath));
 const fn = mod[exportName];
 if (!fn) throw new Error(`${modPath} has no export ${exportName}`);

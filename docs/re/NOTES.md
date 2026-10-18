@@ -406,8 +406,9 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   spawns (0x82e0c, 0x2c251), animated objects wrapping (0x49f6f), object death (0x838df),
   bridge destruction (0x2a881), sprite > 0x1c2a in a puff (fatal error), small-font special
   characters and fonts 0x12ea/0x1aeb, the pointer over a unit with other selection states,
-  the move/attack pointer with a selection (0x19539, path preview 0x5eefa), the current
-  order path (0x4d16e), the gun placement grid (0x4d639), the held object (0x4d79b), names
+  the other pointer shapes with a selection (0x19579, 0x19659, 0x1977b, 0x19d0c, 0x19d6e, 0x19b4f;
+  the move pointer and path preview are ported, see below), drawing the current order path
+  (0x4d1f7), the gun placement grid (0x4d639), the held object (0x4d79b), names
   of objects, the drag box, the building panel (0x25974), the waypoint debug display, the
   debug value displays (0x1aeea, 0x2bce2, 0xff376 bars, display_sprmem), show_resource (VGA).
 ## Player input, selection and orders (src/game/input.js, subsys/control.js, orders.js, unitorders.js, route.js)
@@ -470,8 +471,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   0x144f78.. and the playing HSAMPLE (0x84c000..). It does this inside segments of routines
   without Miles calls, e.g. cancel_goto_or_attack. These bytes are counted exactly per case
   (tests/unit/control.test.js), not excluded. The speech sample start itself (FUN_0002ce3d ->
-  FUN_0002375e: sprintf of the file name, file load into sample slot 0, AIL calls; 1035 bytes in
-  seg_205) is gated at 0x2ce77 and tolerated in that one case. [obs]
+  FUN_0002375e) is ported and byte-exact, see "Miles sample API" below. [reg]
 - speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
   check_hotspots segment before the read, so that case runs with the segment-end timer
   counters. [obs]
@@ -707,3 +707,95 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
   that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
   [0x143b86], read by FUN_00096d00).
+- Gated in the panel: selection kinds other than 0 and 4, the gun counter bar 0x3286f,
+  portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
+  low-res panel copy 0x2dc69, multiplayer parts.
+## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
+
+- The AIL API is linked into ZED.EXE: one wrapper per AIL_* name (0x9f74f..0xa4000; +1/-1 on
+  the nesting counter 0x1fc5e4, a trace line only with 0x1fc5d4 set) calling the library at
+  0xad9f0..0xaf1ee. The sample functions only touch memory: allocate 0xaed10 (first HSAMPLE
+  with status +4 = 1 among [dig+0x60] records of 0x894 bytes from [dig+0x5c], then
+  AIL_init_sample through its wrapper; none free: "Out of sample handles\n" (0x148c30, 23
+  bytes) to the AIL error text 0x1fe198 and 0), release 0xaed80 (+4 = 1), init 0xaed90 (status
+  2, volume [0x1fe2c8] = 0x64, rate 0x2b11, pan 0 or 0x40 by the driver format [dig+0x18],
+  loop count 1, +0x2c = -2), status 0xaee60, address 0xaee70, type 0xaeea0, rate 0xaeee0,
+  volume 0xaef00, pan 0xaef30, loop count 0xaefb0, start 0xaefc0 (status 4; with [dig+0x54] = 0
+  the .DIG driver is called with function 0x401 through INT 66h, FUN_000ac9fb), end 0xaf0c0,
+  master volume 0xaf1b0 (writes [dig+0x68], rebuilds every non-free sample). [static] [reg]
+- FUN_000ad9f0 builds the scale tables of a sample: t = vol * [dig+0x68] / 127 (0..0x7f; +1
+  when not 0 for 8-bit data), +0x48 / +0x448 = 256 dwords ((c >> 7) * pan[0x7f - p] >> 7 and
+  ... * pan[p] >> 7) from c = -t * 0x8000 in steps of t << 8 (with flag bit 0 the first 128
+  entries start at 0); one table on the mono path; 16-bit types store one dword each. The
+  pan table 0x144c84 is 0, 2, .., 124, 128, 128, ... [static] [obs: seg_205 tables] [reg]
+- HDIGDRIVER ([0x1e4888] = 0x19f1b8) lies in the Watcom DPMI block 0x19f000 that no capture
+  covers, so its fields are environment facts (installDigDriver): sample pool 0x84c038 x 16
+  (the 16 records carry the driver pointer at +0, the next one does not) [obs: seg_205 entry];
+  format 2 (both pan tables written for a mono sample; 3 would behave the same here) [obs];
+  master volume 0x28 = [0x13446f] & 0x7f, which the game itself sets at level start
+  (FUN_0004589b), and the only value that reproduces the tables (old sample: volume 0x0a ->
+  step 8 = 2 * (10 * M / 127 + 1) * 128 >> 7; new: volume 0x7f -> step 0x52) [obs]; DMA
+  state +0x54: not observable in captured memory, 1 assumed [?].
+- Speech start FUN_0002ce3d -> FUN_0002375e (EAX = 0, EDX = [0x129dbf]): unless cached
+  ([0x1e1028] != 0, [0x11de70] = EAX, [0x11de74] = EDX; the only relocated references to
+  these two are the reads in FUN_0002375e [static: tools/xref.py], both -1 in seg_205, so the
+  cache never hits unless something unrelocated writes them [?]) slot 0 is released and defined from "rob%2.2i.raw"
+  (0x14693c; [0x10d44b] - 2 = 0..3 selects fob/gob/sob/iob, jump table 0x237c3) with priority
+  0xff, mono, rate 0x2b11, volume 0x7f; then sample 0 is played. The return value is 0 even
+  when FUN_00022780 fails (its channel is discarded), or the FUN_00022282 error; AL goes to
+  0x129e12 and clears the playing flags 0x11d73b/0x11d631/0x11d630/0x11d737 whose channel
+  byte equals it. [static] [reg]
+- select_move seg_205: speech 19 ("rob19") is already loaded as slot 146 by the level's
+  sample list, so FUN_00022282 shares its data (slot 0 +0x10 = 1); no file is read in this
+  capture (the file branch is the level-init loader, verified there). Channel 0's HSAMPLE
+  0x84c038 (status 2, done) is ended, released and allocated again. [obs] [reg: control.test
+  check_hotspots byte-exact, negative controls master volume / format / channel busy]
+- show_current_order 0x4d149 with a selection and [0x135281]: point list from 0x1a43fc
+  downwards (dword pairs, -1 -1 first), the chain +0x14 (or +0xc with +0x31 bit 5, then
+  [0x115670] = 1); empty in seg_205 (+0x14 = 0). Drawing the path (0x804c2, 0x80516,
+  0x4d424) is gated at 0x4d1f7. [reg]
+- draw_cursor_type with a selection, pointer over open ground (0x1952b -> 0x19a2b -> 0x19b09
+  -> 0x19bcd -> 0x19d9f -> 0x19dda): group sum FUN_00078d2a = 0, no marker (0x1bf29 with the
+  dword scroll sums), no enemy unit, no object, corners not blocked (FUN_00068fff leaves ECX =
+  7: the dx of its last probe), not in the own fort area, no type-0 building (0x28cce, CL =
+  7 never equals a team): move pointer 3 with the path preview FUN_0005eefa: route planner on
+  the preview records 0x139394 (0x1e records of -1; [0x10cbe3] = 1 lets FUN_0004bd84 continue
+  past the order pool up to 0x139484; [0x1d5bb5] = 1 around the call), point list 0xf41ec
+  (unit, route, -1 -1), [0xf41d0] = CL + 4 with CL as FUN_000676b2 leaves it (((+0x62 & 3) <<
+  4) + 0x14). [obs: Unicorn oracle path trace on seg_205] [reg: seg_205 0x1512a]
+- Whole pass select_move 205: with the computer player turn skipped (non-strict) everything is
+  reproduced except 0x14382c (written by that turn, FUN_00099740) and five Miles mixer bytes
+  0x144f78..0x144f7f, provided the tick of the check_hotspots segment is delivered before that
+  step: the ISR fired before the speech start copied 0xf3f13 into 0x129dac (the same fact as
+  the segment case's end timers). Delivering it before the next step instead changes 0x129dac
+  and, through the face timers, the face buffer. [reg: fullpass.test.js]
+- Idle level-1 pass 0 (p000): random_atmosphere (step 0x16942, armed by the loop head because
+  [0xf3f78] = [0x11d76a] = 0) starts an ambient sample on channel 0 / HSAMPLE 0x84c038 with
+  the same library path; byte-exact with REFERENCE_DIG. Its sample volume does not separate
+  master volumes 0x27 and 0x28 (seg_205 does). No sample starts in p001. [reg: control.test]
+- Control panel, now translated (src/game/subsys/panel.js) [reg: select_move seg_200 0x170a2
+  byte-exact, negative controls; whole pass 200 below]:
+  - 0x2ea06 selected-unit panel: layout record [0xf3d6c] * 4 + 0x12ed70 (SVGA) / 0x12ee60,
+    strip FUN_0002e8c2 (source image 0x73 / 0x72 up to width +2, middle image +1 for width +3,
+    rest up to 0x4e / 0x27, second image +0 at [0x129e7e]; widths from the word tables
+    0x12ef2c / 0x12efe6 in dwords and 0x12eeb0 / 0x12efa8 in bytes), background image 6 (20 x
+    24 / 10 x 12 bytes), then the number [0xf3d67] in colour 0x57. Quirk: when [0x10cbf7] !=
+    [0xf3d67] the stored kind 0x10cbf6 is 4 (AL still holds the selection kind), not
+    [0xf3d6c] | 0x80. [static]
+  - Digit glyphs FUN_00030155 = FUN_000314e2 (identical bytes): image digit + 0x34, 16 rows x
+    12 pixels (VGA 8 x 6), colour 0 -> BL except the last pixel of a row (transparent),
+    destination stride 0x60 / 0x30 only when ECX is exactly that, else 0x220 / 0x110. The
+    listing collapses them; decoded from the raw bytes with capstone. FUN_000300ee: tens, then
+    units 10 / 5 px right with the glyph source shifted by one byte unless the digit is 4;
+    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters (bar 0x3286f
+    still gated). [static]
+  - Speech states 1/2 (0x2d2d3 / 0x2d230): phrase end, t = 16-bit ticks since 0x129dac into
+    0x129d98, three bands of flat scope rows (colour 0, 0x50 + min(t, 15) resp. 0x5f -
+    min(t, 15), colour 0) with row counts from 0x1210d6 / 0x1210a6 (3 bytes per step t & 0xf,
+    resp. 15 - t); state 3 after t >= 0x10, state 0 after t >= 0x11. [static] [reg]
+- Whole pass select_move 200 with the computer player turn skipped (non-strict, early
+  check_hotspots tick): only 0x14382c differs. [reg: fullpass.test.js]
+- p000 / p001 (non-strict) still reach: factory next item 0x4151e, the multi-frame router
+  0x943bf / 0x94419, portrait clear 0x300e1, selection panel clear 0x2e9c5, the gun counter
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
