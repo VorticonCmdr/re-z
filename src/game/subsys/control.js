@@ -459,7 +459,7 @@ function updateStatusVars(g) {
 }
 
 // FUN_00078d2a: sum of +0x95 over the members listed in the group record (+0x13.., 0x15)
-function groupSum78d2a(g, ebp) {
+export function groupSum78d2a(g, ebp) {
   const m = g.m;
   let ebx = S(0x1857b7) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
   let esi = 0;

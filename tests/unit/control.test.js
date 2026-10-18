@@ -41,6 +41,10 @@ all(0x149b5, 0x1830a); // pending request 0x1d5b1b (none)
 all(0x149ba, 0x1833a); // pending request 0x1d5b25 (none)
 all(0x149bf, 0x68b00); // pending request 0x1d5aba (none)
 all(0x14a2a, 0x266ee); // check_drag_building_box (no building box)
+// draw_cursor_type (first site) with unit 0 selected and the pointer over open ground: the
+// move pointer and the path preview (route planner on the preview records 0x139394, the
+// radar point list 0xf41ec)
+CASES.push([S205, 0x1512a, 0x192e2, {}]);
 CASES.push([P200, 0x15193, 0x69ae3, {}]); // check_hotspots: hover over the playfield
 CASES.push([P400, 0x15193, 0x69ae3, {}]);
 // check_hotspots, left press over unit 0: selection of its squad, command 0xf8 (select
@@ -143,6 +147,10 @@ const NEGATIVE = [
     (g) => g.setb(0xfe988, (g.b(0xfe988) + 5) % 0x17)],
   ['show_current_order: selected unit with +0x31 bit 5 (order chain +0xc, flag 0x115670 = 1)', S205, 0x14ffa,
     0x4d149, (g) => g.m.w8(S(0x162e54 + 0x31), g.m.u8(S(0x162e54 + 0x31)) | 0x20)],
+  ['draw_cursor_type: pointer 16 px further left (preview target, route probes)', S205, 0x1512a, 0x192e2,
+    (g) => g.setw(0xf3cdb, g.w(0xf3cdb) - 16)],
+  ['draw_cursor_type: the selected unit cannot enter the target class ("no" pointer)', S205, 0x1512a, 0x192e2,
+    (g) => { const t = g.m.u32(S(0x162e54 + 0x18)); for (let c = 0; c < 0x80; c++) g.m.w8(t + c, 0xff); }],
   ['target_aquired: marker countdown off by one', S205, 0x16349, 0x729c1, (g) => g.setb(0xfe928, g.b(0xfe928) + 1)],
   ['update_status_vars: squad leader hit points changed', S205, 0x1702d, 0x4c6f4,
     (g) => g.m.w8(S(0x162e54 + 0x3b), g.m.u8(S(0x162e54 + 0x3b)) + 1)],

@@ -46,6 +46,9 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 - DPMI allocation addresses (pool at 0x40a000).
 - Keyboard scancodes are drained between subsystems.
 - Mouse: INT 33h position and event callback.
+- Audio (src/game/ail.js): HDIGDRIVER facts installed into memory (format, HSAMPLE pool
+  0x84c038 x 16, master volume, DMA state), XMIDI answers and the .DIG driver call through
+  `g.env.audio`; the sample library itself is ported.
 
 Details: `docs/re/NOTES.md`.
 
@@ -86,8 +89,8 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
-- Miles sample structures at 0x84c000.. change when a sample starts: model via `g.env.audio`
-  return values and handle these bytes in captures.
+- Miles: done for samples (src/game/ail.js, the linked sample library is ported; HDIGDRIVER
+  facts are environment inputs). XMIDI sequences stay environment calls.
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.

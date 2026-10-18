@@ -66,7 +66,7 @@ The chain test excludes exactly the 24 bytes that survive.
 | Watcom per-handle mode table [0x143f4c] | 0x4041 after open, 0x4000 after close | files.js | [static] FUN_000a9a23; [obs] 0x143f18 |
 | INT 21h/36h on D: | 0 free clusters (CD-ROM) | screen.js `env.diskFree` | [static] FUN_00012357 |
 | INT 21h/2Ah date | 1 January by default. [0x134ef0] = 0 in the capture | levelstate.js `env.date` | [obs] |
-| Miles AIL API | see sound.js `AIL_REFERENCE`. Sequence handle 0x404040; AIL_MDI_driver_type = 2 (OPL3, SBPRO2.MDI); other calls return 0 | sound.js `env.ail` | [obs] [0x1e0fc4]; music file prefix 'C' |
+| Miles AIL API | see ail.js `AIL_REFERENCE` / `referenceAudio()`. Sequence handle 0x404040; AIL_MDI_driver_type = 2 (OPL3, SBPRO2.MDI); other XMIDI calls return 0; sample calls are the ported library | ail.js `env.audio` | [obs] [0x1e0fc4]; music file prefix 'C' |
 | VBE 4F01h ModeInfoBlock | read by the test from the level_start exit capture (static 0x1e6773). Never stored in the repo | test → `env.video.vbeModeInfo` | [obs] |
 | INT 10h answers, port 0x3cc | `DOSBOX_VIDEO` in screen-vesa.js (VGA, VBE 2.0, 0x3cc = 0x67; the real-mode call structure keeps EAX 0400004Fh, flags 2) | screen-vesa.js | [obs] detection strings at 0x1e6890/0x1e64b8/0x1e643c, 0x1e651a.. |
 | retrace calibration [0xf3d8d] | 0x1c in level_load, 0x10 in level_start (measured from port 0x3da polls) | test → `env.video.retraceCalibration` | [obs] both captures |
