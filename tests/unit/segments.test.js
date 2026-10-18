@@ -154,7 +154,21 @@ async function segmentDiff(site, impl, capture = 'p200') {
 }
 
 // p400: idle pass 400 (a sample is playing; unit 6 arrives, state 0 not yet ported)
-const P400_SKIP = new Set([0x15634, 0x17724]); // 0x17724: pass tail, see the dedicated test below
+const P400_SKIP = new Set([0x15634, 0x17724, 0x16481, 0x16a6b]); // 0x17724: pass tail, see the dedicated test below
+
+// 0x16481 (show_selected_name: only 0x11d6e0 += 1 here) and 0x16a6b (display_waypoints: off)
+// run while the playing sample's interrupt updates Miles bytes outside SOUND_ISR_RANGES:
+// live 0x84c03c / 0x84c050 (next to the excluded 0x84c051) and the channel block
+// 0x342ba0..0x342c3e (static 0x144ba0..). Neither subsystem writes there. Checked with the
+// exact counts instead of widening the shared exclusions (coordinator decision).
+for (const [site, fn, count, lo, hi] of [[0x16481, 0x19059, 2, 0x84c03c, 0x84c051], [0x16a6b, 0x18c6a, 68, 0x342ba0, 0x342c40]]) {
+  test(`p400 segment at 0x${site.toString(16)}: only ${count} sound-interrupt bytes differ`, async () => {
+    const { g, expected, lo: base } = await runStepSegment('p400', site, IMPL.get(fn));
+    const d = diffMemory(g.m, expected, segmentExclusions(), base);
+    assert.equal(d.count, count);
+    for (const [a, n] of d.runs) assert.ok(a >= lo && a + n <= hi, `run 0x${a.toString(16)}+${n} outside the sound bytes`);
+  });
+}
 
 for (const [site, fn] of CASES.filter(([s]) => !P400_SKIP.has(s))) {
   test(`p400 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
