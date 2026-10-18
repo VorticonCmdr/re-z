@@ -27,7 +27,10 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
-| per-pass simulation | main loop 0x14741..0x17d93 | started: pass segmentation capture | `local/captures/passes/p200` |
+| per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
+| per-pass simulation: subsystems | purge_crap_waypoints, reset_sounds_played, do_sprite_list, check_CPU_queue, update_group_timers, check_movable, pathfinder (idle scan), do_deaths, computer player (prologue) | byte-exact | `p200` segment cases |
+| do_robots | 0x5f8ad: unit update prologue, idle animation trigger, state 1 (idle/look around), targeting (cones, distance, line of sight), movement/waypoints, sprite-list producer | state 1 matches; states 2/7/0x33 being ported (agents) | `tools/dev/seg_explore.mjs p200 15634` |
+| drawing/HUD state effects, effects/sound, level init | many | in progress (agents) | |
 
 ## Supported build
 
@@ -55,6 +58,10 @@ Details: `docs/re/NOTES.md`.
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
 ## Verified scenarios
+
+- `docs/evidence/scenarios/select_move.json`: select unit 0's squad (pass 200) and order a move
+  (pass 205); full dumps 196..260, passes 200/205/230 segmented. Capture in progress/finished;
+  used for the input/UI port.
 
 - `docs/evidence/scenarios/level1_start.json`: level 1 at the scroll the game set itself
   (208, 924).

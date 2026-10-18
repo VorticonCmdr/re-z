@@ -5,7 +5,7 @@ import json, os, struct, sys, zlib
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 name = sys.argv[1]
 only = int(sys.argv[sys.argv.index('--seg') + 1]) if '--seg' in sys.argv else None
-d = os.path.join(ROOT, 'local/captures/passes', name)
+d = name if os.path.isdir(name) else os.path.join(ROOT, 'local/captures/passes', name)
 idx = json.load(open(os.path.join(d, 'index.json')))
 calls = {c['site']: c for c in json.load(open(os.path.join(ROOT, 'local/le/mainloop_calls.json')))}
 LO = int(idx['range'][0], 16)
