@@ -11,7 +11,7 @@ import { exclusionMask, diffMasked, showRuns } from './level-exclusions.js';
 import { nodeSyncFS } from './nodefs.js';
 import { loadLevel, startLevel } from '../../src/game/level.js';
 
-const EXPECTED = { load: 352181, start: 3566290 };
+const EXPECTED = { load: 247677, start: 3566290 };
 
 async function run(name, test, fn) {
   const c = await loadCall(name, 0);

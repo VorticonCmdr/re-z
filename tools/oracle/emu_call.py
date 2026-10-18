@@ -179,6 +179,7 @@ def int21():
         if h is None: raise Exception('read on unknown handle %d at %x' % (ebx & 0xffff, stat(caller())))
         data = h[0][h[1]:h[1] + ecx]; h[1] += len(data)
         mu.mem_write(edx, data)
+        mark(edx, len(data))
         mu.reg_write(UC_X86_REG_EAX, len(data)); setcf(False); return
     if ah == 0x42:
         h = handles.get(ebx & 0xffff)
@@ -230,6 +231,12 @@ def stackstr(n=64):
     esp = mu.reg_read(UC_X86_REG_ESP)
     st = struct.unpack('<%dI' % n, mu.mem_read(esp, 4 * n))
     return ' '.join(hex(stat(x)) for x in st if 0x21f000 <= x < 0x2ce000)
+
+def mark(addr, n):
+    # attribution for bytes the emulated DOS/C library writes: the PC of the INT / library entry
+    if attr is not None and n > 0:
+        a0 = max(addr, lo) - lo; a1 = min(addr + n, hi) - lo
+        if a1 > a0: attr[a0:a1] = mu.reg_read(UC_X86_REG_EIP)
 
 def caller():
     return mu.reg_read(UC_X86_REG_EIP)
@@ -307,7 +314,7 @@ mu.hook_add(UC_HOOK_INSN, hook_out, None, 1, 0, UC_X86_INS_OUT)
 
 # ---------------- attribution ----------------
 NA = hi - lo
-attr = np.zeros(NA, dtype=np.uint32) if args.attr else None
+attr = np.full(NA, 0xffffffff, dtype=np.uint32) if args.attr else None  # 0xffffffff = not written
 curpc = [0]
 def hook_write(uc, access, addr, size, value, ud):
     pc = mu.reg_read(UC_X86_REG_EIP)
@@ -374,7 +381,7 @@ def lib_fgets(uc, addr, size, ud):
         c = d[pos:pos + 1]; pos += 1; out += c
         if c == b'\n': break
     streams[fp][1] = pos
-    mu.mem_write(buf, out + b'\0'); lib_ret(buf)
+    mu.mem_write(buf, out + b'\0'); mark(buf, len(out) + 1); lib_ret(buf)
 def lib_fseek(uc, addr, size, ud):
     fp, off, wh = r32(UC_X86_REG_EAX), r32(UC_X86_REG_EDX), r32(UC_X86_REG_EBX)
     if off & 0x80000000: off -= 1 << 32
@@ -386,7 +393,7 @@ def lib_fread(uc, addr, size, ud):
     buf, sz, n, fp = r32(UC_X86_REG_EAX), r32(UC_X86_REG_EDX), r32(UC_X86_REG_EBX), r32(UC_X86_REG_ECX)
     d, pos = streams[fp]
     k = min(n, (len(d) - pos) // sz) if sz else 0
-    mu.mem_write(buf, d[pos:pos + k * sz]); streams[fp][1] = pos + k * sz
+    mu.mem_write(buf, d[pos:pos + k * sz]); mark(buf, k * sz); streams[fp][1] = pos + k * sz
     lib_ret(k)
 for a, f in ((0x9e8a5, lib_fopen), (0x9f1c8, lib_fclose), (0x9f61e, lib_fgets), (0x9f08a, lib_fseek), (0x9f186, lib_ftell), (0x9f30b, lib_fread)):
     mu.hook_add(UC_HOOK_CODE, f, None, live(a), live(a))
@@ -497,7 +504,7 @@ while True:
         L('maxins reached at', hex(stat(pc))); break
     if args.blocks and executed % 50_000_000 < chunk:
         hot = blocks.most_common(3)
-        L('progress', executed, 'pc', hex(stat(pc)), [(hex(stat(k)), v) for k, v in hot]); blocks.clear()
+        L('progress', executed, 'pc', hex(stat(pc)), [(hex(stat(k)), v) for k, v in hot])
     if args.tick:
         if mu.reg_read(UC_X86_REG_EFLAGS) & 0x200:
             run_isr()

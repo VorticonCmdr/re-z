@@ -1,0 +1,132 @@
+// DOS / DPMI environment for the translated game code. Everything here is environment, not
+// game logic: what the reference setup (DOSBox, DOS/4GW, C: = HD install dir, D: = CD) answered
+// to the original's INT 21h / INT 31h calls. The game-side code that issues these calls is
+// translated in files.js; this module only answers them.
+//
+// Values marked [obs] were observed in the reference DOSBox setup (see
+// docs/evidence/level-init.md, "Environment"); the defaults can be overridden per run.
+
+export const DOSBOX_REFERENCE = {
+  // [obs] DOS handles in use when a level is loaded: 0-4 standard, 5 = SPRITES.RSC (kept open
+  // by the game since boot, [0xf3d93]), 6 = in use (DOSBox returned 7 for the next open).
+  busyHandles: [0, 1, 2, 3, 4, 5, 6],
+  spritesHandle: 5,
+  // [obs] DPMI 0501h results (local/traces/dpmi.json): blocks up to 0x4000 bytes at 0x1a0000,
+  // larger ones (0x10520, 0x10d00) at 0x855000; handle SI:DI = 0001:9899 for every block.
+  dpmiBlock: (size) => (size <= 0x4000 ? 0x1a0000 : 0x855000),
+  dpmiHandle: { si: 0x0001, di: 0x9899 },
+  // [obs] after DPMI 0502h the first 8 bytes of a freed block at 0x855000 read
+  // 00 00 00 00 00 ab 07 00 (DOS/4GW bookkeeping; both captures).
+  dpmiFreeHeader: { 0x855000: [0, 0, 0, 0, 0, 0xab, 0x07, 0] },
+  // [obs] current directories when a level starts
+  cwd: { C: '\\Z', D: '\\' },
+  drive: 'C',
+};
+
+// File system as the original sees it: C:\Z = HD install directory, D:\ = CD.
+// fs: SyncFS (hd/cd maps of upper-case relative paths).
+export class Dos {
+  constructor(fs, profile = DOSBOX_REFERENCE) {
+    this.fs = fs;
+    this.p = profile;
+    this.cwd = { ...profile.cwd };
+    this.drive = profile.drive;
+    this.handles = new Map();
+    for (const h of profile.busyHandles) this.handles.set(h, null);
+    if (profile.spritesHandle !== undefined) {
+      this.handles.set(profile.spritesHandle, { data: fs.hd.get('SPRITES.RSC'), pos: 0, name: 'SPRITES.RSC' });
+    }
+    this.dirs = new Set(['C:', 'D:', 'D:Z']);
+    const addDirs = (drive, key, strip) => {
+      const parts = key.split('/');
+      parts.pop();
+      let acc = strip;
+      for (const p of parts) {
+        acc = acc ? acc + '/' + p : p;
+        this.dirs.add(drive + acc);
+      }
+    };
+    for (const k of fs.hd.keys()) addDirs('C:', k, '');
+    for (const k of fs.cd.keys()) addDirs('D:', k, '');
+    this.log = [];
+  }
+
+  // absolute 'X:' + upper-case path parts joined by '/', relative to the drive root; for C:
+  // the HD install directory is C:\Z, so 'Z/' is stripped (paths outside C:\Z do not exist)
+  resolve(name) {
+    let n = name.replace(/\//g, '\\');
+    let d = this.drive;
+    if (n.length > 1 && n[1] === ':') { d = n[0].toUpperCase(); n = n.slice(2); }
+    if (!n.startsWith('\\')) n = this.cwd[d].replace(/\\$/, '') + '\\' + n;
+    const parts = [];
+    for (const p of n.split('\\')) {
+      if (!p || p === '.') continue;
+      if (p === '..') parts.pop(); else parts.push(p.toUpperCase());
+    }
+    if (d === 'C') {
+      if (parts[0] !== 'Z') return { drive: d, key: null, dir: null };
+      parts.shift();
+    }
+    return { drive: d, key: parts.join('/'), dirKey: d + ':' + parts.join('/') };
+  }
+
+  // INT 21h/3Bh: true on success
+  chdir(path) {
+    const r = this.resolve(path);
+    this.log.push(['chdir', path]);
+    if (r.key === null || !this.dirs.has(r.drive + ':' + r.key)) return false;
+    let n = path.replace(/\//g, '\\');
+    let d = this.drive;
+    if (n.length > 1 && n[1] === ':') { d = n[0].toUpperCase(); n = n.slice(2); }
+    this.cwd[d] = n.startsWith('\\') ? n : this.cwd[d].replace(/\\$/, '') + '\\' + n;
+    return true;
+  }
+  setDrive(n0) { this.drive = String.fromCharCode(65 + n0); } // INT 21h/0Eh (0 = A:)
+  getDrive() { return this.drive.charCodeAt(0) - 65; } // INT 21h/19h
+
+  // INT 21h/3Dh: handle, or -1 (file not found)
+  open(name) {
+    const r = this.resolve(name);
+    let data = null;
+    if (r.key !== null) data = (r.drive === 'C' ? this.fs.hd : this.fs.cd).get(r.key) || null;
+    this.log.push(['open', name, !!data]);
+    if (!data) return -1;
+    let h = 0;
+    while (this.handles.has(h)) h++;
+    this.handles.set(h, { data, pos: 0, name });
+    return h;
+  }
+  file(h) {
+    const f = this.handles.get(h);
+    if (!f) throw new Error(`DOS: handle ${h} is not an open file in the environment model`);
+    return f;
+  }
+  read(h, n) { // INT 21h/3Fh
+    const f = this.file(h);
+    const out = f.data.subarray(Math.min(f.pos, f.data.length), Math.min(f.pos + n, f.data.length));
+    f.pos += out.length;
+    return out;
+  }
+  seek(h, off, whence) { // INT 21h/42h
+    const f = this.file(h);
+    f.pos = [0, f.pos, f.data.length][whence] + off;
+    return f.pos;
+  }
+  length(h) { return this.file(h).data.length; }
+  close(h) { this.handles.delete(h); } // INT 21h/3Eh
+
+  // DPMI 0501h / 0502h
+  dpmiAlloc(size) {
+    return { addr: this.p.dpmiBlock(size), si: this.p.dpmiHandle.si, di: this.p.dpmiHandle.di };
+  }
+  dpmiFree(m, addr) {
+    const h = this.p.dpmiFreeHeader[addr];
+    if (h && addr + h.length <= m.u8a.length) m.set(addr, h);
+  }
+}
+
+// the Dos instance of a game context (created on first use from g.env.fs / g.env.dos)
+export function dos(g) {
+  if (!g.env.dosState) g.env.dosState = new Dos(g.env.fs, g.env.dos || DOSBOX_REFERENCE);
+  return g.env.dosState;
+}
