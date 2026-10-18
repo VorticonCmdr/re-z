@@ -8,7 +8,9 @@ import { buildMemory } from '../../src/game/image.js';
 import { Game } from '../../src/game/core.js';
 import { S } from '../../src/game/memory.js';
 import '../../src/game/subsys/index.js';
-import { runPass } from '../../src/game/pass.js';
+import { runPass, STEPS } from '../../src/game/pass.js';
+
+const STEP_SITES = new Set(STEPS.map((x) => x[0]));
 import { referenceAudio, installDigDriver } from '../../src/game/ail.js';
 import { dosboxLowMemory } from '../../src/game/dos.js';
 import { segmentExclusions } from '../../tests/unit/segment.js';
@@ -26,29 +28,35 @@ mem.set(lo, new Uint8Array(fs.readFileSync(path.join(dir, 'start.bin'))));
 const g = new Game(mem, { strict: !loose });
 const ex = segmentExclusions();
 
-// per pass: ticks before each step site, inside swap_wait, and in the tail
+// per pass: ticks before each step site, inside swap_wait, and in the tail. Ticks recorded at
+// stops that are not main-loop steps of the port (e.g. inline calls) carry over to the next
+// step, so none are lost.
 function plan(p, startTick) {
   const stops = schedule[p];
   const before = new Map();
   let prev = startTick;
+  let carry = 0;
   let swapInside = 0;
   let tail = 0;
-  let afterSwap = false;
-  for (let i = 0; i < stops.length; i++) {
-    const site = parseInt(stops[i][0], 16);
-    const [tick, elapsed] = stops[i][1];
+  let afterLast = false; // after the last step 0x17724: the tail
+  for (const [siteHex, [tick, elapsed]] of stops) {
+    const site = parseInt(siteHex, 16);
     if (site === 0x176bb) { // first stop after swap_wait: the counter restarted at 0
       swapInside = (elapsed - prev) & 0xff;
-      before.set(site, tick);
+      carry += tick;
       prev = tick;
-      afterSwap = true;
-      continue;
+    } else {
+      carry += (tick - prev) & 0xff;
+      prev = tick;
     }
-    const d = (tick - prev) & 0xff;
-    prev = tick;
-    if (site === 0x14741 || (afterSwap && !before.has(site) && site > 0x176bb && site !== 0x17724)) tail += d;
-    else before.set(site, (before.get(site) || 0) + d);
+    if (site === 0x14741 || afterLast) { tail += carry; carry = 0; continue; }
+    if (STEP_SITES.has(site)) {
+      before.set(site, (before.get(site) || 0) + carry);
+      carry = 0;
+      if (site === 0x17724) afterLast = true;
+    }
   }
+  tail += carry;
   return { before, swapInside, tail };
 }
 
@@ -88,6 +96,15 @@ for (let p = 0; p < last; p++) {
     }
     const top = [...buckets].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, c]) => `${k.toString(16)}:${c}`).join(' ');
     console.log(`loop head ${p + 1}: ${n} differing bytes${n ? ' (static page:count ' + top + ')' : ''}`);
+    if (process.env.DETAIL && n) {
+      const det = [];
+      for (let a = lo; a < hi && det.length < 40; a++) {
+        if (a >= su && a < su + 256) continue;
+        if (ex.some(([l, h]) => a >= l && a < h)) continue;
+        if (g.m.u8(a) !== d[a - lo]) det.push(`${(a - 0x1fe000).toString(16)}:${g.m.u8(a).toString(16)}/${d[a - lo].toString(16)}`);
+      }
+      console.log('   port/orig ' + det.join(' '));
+    }
   }
 }
 if (loose) {

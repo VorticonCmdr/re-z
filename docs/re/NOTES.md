@@ -1005,3 +1005,22 @@ stops at pass 259 at 0x79185. [obs]
   the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
   the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
   at pass 259 is not verified. [obs: port run]
+
+## Trajectory replay (run capture r260, tools/dosbox/capture_run.py + tools/dev/replay_run.mjs)
+
+- Separate DOSBox runs of the same idle scenario diverge (RNG state differs by pass 202
+  between runs although every run shows 4 ticks per pass); likely the menu clicks landing on
+  different emulated frames. Compare a run only with itself: capture_run.py records the run's
+  own pass-0 loop head and the 70 Hz counter at every main-loop step. [obs: l1s_runC vs
+  idle_202 at 200..202]
+- Strict replay of r260 (260 passes from the level start): no gate; every checkpoint equal to
+  the original except [obs]:
+  - 0x11de8e = 1 in the original from pass ~11: set by FUN_0002314e, the XMIDI trigger
+    callback the Miles MIDI driver calls asynchronously at music markers (an environment
+    event the port does not deliver yet).
+  - from pass ~121: the port starts a sample on channel 1 (new HSAMPLE 0x84c8cc, 0x10cc06 =
+    0x1000) where the original used channel 0 (0x10cc06 = 0x10): FUN_00022780's channel
+    choice reads the sample status, and in the original the previous channel-0 sample had
+    finished playing. Sample completion (and the play-position fields 0x84c03c/0x84c050/
+    0x84c068, so far excluded as interrupt traffic) comes from the Miles mixer interrupt:
+    it needs a deterministic playback model in the environment.
