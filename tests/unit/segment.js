@@ -5,6 +5,7 @@ import { loadPass, memoryFrom } from './passes.js';
 import { Game } from '../../src/game/core.js';
 import { STEPS, keyboardDrain, INLINE_AFTER, marker } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
+import { diffMemory } from './calls.js';
 
 // Bytes changed by asynchronous interrupt handlers, not by the code of the segment.
 // 70 Hz timer callback (0x6e84c) counters - see docs/re/NOTES.md "Timing":
@@ -51,4 +52,44 @@ export async function runStepSegment(passName, site, impl) {
   const next = STEPS[i + 1];
   if (next && next[2]) marker(g, next[2], next[3], next[0]);
   return { g, expected: pass.stateAt(k + 1), lo: pass.lo };
+}
+
+// Environment for segment runs. Audio: any Miles call means an unexpected path unless a case
+// supplies a provider, so the default provider refuses it (the test fails) instead of inventing
+// a driver answer. Video: DAC writes are recorded (output only).
+export function strictEnv() {
+  const calls = [];
+  const audio = new Proxy({}, {
+    get: (_, name) => (...args) => {
+      throw new Error(`unexpected Miles call ${String(name)}(${args.map((a) => '0x' + (a >>> 0).toString(16)).join(',')})`);
+    },
+  });
+  return { audio, video: { setDac: (...a) => calls.push(['dac', ...a]) }, calls };
+}
+
+export function withEnv(impl, env) {
+  return (g) => {
+    g.env = env;
+    return impl(g);
+  };
+}
+
+// Diff of one step segment of a pass capture against the port. The segment of the last step
+// (0x17724) runs into the tail: the pass counter (0x17729), the keyboard drain (0x1772f) and
+// the marker of 0x49072 (0x1774a, site 0x1778f) belong to it; the shared harness stops at the
+// next STEPS entry, so they are applied here.
+export async function stepDiff(passName, site, impl, exclusions = segmentExclusions()) {
+  const i = STEPS.findIndex((s) => s[0] === site);
+  const next = STEPS[i + 1];
+  const wrapped = (g) => {
+    const r = impl(g);
+    if (!next) {
+      g.setd(0xf3f78, g.d(0xf3f78) + 1);
+      keyboardDrain(g);
+      marker(g, 0x49072, 0x1774a, 0x1778f);
+    }
+    return r;
+  };
+  const { g, expected, lo } = await runStepSegment(passName, site, wrapped);
+  return { ...diffMemory(g.m, expected, exclusions, lo), g, expected, lo };
 }

@@ -18,3 +18,4 @@ import './hud.js';
 import './timers.js';
 import './cheats.js';
 import './frame.js';
+import './control.js';
