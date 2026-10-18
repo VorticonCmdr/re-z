@@ -1547,6 +1547,253 @@ function radarOwn(g, edi) {
   }
 }
 
+
+// ---- selection / pointer HUD ----------------------------------------------------------
+// The paths below run only with a selection, a pointed unit/object, a drag box, a held
+// object or a debug display. Their entry conditions and the state written before the first
+// untranslated step are reproduced; the rest is gated.
+
+// FUN_00067d72: pointer (screen) in AX/BX; 0xfe97b selects the alternative position
+function pointerScreen(g) {
+  if (g.b(0xfe97b) !== 0) return [g.w(0xf3d51), g.w(0xf3d53)];
+  return [g.w(0xf3cdb), g.w(0xf3cdd)];
+}
+
+// FUN_000291d1: object under the map point (AX, BX): [record, type] or null; clears 0x11d769
+function objectAt(g, ax, bx) {
+  const m = g.m;
+  ax &= 0xffff;
+  bx &= 0xffff;
+  let esi = S(0x1b188c);
+  for (let n = 0xc8; n > 0; n--, esi += 0x28) {
+    if (m.u16(esi) === 0xffff) continue;
+    if (g.b(0x11d6f0) === 0 && (m.u8(esi + 0xd) & 0x50) === 0) continue;
+    if (s16(ax) < m.s16(esi) || s16(bx) < m.s16(esi + 2)) continue;
+    const edi = m.u32(esi + 4);
+    let edx;
+    if (g.b(0x11d769) === 0) edx = (((m.u8(edi + 0x12) + 1) & 3) << 3) & 0xff;
+    else edx = m.u8(edi + 0x14);
+    if (s16((ax - edx) & 0xffff) > m.s16(esi)) continue;
+    if (s16((bx - edx) & 0xffff) > m.s16(esi + 2)) continue;
+    g.setb(0x11d769, 0);
+    return [esi, edi];
+  }
+  g.setb(0x11d769, 0);
+  return null;
+}
+
+// FUN_00078db3: unit under the pointer (live record) or null; [0xf404c] = 0x13b65c (the
+// per-type box offsets, via 0x1394e8; applied by 0x78f25)
+function unitAtPointer(g) {
+  const m = g.m;
+  g.setd(0xf404c, S(0x13b65c));
+  let [ax, bx] = pointerScreen(g);
+  if (s16(ax) >= s16(g.w(0xf4104))) return null;
+  ax = (ax + g.w(0xf3f60)) & 0xffff;
+  bx = (bx + g.w(0xf3f64)) & 0xffff;
+  const si0 = (ax - 2) & 0xffff;
+  const di0 = (bx - 2) & 0xffff;
+  const ax0 = (ax - 0xe) & 0xffff;
+  const bx0 = (bx - 0xe) & 0xffff;
+  let ebp = S(0x162e54);
+  for (let n = 0xf0; n > 0; n--, ebp += 0xb8) {
+    if (!(m.u8(ebp + 0x31) & 4)) continue;
+    if (m.u8(ebp + 0x35) === 0x12) continue;
+    if (m.u8(ebp + 0x87) & 0x10) continue;
+    let a = ax0, b = bx0, s = si0, d = di0;
+    if (m.u8(ebp + 0x30) !== 0xff) {
+      const t = (g.d(0xf404c) + ((m.u8(S(0x1394e8) + m.u8(ebp + 0x30)) << 2) & 0xff)) >>> 0;
+      a = (a + m.s8(t)) & 0xffff;
+      b = (b + m.s8(t + 1)) & 0xffff;
+      s = (s + m.s8(t + 2)) & 0xffff;
+      d = (d + m.s8(t + 3)) & 0xffff;
+    }
+    const ux = m.s16(ebp + 0x2c);
+    const uy = m.s16(ebp + 0x2e);
+    if (s16(a) > ux || s16(s) < ux || s16(b) > uy || s16(d) < uy) continue;
+    return ebp;
+  }
+  return null;
+}
+
+// FUN_000192e2 draw_cursor_type: pointer shape and pointed unit/object (0x1dfc89, 0x1dfc8d,
+// 0x1dfc91/95), pointer positions 0xf3e9b/0x11d6ec (screen) and 0x11d6f7/0x11d6e8 (map).
+// Translated: no pointed unit, no selection -> the plain arrow (0x19caf); the banner hit test.
+export function drawCursorType(g) {
+  if (g.b(0x1cd2f6) !== 0) {
+    g.setb(0x10d361, 1);
+    return;
+  }
+  g.setd(0xf41ec, 0xffffffff);
+  g.setd(0xf41f0, 0xffffffff);
+  const [sx, sy] = pointerScreen(g);
+  g.setw(0xf3e9b, sx);
+  g.setw(0xf3e9d, sy);
+  g.setw(0x11d6ec, sx);
+  g.setw(0x11d6ee, sy);
+  g.setd(0x11d6f7, (sx + g.w(0xf3f60)) & 0xffff);
+  g.setd(0x11d6fb, (sy + g.w(0xf3f64)) & 0xffff);
+  const arrow = () => {
+    g.setb(0xfe974, 1);
+    g.setw(0xf3d5d, 0);
+    g.setw(0xf3db7, 0);
+    g.setw(0xf3d5f, 0);
+    g.setw(0xf3d61, 0);
+  };
+  if (g.d(0x11eab8) !== 0) {
+    const svga = g.b(0xff352) !== 0;
+    g.setw(0x11ed8b, svga ? 0xe0 : 0x40);
+    g.setw(0x11ed8d, svga ? 0x188 : 0xe8);
+    g.setw(0x11ed8f, 8);
+    g.setw(0x11ed91, 0x11);
+    const ax = s16(g.w(0x11d6ec));
+    const bx = s16(g.w(0x11d6ee));
+    if (!(ax < g.sw(0x11ed8b) || ax > g.sw(0x11ed8d) || bx < g.sw(0x11ed8f) || bx > g.sw(0x11ed91))) {
+      arrow();
+      return;
+    }
+  }
+  if (s16(g.w(0xf3e9b)) >= s16(g.w(0xf4104)) || s16(g.w(0xf3e9d)) >= s16(g.w(0xf4108))) {
+    arrow();
+    return;
+  }
+  g.setd(0x1dfc91, 0);
+  const mx = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
+  const my = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
+  g.setw(0x11d6e8, mx);
+  g.setw(0x11d6ea, my);
+  const hit = objectAt(g, mx, my);
+  if (hit && g.m.u16(hit[1]) !== 0x145f) {
+    g.setd(0x1dfc91, hit[0]);
+    g.setb(0x1dfc95, 0x32);
+  }
+  g.setd(0x1dfc89, 0);
+  g.setd(0x1dfc8d, 0);
+  if (unitAtPointer(g) !== null) {
+    g.unsupported(0x1945a, 'pointer over a unit');
+    return;
+  }
+  if (g.w(0xf3ce1) === 0) {
+    arrow();
+    return;
+  }
+  g.unsupported(0x19539, 'pointer shape with a selection');
+}
+
+// FUN_00019059 show_selected_name: counter 0x11d6e0; the name of the selected unit for 0x22
+// passes after a selection (through draw_pointed_name)
+export function showSelectedName(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  g.setd(0x11d6e0, g.d(0x11d6e0) + 1);
+  if (g.d(0x11d6e0) > 0x22) return;
+  if (g.w(0xf3ce1) === 0) return;
+  g.unsupported(0x1907b, 'name of the selected unit');
+}
+
+// FUN_00019098 draw_pointed_name
+export function drawPointedName(g) {
+  const m = g.m;
+  if (g.d(0x1dfc8d) === 0) return;
+  if (g.d(0xf3f68) !== 0) return;
+  const ebp = g.d(0x1dfc8d);
+  if (g.b(0xfe91d) !== (m.u8(ebp + 0x31) & 3) && !(m.u8(ebp + 0x87) & 0x80)) return;
+  const esi = (S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff)) >>> 0;
+  if (m.u8(esi + 0x13) === 0xff) return;
+  g.unsupported(0x190ed, 'name of the pointed unit');
+}
+
+// FUN_00019256 draw_object_name
+export function drawObjectName(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  const ebp = g.d(0x1dfc91);
+  if (ebp === 0) return;
+  if (!(g.m.u8(g.m.u32(ebp + 4) + 0x12) & 0x20)) return;
+  g.unsupported(0x1927f, 'name of the pointed object');
+}
+
+// FUN_0004d79b draw_cursor_object: the object held at the pointer ([0xff37d + team] >= 0)
+export function drawCursorObject(g) {
+  if (g.sb(0xff37d + g.b(0xfe91d)) < 0) return;
+  g.unsupported(0x4d7af, 'held object at the pointer');
+}
+
+// FUN_0004d639: gun placement grid (0x13529f, first half of the 8-pass cycle 0xfe92e)
+export function gunPlacement(g) {
+  if (g.b(0x13529f) === 0) return;
+  if (g.sb(0xfe92e) >= 4) return;
+  g.unsupported(0x4d653, 'gun placement grid');
+}
+
+// FUN_0004d149 show_current_order: clears the conf cursor sprite 0x13527c, then with a
+// selection and 0x135281 the order path of the selected unit
+export function showCurrentOrder(g) {
+  g.setd(0x13527c, 0xffffffff);
+  if (g.w(0xf3ce1) === 0) return;
+  if (g.b(0x135281) === 0) return;
+  g.unsupported(0x4d16e, 'current order path of the selection');
+}
+
+// FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9
+export function printLock(g) {
+  if (g.w(0xf3ce1) !== 0) {
+    g.unsupported(0x5eb78, 'lock markers of the selection');
+    return;
+  }
+  if (g.w(0xf3de9) === 0) return;
+  if (g.sb(0xfe92e) > 4) return;
+  g.unsupported(0x5ebf9, 'lock marker of the followed unit');
+}
+
+// FUN_00068a38 draw_drag_box
+export function drawDragBox(g) {
+  if (g.b(0xff37c) === 0) return;
+  g.unsupported(0x68a45, 'drag box');
+}
+
+// FUN_00018c6a display_waypoints: numbered waypoints of the unit [0x11d648] (debug, 0x11d633)
+export function displayWaypoints(g) {
+  const m = g.m;
+  if (g.b(0x11d633) === 0) return;
+  const ebp = g.d(0x11d648);
+  if (ebp === 0) return;
+  let esi = m.u32(ebp + 0x14);
+  if (m.u8(ebp + 0x31) & 0x20) esi = m.u32(ebp + 0xc);
+  while (esi !== 0 && esi !== 0xffffffff) {
+    const ax = s16((m.u16(esi) - 8 - g.w(0xf3f60)) & 0xffff);
+    const bx = s16((m.u16(esi + 2) - 8 - g.w(0xf3f64)) & 0xffff);
+    if (ax > 0 && ax <= s16((g.w(0xf4104) - 0xf) & 0xffff) && bx > 0 && bx <= s16((g.w(0xf4108) - 0xf) & 0xffff)) {
+      g.unsupported(0x18cf1, 'waypoint box [0xf4318] and number');
+      return;
+    }
+    esi = m.u32(esi + 4);
+  }
+}
+
+// FUN_0001aeea show_unit_values (debug 0x11d638)
+export function showUnitValues(g) {
+  if (g.b(0x11d638) === 0) return;
+  g.unsupported(0x1aef7, 'unit values debug display');
+}
+
+// FUN_0002bce2 show_objects_values (debug 0xff376)
+export function showObjectsValues(g) {
+  if (g.b(0xff376) === 0) return;
+  g.unsupported(0x2bcef, 'object values debug display');
+}
+
+// FUN_0001b212 show_resource (0x11d636, VGA only)
+export function showResource(g) {
+  if (g.b(0x11d636) === 0) return;
+  if (g.b(0xff352) !== 0) return;
+  g.unsupported(0x1b22c, 'resource display (VGA)');
+}
+
+// FUN_00025974 draw_building_box: the building panel ([0x11eab4])
+export function drawBuildingBox(g) {
+  if (g.d(0x11eab4) === 0) return;
+  g.unsupported(0x25981, 'building panel');
+}
+
 register(0x6730a, radarScroll);
 register(0x67a5c, scrollScreen);
 register(0x69bf5, printSyncs);
@@ -1555,6 +1802,20 @@ register(0x4d580, printConfCursor);
 register(0x6a3ee, displaySprmem);
 register(0x3c257, doScr);
 register(0x2b472, drawMarkers);
+register(0x192e2, drawCursorType);
+register(0x19059, showSelectedName);
+register(0x19098, drawPointedName);
+register(0x19256, drawObjectName);
+register(0x4d79b, drawCursorObject);
+register(0x4d639, gunPlacement);
+register(0x4d149, showCurrentOrder);
+register(0x5eb6a, printLock);
+register(0x68a38, drawDragBox);
+register(0x18c6a, displayWaypoints);
+register(0x1aeea, showUnitValues);
+register(0x2bce2, showObjectsValues);
+register(0x1b212, showResource);
+register(0x25974, drawBuildingBox);
 register(0x4c891, setRadarList);
 register(0x7d876, doTracks);
 register(0x49b5e, drawObjects);

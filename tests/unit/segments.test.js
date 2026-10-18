@@ -87,6 +87,21 @@ const CASES = [
   [0x14f90, 0x495ea], // draw_squashed_robots
   [0x16cde, 0x274a6], // print_made_guns_list
   [0x16e1f, 0x27333], // print_hardware_manufactured
+  [0x1512a, 0x192e2], // draw_cursor_type (first site; pointer in view, nothing under it)
+  [0x16417, 0x192e2], // draw_cursor_type (second site)
+  [0x16481, 0x19059], // show_selected_name (counter only)
+  [0x164ea, 0x19098], // draw_pointed_name (idle: none)
+  [0x16552, 0x19256], // draw_object_name (idle: none)
+  [0x16678, 0x4d79b], // draw_cursor_object (idle: none)
+  [0x14ebe, 0x4d639], // gun placement (idle: off)
+  [0x14ffa, 0x4d149], // show_current_order (clears 0x13527c; no selection)
+  [0x1621f, 0x5eb6a], // print_lock (idle: no selection)
+  [0x16280, 0x68a38], // draw_drag_box (idle: none)
+  [0x16a6b, 0x18c6a], // display_waypoints (idle: off)
+  [0x16b9e, 0x1aeea], // show_unit_values (debug off)
+  [0x16c09, 0x2bce2], // show_objects_values (debug off)
+  [0x16d43, 0x1b212], // show_resource (off)
+  [0x16dac, 0x25974], // draw_building_box (idle: none)
   [0x15fc9, 0x4c891], // set_radar_list
   [0x14d23, 0x7d876], // do_tracks (idle: no track)
   [0x158d8, 0x49b5e], // draw_objects (frames, ground sprites, sprite-list entries)
