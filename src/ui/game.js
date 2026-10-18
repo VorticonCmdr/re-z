@@ -18,8 +18,8 @@ export async function devStartState(fs) {
 // INT 33h button state for a DOM button mask (left = 1, right = 2)
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
-export function runGame(canvas, mem, { onError, onStatus } = {}) {
-  const session = new Session(mem, { strict: true });
+export function runGame(canvas, mem, { onError, onStatus, strict = true } = {}) {
+  const session = new Session(mem, { strict });
   session.dacFromFadeState();
   const presenter = new Presenter(canvas, session.render());
   presenter.present();

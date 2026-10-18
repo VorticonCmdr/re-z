@@ -54,6 +54,18 @@ async function loadLevel(fs, n) {
   return { rec, map, blk, pal };
 }
 
+// Demo mode: list the skipped original paths (with counts) under the screen
+function showRecoveries(s) {
+  if (s.passes % 35 !== 0 && s.passes > 3) return;
+  const counts = new Map();
+  for (const r of s.g.recoveries) counts.set(r, (counts.get(r) || 0) + 1);
+  const d = $('diag');
+  d.hidden = counts.size === 0;
+  d.className = 'demo';
+  d.textContent = `DEMO MODE (not faithful): pass ${s.passes}, ${counts.size} untranslated paths skipped\n` +
+    [...counts].sort((a, b) => b[1] - a[1]).map(([r, c]) => `${String(c).padStart(5)}x ${r}`).join('\n');
+}
+
 async function main() {
   const provider = await getProvider();
   const fs = await new GameFS(provider).init();
@@ -61,14 +73,19 @@ async function main() {
   // main-loop head. Without it, the terrain viewer below.
   const mem = new URLSearchParams(location.search).has('viewer') ? null : await devStartState(fs);
   if (mem) {
+    const demo = new URLSearchParams(location.search).has('demo');
     const game = runGame($('screen'), mem, {
+      strict: !demo,
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
         fail(`stopped after ${s.passes} passes at an untranslated original path:\n${err.message || err}`);
       },
-      onStatus: (s) => { window.__z.passes = s.passes; },
+      onStatus: (s) => {
+        window.__z.passes = s.passes;
+        if (demo) showRecoveries(s);
+      },
     });
-    window.__z = { fs, game, mode: 'game', passes: 0, ready: true };
+    window.__z = { fs, game, mode: demo ? 'demo' : 'game', passes: 0, ready: true };
     $('screen').focus();
     return;
   }

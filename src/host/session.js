@@ -17,6 +17,9 @@ export const TICK_MS = 1000 / 70; // PIT divisor 0x4295 -> 70 Hz (docs/re/NOTES.
 
 export class Session {
   // mem: Memory at a main-loop head (static 0x14741)
+  // strict = false is the demo mode: untranslated original paths are skipped and recorded in
+  // g.recoveries (as are Miles calls, answered with 0); the state may then diverge from the
+  // original
   constructor(mem, { strict = true } = {}) {
     this.g = new Game(mem, { strict });
     this.fb = new Framebuffer();
@@ -41,7 +44,9 @@ export class Session {
       audio: new Proxy({}, {
         get: (_, name) => (...args) => {
           session.audioCalls.push([String(name), ...args]);
-          throw new Error(`Miles call ${String(name)} not supported by the host yet`);
+          if (strict) throw new Error(`Miles call ${String(name)} not supported by the host yet`);
+          session.g.recoveries.push(`Miles call ${String(name)} answered with 0 (no audio yet)`);
+          return 0;
         },
       }),
       video: {
