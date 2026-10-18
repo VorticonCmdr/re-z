@@ -565,7 +565,7 @@ function randRange(g, bx, cx) {
 }
 
 // FUN_00096c38: per-territory unit strength of every team (+0xa words, totals 0xf3f50..)
-function fn96c38(g) {
+export function fn96c38(g) {
   const m = g.m;
   for (let i = 0, esi = TERR; i < 0x40; i++, esi += 0x1e) { // FUN_00096ce2
     m.w32(esi + 0xa, 0);

@@ -11,6 +11,9 @@ import { loadTick } from './ticks.js';
 import { Memory, S } from '../../src/game/memory.js';
 import { Game } from '../../src/game/core.js';
 import { faceFrame } from '../../src/game/subsys/panel.js';
+import { stepDiff, strictEnv, withEnv } from './segment.js';
+import '../../src/game/subsys/index.js';
+import { IMPL } from '../../src/game/pass.js';
 
 function gameAt(run, k) {
   const t = loadTick(run, k);
@@ -84,4 +87,16 @@ test('face frame drawer negative controls: wrong run table or one tick off is de
   g.setd(0x129d94, 1); // switching on instead of off
   faceFrame(g);
   assert.ok(diffs(g, exp).some((s) => s.startsWith('scope rows')));
+});
+
+// p001 (level-1 pass 1, segmented): the control panel step runs the face in speech state 2
+// (set by monitor_speech earlier in the pass, t = 0) with the real counter: byte-exact.
+test('p001 segment at 0x170a2 (control panel, face speech state 2) is byte-exact', async () => {
+  const impl = IMPL.get(0x36b19);
+  let pre;
+  const d = await stepDiff('p001', 0x170a2, withEnv((g) => { pre = g.d(0x129d94); return impl(g); }, strictEnv()));
+  assert.equal(pre, 2);
+  assert.equal(d.count, 0, `differing bytes ${d.count}`);
+  const n = await stepDiff('p001', 0x170a2, withEnv((g) => { g.setd(0x129d94, 1); return impl(g); }, strictEnv()));
+  assert.ok(n.count > 100, `state 1 instead of 2 differs in only ${n.count} bytes`);
 });

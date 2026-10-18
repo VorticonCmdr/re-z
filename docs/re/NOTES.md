@@ -400,8 +400,9 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   The vertical-retrace loops (0x3c439/0x3c43e) only read port 0x3da. [static; exploratory
   check: p200, select_move 200/205 segment 123 byte-exact with the buffer given as input]
 - Gated (g.unsupported) here: radar/scroll none; building rebuild (0x25682, 0x3f715),
-  production completion and the choice of the next item (0x41710, 0x41aa6, 0x9c3f7,
-  0x9c451, 0x26ace), 0x4106f in view (its drawing calls the RNG), building damage effect
+  production completion (0x41710, 0x41aa6, the next item after it) and the computer
+  player's later item choice (0x9c478 / 0x9c41e; the first choice is translated, see the
+  last section), 0x4106f in view (its drawing calls the RNG), building damage effect
   spawns (0x82e0c, 0x2c251), animated objects wrapping (0x49f6f), object death (0x838df),
   bridge destruction (0x2a881), sprite > 0x1c2a in a puff (fatal error), small-font special
   characters and fonts 0x12ea/0x1aeb, the pointer over a unit with other selection states,
@@ -569,7 +570,69 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
 - Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
   seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
-  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, face states 1/2
-  (0x2d2d3/0x2d230), the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
+
+## First passes of level 1: route-graph router, face switch, fort-factory item choice
+
+- multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]
+  over several passes. 0x60 nodes of 0x88 bytes: +0..+6 a rectangle (x0, y0, x1, y1 words;
+  +0 = 0: unused), +8 the centre cell (y*128 + x), +0xa neighbour indices (0xff-terminated),
+  +0x19 neighbour distances, +0x28 the next hop to each node (0xff = none). [static]
+  - [0x1f21bc] = 1 (level start 0x13e75, bridge/building changes 0x2a881, 0x2ae01, 0x2b0d5,
+    play_shwing, 0x1dd41): copy the graph into the work buffer [0x1f2408] (0x3310 bytes),
+    clear the hops (0x94878), relink (0x946b7: touching rectangles by FUN_00094797, distance
+    = byte [[0xf4028] + min((dx/2)^2 + (dy/2)^2, 0x3ff)] of the centre cells), state 2.
+  - State 2: one row per pass ([0x1f2400] row, [0x1f2404] its node): FUN_000944dd per target.
+    The first call of a row runs, per neighbour of the row node, the depth-first relaxation
+    FUN_0009463d, which uses the CPU stack as its work list (12 bytes per entry, entry ESP
+    saved in 0x1f23fc = [0xf4034] - 0x1c); distances 0x1f21fc, first hops 0x1f237c; then
+    [0x1f21ba] = 1 and the other targets read the first-hop table. Quirks: target distance
+    initialised to 0xffffff (so the -1 test after a search never fires); equal or unused nodes
+    return the stale low byte of [0x1f23f4]. After row 0x5f the buffer is copied back,
+    [0x1f21bc] = 0, [0x1f21bd] = 1 (pass 97 in level 1). [static]
+  - The router globals 0x1f21b8..0x1f2410 lie inside the harness STACK_RANGE.
+  [reg: tests/unit/router.test.js: 14 loop-head pass pairs of l1s_runA/B/C (start, rows 0..4,
+  row 0x3b, idle) incl. globals; full recompute from loop head 0 with wiped links equals the
+  graph of loop head 200; p001 segment 0x15ad2 byte-exact incl. the globals]
+- Face frame drawer states 1 / 2 (0x2d2d3 / 0x2d230): the scope switching on / off. t =
+  [0xf3f13] - [0x129dac] (16-bit) into 0x129d98; three runs of flat rows from the table
+  0x1210a6 (SVGA 0x1210d6, 16 entries summing to 0x26 / 0x4c rows): blank, colour 0x50 +
+  min(t, 15) (off: 0x5f - min(t, 15)), blank; entry t & 15 (off: 15 - t, 0 when negative).
+  EBX of FUN_0002c532 is the run's remaining count (only an unused phase). FUN_0002cebe then
+  sets state 3 at t >= 0x10 (on) or state 0 at t >= 0x11 (off) and restarts 0x129dac.
+  Level 1 runs state 1 in pass 0 (t = 0x107 from the level-start value), state 3 in pass 1,
+  where monitor_speech sets state 2 before the panel; state 2 from pass 1 on. [static]
+  [reg: tests/unit/face.test.js: passes 2..4 of runs A/B exact (scope rows, speech block,
+  LCGs, no other writes); pass 0 exact with the counter taken from loop head 1's 0x129dac
+  (circular for the clock, the rows still check t); p001 segment 0x170a2 byte-exact]
+  The 2 -> 0 completion (t >= 0x11, around passes 6..8) is not covered by any capture.
+  The tickpairs regions "static 0x5a2000.." (live 0x79ff00..0x7a1900, the tool subtracts
+  0x1fe000 from a heap address) were these scope rows in the main panel buffer [0x129f10]
+  (+0xfc2, 0x4c rows of 0x60): after the port, tickpairs l1s_runA 1-2/2-3/3-4/4-5 went from
+  2870/6291/5546/3881 to 22/2/289/0 differing bytes (the rest: computer player turn and group
+  timer gates of other agents). [obs]
+- draw_buildings, a factory without an item (0x4145a fort / 0x411a9 factory): single-player
+  team 1 asks the computer player (fort FUN_0009c451, factory FUN_0009c3f7 after clearing
+  [0x1fb7d8]); other teams take the item [0xf3d79] the first time (FUN_00026ace is CLC; RET,
+  so it always accepts; [0x1ebe00] = 4), or with +6 bit 0 already set keep 0xff. Then
+  FUN_00041710 (+0x26 = value * 0xdd (32-bit) / [0xf3d81], +0x22 = |+0x26 - +0x2a| or 1,
+  +0xa = 0; item 0xff uses 0x11111111), +6 |= 1, [0x1ebe00] = 5, and production continues in
+  the same pass (0x414c8 -> 0x4151e). [static] [reg: tests/unit/factory.test.js, loop heads]
+  - Computer player first choice (+6 bit 1 clear, then set): FUN_00096c38 + FUN_000964ac
+    (team strength sums 0xd6a60 / 0xd6a64; 0x143858 = 100 * ((t1 - t0) / 2) / t1 when
+    t1 > t0), candidates FUN_0009c896 into 0x1fb390 (items 0..31 whose tier byte +0x4b
+    (fort) / +0x4a (factory) * 1000 runs up to the building's +0xc, first unit's weapon class
+    in the list 0x1437de / 0x1437d1; FUN_0009c940 swaps the last two by value after each
+    append), fort only: full bubble sort by value (FUN_0009c991, values at 0x1a4208); pick
+    index n * t1 / (t0 + t1), + itself / 4, clamped to n - 1. [static]
+  - FUN_00097028 item value: per unit kind of the item, the weighted attribute average of
+    the kind (weights 0x143380[class]) plus the weapon's weighted average (weights
+    0x1433cc[class]) times weight +0xa, DIV before MUL (unlike FUN_0009693c), low 32 bits;
+    globals 0x1dc5b8 / 0x1dc5bc / 0x1dc5c0 / 0x14368c. [static]
+  - Level 1 pass 0: team 1 fort chooses item 0x0b (candidates 02 0b, t0 = t1 = 0x12ee), team
+    0 item 2 ([0xf3d79]); +0x26 = 0x6be9 / 0x5bae. [obs: l1s_runA/B/C loop head 1; reg]
+  - Gated: the computer player's later choice (+6 bit 1 set, +0xc > 1000: FUN_00097f41,
+    FUN_00027779, FUN_00027748, list 0x1437ea / FUN_0009c791), production completion
+    (0x41710 + 0x41aa6 unit creation, unchanged gate). [static]

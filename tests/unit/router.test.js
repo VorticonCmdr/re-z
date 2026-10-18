@@ -10,6 +10,8 @@ import { loadTick } from './ticks.js';
 import { Memory, S } from '../../src/game/memory.js';
 import { Game } from '../../src/game/core.js';
 import { multiFrameRouter } from '../../src/game/subsys/misc2.js';
+import { segmentExclusions, stepDiff, STACK_RANGE } from './segment.js';
+import '../../src/game/subsys/index.js';
 
 const SIZE = 0x3310;
 
@@ -110,4 +112,19 @@ test('multi_frame_router negative controls: a moved node edge or a wrong distanc
   g.m.w8(fn + 3, g.m.u8(fn + 3) ^ 1);
   d = diff(g, loadTick('l1s_runA', 3).mem);
   assert.ok(d.length > 0);
+});
+
+// p001 (level-1 pass 1, segmented at every main-loop call): the router step of row 0 is
+// byte-exact, including the router globals 0x1f21b8..0x1f2410 that lie inside STACK_RANGE
+// (the default exclusion is narrowed so that they are compared).
+test('p001 segment at 0x15ad2 (multi_frame_router, row 0) is byte-exact incl. router globals', async () => {
+  const ex = segmentExclusions().filter(([l, h]) => !(l === STACK_RANGE[0] && h === STACK_RANGE[1]));
+  ex.push([STACK_RANGE[0], S(0x1f21b8)], [S(0x1f2410), STACK_RANGE[1]]);
+  let pre;
+  const d = await stepDiff('p001', 0x15ad2, (g) => { pre = [g.b(0x1f21bc), g.d(0x1f2400)]; multiFrameRouter(g); }, ex);
+  assert.deepEqual(pre, [2, 0]);
+  assert.equal(d.count, 0, `differing bytes ${d.count}`);
+  // negative control: skipping the step is detected in the work buffer
+  const n = await stepDiff('p001', 0x15ad2, () => {}, ex);
+  assert.ok(n.count > 0x20, `no-op differs in ${n.count} bytes`);
 });
