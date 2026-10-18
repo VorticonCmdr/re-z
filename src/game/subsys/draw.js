@@ -112,6 +112,16 @@ export class Draw {
     this.pf.selectBank((g.b(0x131371 + ebx) + carry + g.d(0x131365)) & 0xffff);
     return sum & 0xffff;
   }
+  // CALL [0xf4308] (= 0x466a8, rotated/zoomed sprite) with AX, BX, CX; angle [0xf4130] and
+  // zoom [0xd052c] are taken from memory when the Draw is created (set them before)
+  rotozoom(ax, bx, cx) {
+    const t = codeTarget(this.g, 0xf4308);
+    if (t !== 0x466a8) {
+      this.g.unsupported(0xf4308, `rotozoom entry -> 0x${t.toString(16)}`);
+      return;
+    }
+    this.pf.rotozoom(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+  }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
     this.pf.setColour(slot);
