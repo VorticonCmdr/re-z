@@ -81,4 +81,73 @@ game passes the address &__iob[4] = 0x143ca0 to fprintf (debug output, 0x295fa..
 
 ## Milestone 2: main entry to the start-level function
 
-In progress; see the report of the session.
+Port: `mainInit` (0x137b8..0x13ae4) and `mainLoopHead` (0x13ae4..JMP 0x5130d) in
+`src/game/boot-main.js` / `boot-sys.js`, the JV film player in `src/game/jv.js`, the front end
+0x5130d..0x55e16 in `src/game/frontend.js` (menu screen FUN_00055edf, the per-frame menu loop
+0x5159c, the hot spots of table 0x13825c, the options panel FUN_00050ddb and its text renderer
+FUN_0005665f, New Game FUN_00055cec). `src/game/bootlevel.js` chains everything:
+`bootToLevel(env, levelNo)` = buildMemory -> bootToMain -> mainToLevelCall -> loadLevel ->
+startLevel. Only level 1 (the New Game level) is reachable with the reference input; other
+levels stop with `g.unsupported`.
+
+### Result (tests/unit/bootlevel.test.js)
+
+| comparison | start | compared with | differing bytes outside the classes |
+|---|---|---|---|
+| start-level call | boot `call0.in` (main entry) | boot `call0.out` (CALL 0x5637a) | 0 |
+| chain | ZED.EXE (buildMemory) | `level_start/call0.out` (main-loop head 0x14741) | 0 |
+
+Bytes hidden per class, start-level call: crt 11, stack 669, heap 20617, timer 29, eob 5,
+ail 278, ailheap 1654, univbe 0. Chain: univbe 248, crt 164, stack 2170, heap 13567, timer 33,
+eob 5, ail 288, ailheap 1654 (plus the level comparisons' own `chain` classes). The test also
+asserts the DOS model at the start-level call: handles 0..6 busy, SPRITES.RSC on 5, the AIL
+drivers' file on 6, C:\Z current (D: is \z after the boot's last directory switch).
+
+Negative controls: the RNG seed (clock() at main + 1), the New Game click one menu pixel to the
+right (still on the button: only the event state differs), the E_intro key one frame earlier
+(film state and JV buffers), and the RNG seed in the chain.
+
+### Method
+
+`tools/oracle/emu_m2.py` (Unicorn; dev tool only, never used by tests) ran the original from
+the captured main entry to 0x5637a with rule-based DPMI, AIL stubs and the scripted input; its
+snapshots at 0x13ae4 and 0x5130d and its end state were diffed against the port stage by stage.
+Two runs with different key timing (r3/r5) separate timing from logic.
+
+### Environment inputs (beyond milestone 1)
+
+| input | value | where |
+|---|---|---|
+| clock() at main = RNG seed | 0xc0 [obs] | `DOS4GW_REFERENCE.clockAtMain` |
+| VBE ModeInfoBlock of mode 0x100 | 44 non-zero bytes [obs], identical in boot and level_start captures | `dosboxVbeModeInfo()` (screen-vesa.js) |
+| retrace calibration | 0x1c (level_load), 0x10 (level_start) [obs] | `RETRACE` (bootlevel.js) |
+| Miles answers | DIG 0x19f1b8, MDI 0x19f430, timer 8, divisor 0x174e, sequence 0x404040, sample 0x84c100 [obs] | `AIL_REFERENCE` (sound.js) |
+| film sound position | follows the frames (rate/70 bytes per frame) | `bootAil` (boot-input.js) |
+| sample status | SMP_PLAYING (4) after start until released | `bootAudio` (boot-input.js) |
+| mouse driver | INT 33h/0: BX = 0xFFFF; 24h: CH = 4; x reported +4 driver units [obs: 0xf3ef9 = 0x224 for 68*8] | `dosboxMouse`, `click` |
+| key timing | Esc after 16 E_logo frames, after 84 E_intro frames [obs: JV frame counter 0x1e0f98 = 0x55] | `captureScript` |
+| click timing | after the menu fade-in ([0x1fc3dc] = 0) [obs: 0xff30a = 0] | `menuReady` |
+
+Frame contract: `g.env.frame(g)` runs at every retrace wait and clock poll of the boot path
+(`screen.envFrame`, the VGA swap wait FUN_00081712 until [0xfe96a] passes AL, the DAC upload
+FUN_00082640). Each frame is one 70 Hz tick once the game has started its Miles timer; input is
+delivered at frames (keys only when the previous key word was read).
+
+### Exclusion classes added for the start-level call (BOOT_LEVEL_EXCLUSIONS)
+
+| class | ranges | reason |
+|---|---|---|
+| timer | 20 counters (0xd6a5c, 0xf3f13, 0xfe96a.., 0x10cbfa, 0x129db3, 0x1d59ea, 0x1e02e0, 0x1f242c, ...) | how many 70 Hz ticks fall into the boot (the port runs synchronously) |
+| eob | 0x11de8a, 0x1e4878, 0x1e4880 | written only by the Miles end-of-buffer callback FUN_00022c51 at driver interrupt time; read again only by the film code |
+| ail | 0x143cba+0x30, 0x143f14+0xc, 0x1440cc+0x1a4, 0x144b94+0xfc, 0x144d08, 0x144d94, 0x144f74+0x20, 0x1fe158+0x292 | Miles library data; no fixup site below 0x9cf00 targets these ranges |
+| ailheap | live 0x84c000..0x855000 | second Watcom heap segment: AIL structures, heap end sentinel at 0x854ffc |
+| crt | + 0x143c18, 0x143c24 (near heap), 0x1fe5b4 (FUN_000b4ca4) | run-time internal |
+
+### Captures that would tighten the evidence (for the DOSBox owner)
+
+- First hit of 0x13ae4 and of 0x5130d (full capture range), to compare the port stage by stage
+  with DOSBox instead of the oracle.
+- An INT 21h 3Dh/3Eh/6Ch trace with handle results over the boot (confirms the handle model).
+- A second boot run with different Esc spacing (confirms which bytes are timing).
+- A full low-memory dump (0..0x100000) at the LE entry 0x9ebb0 (environment strings, PSP, BIOS
+  data as DOSBox sets them; the oracle currently uses its own low memory).
