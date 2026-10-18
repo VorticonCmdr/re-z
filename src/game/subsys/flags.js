@@ -11,7 +11,7 @@ import { productionTime } from './draw.js';
 import { updateRecords } from './cpuplayer.js';
 import { dropChains, regroup } from './movement.js';
 import { stopUnit } from './orders.js';
-import { findEnemyUnit } from './targeting.js';
+import { idleBlocked, feetOnWater } from './idle.js';
 import { groupSum95, releaseObject } from './walk.js';
 
 const UNITS = S(0x162e54);
@@ -179,9 +179,7 @@ function releaseZoneObjects(g, esi) {
 // to salute: +0x85 = 0x21, +0x86 = 4, state 0x2a, +0x7b = 7, +0x7c = 0, +0x7d = 3
 function salute(g, ebp) {
   const m = g.m;
-  const cell = S(0xf6910) + 0x4000 + (w16(m.u16(ebp + 0x2c) + 5) >>> 4) + ((w16(m.u16(ebp + 0x2e) + 0xb) & 0xfff0) << 3);
-  const c = m.u8(cell) & 0x7f;
-  if (c === 9 || c === 0x26 || c === 0x27 || c === 0x2a) return;
+  if (feetOnWater(g, ebp)) return; // FUN_000622c6
   if (m.u8(ebp + 0x5c) === 0xff) {
     const grp = S(0x1857b8) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     for (let i = 0; i < 0x14; i++) {
@@ -273,7 +271,7 @@ export function stateSalute(g, ebp) {
   const m = g.m;
   if (g.b(0xfe91b) !== 0) return;
   g.setb(0x115728, 1);
-  const cf = squadCannotWait(g, ebp);
+  const cf = idleBlocked(g, ebp); // FUN_0006149e (idle.js)
   g.setb(0x115728, 0);
   if (!cf) {
     const v = (m.u8(ebp + 0x32) + 1) & 3;
@@ -291,31 +289,4 @@ export function stateSalute(g, ebp) {
   g.setb(0x13b5dd, 1);
   regroup(g, ebp);
   g.setb(0x13b5dd, 0);
-}
-
-// FUN_0006149e: CF unless the unit is a member of a group (+0x5d) that is not moving (+9 bit
-// 0), not holding (+0x3d), without an order (+0x3a; ignored with [0x115728]) and with +0x10 = 0
-// or +0x12 = 0, and no enemy unit is in range ahead (FUN_00077515, AL = 0: none, or farther
-// than +4 / 2).
-function squadCannotWait(g, ebp) {
-  const m = g.m;
-  const c = m.u8(ebp + 0x5c);
-  if (c === 0 || c === 0xff) return true;
-  const grp = m.u8(ebp + 0x5d);
-  if (grp === 0xff) return true;
-  const esi = S(0x1857a4) + ((0x48 * grp) & 0xffff);
-  if (m.u8(esi + 9) & 1) return true;
-  if (m.u8(esi + 0x3d) !== 0) return true;
-  if (g.b(0x115728) === 0 && m.u8(esi + 0x3a) !== 0) return true;
-  if (m.u8(esi + 0x10) !== 0 && m.u8(esi + 0x12) !== 0) return true;
-  const r = findEnemyUnit(g, ebp, 0);
-  if (r.dl === null) {
-    // MOV [0xf3e99],DX: on its early exits FUN_00077515 leaves DL as the unit update had it
-    // (e.g. 0 with EDX = 0x380000 in an oracle run); only DH is known here. Gated (strict),
-    // non-strict continues with the low byte unchanged.
-    g.setb(0xf3e9a, r.dh);
-    g.unsupported(0x614f1, 'low byte of [0xf3e99] = the caller\'s DL (FUN_0006149e, FUN_00077515 early exit)');
-  } else g.setw(0xf3e99, (r.dh << 8) | r.dl);
-  if (r.dh === 0xff) return false;
-  return ((r.dl * 2) & 0xff) <= m.u8(ebp + 4);
 }

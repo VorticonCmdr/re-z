@@ -149,7 +149,7 @@ function portrait(g) {
     eax = 0xfffffffe;
     if (g.d(0x12e9b2) === eax) return;
     g.setd(0x12e9b2, eax);
-    g.unsupported(0x300e1, 'portrait clear FUN_0002ec99');
+    panelCopy(g, 0x2d, 0x129e86, svga(g) ? 336 : 84); // FUN_0002ec99
     g.setb(0x12e9ea, 3);
     return;
   }
@@ -160,8 +160,17 @@ function portrait(g) {
   if (g.d(0x12e9b2) === eax) return;
   g.setd(0x12e9b2, eax);
   g.setb(0x12e9ea, 3);
-  const n = svga(g) ? 336 : 84; // unrolled MOVSD runs: 0x2ff28 (SVGA, then JMP 0x300ce), 0x3007a
-  g.m.copy((g.d(0x129f10) + g.d(0x129e86)) >>> 0, panelImage(g, eax), n * 4);
+  // unrolled MOVSD runs: 0x2ff28 (SVGA, then JMP 0x300ce), 0x3007a
+  panelCopy(g, eax, 0x129e86, svga(g) ? 336 : 84);
+}
+
+// panel image `eax` copied as one block of `n` dwords (unrolled MOVSD) into the main panel at
+// the offset held in `pos`. FUN_0002ec99: image 0x2d to [0x129e86], 336 / 84 dwords (runs at
+// 0x2ecc9 / 0x2ee1b); FUN_0002ee70: image 0x2e to [0x129e7e], 336 / 84 (0x2eea0 / 0x2eff2);
+// FUN_0002f047: image 0x73 to [0x129e82], 1872 / 468 (0x2f076..0x2f7c6 / 0x2f7cb..0x2f99f).
+// [static: raw bytes decoded with capstone; the listing collapses the runs]
+function panelCopy(g, eax, pos, n) {
+  g.m.copy((g.d(0x129f10) + g.d(pos)) >>> 0, panelImage(g, eax), n * 4);
 }
 
 
@@ -397,7 +406,8 @@ function selectionPanel(g) {
   }
   if (g.b(0x12e9e8) !== 0) {
     g.setb(0x12e9e8, 0);
-    g.unsupported(0x2e9c5, 'selection panel clear (FUN_0002f047, FUN_0002ee70)');
+    panelCopy(g, 0x73, 0x129e82, svga(g) ? 1872 : 468); // FUN_0002f047
+    panelCopy(g, 0x2e, 0x129e7e, svga(g) ? 336 : 84); // FUN_0002ee70
     g.setb(0x12e9e7, 3);
   }
   g.setb(0x10cbf6, 0xff);
@@ -511,7 +521,32 @@ export function gunCount(g, edx) {
   return eax;
 }
 
-// FUN_00032b56: counters (dirty-checked; the digit/bar drawers are not translated)
+// FUN_0003286f: bar of width EBP at lower-panel offset EDI: the first ECX columns from image
+// EAX, the remaining EBP - ECX from image EBX (same columns of its rows). Rows (REP MOVSB per
+// row, destination stride 0x220 SVGA / 0x110) take the source rows listed below (in units of
+// EBP); the SVGA row lists of the two parts differ in rows 14/15 (0x3296b + 0x329c4 add EBP
+// twice to ESI, 0x32add + 0x32b36 add it once to EDX and once to ESI).
+const BAR_ROWS = {
+  svga: [[0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4], [0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 5]],
+  vga: [[0, 1, 1, 1, 1, 1, 1, 2], [0, 1, 1, 1, 1, 1, 1, 2]],
+};
+function gunBar(g, eax, ebx, ecx, ebp, edi) {
+  const m = g.m;
+  const s = svga(g);
+  const stride = s ? 0x220 : 0x110;
+  const rows = BAR_ROWS[s ? 'svga' : 'vga'];
+  edi = (edi + g.d(0x129f14)) >>> 0;
+  const rest = (ebp - ecx) >>> 0;
+  if (ecx > ebp) g.unsupported(0x32886, `gun bar length ${ecx} > width ${ebp} (REP MOVSB count wraps)`);
+  const part = (img, off, n, list) => {
+    const src = (panelImage(g, img) + off) >>> 0;
+    list.forEach((k, r) => m.copy((edi + off + r * stride) >>> 0, (src + k * ebp) >>> 0, n));
+  };
+  if (ecx !== 0) part(eax, 0, ecx, rows[0]);
+  if (rest !== 0) part(ebx, ecx, rest, rows[1]);
+}
+
+// FUN_00032b56: counters (dirty-checked)
 function counters(g) {
   // the clock: hours (one digit), minutes, seconds into the main panel
   const digits = [[0xf3d68, 0x12e9b6, 0x129e6a, oneDigit], [0xf3d69, 0x12e9ba, 0x129e6e, twoDigits],
@@ -542,7 +577,12 @@ function counters(g) {
     g.setb(0x12e9fd, colour);
     twoDigits(g, eax, (g.d(0x129f14) + g.d(pos)) >>> 0, team === 0 ? g.d(0x12a958) : 0x110);
     g.setb(0x12e9e6, 3);
-    g.unsupported(at, 'panel gun counter bar (FUN_0003286f)');
+    // 0x32c82 / 0x32d37: filled length from the byte tables by count (multiplayer 0x12eba4 /
+    // 0x12ea78, else 0x12ea12 / 0x12ea45; SVGA / low-res), width 0x50 / 0x28
+    const multi = g.b(0xfe91e) !== 0;
+    const s = svga(g);
+    const ecx = g.b((s ? (multi ? 0x12eba4 : 0x12ea12) : (multi ? 0x12ea78 : 0x12ea45)) + eax);
+    gunBar(g, team === 0 ? 0x45 : 0x46, 0x47, ecx, s ? 0x50 : 0x28, g.d(team === 0 ? 0x129e8a : 0x129e8e));
   }
 }
 

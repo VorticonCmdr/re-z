@@ -13,7 +13,7 @@ const N = Number(process.argv[2] || 2000);
 const dumpAt = process.argv[3] !== undefined ? Number(process.argv[3]) : -1;
 const { mem } = buildMemory(new Uint8Array(fs.readFileSync(path.join(DATA, 'game/Z/ZED.EXE'))));
 mem.set(0x2ce000, new Uint8Array(fs.readFileSync(path.join(DATA, 'local/captures/calls/level_start/call0.out.bin'))));
-const s = new Session(mem, { strict: false });
+const s = new Session(mem, { strict: process.env.STRICT === '1' });
 const first = new Map(), count = new Map();
 let seen = 0;
 for (let p = 0; p < N; p++) {

@@ -4,18 +4,25 @@ _Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
-Load the original files, then show level 1 ("Virgin Soldiers"): the terrain at the original's
-level-start scroll position (208, 924), with the level palette after the gamma table and the
-fade from black. Arrow keys move the view in 16 px steps. This is a **debug binding**, not
-the original's scrolling.
+- `npm run dev`, then open the page: **game mode** runs the ported simulation from level 1's
+  first main-loop head in strict mode (dev only: the start state is the DOSBox capture
+  `local/captures/calls/level_start/call0.out.bin`, served by the dev server, until the boot
+  path is ported). It stops with a diagnostic at the first untranslated original path
+  (currently in pass 0: the control panel's portrait clear, being ported).
+- `?demo`: the same, non-strict. Untranslated paths are skipped and listed under the screen;
+  the state may then diverge from the original. Runs at the original pace (>= 4 ticks of
+  70 Hz per pass); mouse input reaches the game through the INT 33h contract.
+- `?viewer`: the terrain viewer (static build without the dev state also falls back to it).
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
+  No sound output yet (the Miles calls are answered by the reference provider).
 
-Playfield renderer (`src/render/playfield.js`, not yet wired into the browser route): draws
-the 544×368 viewport (terrain, markers, forts, buildings, objects, the sprite list with
-units, the mouse pointer) from a game state in memory, pixel-exact against DOSBox
-captures (`docs/evidence/playfield.md`). Untranslated drawers (combat effects, selection
-UI, messages) are gated with `unsupported`.
+## Whole-pass reproduction (strongest check)
 
-Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
+`tests/unit/fullpass.test.js` runs `runPass` in strict mode from a captured loop head and
+compares the next loop head byte for byte: passes 1, 200 and 400 of idle level 1, and passes
+200 (selection), 205 (move order, speech) and 230 (walking) of the select_move scenario are
+exact. Inputs replayed: the 70 Hz tick schedule, the mouse events, the 256 pointer save-under
+pixels (fed back, not verified).
 
 ## Ported game code (verified headlessly)
 
@@ -31,6 +38,7 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
+| idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build

@@ -571,8 +571,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
 - Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
-  seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
-  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
@@ -709,8 +708,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
   that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
   [0x143b86], read by FUN_00096d00).
-- Gated in the panel: selection kinds other than 0 and 4, the gun counter bar 0x3286f,
-  portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+- Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 ## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
@@ -790,8 +788,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
     destination stride 0x60 / 0x30 only when ECX is exactly that, else 0x220 / 0x110. The
     listing collapses them; decoded from the raw bytes with capstone. FUN_000300ee: tens, then
     units 10 / 5 px right with the glyph source shifted by one byte unless the digit is 4;
-    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters (bar 0x3286f
-    still gated). [static]
+    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters. [static]
   - Speech states 1/2 (0x2d2d3 / 0x2d230): phrase end, t = 16-bit ticks since 0x129dac into
     0x129d98, three bands of flat scope rows (colour 0, 0x50 + min(t, 15) resp. 0x5f -
     min(t, 15), colour 0) with row counts from 0x1210d6 / 0x1210a6 (3 bytes per step t & 0xf,
@@ -800,6 +797,37 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   check_hotspots tick): only 0x14382c differs. [reg: fullpass.test.js]
 - p000 / p001 (non-strict) still reach: factory next item 0x4151e, the multi-frame router
   0x943bf / 0x94419, portrait clear 0x300e1, selection panel clear 0x2e9c5, the gun counter
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs] (Superseded: the panel
+  clears and the bar are ported, see "Panel clears and gun bar" below; p000 and p001 are
+  exact whole passes.)
+
+## Panel clears and gun bar (src/game/subsys/panel.js)
+
+- The listing collapses the unrolled MOVSD / REP MOVSB runs; decoded from the raw bytes of
+  ZED.flat with capstone (file offset = static - 0x10000). [static]
+- FUN_0002ec99 (portrait clear, 0x300e1): image 0x2d of [0x129f20] copied as one block to
+  [0x129f10] + [0x129e86]: 336 dwords SVGA (0x2ecc9..0x2ee19, JMP 0x2ee6f) / 84 (0x2ee1b).
+  Same as the portrait images of FUN_0002fe7c. No PUSHAD. [static] [reg: p000]
+- 0x2e9c5 (selection panel clear, kind 0 after a non-zero kind with 0x12e9e8 set):
+  FUN_0002f047 (PUSHAD/POPAD) image 0x73 to [0x129f10] + [0x129e82], 1872 dwords SVGA
+  (0x2f076..0x2f7c6) / 468 (0x2f7cb..0x2f99f), one contiguous block; then FUN_0002ee70 image
+  0x2e to [0x129f10] + [0x129e7e], 336 / 84 dwords. [static] [reg: p000]
+- FUN_0003286f (gun counter bar, called at 0x32cd0 / 0x32d85 after the digits): EAX image of
+  the filled part (0x45 team 0, 0x46 team 1), EBX image of the rest (0x47), ECX filled length
+  = byte table [count + 0x12ea12] SVGA / [+ 0x12ea45] low-res (multiplayer 0x12eba4 /
+  0x12ea78), EBP width 0x50 / 0x28, EDI = [0x129e8a] / [0x129e8e] + [0x129f14] (lower panel).
+  Filled part: columns 0..ECX-1 of image EAX; rest: columns ECX..EBP-1 of image EBX (source
+  and destination both offset by ECX); each part skipped when its length is 0. One REP
+  MOVSB per row, destination stride 0x220 / 0x110. Source rows (units of EBP), SVGA 16 rows:
+  filled 0, 1, 2 x 12, 4, 4; rest 0, 1, 2 x 12, 3, 5 (0x3296b + 0x329c4 add EBP twice to
+  ESI; 0x32add + 0x32b36 add it once to EDX, once to ESI; then EDX += 2 EBP). Low-res 8 rows:
+  0, 1 x 6, 2 for both parts. The odd SVGA rows are confirmed on p000: a perturbed byte of
+  image 0x45 row 4 / image 0x47 row 5 shows in two destination rows, image 0x45 row 3 / image
+  0x47 row 4 in none. [static] [reg: segments.test.js p000 controls]
+- p000 panel segment (0x170a2): the first update after the level load takes all four paths
+  (portrait cache 0x12e9b2 -1 -> -2, 0x12e9e8 = 1 with 0x10cbf6 = 0xff, gun caches -1 -> 4):
+  0 differing bytes; a no-op differs in 27129. The whole pass p000 (strict runPass) is now
+  byte-exact. [reg: segments.test.js, fullpass.test.js]
   bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
 
 ## Blocked steps, boarding end, flags and crates (src/game/subsys/walk.js, flags.js, units.js)
@@ -889,3 +917,68 @@ byte for byte with the port's function on the same input (stack excluded); not a
 - The original captured territories 0, 1, 2 (team 1) between ticks 177 and 421; unit 11 had
   become vehicle type 0x22 by 421 and unit 15 between 421 and 477 (+0x5b = 3 at object 0x14).
   [obs: idle_long dumps]
+
+## Idle level 1 up to pass 177: idle animations, route-graph order step, queued CPU orders (src/game/subsys/idle.js, unitorders.js, upkeep.js, route.js)
+
+Evidence: scenario idle_long (51 loop-head dumps, docs/evidence/scenarios/idle_long.json).
+`tools/dev/scenpairs.mjs` runs whole passes between consecutive dumps (non-strict, recoveries
+listed). Run from the level start (`call0.out.bin`), the port's unit table, groups, RNG word and
+waypoint pool equal the original's at every dump from 85 to 177; 4341..5545 other bytes differ
+(mostly static 0x64e4xx..0x64eexx = live 0x84c4xx.., the HSAMPLE pool, and heap 0x7d5700 /
+0x7d6800), not classified. A strict session started from loop head 85 runs to pass 258 and
+stops at pass 259 at 0x79185. [obs]
+
+- Idle animation (FUN_0005fa8e -> table 0x1395eb, 5 rows of 4 starters, row = group +0x41,
+  column = rand & 3): every level-1 squad has +0x41 = 2, so only row 2 runs (0x6288d / 0x628dd).
+  The starters check FUN_000622c6 (feet on a water / bridge cell: plane-1 classes 9, 0x26, 0x27,
+  0x2a; shared with the select salute), then mostly start state 0x2a (turn to facing 4) with
+  +0x85 = the animation state: 0x6288d -> 0x22, 0x628dd -> 0x26 (+0x7d = rand in [0x64, 0x96]),
+  0x623f8 -> 0x2d, 0x62803 -> 0x1d, 0x62568 -> 0x1c, 0x6252c -> 0x1b, 0x624e4 -> 0x1a; 0x6284b
+  starts state 0x1f directly, 0x62979 state 0x2b (if FUN_0006149e allows). Quirk: the `JS
+  0x625bc` in 0x62568 follows `AND AX,0xff` and is dead (the 0x1e variant never starts there).
+  [reg: idle_long pass 86 whole pass] [static: rows 0, 3, 4; follow-up states 0x1a..0x1f, 0x2b,
+  0x2d not translated (generic state-handler gate); 0x5fb8d (row 1, group gathering, state
+  0x19) gated]
+- State 0x22 FUN_0006200e (FUN_00062047 = state 0x23 has the same bytes): on passes with
+  0xfe91b = 0, frame +0x32 toggles 0/1; each full cycle counts +0x7b bits 0-2 down, at 0 the
+  unit stands (FUN_000775fd). State 0x26 FUN_00062116: frame up to 3, held for +0x7d passes.
+  Both stop at once when FUN_0006149e returns CF. [reg: passes 88, 89]
+- FUN_0006149e: CF for leaders / units without a group, group +9 bit 0, +0x3d, +0x3a (unless
+  [0x115728]), +0x10 with members, or an enemy unit (FUN_00077515, AL = 0) within twice +4. It
+  stores DX of FUN_00077515 at 0xf3e99 (0xff7f with no enemy) [static: the word is rewritten
+  later in the same pass (0x248 / 0x24a at loop heads 89 / 90), so the store is not observable
+  in loop-head pairs]. On FUN_00077515's early exits DL is the caller's register: gated
+  (0x614f1). [reg: pass 89 runs the scan; units / RNG byte-exact]
+- Order step FUN_0007a5c4 without a new order, with [0x1f21bd] set (the pass the route graph
+  rebuild completes, cleared by do_robots): FUN_0007b659 (leader takes the group order +0x3a),
+  then the whole step again if +0x5a > 0 (0x7a652 JG 0x7a5c4). FUN_0007b659 also runs after the
+  state handler when +0x67 bit 5 was set (0x5fa84). [reg: pass 98: all 20 units, no order
+  pending; negative control with a pending group order]
+- check_CPU_queue FUN_00096693 / FUN_000966c1: a due entry (dword +0 < 0) runs command +0xe for
+  the leader of group +4 with x/y dword +8 -> [0xf3e0f] and FUN_00046e55 directly. The copy at
+  0xd0c74 must match (+0xe, +4, +8) and the leader must be on team 1, else FUN_000967d5 ->
+  FUN_000648c9 (stack switch out of the main loop; gated). Quirk: `MOV AX,[ESI+c]; MOV
+  AX,[EDI+c]; JZ` tests the flags of the +8 comparison, so the +0xc check is dead and
+  [0xf3e13] is the copy's word. [reg: pass 144 (command 1), copy/main perturbation controls]
+- Route smoothing FUN_0004bc51 (end of the route planner unless [0x135211]): point list at
+  0x134f90 (unit, waypoints, -1); cost FUN_00027b7c (sum over segments of FUN_00027bce, total
+  0x1e5880) of the route against the straight line unit -> target. Straight line cost <= route
+  cost: the chain is freed and the first record is the only waypoint (FUN_0004bd84); else +0x98
+  bit 7 (outside the path preview). Level 5: >= 2 cells of class 0x34 / 0x28 on the line ->
+  0xfffffff. FUN_00027bce: 3D Bresenham over cells (FUN_00027cd9 set-up, z always 0 here, start
+  = lower-x end, steps 0x27e59 / 0x27ed3 / 0x27f4d through [0xf4070]), cost byte [[0xf41e8] +
+  class] per cell before the end, from 0xa on halved after another such cell ([0x1e5884]);
+  a negative coordinate returns the stale [0x1e587c]. [reg: pass 144; control [0x135211] = 1]
+- Translated, not yet seen in the original's captured passes [static]:
+  - FUN_00068f92 (state 1 look-around 0x7702d, a critter within range): order 0xc at the
+    critter's position issued at once ([0x1436c4] = [0x134e88] = 1: FUN_00046a75 -> 0x46bd3,
+    release the group's CPU queue entry, FUN_00046e55; 0x1d5abb stays 0), then +0x98 bit 3.
+    Order handler 0xc FUN_0007ab06: type-4 units (all level-1 squads) go to 0x7a95f (members
+    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a): gated;
+    others set +0x67 bit 5 and FUN_0007b3b5 clears the order.
+  - Move order with nothing to follow (0x7acfe): FUN_00079145 (now returns CF; STC with +0x87
+    bit 4), on CLC FUN_0007b3b5; +0x5a stays positive.
+- Next blocker in the headless run from the level start (non-strict): 0x79185 (leader boarding
+  the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
+  the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
+  at pass 259 is not verified. [obs: port run]
