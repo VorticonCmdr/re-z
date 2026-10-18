@@ -19,5 +19,5 @@ test('relocated ZED.EXE code object equals DOSBox live memory except self-modifi
     if (mem.u8(a) !== live[a]) { diff++; if (sites.length < 400) sites.push(a); }
   }
   // record the self-modified code bytes (expected, documented) - exact count
-  assert.equal(diff, 393, `code bytes differing: ${diff}`);
+  assert.equal(diff, 57, `code bytes differing: ${diff}`);
 });

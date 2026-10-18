@@ -1,13 +1,28 @@
 #!/usr/bin/env python3
-"""Print functions from a Ghidra listing dump (local/le/zed.asm). Usage: asmfn.py ADDR [ADDR...]"""
-import re, sys
-lines = open(sys.argv[1] if sys.argv[1].endswith('.asm') else 'local/le/zed.asm').read().split('\n')
-args = [a for a in sys.argv[1:] if not a.endswith('.asm')]
+"""Print functions from the Ghidra listing dump (local/le/zed.asm) by start address.
+Usage: asmfn.py [listing.asm] ADDR [ADDR...]   (prints from ADDR to the next function header)"""
+import re, sys, os
+args = sys.argv[1:]
+path = os.path.join(os.path.dirname(__file__), '..', 'local/le/zed.asm')
+if args and args[0].endswith('.asm'):
+    path = args.pop(0)
+lines = open(path).read().split('\n')
+index = {}
+for i, l in enumerate(lines):
+    m = re.match(r'([0-9a-f]{8})  ', l)
+    if m:
+        index.setdefault(int(m.group(1), 16), i)
 for a in args:
-    tag = ';---- FUN_%08x' % int(a, 16)
-    on = False
-    for l in lines:
+    addr = int(a, 16)
+    if addr not in index:
+        print('; no instruction at %x' % addr)
+        continue
+    i = index[addr]
+    if i > 0 and lines[i - 1].startswith(';---- '):
+        print(lines[i - 1])
+    print(lines[i])
+    for l in lines[i + 1:]:
         if l.startswith(';---- '):
-            if on: break
-            on = l.startswith(tag) or l.endswith(' ----') and ('%08x' % int(a, 16)) in l
-        if on: print(l)
+            break
+        print(l)
+    print()

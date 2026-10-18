@@ -5,11 +5,17 @@
 // (validated per launch by tools/dosbox/zdos.py locate(); constant for the reference setup)
 export const OBJ1_LIVE = 0x21f000;
 export const OBJ3_LIVE = 0x2ce000;
+// object 2 (16-bit real-mode interrupt code/data, 0x1040 bytes): DOS/4GW loads it at
+// 0x19d000; at startup FUN_0006e490 copies it into a DOS memory block (INT 31h/0100h returned
+// paragraph 0x0dad -> linear 0xdad0) where the keyboard/mouse real-mode handlers run.
+// Both addresses are environment facts of the reference setup (docs/re/NOTES.md, Allocator).
+export const OBJ2_LIVE = 0x19d000;
+export const OBJ2_DOS_COPY = 0xdad0;
 export const D_CODE = OBJ1_LIVE - 0x10000;
 export const D_DATA = OBJ3_LIVE - 0xd0000;
 
 // static -> live address
-export const S = (a) => (a >= 0xd0000 ? a + D_DATA : a + D_CODE);
+export const S = (a) => (a >= 0xd0000 ? a + D_DATA : a >= 0xc0000 ? a - 0xc0000 + OBJ2_LIVE : a + D_CODE);
 
 export class Memory {
   // covers code, data and the DPMI blocks the original allocates (pool ends at 0x84b300,
