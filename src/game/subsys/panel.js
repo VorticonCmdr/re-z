@@ -1,0 +1,624 @@
+// Control panel update (main-loop step 0x170a2 -> FUN_00036b19): the status panel buttons,
+// counters and the radar, drawn into off-screen panel buffers in the heap ([0x129f10] main
+// panel, [0x129f14] lower panel), then copied to the screen. Most items are dirty-checked:
+// a cache dword holds the value last drawn and the item is redrawn only when it changes,
+// setting a "copy to screen" flag byte (0x12e9e6..0x12e9ee; 3 = copy on this and the next
+// page). Static addresses in comments; buffer pointers are live.
+import { S } from '../memory.js';
+import { register } from '../pass.js';
+
+const svga = (g) => g.b(0xff352) !== 0;
+
+// panel graphics file at [0x129f20]: 8-byte directory entries, +4 = offset of the image
+function panelImage(g, eax) {
+  const base = g.d(0x129f20);
+  return (base + g.m.u32((base + eax * 8 + 4) >>> 0)) >>> 0;
+}
+
+function copyRows(g, esi, edi, rows, rowBytes, stride) {
+  const m = g.m;
+  for (let r = 0; r < rows; r++) {
+    m.copy(edi, esi, rowBytes);
+    esi += rowBytes;
+    edi += stride;
+  }
+}
+
+// FUN_000331a7: 12x10 (SVGA 24x20) button image EAX into the main panel at offset EDI
+function blitMain(g, eax, edi) {
+  const s = svga(g);
+  copyRows(g, panelImage(g, eax), (edi + g.d(0x129f10)) >>> 0, s ? 0x14 : 0xa, s ? 24 : 12, s ? 0x60 : 0x30);
+}
+
+// FUN_000331ea: 12x10 (24x20) image into the lower panel; marks it for copying
+function blitLow(g, eax, edi) {
+  g.setb(0x12e9e6, 3);
+  const s = svga(g);
+  copyRows(g, panelImage(g, eax), (edi + g.d(0x129f14)) >>> 0, s ? 0x14 : 0xa, s ? 24 : 12, s ? 0x220 : 0x110);
+}
+
+// FUN_0003328e: 28x10 (56x20) image into the lower panel
+function blitLowWide(g, eax, edi) {
+  g.setb(0x12e9e6, 3);
+  const s = svga(g);
+  copyRows(g, panelImage(g, eax), (edi + g.d(0x129f14)) >>> 0, s ? 0x14 : 0xa, s ? 56 : 28, s ? 0x220 : 0x110);
+}
+
+// blink counter of a highlighted button: byte `a` != 0 counts 1..3,0 and selects image +1
+function blink(g, a) {
+  const al = g.b(a);
+  if (al === 0) return null;
+  g.setb(a, (al + 1) & 3);
+  return 1;
+}
+
+// FUN_00036dee: multiplayer team buttons
+function teamButtons(g) {
+  if (g.b(0xfe91e) === 0) return;
+  if (g.b(0x11587b) === 0) return;
+  g.unsupported(0x36e08, 'multiplayer panel team buttons');
+}
+
+// FUN_0003332f: the button column (dirty-checked images)
+function buttons(g) {
+  const s = svga(g);
+  // speed / pause button
+  let eax = 2;
+  if (g.b(0x10cbf5) !== 0 && (g.d(0xf3f78) & 3) !== 0) {
+    const b = blink(g, 0x12e9f3);
+    eax = b !== null ? b : 0;
+  }
+  eax += 0x2a;
+  if (g.d(0x12e98a) !== eax) {
+    g.setd(0x12e98a, eax);
+    blitMain(g, eax, s ? 0x246 : 0x93);
+    g.setb(0x12e9eb, 3);
+  }
+  // three radar mode buttons
+  const modes = [[0x12e9f0, 0x12e9f4, 0xf, 0x12e98e, 0x1893, 0x6246],
+    [0x12e9f1, 0x12e9f5, 0x12, 0x12e992, 0x18a2, 0x6264],
+    [0x12e9f2, 0x12e9f6, 0x15, 0x12e996, 0x18b1, 0x6282]];
+  for (const [bl, st, img, cache, lo, hi] of modes) {
+    const b = blink(g, bl);
+    eax = (b !== null ? 1 : g.b(st) * 2) + img;
+    if (g.d(cache) !== eax) {
+      g.setd(cache, eax);
+      blitMain(g, eax, s ? hi : lo);
+      g.setb(0x12e9ec, 3);
+    }
+  }
+  // four team buttons of the player's colour slots (0xfe944/0xfe940/0xfe93c/0xfe938)
+  const teams = [[0xfe944, 0x12e9f9, 0x18, 0x12e99a, 0x461, 0x1142],
+    [0xfe940, 0x12e9fa, 0x1b, 0x12e99e, 0x443, 0x1106],
+    [0xfe93c, 0x12e9fb, 0x1e, 0x12e9a2, 0x470, 0x1160],
+    [0xfe938, 0x12e9fc, 0x21, 0x12e9a6, 0x452, 0x1124]];
+  for (const [flag, bl, img, cache, lo, hi] of teams) {
+    const ecx = g.b(0xfe91d) & 3;
+    eax = 2;
+    if (g.b(flag + ecx) !== 0) {
+      const b = blink(g, bl);
+      eax = b !== null ? b : 0;
+    }
+    eax += img;
+    if (g.d(cache) !== eax) {
+      g.setd(cache, eax);
+      blitLow(g, eax, s ? hi : lo);
+    }
+  }
+  // wide button
+  {
+    const b = blink(g, 0x12e9f7);
+    eax = (b !== null ? 1 : 0) + 0x24;
+    if (g.b(0xfe91e) !== 0) eax = 0x82;
+    if (g.d(0x12e9aa) !== eax) {
+      g.setd(0x12e9aa, eax);
+      blitLowWide(g, eax, s ? 0x12e0 : 0x530);
+    }
+  }
+  if (g.b(0xfe91e) !== 0) g.unsupported(0x3362a, 'multiplayer panel button');
+}
+
+// FUN_0002cbd8: swap the two 0x41-byte speech/face state blocks 0x129d90 <-> 0x129dd1
+function swapFaceState(g) {
+  const m = g.m;
+  for (let i = 0; i < 0x41; i++) {
+    const a = S(0x129d90) + i, b = S(0x129dd1) + i;
+    const t = m.u8(a);
+    m.w8(a, m.u8(b));
+    m.w8(b, t);
+  }
+}
+
+// FUN_0002cbf7 / FUN_0002cc10: select face state block 1 / 0
+function faceState1(g) {
+  if (g.d(0x129d8c) === 1) return;
+  g.setd(0x129d8c, 1);
+  swapFaceState(g);
+}
+function faceState0(g) {
+  if (g.d(0x129d8c) === 0) return;
+  g.setd(0x129d8c, 0);
+  swapFaceState(g);
+}
+
+// FUN_0002fe7c: unit portrait (type name word of [0xf418c]) when something is selected
+function portrait(g) {
+  let eax;
+  if (g.b(0xf3d6b) === 0 || (g.m.u16(g.d(0xf418c)) & 0xff) === 0) {
+    eax = 0xfffffffe;
+    if (g.d(0x12e9b2) === eax) return;
+    g.setd(0x12e9b2, eax);
+    g.unsupported(0x300e1, 'portrait clear FUN_0002ec99');
+    g.setb(0x12e9ea, 3);
+    return;
+  }
+  const dx = g.m.u16(g.d(0xf418c));
+  const names = [[0x7950, 0x52], [0x614c, 0x53], [0x6f54, 0x54], [0x7350, 0x55], [0x6e53, 0x56], [0x7247, 0x51]];
+  eax = 0x57;
+  for (const [w, v] of names) if (dx === w) { eax = v; break; }
+  if (g.d(0x12e9b2) === eax) return;
+  g.setd(0x12e9b2, eax);
+  g.setb(0x12e9ea, 3);
+  const n = svga(g) ? 336 : 84; // unrolled MOVSD runs: 0x2ff28 (SVGA, then JMP 0x300ce), 0x3007a
+  g.m.copy((g.d(0x129f10) + g.d(0x129e86)) >>> 0, panelImage(g, eax), n * 4);
+}
+
+
+// ---------------------------------------------------------------------------------------
+// Radar (FUN_0003514b). Buffers (live pointers): [0x129f30]/[0x129f38] terrain colours
+// (alternating while [0x12a960] counts down), [0x129f40] unit/building layer, [0x129f2c] and
+// [0x129f24] building copies, [0x129f28] hover map; the result is composed into the panel at
+// [0x12a95c] + [0x12a964] with row stride [0x12a954]. Map pixel -> radar tables 0x12a982 (x)
+// and 0x12c986 (y), dwords. Radar size [0x12a970] x [0x12a974].
+
+// FUN_00035a02: clipped rectangle fill (x0, y0, x1, y1 inclusive) of colour `esi` into the
+// buffer `edi` of [0x12ea02] x [0x12ea06] bytes
+function fillRect(g, eax, ebx, ecx, edx, esi, edi) {
+  const W = g.d(0x12ea02);
+  const H = g.d(0x12ea06);
+  if ((eax | 0) < 0) eax = 0;
+  if ((ecx >>> 0) >= W) ecx = (W - 1) >>> 0;
+  if ((ebx | 0) < 0) ebx = 0;
+  if ((edx >>> 0) >= H) edx = (H - 1) >>> 0;
+  ecx = (ecx - eax + 1) | 0;
+  if (ecx <= 0) return;
+  edx = (edx - ebx + 1) | 0;
+  if (edx <= 0) return;
+  edi = (edi + eax + Math.imul(ebx, W)) >>> 0;
+  const al = esi & 0xff;
+  for (; edx > 0; edx--) {
+    g.m.fill(edi, ecx, al); // REP STOSD of the colour in all four bytes, then REP STOSB
+    edi = (edi + W) >>> 0;
+  }
+}
+
+// FUN_00035a80: rectangle outline (FUN_00035a6c horizontal, FUN_00035a76 vertical lines)
+function outline(g, eax, ebx, ecx, edx, esi, edi) {
+  fillRect(g, eax, ebx, ecx, ebx, esi, edi);
+  fillRect(g, eax, ebx, eax, edx, esi, edi);
+  fillRect(g, ecx, ebx, ecx, edx, esi, edi);
+  fillRect(g, eax, edx, ecx, edx, esi, edi);
+}
+
+// FUN_00035706: the 0x23 buildings of the list 0x12a024 (radar offset; record at +0x90),
+// -1 ends the list: blocks of the owner's colour into [0x129f2c] and [0x129f40], the type
+// in both bytes into [0x129f24]. Type 2 (fort factory) 4x4, type 8 2x2, others 2x3.
+function radarBuildings(g) {
+  const m = g.m;
+  let esi = S(0x12a024);
+  for (let n = 0; n < 0x23; n++, esi += 4) {
+    let edi = m.u32(esi);
+    if (edi === 0xffffffff) return;
+    const rec = m.u32(esi + 0x90);
+    const team = m.u8(m.u32(rec + 0x1e) + 8);
+    const dl = m.u8(rec + 4);
+    const b2c = g.d(0x129f2c), b40 = g.d(0x129f40), b24 = g.d(0x129f24);
+    const s = g.d(0x12a970);
+    const dx = dl | (dl << 8);
+    const put = (o) => {
+      m.w16((b2c + o) >>> 0, ax);
+      m.w16((b40 + o) >>> 0, ax);
+      m.w16((b24 + o) >>> 0, dx);
+    };
+    let al, ax;
+    if (dl === 2) {
+      al = g.b(0x1074d1 + team);
+      ax = al | (al << 8);
+      for (let r = 0; r < 4; r++) {
+        if (r) edi = (edi + s) >>> 0;
+        put(edi);
+        put((edi + 2) >>> 0);
+      }
+      continue;
+    }
+    al = g.b(0x1074cc + team);
+    ax = al | (al << 8);
+    const rows = dl === 8 ? 2 : 3;
+    for (let r = 0; r < rows; r++) {
+      if (r) edi = (edi + s) >>> 0;
+      put(edi);
+    }
+  }
+}
+
+// FUN_0003549a: buildings, then every 4th pass the blink of the list 0x12a144 (radar
+// offsets, -1 ends; record pointers 0x100 bytes after each entry's successor slot)
+function radarBlink(g) {
+  radarBuildings(g);
+  if (g.b(0x12a021) === 0) return;
+  let al = (g.b(0x12a020) + 1) & 0x83;
+  g.setb(0x12a020, al);
+  if (al & 3) return;
+  al ^= 0x80;
+  g.setb(0x12a020, al);
+  const edi = S(0x1074bd) + (al === 0 ? 0 : 5);
+  const m = g.m;
+  const ebx = g.d(0x129f40), ecx = g.d(0x129f2c);
+  for (let esi = S(0x12a144); ; ) {
+    const eax = m.u32(esi);
+    esi += 4;
+    if (eax === 0xffffffff) return;
+    const ebp = m.u32(esi + 0x100);
+    const dl = m.u8(edi + m.u8(ebp + 4));
+    m.w8((ebx + eax) >>> 0, dl);
+    m.w8((ecx + eax) >>> 0, dl);
+  }
+}
+
+// FUN_00033c05: compose the radar: terrain colour through the table 0x12a97c, overlaid by the
+// non-zero pixels of the unit layer. Unrolled per pixel; the entry point comes from the jump
+// tables 0x33c4c (SVGA: widths 1..0x56) / 0x33da4 (widths 0..0x2b), so other widths jump to
+// garbage. The pixel order (right to left) does not matter: the buffers do not overlap.
+function radarCompose(g) {
+  let esi = g.d(0x129f30); // FUN_00036abe
+  if (g.d(0x12a960) !== 0 && (g.d(0x12a960) & 1)) esi = g.d(0x129f38);
+  let ebp = g.d(0x129f40);
+  let edi = (g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  const rows = g.d(0x12a974);
+  const w = g.d(0x12a970);
+  if (svga(g) ? (w < 1 || w > 0x56) : (w > 0x2b)) g.unsupported(0x33c38, `radar width ${w}`);
+  const n = w === 0 ? 0x56 : w; // low-res table entry 0 is the 86-pixel entry
+  const m = g.m;
+  const xl = S(0x12a97c);
+  if (rows === 0) g.unsupported(0x34679, 'radar height 0 (DEC ECX / JNZ wraps)');
+  for (let r = 0; r < rows; r++) {
+    for (let j = n - 1; j >= 0; j--) {
+      let al = m.u8(xl + m.u8((esi + j) >>> 0));
+      const ah = m.u8((ebp + j) >>> 0);
+      if (ah !== 0) al = ah;
+      m.w8((edi + j) >>> 0, al);
+    }
+    ebp = (ebp + w) >>> 0;
+    esi = (esi + w) >>> 0;
+    edi = (edi + g.d(0x12a954)) >>> 0;
+  }
+}
+
+// FUN_00034efb: map markers 0x1851c8 ([0xff36b] records of 6 bytes: x, y, colour, hover
+// colour); a radar pixel of colour 0x3f is kept. With [0x12e9f5] = 1 the hover map
+// [0x129f28] is cleared to 0xff first and gets the hover colours.
+function radarMarkers(g) {
+  const m = g.m;
+  const hover = g.b(0x12e9f5) === 1;
+  if (hover) {
+    const n = (Math.imul(g.d(0x12a970), g.d(0x12a974)) >>> 2) >>> 0;
+    m.fill(g.d(0x129f28), n * 4, 0xff);
+  }
+  const base = (g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  let esi = S(0x1851c8);
+  const cnt = g.b(0xff36b);
+  for (let i = 0; i < cnt; i++, esi += 6) {
+    const xt = m.u32(S(0x12a982) + m.u16(esi) * 4);
+    const yt = m.u32(S(0x12c986) + m.u16(esi + 2) * 4);
+    const edi = (base + Math.imul(yt, g.d(0x12a954)) + xt) >>> 0;
+    if (m.u8(edi) !== 0x3f) m.w8(edi, m.u8(esi + 4));
+    if (hover) m.w8((xt + Math.imul(yt, g.d(0x12a970)) + g.d(0x129f28)) >>> 0, m.u8(esi + 5));
+  }
+}
+
+// FUN_000350d1: line list 0xf41ec (x, y dword pairs, negative x ends)
+function radarLines(g) {
+  if (g.d(0xf41ec) & 0x80000000) return;
+  g.unsupported(0x350dc, 'radar line list 0xf41ec (FUN_00034f8f, FUN_00035059)');
+}
+
+// FUN_00035513: radar tooltip under the mouse ([0xf3cdb]/[0xf3cdd])
+function radarHover(g) {
+  let eax = g.w(0xf3cdb);
+  eax = (eax - (svga(g) ? 0x21e : 0x10f)) | 0;
+  if (eax < 0) return;
+  eax = (eax - g.d(0x12a968)) | 0;
+  if (eax < 0) return;
+  const ebx = (g.w(0xf3cdd) - g.d(0x12a96c)) | 0;
+  if (ebx < 0) return;
+  if ((g.d(0x12a970) | 0) <= eax) return;
+  if ((g.d(0x12a974) | 0) <= ebx) return;
+  g.unsupported(0x35572, 'radar hover tooltip (FUN_00035b51)');
+}
+
+function radar(g) {
+  if (g.d(0x12a960) !== 0) g.setd(0x12a960, g.d(0x12a960) - 1); // FUN_00036a8c
+  if (g.d(0x12ea0a) !== 0) {
+    g.setd(0x12ea0a, g.d(0x12ea0a) - 1);
+    g.setd(0x12ea02, g.d(0x12a954));
+    g.setd(0x12ea06, g.d(0x12a950));
+    const eax = g.d(0x12a968), ebx = g.d(0x12a96c);
+    outline(g, (eax - 1) >>> 0, (ebx - 1) >>> 0, (eax + g.d(0x12a970)) >>> 0, (ebx + g.d(0x12a974)) >>> 0, 0,
+      g.d(0x12a95c));
+  }
+  radarBlink(g);
+  const sel = (((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff;
+  if (sel === 1) radarCompose(g);
+  else g.unsupported(0x351b4, `radar renderer ${sel} (FUN_00033669 / 0x34681 / 0x33bcd)`);
+  radarMarkers(g);
+  radarLines(g);
+  const xt = (i) => g.d(0x12a982 + i * 4);
+  const yt = (i) => g.d(0x12c986 + i * 4);
+  const eax = xt(g.w(0xf3f60));
+  const ebx = yt(g.w(0xf3f64));
+  const ecx = (xt((g.d(0xf4104) - 1) >>> 0) + eax) >>> 0;
+  const edx = (yt((g.d(0xf4108) - 1) >>> 0) + ebx) >>> 0;
+  outline(g, eax, ebx, ecx, edx, g.d(0xf41cc), (g.d(0x12a95c) + g.d(0x12a964)) >>> 0);
+  if (g.b(0x12e9f5) === 1) radarHover(g);
+}
+
+
+// ---------------------------------------------------------------------------------------
+// FUN_0002e85a: selection panel (selection kind [0xf3d6b]; the last one shown in 0x10cbf6)
+function selectionPanel(g) {
+  const al = g.b(0xf3d6b);
+  if (al === 4) {
+    // 0x2e9e5: one selected unit: redraw when its kind [0xf3d6c] (| 0x80 in 0x10cbf6) or
+    // [0xf3d67] (in 0x10cbf7) changed
+    const ah = g.b(0xf3d67);
+    if (g.b(0x10cbf7) === ah && (g.b(0xf3d6c) | 0x80) === g.b(0x10cbf6)) {
+      g.setb(0x12e9e8, 1);
+      return;
+    }
+    g.unsupported(0x2ea06, 'selected unit panel redraw (0x2e8c2, FUN_000300ee)');
+    return;
+  }
+  g.setb(0x10cbf7, 0xff);
+  if (al === g.b(0x10cbf6)) {
+    g.setb(0x12e9e8, 1);
+    return;
+  }
+  g.setb(0x10cbf6, al);
+  if (al !== 0) {
+    g.unsupported(0x2e88d, `selection panel kind ${al}`);
+    return;
+  }
+  if (g.b(0x12e9e8) !== 0) {
+    g.setb(0x12e9e8, 0);
+    g.unsupported(0x2e9c5, 'selection panel clear (FUN_0002f047, FUN_0002ee70)');
+    g.setb(0x12e9e7, 3);
+  }
+  g.setb(0x10cbf6, 0xff);
+  g.setb(0x10cbf7, 0xff);
+}
+
+// FUN_00027985: number of gun slots (+0x4b..+0x4e != 0xff) of the live buildings of team
+// `dl`, plus one when [0xff37d + team] is not negative
+function gunCount(g, edx) {
+  const m = g.m;
+  let eax = 0;
+  let ebp = S(0x17c0d8);
+  for (let n = 0; n < 0x23; n++, ebp += 0x50) {
+    if (m.u8(ebp + 4) === 0xff) continue;
+    if (m.u16(ebp + 0x1c) === 0) continue;
+    if ((edx & 0xff) !== m.u8(m.u32(ebp + 0x1e) + 8)) continue;
+    for (let k = 0x4b; k <= 0x4e; k++) if (m.u8(ebp + k) !== 0xff) eax++;
+  }
+  if (!(g.b(0xff37d + edx) & 0x80)) eax++;
+  return eax;
+}
+
+// FUN_00032b56: counters (dirty-checked; the digit/bar drawers are not translated)
+function counters(g) {
+  const digits = [[0xf3d68, 0x12e9b6, 0x32b83, 'FUN_00030124'], [0xf3d69, 0x12e9ba, 0x32bbc, 'FUN_000300ee'],
+    [0xf3d6a, 0x12e9be, 0x32bee, 'FUN_000300ee']];
+  for (const [src, cache, at, what] of digits) {
+    if (src === 0xf3d68 || src === 0xf3d69) g.setb(0x12e9fd, 0x5a);
+    const eax = g.b(src);
+    if (g.d(cache) === eax) continue;
+    g.setd(cache, eax);
+    g.unsupported(at, `panel digits ${what}`);
+    g.setb(0x12e9eb, 3);
+  }
+  if (g.b(0xfe91e) !== 0) {
+    const n = g.w(0xf3d7f);
+    if (n === 4 || n === 3) g.unsupported(0x32c03, `multiplayer counters (${n} players)`);
+  }
+  // guns of team 0 / 1 plus the bought ones (0xfe934 / 0xfe935), capped at 50
+  const teams = [[0, 0xfe934, 0x12e9c2, 0x32c6d], [1, 0xfe935, 0x12e9c6, 0x32d22]];
+  for (const [team, extra, cache, at] of teams) {
+    let eax = gunCount(g, team);
+    eax = ((eax & ~0xff) | ((eax + g.b(extra)) & 0xff)) >>> 0; // ADD AL
+    const cap = g.b(0xfe91e) !== 0 ? 0x63 : 0x32;
+    if (eax >= cap) eax = cap;
+    if (g.d(cache) === eax) continue;
+    g.setd(cache, eax);
+    g.unsupported(at, 'panel gun counter digits and bar (FUN_000300ee, FUN_0003286f)');
+  }
+}
+
+// FUN_0002cd6f: talking face (state block [0x129d8c]; frame drawer by speech state [0x129d94]
+// from the jump table 0x2ce0a, entry 0 = 0x2ce09 = RET)
+function face(g) {
+  const ebx = g.d(0x129dc5);
+  if (g.d(0x129d8c) === 1) {
+    g.setb(0x12e9ed, 3);
+    g.setd(0x12136c, g.m.u32((S(0x11f8b8) + ebx * 4) >>> 0));
+  } else {
+    g.setd(0x121374, g.m.u32((S(0x11f8d0) + ebx * 4) >>> 0));
+  }
+  const esi = g.d(0x129d8c) === 0 ? g.d(0x11f8b0) : g.d(0x11f8ac);
+  g.setd(0x11f8a8, esi);
+  const st = g.d(0x129d94);
+  if (st > 4) g.unsupported(0x2ce01, `face jump table index ${st}`);
+  const target = g.m.u32(S(0x2ce0a) + st * 4) - (S(0x10000) - 0x10000);
+  if (target !== 0x2ce09) g.unsupported(target, `face frame drawer (speech state ${st})`);
+}
+
+// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar
+function productionRings(g) {
+  const m = g.m;
+  let ebp = S(0x17c0d8);
+  for (let n = 0; n < 0x23; n++, ebp += 0x50) {
+    if (m.u8(ebp + 4) !== 8) continue;
+    if (m.u8(m.u32(ebp + 0x1e) + 8) !== g.b(0xfe91d)) continue;
+    g.unsupported(0x4cb2f, 'production ring of an own type-8 building (0x41c81, 0x4cf6c)');
+  }
+}
+
+// ---- copying the panel to the screen (SVGA). Only the SVGA bank state is game memory:
+// the pixels go to the video window (screen output, not modelled here).
+// FUN_00037bb1 with the VESA chipset (0x38041)
+function selectBank(g, eax) {
+  const ax = eax & 0xffff;
+  if (ax === g.w(0x1e6652) && g.w(0x1e6652) !== 0xffff) return;
+  g.setw(0x1e6652, ax);
+  if (g.b(0x1e6896) !== 0x1b) g.unsupported(0x37c7d, `SVGA chipset ${g.b(0x1e6896)}`);
+  // INT 10h/4F05 for window 0, then 1, through the register block 0x1e6490 (FUN_00037873);
+  // the BIOS answer stays in the block (environment value, not rewritten here)
+  g.setw(0x1e6494, 0);
+  const gran = (g.d(0x1e6656) | 0) >> 16;
+  g.setw(0x1e649c, Math.trunc((((ax << 16) >> 16) << 6) / gran));
+  g.setw(0x1e6494, 1);
+}
+
+// row copy with the bank bookkeeping of 0x2e6d6 / 0x2e746: `rowBytes` per row, then the
+// 16-bit DI advances by `stride`; a row ending exactly on a bank start or a carry out of DI
+// selects the next bank
+function screenCopy(g, edi, bank, rows, rowBytes, stride) {
+  selectBank(g, bank);
+  if (rows === 0) g.unsupported(0x2e741, 'panel copy with 0 rows (DEC ECX / JNZ wraps)');
+  for (let r = 0; r < rows; r++) {
+    edi = (edi + rowBytes) >>> 0;
+    const di = edi & 0xffff;
+    const sum = di + stride;
+    edi = ((edi & 0xffff0000) | (sum & 0xffff)) >>> 0;
+    if (di === 0 || sum > 0xffff) selectBank(g, g.w(0x1e6652) + 1);
+  }
+}
+
+// FUN_0002e6d6: main panel strip EBX ([0x11fa80] offsets, screen table 0x131cd1, bank table
+// 0x131371) of ECX rows
+function copyMainStrip(g, ebx, ecx) {
+  let edi = g.d(0x131cd1 + ebx * 4);
+  const di = (edi & 0xffff) + 0x220;
+  const cf = di > 0xffff ? 1 : 0;
+  edi = ((edi & 0xffff0000) | (di & 0xffff)) >>> 0;
+  const bank = (g.b(0x131371 + ebx) + g.d(0x131365) + cf) >>> 0;
+  screenCopy(g, edi, bank, ecx, 0x60, 0x220);
+}
+
+// FUN_0002e746: the lower panel, when flagged (0x12e9e6)
+function copyLowPanel(g) {
+  if (g.b(0xfe91e) !== 0 && g.b(0x11587b) !== 0) {
+    g.unsupported(0x2e75f, 'multiplayer lower panel copy');
+    return;
+  }
+  const al = g.b(0x12e9e6);
+  g.setb(0x12e9e6, al >> 1);
+  if (!(al & 1)) return;
+  const ebx = g.d(0x12ea0e);
+  const edi = g.d(0x131cd1 + ebx * 4);
+  const bank = (g.b(0x131371 + ebx) + g.d(0x131365)) >>> 0; // ADD DI,0 clears CF
+  screenCopy(g, edi, bank, 0x20, 0x220, 0x60);
+}
+
+// FUN_0002e5df: copy the flagged panel parts (flags shift right once per call: 3 = this and
+// the next page)
+function copyPanel(g) {
+  const flag = (a) => {
+    const al = g.b(a);
+    g.setb(a, al >> 1);
+    return (al & 1) !== 0;
+  };
+  if (flag(0x12e9ee)) {
+    copyMainStrip(g, 0, g.d(0xf412c));
+  } else {
+    if (flag(0x12e9ed)) copyMainStrip(g, 0x2a, 0x4a);
+    copyMainStrip(g, 0x120, g.d(0x129eb6));
+    if (flag(0x12e9ec)) copyMainStrip(g, 0x106, 0x18);
+    if (flag(0x12e9eb)) copyMainStrip(g, 6, 0x18);
+    if (flag(0x12e9ea)) copyMainStrip(g, 0x7a, 0xe);
+    if (flag(0x12e9e7)) {
+      flag(0x12e9e9);
+      copyMainStrip(g, 0x90, 0x64);
+    } else if (flag(0x12e9e9)) {
+      copyMainStrip(g, 0xd0, 0xe);
+    }
+  }
+  copyLowPanel(g);
+}
+
+
+// FUN_0002f9a1 (EBX, ECX, EDX = [0xf3d6d], [0xf3d6f], [0xf3d71]): the selection's bar,
+// image 0x41 as background, then per column image 0x3e up to EBX/EDX of the length, 0x3f up
+// to ECX/EDX, else 0x40 (length 0x4a columns x 10 rows, low-res 0x25 x 5)
+function selectionBar(g, ebx, ecx, edx) {
+  const s = svga(g);
+  const len = s ? 0x4a : 0x25;
+  const rows = s ? 10 : 5;
+  const dstride = s ? 0x60 : 0x30;
+  const m = g.m;
+  const base = g.d(0x129f20);
+  const img = (i) => (base + m.u32((base + i * 8 + 4) >>> 0)) >>> 0;
+  m.copy((g.d(0x129f10) + (s ? 0x4e00 : 0x1380)) >>> 0, img(0x41), (s ? 336 : 84) * 4);
+  const div = (v) => {
+    if (edx === 0) g.unsupported(s ? 0x2fcae : 0x2fa35, 'divide by zero (bar maximum 0)');
+    return Math.floor((v * len) / edx); // MUL EDX (64-bit), DIV ESI
+  };
+  let l8 = ebx !== 0 ? div(ebx) : 1;
+  if (l8 === 0) l8 = 1;
+  const lc = ecx !== 0 ? div(ecx) : -1;
+  const srcA = img(0x3e), srcB = img(0x3f), srcC = img(0x40);
+  const edi = (g.d(0x129f10) + (s ? 0x4ecc : 0x13b6)) >>> 0;
+  for (let c = 0; c < len; c++) {
+    const src = c <= (l8 | 0) ? srcA : c <= (lc | 0) ? srcB : srcC;
+    for (let r = 0; r < rows; r++) m.w8(edi + c + r * dstride, m.u8(src + c + r * len));
+  }
+}
+
+// FUN_00036b19
+export function panelUpdate(g) {
+  let eax = g.d(0x10cc02);
+  let ecx = g.d(0x10cbfa); // 70 Hz counter (timer input)
+  const edx = ecx;
+  ecx = (ecx - g.d(0x10cbfe)) >>> 0;
+  g.setd(0x10cbfe, edx);
+  eax = (eax - ecx) | 0;
+  if (eax < 0) eax = 0;
+  g.setd(0x10cc02, eax >>> 0);
+  teamButtons(g);
+  buttons(g);
+  g.setd(0x12a958, 0x110);
+  g.setd(0x12a95c, g.d(0x129f10));
+  g.setd(0x12a954, svga(g) ? 0x60 : 0x30);
+  g.setd(0x12a950, svga(g) ? 0x190 : 0xc8);
+  radar(g);
+  portrait(g);
+  selectionPanel(g);
+  if (g.b(0xf3d6b) !== 0) {
+    selectionBar(g, g.w(0xf3d6d), g.w(0xf3d6f), g.w(0xf3d71));
+    g.setb(0x12e9e9, 3);
+  }
+  counters(g);
+  faceState1(g);
+  face(g);
+  if (g.d(0xf3f68) === 0) productionRings(g); // FUN_0004cf02
+  if (svga(g)) copyPanel(g);
+  else g.unsupported(0x36c17, 'low-res panel copy FUN_0002dc69');
+  faceState0(g);
+  if (g.d(0x11eab4) !== 0 && g.d(0x129d94) !== 0) {
+    const al = g.b(0xff352);
+    g.setb(0xff352, 0);
+    face(g);
+    g.setb(0xff352, al);
+  }
+  faceState1(g);
+}
+
+register(0x36b19, panelUpdate);

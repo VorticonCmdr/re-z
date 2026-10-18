@@ -101,6 +101,8 @@ const CASES = [
   [0x15ad2, 0x943b0], // multi_frame_router (idle)
   [0x15057, 0x95d54], // do_replay (not replaying: key table cleared)
   [0x17032, 0x69ae2], // [0xf436c] = 0x69ae2 (RET; asserted below)
+  // src/game/subsys/panel.js
+  [0x170a2, 0x36b19], // control panel: dirty checks, radar redraw, SVGA bank of the copies
 ];
 
 // The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
@@ -171,6 +173,17 @@ const OVERWRITE = [
   }],
   ['draw_fort_overlays: the list slot at [0xf4010]', 0x15cbc, 0x12cc2, (g) => g.m.w32(g.d(0xf4010), 0x55aa55aa)],
   ['draw_forts: SVGA bank 0x1e6652', 0x14e55, 0x12e2f, (g) => g.setw(0x1e6652, g.w(0x1e6652) ^ 1)],
+  ['panel: a radar pixel in the panel buffer', 0x170a2, 0x36b19,
+    (g) => g.m.w8((g.d(0x12a95c) + g.d(0x12a964) + 5 * g.d(0x12a954) + 7) >>> 0, 0xee)],
+  ['panel: a radar marker pixel', 0x170a2, 0x36b19, (g) => {
+    const xt = g.m.u32(S(0x12a982) + g.m.u16(S(0x1851c8)) * 4);
+    const yt = g.m.u32(S(0x12c986) + g.m.u16(S(0x1851c8) + 2) * 4);
+    g.m.w8((g.d(0x12a95c) + g.d(0x12a964) + yt * g.d(0x12a954) + xt) >>> 0, 0x3e);
+  }],
+  ['panel: the hover map [0x129f28]', 0x170a2, 0x36b19, (g) => g.m.w8(g.d(0x129f28) + 0x100, 0x12)],
+  ['panel: a building block in the radar layer [0x129f40]', 0x170a2, 0x36b19,
+    (g) => g.m.w8((g.d(0x129f40) + g.m.u32(S(0x12a024))) >>> 0, 0x99)],
+  ['panel: SVGA bank 0x1e6652', 0x170a2, 0x36b19, (g) => g.setw(0x1e6652, g.w(0x1e6652) ^ 3)],
 ];
 
 for (const [name, site, fn, perturb] of OVERWRITE) {
@@ -200,6 +213,15 @@ const INPUT = [
   // the fader state 0x1fb7dc..0x1fc3e6 lies inside STACK_RANGE (excluded): only 0xff30a shows
   ['fly_fade: two steps left -> 0xff30a = 1', 0x175d4, 0x82629, (g) => g.setw(0x1fc3dc, 2), 'diff', 0],
   ['overlay animations: record position set', 0x15d19, 0x42bbf, (g) => g.setd(0x1d6271, 0x100), 'throw'],
+  ['panel: radar blink phase 0x12a020 = 3 -> blink colours written', 0x170a2, 0x36b19,
+    (g) => g.setb(0x12a020, 3), 'diff', 1],
+  ['panel: view scroll x moved -> view rectangle', 0x170a2, 0x36b19,
+    (g) => g.setw(0xf3f60, g.w(0xf3f60) + 0x40), 'diff', 1],
+  ['panel: gun cache 0x12e9c2 stale -> digit redraw gate', 0x170a2, 0x36b19, (g) => g.setd(0x12e9c2, 0x31), 'throw'],
+  ['panel: mouse over the radar -> tooltip gate', 0x170a2, 0x36b19, (g) => {
+    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 4);
+    g.setw(0xf3cdd, g.d(0x12a96c) + 4);
+  }, 'throw'],
 ];
 
 for (const [name, site, fn, perturb, kind, n] of INPUT) {
