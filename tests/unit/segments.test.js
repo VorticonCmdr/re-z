@@ -46,6 +46,12 @@ const CASES = [
   [0x15de1, 0x6c1b4], // do_pixel_fx
   [0x15f05, 0x59465], // do_missile_trails
   [0x160f6, 0x135d9], // fort_doors
+  // src/game/subsys/speech.js, shwing.js
+  [0x161bd, 0x3eb7d], // play_shwing (no active slot, guard 0x10cd23 = 0)
+  [0x167ad, 0x19f44], // do_repeated_sounds (no flags set, nothing playing)
+  [0x16877, 0x43f9a], // monitor_speech (pending request 2 while state 0: return)
+  [0x168dd, 0x44153], // monitor_box_speech (no box: return)
+  [0x16942, 0x46672], // random_atmosphere (code flag byte 0x466a7 = 0)
   // src/game/subsys/random.js
   [0x15c56, 0x85e1a], // start_random (one RNG draw > 10: no spawn)
 ];

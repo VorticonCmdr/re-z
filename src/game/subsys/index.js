@@ -5,3 +5,5 @@ import './critters.js';
 import './random.js';
 import './particles.js';
 import './fx.js';
+import './speech.js';
+import './shwing.js';
