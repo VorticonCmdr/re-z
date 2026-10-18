@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ROOT, gameFile } from './fixtures.js';
+import { ROOT, DATA_ROOT, gameFile } from './fixtures.js';
 import { buildMemory } from '../../src/game/image.js';
 import { Game } from '../../src/game/core.js';
 
@@ -10,7 +10,7 @@ export const CAP_LO = 0x2ce000;
 export const CAP_HI = 0x480000;
 
 export async function loadCall(name, i = 0) {
-  const dir = path.join(ROOT, 'local/captures/calls', name);
+  const dir = path.join(DATA_ROOT, 'local/captures/calls', name);
   const metaPath = path.join(dir, `call${i}.json`);
   if (!fs.existsSync(metaPath)) {
     throw new Error(`SETUP FAILURE: missing routine capture ${metaPath}\n` +

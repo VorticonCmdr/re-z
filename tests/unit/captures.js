@@ -3,11 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ROOT } from './fixtures.js';
+import { ROOT, DATA_ROOT } from './fixtures.js';
 
 export function loadCapture(name) {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/evidence/scenarios', name + '.json'), 'utf8'));
-  const dir = path.join(ROOT, manifest.artifacts.dir);
+  const dir = path.join(DATA_ROOT, manifest.artifacts.dir);
   const out = { manifest };
   for (const [key, a] of Object.entries(manifest.artifacts.files)) {
     const p = path.join(dir, a.file);

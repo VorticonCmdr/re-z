@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { Iso9660 } from '../../src/formats/iso9660.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const GAME = path.join(ROOT, 'game');
+// Proprietary inputs (./game, ./local) can live in another checkout (e.g. when tests run in a
+// git worktree): set Z_DATA_ROOT to the directory that contains game/ and local/.
+export const DATA_ROOT = process.env.Z_DATA_ROOT ? path.resolve(process.env.Z_DATA_ROOT) : ROOT;
+export const GAME = path.join(DATA_ROOT, 'game');
 
 function need(p) {
   if (!fs.existsSync(p)) {

@@ -1,0 +1,248 @@
+{
+ "name": "l1s_runB",
+ "scenario": "level 1, Scenes Off, New Game, no input after; capture at each main-loop head (static 0x14741)",
+ "build": {
+  "ZED.EXE_sha256": "5d61461181ae0c0b4b718c9f7dab61d027f623e4d5ce02b0b79047d80e36979b",
+  "z.BIN_sha256": "e0e706ebdf9f744f1609b1e8765e3c900b9f8b4c5882493ce3f1e1efc683d4a3",
+  "SPRITES.RSC_sha256": "c5e46c6fe914135756820aa6743dcd954a0c35c020aca7e683990fd0b14d1b85"
+ },
+ "emulator": {
+  "engine": "dosbox-automation 0.84.0-vc1 (f6d9b)",
+  "core": "normal",
+  "cycles": "fixed 60000",
+  "mounts": {
+   "C": "local/dosrun (fresh copy of game/Z)",
+   "D": "imgmount game/cd/z.cue -t iso"
+  },
+  "capture_tool": "tools/dosbox/zdos.py capture_frame()/read_dac() (REST /video/frame?format=raw, ports 0x3C7/0x3C9)"
+ },
+ "recreate": "MCP bridge_start; ZCAP_OUT=local/captures/l1s_runB python3 tools/dosbox/capture_ticks.py 6",
+ "layout": {
+  "obj1_live": "0x21f000",
+  "obj3_live": "0x2ce000",
+  "mem": "full 16 MB guest RAM, linear"
+ },
+ "frame_format": "640x400 RGB24 raw framebuffer (displayed page)",
+ "notes": "Displayed frame at loop head k was drawn during pass k-1. Runs A and B differ only in ISR phase counters (docs/re/NOTES.md, Determinism).",
+ "artifacts": {
+  "dir": "local/captures/l1s_runB"
+ },
+ "ticks": [
+  {
+   "tick": 0,
+   "frame": 3528,
+   "files": {
+    "mem": {
+     "file": "tick0.mem",
+     "sha256": "718f32da20c5b35720a5b4428c2825e5c25f5dbf11f93d42e556cbd5a70ae37a"
+    },
+    "rgb": {
+     "file": "tick0.rgb",
+     "sha256": "351a8054b23144894668c6a51d5dbba82f56523ef43cc45b6f4d7060a969c31a"
+    },
+    "dac": {
+     "file": "tick0.dac",
+     "sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 1,
+    "ebp": 0,
+    "ebx": 17,
+    "ecx": 0,
+    "edi": 2950004,
+    "edx": 3998665,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 2967806,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  },
+  {
+   "tick": 1,
+   "frame": 3532,
+   "files": {
+    "mem": {
+     "file": "tick1.mem",
+     "sha256": "1fccfe204a725bf1868be3d5e745fb2cc6cb81cb5c2f1c7cd4b7c138e4363fcf"
+    },
+    "rgb": {
+     "file": "tick1.rgb",
+     "sha256": "351a8054b23144894668c6a51d5dbba82f56523ef43cc45b6f4d7060a969c31a"
+    },
+    "dac": {
+     "file": "tick1.dac",
+     "sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 0,
+    "ebp": 1,
+    "ebx": 0,
+    "ecx": 0,
+    "edi": 3942561,
+    "edx": 0,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 0,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  },
+  {
+   "tick": 2,
+   "frame": 3536,
+   "files": {
+    "mem": {
+     "file": "tick2.mem",
+     "sha256": "e49e47255ac9d70ddd5ec68d95e0435c2964278ec27e9520ae11c837f0c8ad9e"
+    },
+    "rgb": {
+     "file": "tick2.rgb",
+     "sha256": "351a8054b23144894668c6a51d5dbba82f56523ef43cc45b6f4d7060a969c31a"
+    },
+    "dac": {
+     "file": "tick2.dac",
+     "sha256": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 0,
+    "ebp": 1,
+    "ebx": 0,
+    "ecx": 0,
+    "edi": 3942561,
+    "edx": 0,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 0,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  },
+  {
+   "tick": 3,
+   "frame": 3541,
+   "files": {
+    "mem": {
+     "file": "tick3.mem",
+     "sha256": "74ce603c57b27aaceaeaf8b1c7bc7ed7f0d72c2900ef1c2a985edf83866851da"
+    },
+    "rgb": {
+     "file": "tick3.rgb",
+     "sha256": "cbe199c43c8c3c49ca7d799ded9ce854a0781c80793832ec7821c9113e30abeb"
+    },
+    "dac": {
+     "file": "tick3.dac",
+     "sha256": "77d5e015723db9efbb5734385248688ba098b7873be87d57bd044706a84d9694"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 0,
+    "ebp": 1,
+    "ebx": 0,
+    "ecx": 0,
+    "edi": 3942561,
+    "edx": 0,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 0,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  },
+  {
+   "tick": 4,
+   "frame": 3546,
+   "files": {
+    "mem": {
+     "file": "tick4.mem",
+     "sha256": "a72eb0cf8563bbd5ca8f7fdad53fb95acd233a0a540da72332e6027876b08010"
+    },
+    "rgb": {
+     "file": "tick4.rgb",
+     "sha256": "6d594f8383b889a163b14940db9508f4908764b15d7ff7a1ed931bbe3434acc8"
+    },
+    "dac": {
+     "file": "tick4.dac",
+     "sha256": "9775abea77be694cfa32b4fb69f0e19bfdff5ce5cbf86343029b7071086e55e7"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 0,
+    "ebp": 1,
+    "ebx": 0,
+    "ecx": 0,
+    "edi": 3942561,
+    "edx": 0,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 0,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  },
+  {
+   "tick": 5,
+   "frame": 3550,
+   "files": {
+    "mem": {
+     "file": "tick5.mem",
+     "sha256": "0d0301b8b8d392f8ce210944fbe2edb49e735975dbffc9d2d5beca7c940c2cf6"
+    },
+    "rgb": {
+     "file": "tick5.rgb",
+     "sha256": "44ae973717add411e7b5ca11e40c80badb6a5e5388681cb7c46625239a850c11"
+    },
+    "dac": {
+     "file": "tick5.dac",
+     "sha256": "1ef59c42bca8ea3596c5b9eb4f14e80831f51d9e3f7870cd7953d3b4fa3656cc"
+    }
+   },
+   "registers": {
+    "cs": 352,
+    "ds": 360,
+    "eax": 0,
+    "ebp": 1,
+    "ebx": 0,
+    "ecx": 0,
+    "edi": 3942561,
+    "edx": 0,
+    "eip": 2242369,
+    "es": 360,
+    "esi": 0,
+    "esp": 4199852,
+    "flags": 582,
+    "fs": 0,
+    "gs": 32,
+    "ss": 360
+   }
+  }
+ ]
+}
