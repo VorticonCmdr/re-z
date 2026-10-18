@@ -1,0 +1,13 @@
+{
+  "description": "Level 1 (Scenes Off, New Game). Cursor moved onto unit 0 (screen 292,110) at pass 196, left press at 200, release at 201 (select its squad); cursor moved to open ground (screen 150,250) at pass 203, press at 205, release at 206 (move order). Mouse events are delivered while paused at the main-loop head, so each is consumed at the start of that pass.",
+  "actions": {
+    "196": [["move", 292, 110]],
+    "200": [["press"]],
+    "201": [["release"]],
+    "203": [["move", 150, 250]],
+    "205": [["press"]],
+    "206": [["release"]]
+  },
+  "dumps": [196, 199, 200, 201, 202, 205, 206, 207, 210, 220, 240, 260],
+  "segment": [200, 205, 230]
+}

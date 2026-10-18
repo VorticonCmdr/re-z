@@ -28,6 +28,28 @@ export const VIEW_H = 368;
 
 const sx16 = (v) => (v << 16) >> 16;
 
+// Sprite source reading the original's sprite cache in memory (pointer table 0x19cd68;
+// entry: u8 height, u8 width/8, one byte per row, pixels from the next 4-aligned address,
+// already linear in SVGA mode). A sprite that is not loaded would need the file loader
+// FUN_000438ed (unsupported here).
+export class MemorySprites {
+  constructor(g) {
+    this.g = g;
+  }
+  get(i) {
+    const m = this.g.m;
+    const p = m.u32(S(0x19cd68) + i * 4);
+    if (p === 0xffffffff) {
+      this.g.unsupported(0x438fe, `sprite ${i} not in the cache (file load)`);
+      return { index: i, width: 0, height: 0, rows: new Uint8Array(0), pixels: new Uint8Array(0) };
+    }
+    const height = m.u8(p);
+    const width = m.u8(p + 1) * 8;
+    const pix = (p + 2 + height + 3) & ~3;
+    return { index: i, width, height, rows: m.get(p + 2, height), pixels: m.get(pix, width * height) };
+  }
+}
+
 export class Playfield {
   // mem: Memory (live layout). sprites: SpriteFile (SPRITES.RSC) - the original's sprite
   // cache (pointers at 0x19cd68) holds exactly these decoded entries (tests/unit/playfield).
@@ -51,8 +73,15 @@ export class Playfield {
       remap: Uint8Array.from(this.m.get(S(0xd0008), 256)),
       ff324: g.b(0xff324),
       f4130: g.d(0xf4130) | 0,
-      d052c: g.w(0xd052c),
+      d052c: g.d(0xd052c), // dword (the chain code clears it as a dword)
       seeded: true, // no colour selected yet in this render
+      // further globals written by the drawing code (see commitDrawState)
+      bank: g.w(0x1e6652), // current SVGA bank (0x37bb1)
+      bankWritten: false,
+      colourXYC: null, // 0x115661/63/65: x, y, sprite of the last colour-selecting list entry
+      ymaxAtChain: null, // 0x13be26
+      rz: null, // rotozoom globals 0x132470/74 (u, v of the last drawn row), 78/7c, 80
+      locals: null, // 0x3cf46.. locals of the sprite core (code object)
     };
     // rotozoom scratch buffer 0x1e6898 (0x4000 sampled, writes may run 0x300 past it) and
     // span table 0x1eaca8 (8 bytes per screen row), seeded from memory (see the doc)
@@ -73,6 +102,17 @@ export class Playfield {
     return this.sprites.get(idx);
   }
 
+  // ---- SVGA bank state (0x37bb1): the drawing code selects 64 KB windows; the current
+  // bank lives at 0x1e6652 and the VESA window position (bank << 6 / granularity) at
+  // 0x1e649c. Only the last selection survives; the pixels do not depend on it.
+  selectBank(b) {
+    const st = this.st;
+    b &= 0xffff;
+    if (b === st.bank && st.bank !== 0xffff) return;
+    st.bank = b;
+    st.bankWritten = true;
+  }
+
   // ---- FUN_0003cf5a: draw sprite CX at (AX, BX) through the active clip window ----
   // Row bytes select the span mode: 0 opaque, 2 colour 0 transparent, 4 remapped opaque,
   // 6 remapped with colour 0 transparent (jump tables 0x3c6ac/0x3c787/0x3c896/0x3ca51/
@@ -84,10 +124,14 @@ export class Playfield {
     let x = sx16(ax & 0xffff);
     let y = sx16(bx & 0xffff);
     const c = sx16(cx & 0xffff);
+    if ((c & 0xffff) < g.w(0x19cd66)) this.sprite(c & 0xffff); // 0x438ed (load on demand)
+    const L = (st.locals = { x: x | 0, y: y | 0, skip: 0, h: null, w: null });
     if ((c & 0xffff) >= g.w(0x19cd66)) return; // CMP CX,[0x19cd66]; JNC
     const spr = this.sprite(c & 0xffff);
     let h = spr.height;
     let w = spr.width;
+    L.h = h;
+    L.w = w;
     let row0 = 0;
     let pix = 0;
     if (y >= st.ymax) return;
@@ -98,13 +142,16 @@ export class Playfield {
     if (d < 0) {
       d = -d;
       h -= d;
+      L.h = h;
       if (h <= 0) return;
       row0 += d;
       pix += d * w;
       y = st.ymin;
+      L.y = y;
     }
     if (y + h > st.ymax) {
       h = st.ymax - y;
+      L.h = h;
       if (h <= 0) return;
     }
     const stride = w;
@@ -117,10 +164,42 @@ export class Playfield {
       pix += skip;
       x = 0;
       clipped = true;
+      L.skip = skip;
+      L.w = w;
     } else if (x + w - st.xmax > 0) {
       skip = x + w - st.xmax;
       w -= skip;
       clipped = true;
+      L.skip = skip;
+      L.w = w;
+    }
+    // bank of the first row, then of the row after the last (row-end checks, 0x3c753..)
+    L.x = x; // screen origin 0x131349/0x13134d is 0 (checked in initState)
+    L.y = y;
+    const page = g.d(0x131365);
+    this.selectBank(((y * 640 + x) >>> 16) + page);
+    this.selectBank((((y + h) * 640 + x) >>> 16) + page);
+    // the row loops (0x3d0ec / 0x3d311 / 0x3d38d) advance [0x3cf4a]/[0x3cf52] by groups of
+    // rows that do not straddle a bank (table 0x131af1 by row; 0 = straddling row, drawn by
+    // 0x3cddf); the last group is drawn without updating them
+    {
+      let yy = y;
+      let hh = h;
+      for (;;) {
+        const n = g.b(0x131af1 + yy);
+        if (n === 0) {
+          yy++;
+          hh--;
+          if (hh === 0) break;
+          continue;
+        }
+        if (hh < n) break;
+        yy += n;
+        hh -= n;
+        if (hh === 0) break;
+      }
+      L.y = yy;
+      L.h = hh;
     }
     // the row loops count with an 8-bit register (DH/BL); a zero count would loop 2^32 times
     if (clipped && (w & 0xff) === 0) g.unsupported(0x3cd3a, `clipped width ${w}`);
@@ -172,6 +251,52 @@ export class Playfield {
         const v = spr.pixels[pix + r * stride + i];
         if (v >= 0x10 && v < 0x20) this.inherited.remapPixels++;
       }
+    }
+  }
+
+  // Write the drawing globals of the original back to memory (used when the sprite list
+  // is drawn as part of a simulated pass: src/game/subsys/unitsprites.js). The pixels are
+  // not affected by any of these.
+  commitDrawState() {
+    const g = this.g;
+    const m = this.m;
+    const st = this.st;
+    m.set(S(0xd0008), st.remap);
+    g.setb(0xff324, st.ff324);
+    g.setd(0xf4130, st.f4130 >>> 0);
+    g.setd(0xd052c, st.d052c >>> 0);
+    g.setd(0xf4100, st.ymin >>> 0);
+    g.setd(0xf4108, st.ymax >>> 0);
+    if (st.colourXYC) {
+      g.setw(0x115661, st.colourXYC[0]);
+      g.setw(0x115663, st.colourXYC[1]);
+      g.setw(0x115665, st.colourXYC[2]);
+    }
+    if (st.ymaxAtChain !== null) g.setw(0x13be26, st.ymaxAtChain);
+    if (st.rz) {
+      if (st.rz.u !== undefined) { g.setd(0x132470, st.rz.u >>> 0); g.setd(0x132474, st.rz.v >>> 0); }
+      g.setd(0x132478, st.rz.cosz >>> 0);
+      g.setd(0x13247c, st.rz.sinz >>> 0);
+      g.setd(0x132480, st.rz.row >>> 0);
+    }
+    m.set(S(0x1e6898), this.scratch);
+    for (let i = 0; i < 1024; i++) m.w32(S(0x1eaca8) + i * 4, this.spans[i]);
+    if (st.bankWritten) {
+      g.setw(0x1e6652, st.bank);
+      // VESA path (chipset [0x1e6896] = 0x1b, 0x38041): window position for INT 10h/4F05,
+      // called for window 0 then 1 (0x1e6494 = 1 at the end)
+      if (g.b(0x1e6896) !== 0x1b) g.unsupported(0x37c7d, `SVGA chipset ${g.b(0x1e6896)}`);
+      const gran = sx16(g.d(0x1e6656) >>> 16);
+      g.setw(0x1e649c, Math.trunc((sx16(st.bank) << 6) / gran));
+      g.setw(0x1e6494, 1);
+    }
+    if (st.locals) {
+      // FUN_0003cf5a's variables in the code object
+      g.setd(0x3cf46, st.locals.x >>> 0);
+      g.setd(0x3cf4a, st.locals.y >>> 0);
+      g.setd(0x3cf56, st.locals.skip >>> 0);
+      if (st.locals.h !== null) g.setd(0x3cf52, st.locals.h >>> 0);
+      if (st.locals.w !== null) g.setd(0x3cf4e, st.locals.w >>> 0);
     }
   }
 
@@ -657,6 +782,7 @@ export class Playfield {
         this.blit(fb, x, y, c); // [0xf42ec]
       } else {
         this.setColour(g.b(0x10cc16) === 1 ? 8 : bl & 0xf);
+        st.colourXYC = [x, y, c];
         this.blit(fb, x, y, c); // [0xf42f0] -> 0x3d415 -> 0x3cf5a
       }
     }
@@ -673,6 +799,7 @@ export class Playfield {
     const saveYmin = st.ymin;
     const saveYmax = st.ymax;
     const ymaxAtStart = st.ymax & 0xffff; // 0x13be26 (word)
+    st.ymaxAtChain = ymaxAtStart;
     const setLo16 = (v32, w) => ((v32 & ~0xffff) | (w & 0xffff)) | 0;
     for (;;) {
       st.d052c = 0;
@@ -682,7 +809,7 @@ export class Playfield {
       if (col & 0x80) {
         let z = (-col) & 0xff;
         if (g.b(0xff36d) < 2) z = 0;
-        st.d052c = z;
+        st.d052c = z; // word store after the dword clear
         let bx = m.u16(rec + 2);
         if (fl & 0x20) bx = (bx + m.s8(rec + 0xe)) & 0xffff;
         this.rotozoom(fb, m.u16(rec), bx, m.u16(rec + 4));
@@ -740,7 +867,7 @@ export class Playfield {
       g.unsupported(0x3e3dc, 'VGA rotozoom');
       return;
     }
-    this.rotozoomSvga(fb, x, y, c, spr, st.d052c + 0x10, st.f4130 & 0xff);
+    this.rotozoomSvga(fb, x, y, c, spr, (st.d052c & 0xffff) + 0x10, st.f4130 & 0xff); // MOVZX EDX,word [0xd052c]
   }
 
   // 0x3dd7c (SVGA). The sprite is copied into the 256-byte-stride scratch buffer 0x1e6898
@@ -804,6 +931,14 @@ export class Playfield {
     const out = fb.pixels;
     const W = fb.width;
     const spans = this.spans;
+    const rz = (st.rz = st.rz || {});
+    rz.cosz = cosz; // 0x132478
+    rz.sinz = sinz; // 0x13247c
+    const page = this.g.d(0x131365);
+    const lin = (row) => ((page << 16) + row * 640) | 0;
+    this.selectBank(sx16(lin(top) >>> 16));
+    this.selectBank(sx16(lin(bottom < top ? top : bottom + 1) >>> 16));
+    rz.row = 0xa0000 + (lin(bottom < top ? top : bottom + 1) & 0xffff); // 0x132480
     for (let yy = top; yy <= bottom; yy++) {
       let L = spans[(yy * 2) & 0x3ff] | 0; // table rows are 8 bytes; see edge()
       let R = spans[(yy * 2 + 1) & 0x3ff] | 0;
@@ -813,6 +948,8 @@ export class Playfield {
       if (R >= st.xmax) R = st.xmax - 1;
       let u = (base + Math.imul(L - x, cosz) - Math.imul(yy - y, sinz) + 2) | 0;
       let v = (base + Math.imul(yy - y, cosz) + Math.imul(L - x, sinz) + 2) | 0;
+      rz.u = u; // 0x132470
+      rz.v = v; // 0x132474
       let p = yy * W + L;
       for (let n = R - L + 1; n > 0; n--, p++) {
         const px = buf[(((v >> 8) & 0xff) << 8 | ((u >> 8) & 0xff)) & 0x3fff];

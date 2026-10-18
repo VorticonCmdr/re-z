@@ -186,6 +186,7 @@ heap pointers equal the original's.
   advances on its odd passes. [static] [obs: alternates between captured passes]
 - The timer "digits" of buildings/bridges (0x3f37b, 0x2a566) only format numbers with
   0x69c7e into 0xff397; nothing is drawn. [static]
+<<<<<<< HEAD
 
 ## Effects, critters, weapons, sound (details: docs/evidence/subsys-effects.md)
 
@@ -225,3 +226,12 @@ heap pointers equal the original's.
 - Draw calls in these subsystems (particles, trails, bullets, shwing parts) go straight to
   the screen; their draw-time state lives in game memory (bank 0x1e6652 of FUN_00037bb1,
   remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Not modelled yet. [static]
+=======
+- Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
+  +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
+  chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
+  (+0x93 = depth, following table 0x10742c) a height-clipped record and an RNG call per
+  pass (0x6f2ec). [reg: p200, docs/evidence/unitsprites.md]
+- SVGA bank switching (0x37bb1, VESA chipset 0x1b): current bank 0x1e6652, window
+  position 0x1e649c = (bank << 6) / granularity ([0x1e6656] >> 16). [reg]
+>>>>>>> main

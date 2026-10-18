@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { runStepSegment, segmentExclusions } from './segment.js';
 import { diffMemory } from './calls.js';
 import '../../src/game/subsys/index.js';
-import { IMPL, STEPS, keyboardDrain } from '../../src/game/pass.js';
+import { IMPL, STEPS, keyboardDrain, marker } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
 
 // Environment for segment runs. Audio: no p200 segment checked here reaches the Miles driver;
@@ -61,40 +61,31 @@ const CASES = [
   [0x1615a, 0x1267b], // do_fort_sequence (no sequence running)
   // src/game/subsys/random.js
   [0x15c56, 0x85e1a], // start_random (one RNG draw > 10: no spawn)
+  // other modules (main)
+  [0x15d82, 0x7c057], // do_sprite_list (sort + drawing state)
+  [0x15570, 0x96693], // check_CPU_queue
+  [0x155d7, 0x75ba1], // update_group_timers
+  [0x157b9, 0x1a286], // check_movable
+  [0x15817, 0x4b426], // pathfinder (idle scan)
+  [0x15874, 0x61315], // do_deaths
 ];
 
-// Harness gaps handled here (src/game/pass.js / tests/unit/segment.js are shared; reported to the
-// main agent rather than edited):
-// - 44 main-loop markers store only 0x11d530, not 0x10cbe9 (e.g. 0x14de2..0x14df1 before
-//   draw_bridges; listing scan of every `MOV [0x11d530],EAX` in 0x14741..0x17d8e). The harness
-//   writes both, so for those next steps 0x10cbe9 is put back to its value before the step.
-// - The last step (0x17724) runs into the tail: pass counter 0x17729, keyboard drain 0x1772f
-//   and the marker of 0x49072 (0x1774a) belong to its segment.
-export const MARKER_ONLY_11D530 = new Set([0xf4314, 0x2b472, 0x3efca, 0x7d876, 0x1a96b, 0x2a649,
-  0x12e2f, 0x4d639, 0x3f0a3, 0x495ea, 0x4d149, 0x192e2, 0x2b772, 0x49b5e, 0x2be21, 0x872db, 0x87e8c,
-  0x85e1a, 0x3eb7d, 0x5eb6a, 0x6a3ee, 0x19059, 0x19098, 0x19256, 0x4d79b, 0xf435c, 0xf4368, 0x18c6a,
-  0x4d580, 0x1b063, 0x1aeea, 0x2bce2, 0x9a100, 0x274a6, 0x1b212, 0x25974, 0x27333, 0x4df71, 0x36b19,
-  0x4366e, 0x43280, 0x698d7, 0x69bf4]);
-
+// The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
+// the keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a, site 0x1778f) belong to
+// it; the shared harness stops at the next STEPS entry, so the test applies them.
 async function segmentDiff(site, impl) {
   const i = STEPS.findIndex((s) => s[0] === site);
   const next = STEPS[i + 1];
-  let keep = null;
   const wrapped = (g) => {
-    keep = g.d(0x10cbe9);
     const r = impl(g);
     if (!next) {
       g.setd(0xf3f78, g.d(0xf3f78) + 1);
       keyboardDrain(g);
-      g.m.copy(S(0x67157), S(0x1774a), 60);
-      const v = (S(0x49072) - S(0x1001f)) >>> 0;
-      g.setd(0x11d530, v);
-      g.setd(0x10cbe9, v);
+      marker(g, 0x49072, 0x1774a, 0x1778f);
     }
     return r;
   };
   const { g, expected, lo } = await runStepSegment('p200', site, wrapped);
-  if (next && MARKER_ONLY_11D530.has(next[2])) g.setd(0x10cbe9, keep);
   return diffMemory(g.m, expected, segmentExclusions(), lo);
 }
 

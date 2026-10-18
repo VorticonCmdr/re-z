@@ -631,7 +631,7 @@ function classInitTank(g, ebp, edi) {
 }
 
 // FUN_000640e0: per-team animation/sprite table pointers +0x18/+0x1c
-function setAnimTables(g, ebp) {
+export function setAnimTables(g, ebp) {
   const m = g.m;
   const t = m.u8(ebp + 0x31) & 3;
   if (m.u8(ebp + 0x79) === 1) {

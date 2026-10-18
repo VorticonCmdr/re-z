@@ -141,11 +141,24 @@ export function register(addr, f) {
   IMPL.set(addr, f);
 }
 
-function marker(g, value, namePtr) {
+// Steps whose marker writes only 0x11d530, and only when [0xfe91e] == 0 (mostly drawing
+// steps, e.g. 0x158bc before draw_objects); the name copy is unconditional.
+const SINGLE_MARKER = new Set([0x14bf3, 0x14c58, 0x14cc2, 0x14d23, 0x14d8f, 0x14df3, 0x14e55,
+  0x14ebe, 0x14f24, 0x14f90, 0x14ffa, 0x1512a, 0x15758, 0x158d8, 0x15a6c, 0x15b34, 0x15b94,
+  0x15c56, 0x161bd, 0x1621f, 0x163af, 0x16417, 0x16481, 0x164ea, 0x16552, 0x16678, 0x166de,
+  0x16746, 0x16a6b, 0x16ad4, 0x16b36, 0x16b9e, 0x16c09, 0x16c72, 0x16cde, 0x16d43, 0x16dac,
+  0x16e1f, 0x16e89, 0x170a2, 0x17114, 0x1717d, 0x171e2, 0x1724a]);
+
+// The profiling marker before the call at `site`
+export function marker(g, value, namePtr, site = 0) {
   if (namePtr) g.m.copy(S(0x67157), S(namePtr), 60);
   // both immediates are relocated: a data-object marker (indirect calls) and the code-object
   // 0x1001f get different deltas, so compute with live addresses
   const v = (S(value) - S(0x1001f)) >>> 0;
+  if (SINGLE_MARKER.has(site)) {
+    if (g.b(0xfe91e) === 0) g.setd(0x11d530, v);
+    return;
+  }
   g.setd(0x11d530, v);
   g.setd(0x10cbe9, v);
 }
@@ -257,7 +270,7 @@ export function runPass(g) {
   if (g.b(0xfe91e) !== 0) g.unsupported(0x14741, 'multiplayer main loop');
   head(g);
   for (const [site, fn, mk, namePtr, drain] of STEPS) {
-    if (mk) marker(g, mk, namePtr);
+    if (mk) marker(g, mk, namePtr, site);
     callFn(g, fn, site);
     if (drain) keyboardDrain(g);
     const inl = INLINE_AFTER.get(site);

@@ -55,13 +55,13 @@ countdown byte (0x15f118) flipped before background_animation; RNG state 0xf3cdf
 critter wait word perturbed before do_animals; the first fort-0 effect record marked active
 before do_fort_fx.
 
-Harness notes (shared files not edited, handled in the test):
-- 44 main-loop markers store only 0x11d530, not 0x10cbe9 (e.g. 0x14de2..0x14df1 before
-  draw_bridges; found by scanning every `MOV [0x11d530],EAX` in 0x14741..0x17d8e). The shared
-  harness and `pass.js` `marker()` write both; the test puts 0x10cbe9 back for those next
-  steps (`MARKER_ONLY_11D530`). `runPass` has the same bug.
+Harness notes:
+- Single-store markers (only [0x11d530], only when [0xfe91e] = 0) are handled by
+  `marker()`/`SINGLE_MARKER` in `src/game/pass.js` (main 73ada07); this branch first found
+  them independently by a listing scan (44 markers).
 - The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729), the
-  keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a). The test applies them.
+  keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a). The shared harness stops at
+  the next STEPS entry, so the test applies them.
 - The test environment's audio provider throws on any Miles call (no idle segment reaches
   the driver), so a future path change that starts a sample cannot pass silently.
 

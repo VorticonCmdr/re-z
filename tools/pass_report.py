@@ -22,7 +22,7 @@ for s in idx['segments']:
         runs.append((off, blob[o + 8:o + 8 + ln])); o += 8 + ln
     a = int(s['stop_at'], 16)
     c = calls.get(a)
-    label = (c['name'] or ('->%x' % c['target'] if c['target'] else 'ind %x' % c['indirect'])) if c else s['stop_at']
+    label = ('%x %s' % (a, c['name'] or ('->%x' % c['fn'] if c.get('fn') else 'ptr %x' % (c.get('ptr') or 0)))) if c else s['stop_at']
     keep = []
     for off, b in runs:
         live = LO + off
