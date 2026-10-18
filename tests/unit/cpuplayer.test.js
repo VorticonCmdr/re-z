@@ -22,6 +22,22 @@ for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
   });
 }
 
+// p001 (idle level-1 pass 1): the first turn; FUN_0009bb0f writes the territory pointers of
+// the CPU records 120..122 and +0x10 bit 3 (real changes, not rewrites)
+test('p001 segment at 0x15692 (first computer player turn) is byte-exact', async () => {
+  const d = await stepDiff('p001', SITE, withEnv(impl, strictEnv()));
+  assert.equal(d.count, 0, `differing bytes ${d.count}: ${show(d)}`);
+});
+
+test('negative control p001: the turn without FUN_0009bb0f (records unchanged) is detected', async () => {
+  const d = await stepDiff('p001', SITE, withEnv((g) => {
+    const saved = g.m.get(rec(120), 4 * 0x16).slice();
+    impl(g);
+    g.m.set(rec(120), saved);
+  }, strictEnv()));
+  assert.ok(d.count >= 13, `only ${d.count} bytes differ`);
+});
+
 test('the turn runs on seg_200 and seg_205, not on seg_230 (0xfe91b at the call)', async () => {
   for (const [pn, runs] of [['seg_200', true], ['seg_205', true], ['seg_230', false]]) {
     let gate;

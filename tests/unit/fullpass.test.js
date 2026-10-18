@@ -62,7 +62,7 @@ for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg
 }
 
 // Passes that still reach untranslated original code: they must stop exactly there.
-for (const [name, passNo, where] of [['../scenarios/select_move/seg_200', 200, 0x2ea06],
+for (const [name, passNo, where] of [['p001', undefined, 0x94419], ['../scenarios/select_move/seg_200', 200, 0x2ea06],
   ['../scenarios/select_move/seg_205', 205, 0x4d16e]]) {
   test(`whole pass ${name} stops at the untranslated path 0x${where.toString(16)}`, async () => {
     await assert.rejects(wholePass(name, passNo), new RegExp(`unsupported original code path at 0x${where.toString(16)}:`));
