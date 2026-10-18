@@ -64,7 +64,7 @@ function fn975e2(g) {
 // FUN_00097625: CF (true) = the group's target (group +0x2c/+0x2e with order +0x3a = 1) or the
 // leader's next waypoint is the spot (0x50, 0x48) / (0x50, -0x30) off [0xf3d1f]/[0xf3d21];
 // then [0x1fb12f] = 1
-function fn97625(g, esi) {
+export function fn97625(g, esi) {
   const m = g.m;
   const grp = cpuGroup(esi);
   const hit = () => { g.setb(0x1fb12f, 1); return true; };

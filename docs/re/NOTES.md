@@ -630,3 +630,12 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   Translated but not oracle-executed (static only): parts of 9bb7a (0x9bc06), state-2
   gathering and regroupAttack (0x97c1d, 0x97cd9), defence reinforcement 0x976eb, 972f1/973a7
   (front defence), 98d5d building attack, 978db/98483, 97720 timeout.
+- FUN_00099efd (records over the attack budget in FUN_00099bd5 are recalled to [0x143850])
+  is translated (was gated at 0x99d40). [oracle: states K2, G]
+- Exploratory oracle runs on real dumps (planning forced): select_move tick260 and l1s_runC
+  tick401 (about 110 passes after the real planning at pass 289; [0x143b86] = 0 phase), the
+  latter also with the countdown not forced: 0 differing bytes, no gate reached. [oracle]
+- Capture wanted: idle level 1 (scenes off, New Game, no input), the pass whose loop head has
+  [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
+  that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
+  [0x143b86], read by FUN_00096d00).

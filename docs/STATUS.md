@@ -92,6 +92,6 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.
-- Captures wanted: p201 segmented; a start_random spawn; combat (explosions, bullets, sand
+- Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.

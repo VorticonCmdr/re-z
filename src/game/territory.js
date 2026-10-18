@@ -452,7 +452,7 @@ export function fn99bd5(g) {
     m.w8(r + 0x10, m.u8(r + 0x10) & 0xef);
     const e = (edx + m.u32(ebx2)) >>> 0;
     if (e > eax) {
-      if (g.b(0x1fb7d7) !== 0) g.unsupported(0x99d40, 'FUN_00099efd');
+      if (g.b(0x1fb7d7) !== 0) fn99efd(g, r);
       continue;
     }
     if (m.u32(ebx2) === 0xffffffff) continue;
@@ -463,6 +463,41 @@ export function fn99bd5(g) {
   }
   g.setd(0x143848, edx);
   g.setd(0x143840, g.d(0x143840) - edx);
+}
+
+// FUN_00099efd: a CPU record over the attack budget is recalled: its attack target's other
+// attackers fall back to state 0 (FUN_00097af9) and its group walks to territory [0x143850];
+// a record moving onto a flag territory (state 1) keeps +0x10 bit 4 instead
+function fn99efd(g, esi) {
+  const m = g.m;
+  if (m.u8(esi + 0x15) === 0) return;
+  const s = m.u8(esi + 0x11);
+  let reset = s === 3 || s === 0 || s === 2;
+  if (s === 1) {
+    if (m.u8((m.u32(esi) + 0x18) >>> 0) & 2) {
+      m.w8(esi + 0x10, m.u8(esi + 0x10) | 0x10);
+      return;
+    }
+    reset = true;
+  }
+  if (reset) {
+    const eax = m.u32(esi + 0xc);
+    if (eax !== 0 && eax !== 0xffffffff) fn97af9(g, eax);
+  }
+  const ebp = groupLeader(g, esi);
+  if (!ebp) return;
+  fn9b988(g, ebp, g.d(0x143850));
+}
+
+// FUN_00097af9: the ready, busy CPU records aiming at territory `eax` (+0xc) go to state 0
+export function fn97af9(g, eax) {
+  const m = g.m;
+  for (let n = 0, r = CPUGRP; n < 0xf0; n++, r += 0x16) {
+    if (m.u8(r + 0x15) === 0 || !(m.u8(r + 0x10) & 8) || !(m.u8(r + 0x10) & 0x10)) continue;
+    const t = m.u8(r + 0x11);
+    if (t === 0xff || t === 4 || t === 5 || m.u32(r + 0xc) !== eax) continue;
+    m.w8(r + 0x11, 0);
+  }
 }
 
 // FUN_000968d2: summed strength of the members of group `eax`; stored at CPU record +8

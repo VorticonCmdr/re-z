@@ -10,9 +10,10 @@ import { newWaypoint, followPath, dropChains, formationSpot } from './movement.j
 import { groupSum78d2a } from './control.js';
 import { mixedBit5 } from './orders.js';
 import { unitsInBox } from './fx.js';
+import { cpuGroup as group, fn97625 as flagSpotTaken } from './cpuplayer.js'; // FUN_0009a6b9, FUN_00097625
 import {
   TERR, TERR_END, UNITS, GROUPS, CPUGRP, findTerritory, cpuRecord, fn9b988, fn46a75, fn97ac6, fn9bfd5,
-  removeOrder,
+  removeOrder, fn97af9,
 } from '../territory.js';
 
 const u8 = (v) => v & 0xff;
@@ -27,10 +28,6 @@ const OBJTYPES = S(0xd5974);
 const BUILD = S(0x17c0d8);
 const FLAG_TYPES = [0xc8, 0x271, 0x2d5, 0x307, 0x20d, 0x226, 0x23f, 0x258, 0x339, 0x36b, 0x39d, 0x7d];
 
-// FUN_0009a6b9: group record of a CPU record
-function group(rec) {
-  return GROUPS + Math.floor(((rec - CPUGRP) & 0xffff) / 0x16) * 0x48;
-}
 
 // FUN_0009a681 with its register results
 function leader(g, rec) {
@@ -518,12 +515,7 @@ function fn9795b(g) {
     const t = m.u32(r + 0xc);
     const need = terrValue(g, t);
     if (aimingStrength(g, t) < need) {
-      for (const q of records(g)) { // FUN_00097af9
-        if (!ready(m, q)) continue;
-        const s = m.u8(q + 0x11);
-        if (s === 0xff || s === 4 || s === 5 || m.u32(q + 0xc) !== t) continue;
-        m.w8(q + 0x11, 0);
-      }
+      fn97af9(g, t);
       if (planAttack(g, t)) {
         const tt = m.u32(r + 0xc);
         for (const q of records(g)) { // FUN_00097a2f
@@ -624,23 +616,6 @@ function captureOwn(g, rec) {
   return walk();
 }
 
-// FUN_00097625 (as in cpuplayer.js; sets [0x1fb12f])
-function flagSpotTaken(g, esi) {
-  const m = g.m;
-  const grp = group(esi);
-  const hit = () => { g.setb(0x1fb12f, 1); return true; };
-  if (m.u8(grp + 0x3a) === 1) {
-    if (u16(m.u16(grp + 0x2c) - 0x50) === g.w(0xf3d1f) && u16(m.u16(grp + 0x2e) - 0x48) === g.w(0xf3d21)) return hit();
-  }
-  const l = leader(g, esi);
-  if (l.cf) return false;
-  const ebx = m.u32(l.eax + 0x14);
-  if (ebx === 0 || ebx === 0xffffffff) return false;
-  if (u16(m.u16(ebx) - 0x50) !== g.w(0xf3d1f)) return false;
-  const ax = u16(m.u16(ebx + 2) - 0x48);
-  if (ax === g.w(0xf3d21) || u16(ax + 0x78) === g.w(0xf3d21)) return hit();
-  return false;
-}
 export { captureOwn as fn98019 };
 
 // FUN_00097d74: arrival at the target territory
