@@ -3,7 +3,8 @@
 // (ticks before each step, from the counter 0xfe96a at each segment start; the ticks of
 // swap_wait from 0xfe96d at the end), the mouse events of that pass (events.json, delivered at
 // the loop head), and the 16x16 pointer save-under pixels, which come from the screen and are
-// fed back from the expected state (those 256 bytes are therefore not verified here).
+// fed back from the expected state (those 256 bytes are therefore not verified here). Audio: the
+// reference Miles environment (src/game/ail.js: HDIGDRIVER facts, XMIDI answers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,6 +17,7 @@ import { Game } from '../../src/game/core.js';
 import { S } from '../../src/game/memory.js';
 import '../../src/game/subsys/index.js';
 import { runPass, STEPS } from '../../src/game/pass.js';
+import { referenceAudio, installDigDriver } from '../../src/game/ail.js';
 
 const SM = path.join(DATA_ROOT, 'local/captures/scenarios/select_move/events.json');
 
@@ -45,7 +47,9 @@ async function wholePass(name, passNo, perturb) {
     const dst = g.m.u32(S(0x1a4200)) + 0x12;
     return end.slice(dst - p.lo, dst - p.lo + w * h);
   };
+  env.audio = referenceAudio();
   g.env = env;
+  installDigDriver(g);
   if (perturb) perturb(g);
   const r = runPass(g);
   return { r, d: diffMemory(g.m, end, segmentExclusions(), p.lo) };
@@ -63,7 +67,7 @@ for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg
 
 // Passes that still reach untranslated original code: they must stop exactly there.
 for (const [name, passNo, where] of [['../scenarios/select_move/seg_200', 200, 0x9979f],
-  ['../scenarios/select_move/seg_205', 205, 0x4d16e]]) {
+  ['../scenarios/select_move/seg_205', 205, 0x19539]]) {
   test(`whole pass ${name} stops at the untranslated path 0x${where.toString(16)}`, async () => {
     await assert.rejects(wholePass(name, passNo), new RegExp(`unsupported original code path at 0x${where.toString(16)}:`));
   });

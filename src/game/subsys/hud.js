@@ -347,7 +347,37 @@ export function showCurrentOrder(g) {
   g.setd(0x13527c, 0xffffffff);
   if (g.w(0xf3ce1) === 0) return;
   if (g.b(0x135281) === 0) return;
-  g.unsupported(0x4d16e, 'current order path of the selection');
+  const m = g.m;
+  const ebp = selectedUnit(g); // FUN_000676b2
+  // point list (dword x, y pairs) built downwards from 0x1a43fc; -1, -1 terminates it
+  let edi = S(0x1a43fc);
+  m.w32(edi, 0xffffffff);
+  m.w32(edi + 4, 0xffffffff);
+  edi -= 8;
+  let esi = m.u32(ebp + 0x14); // waypoint chain (+0 x, +2 y words, +4 next)
+  g.setb(0x115670, 0);
+  if (m.u8(ebp + 0x31) & 0x20) {
+    esi = m.u32(ebp + 0xc);
+    g.setb(0x115670, 1);
+  }
+  if (esi === 0 || esi === 0xffffffff) return;
+  if (m.u32(esi + 4) === 0xffffffff) return;
+  // 0x4d1c0: the unit's own position (+8, +8), then every waypoint; the waypoint loads are
+  // 16-bit MOVs into AX/BX, so the high words stay those of the position sums
+  let eax = m.u16(ebp + 0x2c) + 8;
+  let ebx = m.u16(ebp + 0x2e) + 8;
+  m.w32(edi, eax);
+  m.w32(edi + 4, ebx);
+  edi -= 8;
+  while (esi !== 0 && esi !== 0xffffffff) {
+    eax = (eax & 0xffff0000) | m.u16(esi);
+    ebx = (ebx & 0xffff0000) | m.u16(esi + 2);
+    m.w32(edi, eax);
+    m.w32(edi + 4, ebx);
+    edi -= 8;
+    esi = m.u32(esi + 4);
+  }
+  g.unsupported(0x4d1f7, 'drawing the order path of the selection (0x804c2 / 0x80516 / 0x4d424)');
 }
 
 // FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9
