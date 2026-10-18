@@ -76,3 +76,34 @@ test('do_sprite_list segment negative controls: without the sort or the drawing 
   assert.ok((await run((g) => { g.setw(0xd052c, 0); })) > 0, 'sorting not checked');
   assert.ok((await run((g) => { g.setw(0xd052c, 0); sortSpriteList(g); })) > 0, 'drawing state not checked');
 });
+
+// The drawing globals commitDrawState() writes that the p200 segment cannot see (code
+// object; rotozoom, absent from p200) are compared with the loop-head dumps of l1s_runC,
+// which hold the whole guest memory: the last sprite drawn in a pass is the mouse pointer
+// (swap_wait), the last rotozoom a soldier's chain record.
+test('drawing globals vs loop-head dumps: FUN_0003cf5a locals, rotozoom globals and buffers', async () => {
+  const { loadTick } = await import('./ticks.js');
+  const { gameFile } = await import('./fixtures.js');
+  const { buildMemory } = await import('../../src/game/image.js');
+  const { SpriteFile } = await import('../../src/formats/rsc.js');
+  const { Playfield } = await import('../../src/render/playfield.js');
+  const { Framebuffer } = await import('../../src/render/framebuffer.js');
+  const { drawStateFromLoopHead } = await import('../../src/render/loophead.js');
+  const zed = await gameFile('hd:ZED.EXE');
+  const sp = new SpriteFile(await gameFile('hd:SPRITES.RSC'));
+  for (const k of [60, 61, 200, 201, 400, 401]) {
+    const t = loadTick('l1s_runC', k);
+    const { mem } = buildMemory(zed);
+    mem.set(0x2ce000, t.mem.subarray(0x2ce000, 0x480000));
+    const pf = new Playfield(drawStateFromLoopHead(mem, sp).mem, sp);
+    pf.render(new Framebuffer());
+    const dv = new DataView(t.mem.buffer, t.mem.byteOffset, t.mem.byteLength);
+    const d = (a) => dv.getUint32(S(a), true);
+    const L = pf.st.locals;
+    assert.deepEqual([L.x, L.y, L.w, L.h, L.skip].map((v) => v >>> 0), [0x3cf46, 0x3cf4a, 0x3cf4e, 0x3cf52, 0x3cf56].map(d), `locals ${k}`);
+    const rz = pf.st.rz;
+    assert.deepEqual([rz.u, rz.v, rz.cosz, rz.sinz, rz.row].map((v) => v >>> 0), [0x132470, 0x132474, 0x132478, 0x13247c, 0x132480].map(d), `rotozoom ${k}`);
+    assert.ok(Buffer.from(pf.scratch).equals(Buffer.from(t.mem.subarray(S(0x1e6898), S(0x1e6898) + 0x4400))), `scratch ${k}`);
+    for (let i = 0; i < 1024; i++) assert.equal(pf.spans[i] >>> 0, d(0x1eaca8 + i * 4), `span ${i} ${k}`);
+  }
+});

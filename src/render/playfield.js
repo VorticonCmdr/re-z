@@ -179,6 +179,28 @@ export class Playfield {
     const page = g.d(0x131365);
     this.selectBank(((y * 640 + x) >>> 16) + page);
     this.selectBank((((y + h) * 640 + x) >>> 16) + page);
+    // the row loops (0x3d0ec / 0x3d311 / 0x3d38d) advance [0x3cf4a]/[0x3cf52] by groups of
+    // rows that do not straddle a bank (table 0x131af1 by row; 0 = straddling row, drawn by
+    // 0x3cddf); the last group is drawn without updating them
+    {
+      let yy = y;
+      let hh = h;
+      for (;;) {
+        const n = g.b(0x131af1 + yy);
+        if (n === 0) {
+          yy++;
+          hh--;
+          if (hh === 0) break;
+          continue;
+        }
+        if (hh < n) break;
+        yy += n;
+        hh -= n;
+        if (hh === 0) break;
+      }
+      L.y = yy;
+      L.h = hh;
+    }
     // the row loops count with an 8-bit register (DH/BL); a zero count would loop 2^32 times
     if (clipped && (w & 0xff) === 0) g.unsupported(0x3cd3a, `clipped width ${w}`);
     if (!clipped && ((w & 0xff) >> 2) === 0 && w !== 8 && w !== 16 && w !== 32) g.unsupported(0x3c693, `width ${w}`);
