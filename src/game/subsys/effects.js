@@ -2,45 +2,9 @@
 // destruction flicker (static addresses in comments). Draw-time code is ported only for its
 // state effects; sound goes through ./sound.js (g.env.audio).
 import { S } from '../memory.js';
-import { rand, randAlt } from '../core.js';
+import { randAlt } from '../core.js';
 import { register } from '../pass.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
-
-// FUN_0006f215 as seen by callers that use all of EAX: the high word is that of [0x11d530]
-// (the last 32-bit load inside the routine before MOV AX,[0xf3cdf]).
-export function randEax(g, ret) {
-  const hi = g.d(0x11d530) & 0xffff0000;
-  return (hi | rand(g, ret)) >>> 0;
-}
-export function randAltEax(g) {
-  const hi = g.d(0x11d530) & 0xffff0000;
-  return (hi | randAlt(g)) >>> 0;
-}
-
-// FUN_0006f2f1: map AX into [BX, CX] (16-bit DIVs). Returns EAX: high word of the input EAX.
-export function rangeMap(g, eax, bx, cx) {
-  bx &= 0xffff;
-  cx &= 0xffff;
-  if (!(bx < cx)) [bx, cx] = [cx, bx];
-  cx = (cx - bx + 1) & 0xffff;
-  if (cx === 0) g.unsupported(0x6f313, 'divide error in FUN_0006f2f1 (full 16-bit range)');
-  const q1 = Math.floor(0xffff / cx); // DX:AX = 0:0xffff, quotient fits AX
-  const c2 = (q1 + 1) & 0xffff;
-  if (c2 === 0) g.unsupported(0x6f322, 'divide error in FUN_0006f2f1 (range 1)');
-  const ax = eax & 0xffff;
-  const q = Math.floor(ax / c2);
-  return ((eax & 0xffff0000) | ((q + bx) & 0xffff)) >>> 0;
-}
-
-// FUN_0006f2ec: CALL 0x6f215 falling through into FUN_0006f2f1 (the RNG ring logs 0x6f2f1)
-export function randRange(g, bx, cx) {
-  return rangeMap(g, randEax(g, 0x6f2f1), bx, cx);
-}
-
-// FUN_0006f329: FUN_0006f178 then FUN_0006f2f1, result & 0xffff
-export function randAltRange(g, bx, cx) {
-  return rangeMap(g, randAltEax(g), bx, cx) & 0xffff;
-}
 
 // FUN_0001a900 animation: global animation phase counters, once per pass before any drawing
 export function animation(g) {

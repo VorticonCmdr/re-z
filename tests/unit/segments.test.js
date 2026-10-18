@@ -36,6 +36,9 @@ const CASES = [
   [0x15ea0, 0x1a8f1], // destroy_forts (0xfe932 = 0: early out)
   [0x16815, 0x1a1d0], // play_delayed_effects (RET)
   [0x17724, 0x1a887], // change_cycled_colours (0x11d634 = 0xff: early out)
+  // src/game/subsys/critters.js
+  [0x15a6c, 0x2be21], // do_stationary_effects
+  [0x15b34, 0x872db], // do_animals
 ];
 
 // Harness gaps handled here (src/game/pass.js / tests/unit/segment.js are shared; reported to the
@@ -89,6 +92,9 @@ const NEGATIVE = [
   ['animation: 0xfe988 off by one', 0x14a87, 0x1a900, (g) => g.setb(0xfe988, g.b(0xfe988) + 1)],
   ['background_animation: a frame countdown byte flipped', 0x14d8f, 0x1a96b,
     (g) => g.m.w8(S(0x15f118), g.m.u8(S(0x15f118)) ^ 0x40)],
+  ['do_animals: RNG state 0xf3cdf perturbed', 0x15b34, 0x872db, (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 1)],
+  ['do_animals: one critter wait word +0x27 off by one', 0x15b34, 0x872db,
+    (g) => g.m.w16(S(0x182f54 + 0x27), g.m.u16(S(0x182f54 + 0x27)) + 1)],
 ];
 
 for (const [name, site, fn, perturb] of NEGATIVE) {
