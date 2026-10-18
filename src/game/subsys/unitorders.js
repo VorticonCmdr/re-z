@@ -29,7 +29,7 @@ function dropChains(g, ebp) {
   if ((m.u8(ebp + 0x31) & 4) || m.u8(ebp + 0x5c) !== 0xff) {
     freeChain(g, ebp + 0x14);
     const r = m.u32(ebp + 8);
-    m.w8(r + 0x17, m.u8(r + 0x17) & 0xfe);
+    m.w8((r + 0x17) >>> 0, m.u8((r + 0x17) >>> 0) & 0xfe);
   }
   freeChain(g, ebp + 0xc);
   m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);

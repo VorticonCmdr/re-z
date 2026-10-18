@@ -96,46 +96,6 @@ export function pathfinder(g) {
   }
 }
 
-// FUN_000967dc: percentage of live entries in the 64 records at 0x17de88 (0x1e bytes) whose
-// +8 is 1, among those whose +8 is 0 or 1
-function cpuShare(g) {
-  const m = g.m;
-  let al = 0;
-  let bl = 0;
-  for (let i = 0; i < 0x40; i++) {
-    const e = S(0x17de88) + i * 0x1e;
-    if (m.s16(e) <= 0) continue;
-    if (m.u8(e + 8) === 0) bl = (bl + 1) & 0xff;
-    if (m.u8(e + 8) === 1) al = (al + 1) & 0xff;
-  }
-  const ebx = bl + al;
-  if (ebx === 0) return 0;
-  return Math.floor((al * 100) / ebx) & 0xff; // DIV BX with DX = 0
-}
-
-// FUN_00099740: computer player. Only the per-pass prologue is ported.
-export function cpuPlayer(g) {
-  const m = g.m;
-  if (g.b(0xfe91e) === 0) { // FUN_00096824: music tension from the share above
-    let dl = g.b(0x17e608);
-    if (cpuShare(g) > 0x28) g.setb(0x1f94b0, dl); // FUN_0001355c is a RET
-    else {
-      dl += dl >> 1;
-      if (dl > 0x7f) dl = 0x7f;
-      g.setb(0x1f94b0, dl);
-      g.setw(0xf3d57, 1); // FUN_00013552
-    }
-  }
-  m.w32(S(0x67193), S(0x99749));
-  for (let i = 0; i < 0x40; i++) { // FUN_0009b09c
-    const e = S(0x17de88) + i * 0x1e;
-    if (m.u16(e + 0x16) !== 0) m.w16(e + 0x16, m.u16(e + 0x16) - 1);
-  }
-  if (g.b(0xfe91e) !== 0 || g.w(0xf3f39) === 0 || g.b(0xfe91b) !== 0) return;
-  g.unsupported(0x9979f, 'computer player turn (FUN_0009bb0f ...)');
-}
-
-register(0x99740, cpuPlayer);
 register(0x75ba1, updateGroupTimers);
 register(0x96693, checkCpuQueue);
 register(0x61315, doDeaths);

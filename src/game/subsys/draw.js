@@ -741,7 +741,7 @@ function repairRate(g) {
 }
 
 // FUN_00041c81 / FUN_00041ca9: production rate of building EBP
-function productionRate(g, ebp, site) {
+export function productionRate(g, ebp, site) {
   const m = g.m;
   const div = m.u16(ebp + 0x1a);
   if (div === 0) { g.unsupported(site, 'DIV by zero'); return 0; }

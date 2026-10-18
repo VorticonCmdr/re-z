@@ -28,7 +28,7 @@ function dropChains(g, ebp) {
   if ((m.u8(ebp + 0x31) & 4) || m.u8(ebp + 0x5c) !== 0xff) {
     freeChain(g, ebp + 0x14);
     const r = m.u32(ebp + 8);
-    m.w8(r + 0x17, m.u8(r + 0x17) & 0xfe);
+    m.w8((r + 0x17) >>> 0, m.u8((r + 0x17) >>> 0) & 0xfe);
   }
   freeChain(g, ebp + 0xc);
   m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);
@@ -209,7 +209,7 @@ function releaseSpot(g, ebp) {
     if (!(m.u8(ebp + 0x31) & 4)) return;
     if (!followPath(g, ebp)) {
       const r = m.u32(ebp + 8);
-      m.w8(r + 0x17, (m.u8(r + 0x17) | 1) & 0xfd);
+      m.w8((r + 0x17) >>> 0, (m.u8((r + 0x17) >>> 0) | 1) & 0xfd);
       return;
     }
     if (advancePath(g, ebp).al === 0) return;
@@ -301,7 +301,7 @@ export function startMove(g, ebp, ax, bx) {
   const k = m.u8(ebp + 0x79);
   if (m.u8(ebp + 0x35) === 2 || k === 1) {
     const r = m.u32(ebp + 8);
-    m.w8(r + 0x17, m.u8(r + 0x17) | 1);
+    m.w8((r + 0x17) >>> 0, m.u8((r + 0x17) >>> 0) | 1);
   } else {
     if (k === 2 || k === 4 || k === 5 || k === 6) return true;
     m.w8(ebp + 0x35, 2);
