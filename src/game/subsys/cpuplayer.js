@@ -28,7 +28,7 @@ export function cpuGroup(rec) {
 // FUN_0009bb0f: per active CPU record, +0 = the territory of its team-1 leader (-1 without a
 // leader; unchanged when the leader stands outside every territory) and +0x10 bit 3 = the
 // leader is not in a vehicle (+0x79 != 2)
-function updateRecords(g) {
+export function updateRecords(g) {
   const m = g.m;
   for (let n = 0xf0, edi = CPUGRP, edx = GROUPS; n > 0; n--, edi += 0x16, edx += 0x48) {
     if (m.u8(edi + 0x15) === 0) continue;

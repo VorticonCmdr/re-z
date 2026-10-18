@@ -324,12 +324,14 @@ heap pointers equal the original's.
   show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
   select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
   regression test: other subsystems of the pass are not run]
-- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), the blocked
-  step when no height change resolves it (0x7993a: 0x63190 / regroup / state 0xf), leader
-  boarding (0x79185), order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3
-  order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
-  units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
-  pending order after the walk back (0x7765c).
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), FUN_00063190
+  beyond its member exit (0x631aa: leaders / [0x135210]), leader boarding (0x79185),
+  order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3 order checks, 0x793f8
+  inside a vehicle / parked / +0x34 / +0x62 bit 5, entering a vehicle or building at the end
+  of the walk (0x795d0, +0x5b 1/3), +0x36 = 0xffff / 0xfffe (0x7951e / 0x7955b), enemy units
+  in range (0x6304b, 0x9a349, 0x747ca), a pending order after the walk back (0x7765c). The
+  blocked step, the boarding end and object types 0x15e/0x15f are ported, see "Blocked
+  steps, boarding end, flags and crates" below.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 
@@ -827,6 +829,118 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   0 differing bytes; a no-op differs in 27129. The whole pass p000 (strict runPass) is now
   byte-exact. [reg: segments.test.js, fullpass.test.js]
   bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
+
+## Blocked steps, boarding end, flags and crates (src/game/subsys/walk.js, flags.js, units.js)
+
+Evidence kinds here: [static] listing; [oracle] tools/oracle/emu_call.py running the original
+routine from a loop-head dump (an idle_long dump or a port dump, optionally patched) compared
+byte for byte with the port's function on the same input (stack excluded); not a test.
+[reg] tests/unit/flags.test.js on idle_long loop-head pairs.
+
+- Headless non-strict level 1 from its start (tools/dev/headless.mjs) before this work:
+  0x7993a first at pass 109 (unit 7, a member, blocked on its walk back, ~200 hits), 0x60601
+  at 422 (crate object 7, type word 0x15f), 0x79516 at 478 (unit 11, +0x5b = 3 at vehicle
+  object 11 / unit 12, +0x5b = 5 at object 0 type 0x1e0), 0x77eb7 at 605 (class 0x6a = map
+  cell 0x23, the flag; ~4900 hits). After: none of these; new first gates are 0x795d0 (470,
+  vehicle entry) and, from the captures it now performs, the CPU side 0x98b8c (579). [obs]
+- Blocked step 0x7993a (FUN_000634d5 returned CF clear; CL = blocked axes, SI = pixels
+  stepped): EBP = 0x16dad4 or [0xff359] != 0 -> restore [0xf3dbb]/[0xf3dbd] from +0x2c/+0x2e
+  and arrive (0x79855). FUN_00063190 is CLC at once for members with [0x135210] = 0 (else
+  gated). +0x62 bit 6: clear it, restore, arrive. Leaders, +0x5c = 0, +0x31 bit 3 or +0x87 bit
+  3 give up (0x799e7). Otherwise a member slides: the blocked axes keep the snapped
+  coordinate, +0x48 -= SI (0: FUN_0007a326 + arrival), else +0x64 += 1. At +0x64 = 8
+  (0x79b31): +0x64 = 0; with +0x87 bit 2 give up; [0xf415c] = +0x18; leader within 0x60 px
+  on both axes and the line to it free (FUN_0004b870 + loop 0x79bc2: cell-aligned ends +8,
+  16-pixel steps through the Bresenham callbacks 0x4b94a / 0x4b92b, every cell incl. the last
+  tested with XLAT in [0xf415c]) -> FUN_0007a326, restore, arrive; line blocked -> give up;
+  leader farther -> FUN_0007a326 + regroup FUN_00077331 (members), then give up. Give up
+  0x799e7: with group +0x3f = 0: FUN_0007a356, +0x31 |= 0x40, +0x56/+0x58 = blocking cells
+  as plane-1 offsets (0 stays 0), state 0xf, leader clears group +9 bit 0; then restore and
+  arrive, and the arrival sets state 0 again for soldiers (state 0 then turns into 0xf via
+  +0x31 bit 6 in FUN_00076e10). The walker's globals 0xf3e49..0xf3e4f, 0xf3dc1, 0xf3fcc are
+  pushed and popped around the line test (no net change). [static] [oracle: port dump of
+  pass 109, unit 7: slide; +0x64 = 8 with the line free / blocked (patched cell) / leader
+  moved away: all byte-exact]
+- Walk end with +0x5b != 0 (0x79516): +0x36 word 0xffff / 0xfffe gated; object +0x1f != 0:
+  nothing; distance^2 (16-bit IMUL pairs, 32-bit sum) > 0x190: continue with the path
+  (0x79467); +0x5b 4: unless +0x31 bits 5/6, FUN_0007a2d3 and on CF leave the slot, state
+  0x10; 5: FUN_0007977b (object +0xd bit 0 and unit +0x31 bit 3 cleared, object +0x1f =
+  0x55); then +0x31 bit 3 cleared; 2: state 6 (+0x39 4, +0x3c 3, +0x5b 0); 1/3: vehicle /
+  building entry 0x795d0 (unit becomes the vehicle: FUN_00075d85 leaves the group, 0x7979d,
+  messages 0x833/0x834) gated. [static] [oracle: 5, 2, 4 and the far case byte-exact]
+- Object types 0x15e/0x15f in FUN_00060508: FUN_00078d2a sums +0x95 of the group's 0x15
+  member slots; non-zero, or +0x79 not in {0, 0xf, 0x10}: refuse (+0x34 = 0xff); else walk to
+  the object position itself (AX = BX = 0, +0x5b unchanged). [static] [oracle: tick85, unit
+  14 and crate 7]
+- Terrain handler table 0x13b624 (FUN_00077c48, classes 0x64..0x70 from 0x1057ea: cells
+  0x14 0x15 0x1a 0x1b 0x21..0x25 0x28 0x29 0x3c 0x3d): +0x67 bit 2 cleared, handler called,
+  then the speed code continues at 0x77e19 with AL = 0 (SUB AL,AL in the handlers). Ported:
+  0x78390 (class 0x6a, cell 0x23, flag) and 0x780d9 (class 0x6b, cell 0x24, crate); others
+  gated at 0x77ede. Robots (+0x79 = 1) covering a flag cell with any of their 2x2 cells run
+  0x78390 first (FUN_00077eea). [static]
+- Flag FUN_00078390: +0x67 |= 4; FUN_000784bb (same-team units with +0x87 bit 2 in the same
+  territory lose the bit; FUN_000982f3 gated); territory FUN_0009c1c5 of the position; +0x16
+  > 0x1d3 (signed) or owner = team: done ([0x10cc46] = old owner). Capture 0x783da:
+  [0x11d5d2] = 1; FUN_000279e0 (owner set; queued items FUN_00027985 before/after; over the
+  limit [0x17e730] (0x63 with [0xfe91e]) the queues +0x4b..+0x4e of the team's buildings in
+  the territory shift; idle buildings there start items [0xf3d7b] (kind 1, FUN_000416a1) /
+  [0xf3d79] (kinds 2/4, FUN_00041710; both routines are identical)); local player's capture:
+  speech 4/0x831 (FUN_00046324); else [0x1fb12e] = 1 and the local player's loss
+  (FUN_00046364 -> 0x463b2 sample) is gated; +0x16 = 0x1fe; FUN_00098003 (CPU records with
+  +0x11 = 1 targeting it: +0x11 = 0), FUN_0009bb0f, FUN_0002b533 (in game 0x1e58ed = 1: no new
+  flag objects), FUN_0002b263, FUN_000368cc (zone maps; [0x12a960] = 0 copies them back
+  first), FUN_00099e45 (objects of 12 listed types in the territory: +0x1a bit 0 cleared),
+  FUN_00062350 (salute: not on cells 9/0x26/0x27/0x2a; a leader passes it to its first
+  member in state 0/1; kinds 0/3/0xf..0x12: state 0x2a towards 4 then 0x21), and with +0x5b =
+  5 FUN_0007977b. [static] [oracle: tick604 with territory 0 made neutral (unit 10, team 1:
+  705 bytes) and with unit 0 (local team 0) moved onto that flag (1248 bytes, speech
+  start): byte-exact]
+- State 0x21 FUN_00061fae (salute): nothing while [0xfe91b] != 0; FUN_0006149e (with [0x115728] = 1)
+  CF -> FUN_000775fd and, for members, regroup with [0x13b5dd] = 1; else frame +0x32 + 1 & 3,
+  at 0 the rounds +0x7b & 7 count down. FUN_0006149e stores DX of FUN_00077515 in [0xf3e99];
+  no hit gives DH 0xff, DL 0x7f; on the scan's early exits DL is the caller's (unknown),
+  gated at 0x614f1. [static] [oracle: port dump of pass 570, leader / member, continuing,
+  round count, end: byte-exact]
+- Crate FUN_000780d9: soldiers within 16 px (robots 24 from position - 8; signed compare of
+  the absolute 16-bit difference) of an object with +0xd bit 7 and type 0xd5a55 / 0xd5a6e
+  (type word 0x15e / 0x15f) take it if FUN_00078d2a = 0: FUN_0007819e shares 10 (0xd5a6e: 20)
+  / group size +0x12 into +0x95 of each member slot, the remainder to the first slot (clamp
+  0x7f), speech 0x835 (FUN_000464a8); map cell (plane 1) = object +0x14, object x = 0xffff.
+  Quirk: EDI (the distance limit) is overwritten with the type pointer of the first object in
+  range, later objects compare with its low word. In idle_long the original's group 121 holds
+  8/6/6 at tick 421 after crate 7 vanished (20 / 3). [static] [obs] [oracle: tick421 with
+  unit 14 moved next to crate 15 and the group's +0x95 cleared]
+- idle_long loop-head pairs 580-582, 604-607: units 10 (soldier) and 11/15 (vehicles, state
+  0x3a gated elsewhere) stand on captured flags; with the handler the unit table,
+  territories, waypoints and groups differ only in five / two bytes of units 11 and 15 left by
+  the state 0x3a gate. Before: +0x20/+0x60/+0xa6/+0xb2 of units 10, 11, 15 differed. [reg]
+- FUN_00079145 (leader on the way to its group target, state 2 and the move-order check):
+  past the object/marker test, 0x79185 continues only for an object of type word 0x1435;
+  otherwise CLC. Level 1's case (pass 259 of the headless run: leader 10 heading for vehicle
+  object 11, type word 0x145e) is the CLC exit. The 0x1435 takeover (0x791a0: FUN_00079749,
+  0x63f27 direction search, FUN_00057379, FUN_000792ed) is gated. [static] [oracle: port
+  state of pass 259, byte-exact]
+- Vehicle entry 0x795d0 (+0x5b = 3 or 1, within 20 px): (type pointer - 0xd5974) DIV 0x19,
+  AX (quotient and remainder) in [0xf3e93]; object gone or [0x10746f + type] = 0: +0x5b = 0.
+  Else the unit moves to the object position + word table 0x13b6c0[[0xf3e93]] (+2 for y),
+  FUN_00078d78, FUN_00077c48, object x = 0xffff, +0x8a = old +0x30, +0x30 = type index. +0x5b
+  = 3 (FUN_0007979d): FUN_00062c6e (stat slot FUN_00062f31 filled from the object record,
+  class set-up by type: 0x21 -> FUN_00062e81 = state 0x3a, +0x30 0x22, kind 1), +0x39 = 6,
+  slot +0x15 = 6, [0x1d5bb4] = 0, FUN_00075d85 (leave the group; member path translated:
+  FUN_000760f9, slot, group list/count, +9 |= 0x40; last unit 0x75e2c and leader 0x75e1c
+  gated), FUN_00076278 (lead a free group: the team's block of 0x78 groups with [0x10d567 +
+  group] = 0, then all groups; FUN_00076588, FUN_0009bfab, +0x3f = 4, group +0 = a free
+  0x52-byte record at 0x189b24 with 13 words from table 0x13ad36 / 0x13ae6e; quirk: [0xf4138]
+  is read from group 0xff, i.e. 0x1857a4 + 0x47b8), FUN_0009bfab, then [0xf3f84] = the new
+  group, FUN_00069da3, +0x5a = 0, FUN_0007a326, speech 0x834, +0x5b = 0. +0x5b = 1 with a
+  building/gun type (5, 0x15..0x17) is gated (0x79690). [static] [oracle: port state of pass
+  368, unit 11 into vehicle object 11: the unit update FUN_0005f92f byte-exact, 180 bytes]
+  Strict play from the level start then stops at pass 368 in the vehicle proximity loop
+  0x13628; non-strict reaches state 0x3a (0x25124) next. [obs]
+- The original captured territories 0, 1, 2 (team 1) between ticks 177 and 421; unit 11 had
+  become vehicle type 0x22 by 421 and unit 15 between 421 and 477 (+0x5b = 3 at object 0x14).
+  [obs: idle_long dumps]
+
 ## Idle level 1 up to pass 177: idle animations, route-graph order step, queued CPU orders (src/game/subsys/idle.js, unitorders.js, upkeep.js, route.js)
 
 Evidence: scenario idle_long (51 loop-head dumps, docs/evidence/scenarios/idle_long.json).

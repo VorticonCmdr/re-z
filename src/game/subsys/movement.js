@@ -35,7 +35,7 @@ export function dropChains(g, ebp) {
 }
 
 // FUN_0007a356
-function dropSecondary(g, ebp) {
+export function dropSecondary(g, ebp) {
   freeChain(g, ebp + 0xc);
   g.m.w8(ebp + 0x31, g.m.u8(ebp + 0x31) & 0xdf);
 }

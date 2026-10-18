@@ -5,6 +5,7 @@
 import { S } from './memory.js';
 import { rand } from './core.js';
 import { updateMapPosition } from './units.js';
+import { dropChains } from './subsys/movement.js';
 
 const UNITS = 0x162e54; // unit table (static); records of 0xB8 bytes
 const UNIT_SIZE = 0xb8;
@@ -319,7 +320,7 @@ function joinGroup(g, unitIndex, grp) {
 
 // FUN_00069da3 + FUN_00069dbe: order word 0xabb/0xacb into +0xa3 of the unit and, for a
 // leader, of every member listed in its group.
-function setGroupOrderWord(g, ebp) {
+export function setGroupOrderWord(g, ebp) {
   const bx = (g.m.u8(ebp + 0xb1) & 1) ? 0xacb : 0xabb;
   g.m.w16(ebp + 0xa3, bx);
   if (g.m.u8(ebp + 0x5c) !== 0xff) return;
@@ -695,13 +696,15 @@ function spawnVehicle(g) {
   return ebp;
 }
 
-// FUN_00062fba (+FUN_00062f31): vehicle stat slot and state
-function vehicleInit(g, ebp, esi) {
+// FUN_00062f31: take a free vehicle stat slot (FUN_00059f22) into +8 and fill it from the
+// record ESI (a robot class record, or a map object when a soldier enters a vehicle).
+// Returns the slot (EDI) or null (CF, +8 = -1).
+function fn62f31(g, ebp, esi) {
   const m = g.m;
   const edi = statSlot(g);
   if (edi === null) {
     m.w32(ebp + 8, 0xffffffff);
-    return;
+    return null;
   }
   m.w32(ebp + 8, edi);
   m.w16(edi, 0);
@@ -728,6 +731,31 @@ function vehicleInit(g, ebp, esi) {
   m.w8(edi + 0x26, m.u8(esi + 0x1e));
   m.w16(edi + 8, (0x19 * m.u8(esi + 0xf)) & 0xffff);
   m.w16(edi + 0xa, (0x19 * m.u8(esi + 0x27)) & 0xffff);
+  return edi;
+}
+
+// FUN_00062c6e: a soldier becomes the vehicle of map object esi: stat slot (FUN_00062f31,
+// [0x1396ac] = +0x75 first), then the class set-up by the object type +0x30
+export function vehicleFromObject(g, ebp, esi) {
+  const m = g.m;
+  g.setb(0x1396ac, m.u8(ebp + 0x75));
+  const edi = fn62f31(g, ebp, esi);
+  if (edi === null) return;
+  const k = m.u8(ebp + 0x30);
+  if (k === 0x18) { classInitTank(g, ebp, edi); dropChains(g, ebp); }
+  else if (k === 0x1a) classInitSimple(g, ebp, edi, 0x36, 0x19, 8);
+  else if (k === 0x1d) classInitSimple(g, ebp, edi, 0x37, 0x1e, 9);
+  else if (k === 0x1f) classInit62dc0(g, ebp, edi);
+  else if (k === 0x21) classInitSimple(g, ebp, edi, 0x3a, 0x22, 0xb);
+  else if (k === 0x23) classInit62ed2(g, ebp, edi);
+  else { classInit62ccd(g, ebp, edi); dropChains(g, ebp); }
+}
+
+// FUN_00062fba (+FUN_00062f31): vehicle stat slot and state
+function vehicleInit(g, ebp, esi) {
+  const m = g.m;
+  const edi = fn62f31(g, ebp, esi);
+  if (edi === null) return;
   // FUN_00062fba body
   m.w8(ebp + 0x35, 4);
   m.w16(ebp + 0x81, 0xffff);
