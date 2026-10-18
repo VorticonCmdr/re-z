@@ -29,6 +29,7 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
+| computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
