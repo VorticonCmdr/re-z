@@ -3,21 +3,102 @@ import assert from 'node:assert/strict';
 import { runStepSegment, segmentExclusions } from './segment.js';
 import { diffMemory } from './calls.js';
 import '../../src/game/subsys/index.js';
-import { IMPL } from '../../src/game/pass.js';
+import { IMPL, STEPS, keyboardDrain } from '../../src/game/pass.js';
+import { S } from '../../src/game/memory.js';
+
+// Environment for segment runs. Audio: no p200 segment checked here reaches the Miles driver;
+// any AIL call means an unexpected path, so the provider refuses it (the test fails) instead
+// of inventing a driver answer. Video: DAC writes are recorded (output only).
+export function strictEnv() {
+  const calls = [];
+  const audio = new Proxy({}, {
+    get: (_, name) => (...args) => {
+      throw new Error(`unexpected Miles call ${String(name)}(${args.map((a) => '0x' + (a >>> 0).toString(16)).join(',')})`);
+    },
+  });
+  return { audio, video: { setDac: (...a) => calls.push(['dac', ...a]) }, calls };
+}
+
+export function withEnv(impl, env) {
+  return (g) => {
+    g.env = env;
+    return impl(g);
+  };
+}
 
 // [site, static fn] of main-loop steps checked against pass 200 (idle level 1)
 const CASES = [
   [0x148e7, 0x1b173],
   [0x1494e, 0x19f1b],
+  // src/game/subsys/effects.js
+  [0x14a87, 0x1a900], // animation
+  [0x14d8f, 0x1a96b], // background_animation
+  [0x15ea0, 0x1a8f1], // destroy_forts (0xfe932 = 0: early out)
+  [0x16815, 0x1a1d0], // play_delayed_effects (RET)
+  [0x17724, 0x1a887], // change_cycled_colours (0x11d634 = 0xff: early out)
 ];
+
+// Harness gaps handled here (src/game/pass.js / tests/unit/segment.js are shared; reported to the
+// main agent rather than edited):
+// - 44 main-loop markers store only 0x11d530, not 0x10cbe9 (e.g. 0x14de2..0x14df1 before
+//   draw_bridges; listing scan of every `MOV [0x11d530],EAX` in 0x14741..0x17d8e). The harness
+//   writes both, so for those next steps 0x10cbe9 is put back to its value before the step.
+// - The last step (0x17724) runs into the tail: pass counter 0x17729, keyboard drain 0x1772f
+//   and the marker of 0x49072 (0x1774a) belong to its segment.
+export const MARKER_ONLY_11D530 = new Set([0xf4314, 0x2b472, 0x3efca, 0x7d876, 0x1a96b, 0x2a649,
+  0x12e2f, 0x4d639, 0x3f0a3, 0x495ea, 0x4d149, 0x192e2, 0x2b772, 0x49b5e, 0x2be21, 0x872db, 0x87e8c,
+  0x85e1a, 0x3eb7d, 0x5eb6a, 0x6a3ee, 0x19059, 0x19098, 0x19256, 0x4d79b, 0xf435c, 0xf4368, 0x18c6a,
+  0x4d580, 0x1b063, 0x1aeea, 0x2bce2, 0x9a100, 0x274a6, 0x1b212, 0x25974, 0x27333, 0x4df71, 0x36b19,
+  0x4366e, 0x43280, 0x698d7, 0x69bf4]);
+
+async function segmentDiff(site, impl) {
+  const i = STEPS.findIndex((s) => s[0] === site);
+  const next = STEPS[i + 1];
+  let keep = null;
+  const wrapped = (g) => {
+    keep = g.d(0x10cbe9);
+    const r = impl(g);
+    if (!next) {
+      g.setd(0xf3f78, g.d(0xf3f78) + 1);
+      keyboardDrain(g);
+      g.m.copy(S(0x67157), S(0x1774a), 60);
+      const v = (S(0x49072) - S(0x1001f)) >>> 0;
+      g.setd(0x11d530, v);
+      g.setd(0x10cbe9, v);
+    }
+    return r;
+  };
+  const { g, expected, lo } = await runStepSegment('p200', site, wrapped);
+  if (next && MARKER_ONLY_11D530.has(next[2])) g.setd(0x10cbe9, keep);
+  return diffMemory(g.m, expected, segmentExclusions(), lo);
+}
 
 for (const [site, fn] of CASES) {
   test(`p200 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
     const impl = IMPL.get(fn);
     assert.ok(impl, 'implementation registered');
-    const { g, expected, lo } = await runStepSegment('p200', site, impl);
-    const d = diffMemory(g.m, expected, segmentExclusions(), lo);
+    const env = strictEnv();
+    const d = await segmentDiff(site, withEnv(impl, env));
     const show = d.runs.slice(0, 12).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
     assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
+  });
+}
+
+// Negative controls: a perturbed input before the subsystem must show up in the diff.
+const NEGATIVE = [
+  ['animation: 0xfe988 off by one', 0x14a87, 0x1a900, (g) => g.setb(0xfe988, g.b(0xfe988) + 1)],
+  ['background_animation: a frame countdown byte flipped', 0x14d8f, 0x1a96b,
+    (g) => g.m.w8(S(0x15f118), g.m.u8(S(0x15f118)) ^ 0x40)],
+];
+
+for (const [name, site, fn, perturb] of NEGATIVE) {
+  test(`negative control: ${name} is detected`, async () => {
+    const impl = IMPL.get(fn);
+    const env = strictEnv();
+    const d = await segmentDiff(site, withEnv((g) => {
+      perturb(g);
+      return impl(g);
+    }, env));
+    assert.ok(d.count > 0, 'perturbation not detected');
   });
 }
