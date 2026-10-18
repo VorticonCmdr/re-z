@@ -15,3 +15,4 @@ import './unitsprites.js';
 import './upkeep.js';
 import './timers.js';
 import './cheats.js';
+import './frame.js';

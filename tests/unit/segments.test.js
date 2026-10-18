@@ -88,6 +88,8 @@ const CASES = [
   [0x1724a, 0x69bf4], // RET
   [0x174b8, 0x85928], // RET
   [0x1751b, 0x4c5a4], // RET
+  [0x17578, 0x46a5c], // sync_wait (single player)
+  [0x176bb, 0x1836b], // FUN_0001836b (single player)
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
