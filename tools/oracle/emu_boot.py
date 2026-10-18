@@ -356,6 +356,7 @@ pc = mu.reg_read(UC_X86_REG_EIP)
 L('end pc', hex(stat(pc)), 'esp', hex(R(UC_X86_REG_ESP)), 'reached' if pc == stop else 'NOT reached')
 out = bytes(mu.mem_read(LO, NA))
 open(args.out + '.emu.bin', 'wb').write(out)
+open(args.out + '.low.bin', 'wb').write(bytes(mu.mem_read(0, LO)))  # low memory + C heap block 0x19f000 for emu_m2.py --low
 if attr is not None: np.save(args.out + '.attr.npy', attr)
 json.dump({'dpmi': dpmi_log, 'stdout': [s.decode('latin1') for s in stdout], 'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()],
            'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},

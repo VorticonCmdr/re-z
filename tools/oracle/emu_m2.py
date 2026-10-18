@@ -1,0 +1,618 @@
+#!/usr/bin/env python3
+"""Development oracle for the boot path main() -> start level (not part of the port, never used
+by the tests).
+
+Runs ZED.EXE under Unicorn from the boot capture's main-entry state (static 0x137b8,
+local/captures/calls/boot/call0.in.bin) to the start-level function 0x5637a with a scripted
+input, and compares with call0.out.bin. It answers which code runs (--blocks), which function
+wrote each byte (--attr) and gives intermediate states (--snap) while the port is written.
+
+Environment model: see emu_boot.py and docs/evidence/boot.md. Low memory (IVT, BIOS data area,
+PSP, environment, DOS blocks incl. the UniVBE driver) is taken from the full-memory dump
+local/captures/l1s_runA/tick0.mem (a later point of a separate reference run: approximation).
+Files: C: = game/Z, D: = the CD image (game/cd/z.BIN, read in place).
+Input script (--script, ';'-separated): T:key:SCAN (key press+release at 70 Hz tick T),
+T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), or @ADDR#N instead of T
+(when static ADDR executes for the N-th time).
+"""
+import sys, os, json, struct, collections, argparse
+import numpy as np
+from unicorn import *
+from unicorn.x86_const import *
+
+DR = os.environ.get('Z_DATA_ROOT') or os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
+ap = argparse.ArgumentParser()
+ap.add_argument('--image', required=True)
+ap.add_argument('--out', required=True)
+ap.add_argument('--stop', default='5637a')
+ap.add_argument('--start-mem', default=None, help='capture-range memory to start from (default boot call0.in.bin)')
+ap.add_argument('--attr', action='store_true')
+ap.add_argument('--blocks', action='store_true')
+ap.add_argument('--trace', action='store_true')
+ap.add_argument('--watch', default='')
+ap.add_argument('--snap', default='', help='static addresses: dump the capture range when executed (first hit)')
+ap.add_argument('--maxins', type=int, default=20_000_000_000)
+ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70 Hz tick')
+ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
+ap.add_argument('--script', default='')
+ap.add_argument('--low', default=None, help='memory 0..0x2ce000 from emu_boot.py (OUT.low.bin) instead of tick0.mem')
+ap.add_argument('--clock', type=lambda x: int(x, 0), default=0xc0, help='clock() at 0x1185d (RNG seed)')
+args = ap.parse_args()
+
+D1, D3 = 0x20F000, 0x1FE000
+def live(a): return a + (D3 if a >= 0xd0000 else D1)
+def stat(a):
+    if 0x21f000 <= a < 0x2ce000: return a - D1
+    if 0x2ce000 <= a < 0x402000: return a - D3
+    return a
+LO, HI = 0x2ce000, 0x860000
+capdir = os.path.join(DR, 'local/captures/calls/boot')
+meta = json.load(open(os.path.join(capdir, 'call0.json')))
+img = bytearray(open(args.image, 'rb').read())
+low = open(args.low, 'rb').read() if args.low else open(os.path.join(DR, 'local/captures/l1s_runA/tick0.mem'), 'rb').read(0x110000)
+img[0:len(low)] = low
+inp = open(args.start_mem, 'rb').read() if args.start_mem else open(os.path.join(capdir, 'call0.in.bin'), 'rb').read()
+img[LO:LO + len(inp)] = inp
+# selector fixups (LE types 2 and 6): DOS/4GW's selectors obj1 0x160, obj3 0x168, obj2 (16-bit
+# object at 0x19d000) a data selector of the model (0x2f0)
+SEL = {1: 0x160, 2: 0x2f0, 3: 0x168}
+for site, typ, obj, off in json.load(open(os.path.join(DR, 'local/le/ZED.fixups.json'))):
+    if typ == 2: struct.pack_into('<H', img, live(site), SEL[obj])
+    elif typ == 6: struct.pack_into('<H', img, live(site) + 4, SEL[obj])
+
+MEMSZ = 0x900000
+mu = Uc(UC_ARCH_X86, UC_MODE_32)
+mu.mem_map(0, MEMSZ)
+mu.mem_write(0, bytes(img[:MEMSZ]))
+GDT = 0x8f0000
+def desc(base, limit, access, flags):
+    d = limit & 0xffff | (base & 0xffffff) << 16 | access << 40 | ((limit >> 16) & 0xf) << 48 | flags << 52 | (base >> 24) << 56
+    return struct.pack('<Q', d)
+sel_base = {0x2f0: 0x19d000, 0x28: 0x1e60, 0x30: 0x1db0, 0x1c8: 0x9b00, 0x1d0: 0x400, 0x1d8: 0, 0x1e0: 0xab10, 0x1e8: 0x1720}
+if args.low: sel_base[0x28], sel_base[0x30] = 0x9000, 0x8000  # emu_boot.py's PSP/environment
+def gdt_build():
+    g = b''
+    for i in range(256):
+        s = i << 3
+        if i == 0: g += b'\0' * 8
+        elif s == 0x160: g += desc(0, 0xfffff, 0x9a, 0xc)
+        elif s in sel_base: g += desc(sel_base[s], 0xfffff, 0x92, 0xc)
+        else: g += desc(0, 0xfffff, 0x92, 0xc)
+    mu.mem_write(GDT, g)
+    mu.reg_write(UC_X86_REG_GDTR, (0, GDT, len(g) - 1, 0))
+gdt_build()
+r = meta['regs_in']['registers']
+for n, c in [('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX),
+             ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP)]:
+    mu.reg_write(c, r[n])
+mu.reg_write(UC_X86_REG_CS, 0x160)
+for c in (UC_X86_REG_DS, UC_X86_REG_ES, UC_X86_REG_SS):
+    mu.reg_write(c, 0x168)
+mu.reg_write(UC_X86_REG_GS, 0x20)
+mu.reg_write(UC_X86_REG_FS, 0)
+mu.reg_write(UC_X86_REG_EFLAGS, r['flags'])
+start = r['eip']
+stop = live(int(args.stop, 16))
+
+log = []
+def L(*a):
+    s = ' '.join(str(x) for x in a)
+    log.append(s)
+    print(s, flush=True)
+def R(r): return mu.reg_read(r)
+def W(r, v): mu.reg_write(r, v & 0xffffffff)
+def W16(r, v): mu.reg_write(r, (mu.reg_read(r) & 0xffff0000) | (v & 0xffff))
+def caller(): return mu.reg_read(UC_X86_REG_EIP)
+def setcf(on):
+    f = mu.reg_read(UC_X86_REG_EFLAGS)
+    mu.reg_write(UC_X86_REG_EFLAGS, (f | 1) if on else (f & ~1))
+def cstr(a, n=128):
+    b = mu.mem_read(a, n)
+    return bytes(b[:b.index(0)]).decode('latin1') if 0 in b else bytes(b).decode('latin1')
+def stackstr(n=48):
+    esp = mu.reg_read(UC_X86_REG_ESP)
+    st = struct.unpack('<%dI' % n, mu.mem_read(esp, 4 * n))
+    return ' '.join(hex(stat(x)) for x in st if 0x21f000 <= x < 0x2ce000)
+ticks = [0]
+
+# ---------------- CD image (ISO9660, MODE1/2352) ----------------
+ISO = open(os.path.join(DR, 'game/cd/z.BIN'), 'rb')
+def isosec(n, cnt=1):
+    b = bytearray()
+    for i in range(cnt):
+        ISO.seek((n + i) * 2352 + 16); b += ISO.read(2048)
+    return bytes(b)
+iso_dirs = {}
+def iso_walk(lba, sz, path):
+    data = isosec(lba, (sz + 2047) // 2048); i = 0
+    ents = {}
+    while i < len(data):
+        l = data[i]
+        if l == 0: i = (i // 2048 + 1) * 2048; continue
+        rec = data[i:i + l]; i += l
+        elba, esz = struct.unpack_from('<I', rec, 2)[0], struct.unpack_from('<I', rec, 10)[0]
+        name = rec[33:33 + rec[32]]
+        if name in (b'\0', b'\1'): continue
+        n = name.decode('latin1').split(';')[0].upper()
+        ents[n] = (elba, esz, bool(rec[25] & 2))
+    iso_dirs[path] = ents
+pvd = isosec(16); rr = pvd[156:190]
+iso_walk(struct.unpack_from('<I', rr, 2)[0], struct.unpack_from('<I', rr, 10)[0], '')
+def iso_lookup(parts, want_dir=False):
+    path = ''
+    for k, p in enumerate(parts):
+        if path not in iso_dirs: return None
+        e = iso_dirs[path].get(p.upper())
+        if not e: return None
+        if e[2]:
+            np_ = (path + '/' + p.upper()).lstrip('/')
+            if np_ not in iso_dirs: iso_walk(e[0], e[1], np_)
+            path = np_
+            if k == len(parts) - 1: return ('dir', path) if want_dir else None
+        else:
+            if want_dir or k != len(parts) - 1: return None
+            return ('file', isosec(e[0], (e[1] + 2047) // 2048)[:e[1]])
+    return ('dir', path) if want_dir else None
+
+# ---------------- DOS ----------------
+HD = os.path.join(DR, 'game/Z')
+cwd = {'C': '\\Z', 'D': '\\'}
+drive = ['C']
+handles = {}
+def newhandle():
+    h = 5
+    while h in handles: h += 1
+    return h
+def split_path(name):
+    n = name.replace('/', '\\')
+    d = drive[0]
+    if len(n) > 1 and n[1] == ':': d = n[0].upper(); n = n[2:]
+    if not n.startswith('\\'): n = cwd[d].rstrip('\\') + '\\' + n
+    parts = []
+    for p in n.split('\\'):
+        if not p or p == '.': continue
+        if p == '..':
+            if parts: parts.pop()
+        else: parts.append(p)
+    return d, parts
+def read_file(name):
+    d, parts = split_path(name)
+    if d == 'C':
+        if not parts or parts[0].upper() != 'Z': return None
+        p = HD
+        for part in parts[1:]:
+            m = [e for e in os.listdir(p) if e.upper() == part.upper()] if os.path.isdir(p) else []
+            if not m: return None
+            p = os.path.join(p, m[0])
+        return open(p, 'rb').read() if os.path.isfile(p) else None
+    if d == 'D':
+        r = iso_lookup(parts)
+        return r[1] if r and r[0] == 'file' else None
+    return None
+def is_dir(d, parts):
+    if d == 'C':
+        if not parts or parts[0].upper() != 'Z': return not parts
+        p = HD
+        for part in parts[1:]:
+            m = [e for e in os.listdir(p) if e.upper() == part.upper()] if os.path.isdir(p) else []
+            if not m: return False
+            p = os.path.join(p, m[0])
+        return os.path.isdir(p)
+    if d == 'D':
+        return not parts or iso_lookup(parts, True) is not None
+    return False
+opens = []
+stdout = []
+def int21():
+    eax = R(UC_X86_REG_EAX); ah = (eax >> 8) & 0xff; al = eax & 0xff
+    ebx, ecx, edx = R(UC_X86_REG_EBX), R(UC_X86_REG_ECX), R(UC_X86_REG_EDX)
+    if args.trace: L('int21 ah=%02x al=%02x ebx=%x ecx=%x edx=%x at %x' % (ah, al, ebx, ecx, edx, stat(caller())))
+    if ah in (0x3d, 0x6c):
+        name = cstr(R(UC_X86_REG_ESI)) if ah == 0x6c else cstr(edx)
+        data = read_file(name)
+        opens.append((name, data is not None, hex(stat(caller())), ticks[0]))
+        L('open', name, 'ok' if data is not None else 'FAIL', 'mode', al, 'at', hex(stat(caller())), 'tick', ticks[0], '' if data is not None else stackstr())
+        if data is None: W16(UC_X86_REG_EAX, 2); setcf(True); return
+        h = newhandle(); handles[h] = [data, 0, name]
+        W16(UC_X86_REG_EAX, h)
+        if ah == 0x6c: W16(UC_X86_REG_ECX, 1)
+        setcf(False); return
+    if ah == 0x3e: handles.pop(ebx & 0xffff, None); setcf(False); return
+    if ah == 0x3f:
+        h = handles.get(ebx & 0xffff)
+        if h is None: raise Exception('read on unknown handle %d at %x' % (ebx & 0xffff, stat(caller())))
+        data = h[0][h[1]:h[1] + ecx]; h[1] += len(data)
+        mu.mem_write(edx, data); W(UC_X86_REG_EAX, len(data)); setcf(False); return
+    if ah == 0x42:
+        h = handles[ebx & 0xffff]
+        off = ((ecx & 0xffff) << 16) | (edx & 0xffff)
+        if off & 0x80000000: off -= 1 << 32
+        h[1] = [0, h[1], len(h[0])][al] + off
+        W16(UC_X86_REG_EAX, h[1] & 0xffff); W16(UC_X86_REG_EDX, h[1] >> 16); setcf(False); return
+    if ah == 0x40:
+        data = bytes(mu.mem_read(edx, ecx)); L('WRITE h=%d' % (ebx & 0xffff), data[:120], 'at', hex(stat(caller())))
+        if (ebx & 0xffff) in (1, 2): stdout.append(data)
+        W(UC_X86_REG_EAX, ecx); setcf(False); return
+    if ah == 0x3b:
+        d, parts = split_path(cstr(edx))
+        ok = is_dir(d, parts)
+        L('chdir', cstr(edx), 'ok' if ok else 'FAIL', 'at', hex(stat(caller())))
+        if not ok: W16(UC_X86_REG_EAX, 3); setcf(True); return
+        cwd[d] = '\\' + '\\'.join(parts); setcf(False); return
+    if ah == 0x0e: drive[0] = chr(65 + (edx & 0xff)); W(UC_X86_REG_EAX, (eax & ~0xff) | 26); return
+    if ah == 0x19: W(UC_X86_REG_EAX, (eax & ~0xff) | (ord(drive[0]) - 65)); return
+    if ah == 0x47:
+        d = drive[0] if (edx & 0xff) == 0 else chr(64 + (edx & 0xff))
+        mu.mem_write(R(UC_X86_REG_ESI), cwd[d].lstrip('\\').encode() + b'\0'); setcf(False); return
+    if ah == 0x44:
+        h = ebx & 0xffff
+        if al == 0: W16(UC_X86_REG_EDX, 0x80d3 if h < 3 else 0x0002 if h in handles else 0); setcf(False); return
+        if al == 8: W16(UC_X86_REG_EAX, 1 if (ebx & 0xff) != 4 else 0); setcf(False); return  # removable?
+        raise Exception('ioctl al=%x' % al)
+    if ah == 0x36:
+        if (edx & 0xff) == 4: W(UC_X86_REG_EAX, 1); W(UC_X86_REG_EBX, 0); W(UC_X86_REG_ECX, 2048); W(UC_X86_REG_EDX, 0xc6a0); return
+        W(UC_X86_REG_EAX, 127); W(UC_X86_REG_EBX, 4031); W(UC_X86_REG_ECX, 512); W(UC_X86_REG_EDX, 16383); return
+    if ah == 0x2c:  # time of day: startup 16:38:07.65 + clock() hundredths (see --clock)
+        t = 0x5b619d + args.clock + ticks[0] * 100 // 70
+        cs = t % 100; s = t // 100
+        W16(UC_X86_REG_ECX, ((s // 3600) << 8) | ((s // 60) % 60)); W16(UC_X86_REG_EDX, ((s % 60) << 8) | cs); return
+    if ah == 0x2a: W16(UC_X86_REG_ECX, 1996); W16(UC_X86_REG_EDX, 0x0101); W(UC_X86_REG_EAX, (eax & ~0xff) | 1); return
+    if ah == 0x35:
+        v = PM_VECTORS.get(al, (0x80, 0x1000 + al)); mu.reg_write(UC_X86_REG_ES, v[0]); W(UC_X86_REG_EBX, v[1])
+        L('get vector %x' % al, 'at', hex(stat(caller()))); return
+    if ah == 0x25:
+        L('set vector %x -> %x:%x at %x' % (al, R(UC_X86_REG_DS), edx, stat(caller())))
+        if al == 0x08: isr[0] = edx
+        PM_VECTORS[al] = (R(UC_X86_REG_DS), edx); return
+    if ah == 0x09:
+        m = bytes(mu.mem_read(edx, 200)); m = m[:m.index(b'$')] if b'$' in m else m
+        raise Exception('DOS print (fatal path?) %r stack %s' % (m, stackstr()))
+    if ah == 0x62: W16(UC_X86_REG_EBX, 0x28); return  # PSP selector [obs: 0xf3fe4 = 0x00270028]
+    if ah == 0x4c: raise Exception('exit %d stack %s' % (al, stackstr()))
+    if ah == 0x48: raise Exception('DOS alloc at %x' % stat(caller()))
+    raise Exception('int21 ah=%02x eax=%x at %x stack %s' % (ah, eax, stat(caller()), stackstr()))
+PM_VECTORS = {}
+
+# ---------------- DPMI ----------------
+trace = json.load(open(os.path.join(DR, 'local/traces/dpmi.json')))['calls']
+dpmi_queue = collections.defaultdict(collections.deque)
+for c in trace[7:]:  # 0..6 happen before main (emu_boot.py)
+    dpmi_queue[c['in']['eax'] & 0xffff].append(c)
+dpmi_log = []
+rm_vectors = {0x10: (0x0ab1, 0x1127), 0x2f: (0x0ab1, 0x11e9), 0x1b: (0x062e, 0x1168), 0x23: (0x062e, 0x1188)}
+free_pages = [0xbf6]
+dpmi_last855 = [False]
+# DPMI memory answers by rule (observed values, local/traces/dpmi.json and the captures)
+DPMI_BLOCKS = {0x441300: (0x40a000, 0x9897), 0x9000: (0x84c000, 0x9898)}
+def int31():
+    eax = R(UC_X86_REG_EAX); ax = eax & 0xffff
+    if ax == 0x0501:
+        size = ((R(UC_X86_REG_EBX) & 0xffff) << 16) | (R(UC_X86_REG_ECX) & 0xffff)
+        if size in DPMI_BLOCKS: addr, di = DPMI_BLOCKS[size]
+        elif stat(caller()) == 0xb40df: addr, di = 0x84c000, 0x9898  # C heap growth (0x9000 in DOSBox)
+        elif size <= 0x4000: addr, di = 0x1a0000, 0x9899
+        elif size in (0x10520, 0x10d00): addr, di = 0x855000, 0x9899
+        else: raise Exception('DPMI 0501h size %x at %x' % (size, stat(caller())))
+        if addr >= 0x402000 and size > 0x4000 and addr != 0x855000: free_pages[0] -= (size + 0xfff) >> 12
+        W16(UC_X86_REG_EBX, addr >> 16); W16(UC_X86_REG_ECX, addr & 0xffff); W16(UC_X86_REG_ESI, 1); W16(UC_X86_REG_EDI, di)
+        L('dpmi alloc %x -> %x at %x tick %d' % (size, addr, stat(caller()), ticks[0])); setcf(False); return
+    if ax == 0x0502:
+        if (R(UC_X86_REG_EDI) & 0xffff) == 0x9899 and dpmi_last855[0]:
+            pass
+        setcf(False); return
+    if ax == 0x0500:
+        fp = free_pages[0]
+        buf = struct.pack('<12I', fp * 0x1000, fp, fp, 0xe90, fp, fp + 8, 0xe90, fp + 8, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff)
+        mu.mem_write(R(UC_X86_REG_EDI), buf); setcf(False); return
+    if ax == 0x0100:
+        bx = R(UC_X86_REG_EBX) & 0xffff
+        if bx == 0xffff: W16(UC_X86_REG_EAX, 8); W16(UC_X86_REG_EBX, 0x924b); setcf(True); return
+        if bx == 0x105: W16(UC_X86_REG_EAX, 0xdad); W16(UC_X86_REG_EDX, 0x1f8); sel_base[0x1f8] = 0xdad0; gdt_build(); setcf(False); return
+        raise Exception('DPMI 0100h %x paragraphs at %x stack %s' % (bx, stat(caller()), stackstr()))
+    if ax == 0x0101:
+        L('dpmi free DOS sel %x at %x' % (R(UC_X86_REG_EDX) & 0xffff, stat(caller()))); setcf(False); return
+    if False:
+        if not dpmi_queue[ax]: raise Exception('no traced answer left for INT 31h/%04x at %x' % (ax, stat(caller())))
+        c = dpmi_queue[ax].popleft(); o = c['out']
+        L('int31 %04x at %x (trace at %x) in ebx=%x ecx=%x -> eax=%x ebx=%x ecx=%x edx=%x si=%x di=%x cf=%d tick %d' % (
+            ax, stat(caller()), stat(c['eip']), R(UC_X86_REG_EBX), R(UC_X86_REG_ECX), o['eax'], o['ebx'], o['ecx'], o['edx'], o['esi'], o['edi'], o['flags'] & 1, ticks[0]))
+        dpmi_log.append((ax, hex(stat(caller())), ticks[0]))
+        if ax == 0x500:
+            # free-memory information at ES:EDI (not in the trace): DOS/4GW had 0xbf6 free pages
+            # at main entry [obs: free block header at 0x40a005; the buffer 0x10cc53 in the
+            # level_load capture holds 0x7b4 = 0xbf6 - 0x442 after the pool allocation]
+            fp = free_pages[0]
+            buf = struct.pack('<12I', fp * 0x1000, fp, fp, 0xe90, fp, fp + 8, 0xe90, fp + 8, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff)
+            mu.mem_write(R(UC_X86_REG_EDI), buf)
+        if ax == 0x501 and not (o['flags'] & 1):
+            size = ((c['in']['ebx'] & 0xffff) << 16) | (c['in']['ecx'] & 0xffff)
+            addr = ((o['ebx'] & 0xffff) << 16) | (o['ecx'] & 0xffff)
+            if addr >= 0x402000 and size > 0x4000: free_pages[0] -= (size + 0xfff) >> 12
+        for rr, k in ((UC_X86_REG_EAX, 'eax'), (UC_X86_REG_EBX, 'ebx'), (UC_X86_REG_ECX, 'ecx'), (UC_X86_REG_EDX, 'edx'), (UC_X86_REG_ESI, 'esi'), (UC_X86_REG_EDI, 'edi')):
+            W16(rr, o[k])
+        setcf(o['flags'] & 1)
+        if ax == 0x100 and not (o['flags'] & 1):
+            sel_base[o['edx'] & 0xffff] = (o['eax'] & 0xffff) << 4; gdt_build()
+        return
+    if ax == 0x0300:
+        st_ = R(UC_X86_REG_EDI); st = bytearray(mu.mem_read(st_, 0x32)); intno = R(UC_X86_REG_EBX) & 0xff
+        rax = struct.unpack_from('<I', st, 0x1c)[0]; rbx = struct.unpack_from('<I', st, 0x10)[0]
+        res = struct.unpack_from('<H', st, 0x22)[0]; rdi = struct.unpack_from('<I', st, 0)[0]
+        if args.trace: L('RM int %x ax=%x bx=%x at %x' % (intno, rax & 0xffff, rbx & 0xffff, stat(caller())))
+        if intno == 0x10 and (rax & 0xffff) == 0x4f01:
+            mu.mem_write(res * 16 + (rdi & 0xffff), VBE_MODEINFO); struct.pack_into('<I', st, 0x1c, 0x0400004f)
+        elif intno == 0x10 and (rax & 0xff00) == 0x4f00:
+            if (rax & 0xffff) == 0x4f00: mu.mem_write(res * 16 + (rdi & 0xffff), VBE_INFO); struct.pack_into('<I', st, 0x1c, (rax & 0xffff0000) | 0x4f)
+            else: struct.pack_into('<I', st, 0x1c, 0x0400004f)
+            if (rax & 0xffff) == 0x4f03: struct.pack_into('<I', st, 0x10, VBE_MODE[0])
+            if (rax & 0xffff) == 0x4f02: VBE_MODE[0] = rbx & 0x3fff
+        elif intno == 0x10:
+            L('  RM int 10 ax=%x (no effect modelled)' % (rax & 0xffff))
+        else:
+            raise Exception('RM int %x ax=%x at %x stack %s' % (intno, rax, stat(caller()), stackstr()))
+        struct.pack_into('<H', st, 0x20, 0x0002)
+        mu.mem_write(st_, bytes(st)); setcf(False); return
+    if ax in (0x0200, 0x0204):
+        bl = R(UC_X86_REG_EBX) & 0xff
+        v = rm_vectors.get(bl, (0xf000, 0xff53)) if ax == 0x200 else PM_VECTORS.get(bl, (0x80, 0x1000 + bl))
+        W16(UC_X86_REG_ECX, v[0])
+        if ax == 0x200: W16(UC_X86_REG_EDX, v[1])
+        else: W(UC_X86_REG_EDX, v[1])
+        L('int31 %04x bl=%x at %x' % (ax, bl, stat(caller()))); setcf(False); return
+    if ax == 0x0201:
+        rm_vectors[R(UC_X86_REG_EBX) & 0xff] = (R(UC_X86_REG_ECX) & 0xffff, R(UC_X86_REG_EDX) & 0xffff); setcf(False); return
+    if ax == 0x0205:
+        bl = R(UC_X86_REG_EBX) & 0xff
+        L('set PM vector %x -> %x:%x at %x' % (bl, R(UC_X86_REG_ECX) & 0xffff, R(UC_X86_REG_EDX), stat(caller())))
+        PM_VECTORS[bl] = (R(UC_X86_REG_ECX) & 0xffff, R(UC_X86_REG_EDX))
+        if bl == 0x08: isr[0] = R(UC_X86_REG_EDX)
+        setcf(False); return
+    if ax in (0x0203, 0x0600, 0x0601, 0x0507, 0x0009, 0x0007, 0x0008):
+        if ax == 0x0007:
+            sel_base[R(UC_X86_REG_EBX) & 0xffff] = ((R(UC_X86_REG_ECX) & 0xffff) << 16) | (R(UC_X86_REG_EDX) & 0xffff); gdt_build()
+        setcf(False); return
+    if ax == 0x0006:
+        b = sel_base.get(R(UC_X86_REG_EBX) & 0xffff, 0)
+        W16(UC_X86_REG_ECX, b >> 16); W16(UC_X86_REG_EDX, b & 0xffff); setcf(False); return
+    if ax == 0x0000:
+        s = 0x1f0
+        while s in sel_base: s += 8
+        sel_base[s] = 0; gdt_build(); W16(UC_X86_REG_EAX, s); setcf(False); L('int31 0000 -> %x (model)' % s); return
+    if ax == 0x0400:
+        W16(UC_X86_REG_EAX, 0x005a); W16(UC_X86_REG_EBX, 5); W16(UC_X86_REG_EDX, 0x0870); setcf(False); return
+    raise Exception('int31 ax=%04x at %x stack %s' % (ax, stat(caller()), stackstr()))
+_lso = open(os.path.join(DR, 'local/captures/calls/level_start/call0.out.bin'), 'rb').read()
+VBE_MODEINFO = _lso[0x1e6773 + D3 - LO:][:256]
+VBE_INFO = inp[0x1e6530 + D3 - LO:][:256]
+VBE_MODE = [3]
+
+# ---------------- mouse (INT 33h) ----------------
+mouse = {'x': 0, 'y': 0, 'b': 0, 'handler': None, 'mask': 0}
+def int33():
+    eax = R(UC_X86_REG_EAX); ax = eax & 0xffff
+    if args.trace: L('int33 ax=%x at %x' % (ax, stat(caller())))
+    if ax == 0x0000: W(UC_X86_REG_EAX, 0xffffffff); W(UC_X86_REG_EBX, 2); return  # driver present, 2 buttons
+    if ax == 0x0003: W16(UC_X86_REG_EBX, mouse['b']); W16(UC_X86_REG_ECX, mouse['x']); W16(UC_X86_REG_EDX, mouse['y']); return
+    if ax == 0x0004: mouse['x'] = R(UC_X86_REG_ECX) & 0xffff; mouse['y'] = R(UC_X86_REG_EDX) & 0xffff; return
+    if ax == 0x000c:
+        mouse['handler'] = R(UC_X86_REG_EDX); mouse['mask'] = R(UC_X86_REG_ECX) & 0xffff
+        L('mouse handler %x mask %x' % (stat(mouse['handler']), mouse['mask'])); return
+    if ax == 0x0024: W16(UC_X86_REG_EBX, 0x0626); W16(UC_X86_REG_ECX, 0x0400); return  # version 6.26, PS/2 [model]
+    if ax in (0x0001, 0x0002, 0x0007, 0x0008, 0x000a, 0x000f, 0x0013, 0x001a, 0x001d, 0x0021, 0x0010): return
+    if ax == 0x000b: W16(UC_X86_REG_ECX, 0); W16(UC_X86_REG_EDX, 0); return
+    raise Exception('int33 ax=%x at %x stack %s' % (ax, stat(caller()), stackstr()))
+
+def int10():
+    eax = R(UC_X86_REG_EAX); ah = (eax >> 8) & 0xff
+    if args.trace: L('int10 ax=%x bx=%x at %x' % (eax & 0xffff, R(UC_X86_REG_EBX) & 0xffff, stat(caller())))
+    if ah == 0x0f: W16(UC_X86_REG_EAX, 0x5000 | mu.mem_read(0x449, 1)[0]); return
+    if ah == 0x00: mu.mem_write(0x449, bytes([eax & 0x7f])); return
+    if ah == 0x4f: W16(UC_X86_REG_EAX, 0x004f); return
+    if (eax & 0xffff) == 0x1a00: W16(UC_X86_REG_EAX, 0x1a); W16(UC_X86_REG_EBX, 0x0008); return
+    if ah == 0x12 and (R(UC_X86_REG_EBX) & 0xff) == 0x10: W16(UC_X86_REG_EBX, 0x0003); return
+    if (eax & 0xffff) == 0x1130: W16(UC_X86_REG_ECX, 0x10); W(UC_X86_REG_EDX, (R(UC_X86_REG_EDX) & ~0xff) | 0x18); return
+    if ah in (0x01, 0x02, 0x05, 0x10, 0x0b, 0x11): return
+    raise Exception('int10 ax=%x at %x stack %s' % (eax & 0xffff, stat(caller()), stackstr()))
+
+def hook_intr(uc, intno, ud):
+    if intno == 0x21: return int21()
+    if intno == 0x31: return int31()
+    if intno == 0x33: return int33()
+    if intno == 0x10: return int10()
+    eax = R(UC_X86_REG_EAX)
+    if intno == 0x16:
+        if (eax >> 8) & 0xff == 0x02: W(UC_X86_REG_EAX, eax & ~0xff); return  # shift flags: none
+    if intno == 0x2f and (eax & 0xffff) == 0x1600: return
+    raise Exception('INT %x eax=%x at %x stack %s' % (intno, eax, stat(caller()), stackstr()))
+
+ports = collections.Counter()
+want_tick = [False]
+port60 = [0]
+def hook_in(uc, port, size, ud):
+    ports[('in', port)] += 1
+    if port == 0x3da:
+        n = ports[('in', port)]; f = n % args.polls
+        if f == 0: want_tick[0] = True; mu.emu_stop()
+        if f >= args.polls * 9 // 10: return 0x09
+        return 0x01 if (f % 40) >= 34 else 0
+    if port == 0x60: return port60[0]
+    if port == 0x3cc: return 0x67
+    return 0
+def hook_out(uc, port, size, value, ud):
+    ports[('out', port)] += 1
+mu.hook_add(UC_HOOK_INTR, hook_intr)
+mu.hook_add(UC_HOOK_INSN, hook_in, None, 1, 0, UC_X86_INS_IN)
+mu.hook_add(UC_HOOK_INSN, hook_out, None, 1, 0, UC_X86_INS_OUT)
+
+# clock() at main (RNG seed): FUN_0001185d returns ticks since startup in EDX
+NA = HI - LO
+attr = np.full(NA, 0xffffffff, dtype=np.uint32) if args.attr else None
+def hook_write(uc, access, addr, size, value, ud):
+    if LO <= addr < HI: attr[addr - LO:addr - LO + size] = mu.reg_read(UC_X86_REG_EIP)
+if args.attr: mu.hook_add(UC_HOOK_MEM_WRITE, hook_write)
+blocks = collections.Counter()
+def hook_block(uc, addr, size, ud): blocks[addr] += 1
+if args.blocks: mu.hook_add(UC_HOOK_BLOCK, hook_block)
+def mkwatch(a):
+    def h(uc, addr, size, ud):
+        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
+    return h
+for x in args.watch.split(','):
+    if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mkwatch(a), None, live(a), live(a))
+snapped = set()
+def mksnap(a):
+    def h(uc, addr, size, ud):
+        if a in snapped: return
+        snapped.add(a)
+        open('%s.snap_%x.bin' % (args.out, a), 'wb').write(bytes(mu.mem_read(LO, NA)))
+        L('SNAP %x tick %d' % (a, ticks[0]))
+    return h
+for x in args.snap.split(','):
+    if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
+code_writes = collections.OrderedDict()
+def hook_codewrite(uc, access, addr, size, value, ud):
+    k = (stat(addr), size)
+    if k not in code_writes: code_writes[k] = []
+    if len(code_writes[k]) < 3: code_writes[k].append((hex(stat(mu.reg_read(UC_X86_REG_EIP))), hex(value)))
+mu.hook_add(UC_HOOK_MEM_WRITE, hook_codewrite, None, 0x21f000, 0x2ce000 - 1)
+def hook_bad(uc, access, addr, size, value, ud):
+    L('BAD access', access, hex(addr), 'pc', hex(stat(mu.reg_read(UC_X86_REG_EIP)))); return False
+mu.hook_add(UC_HOOK_MEM_INVALID, hook_bad)
+# clock(): the run-time's clock() (FUN_0001185d wraps it) is answered by --clock at the seed call
+def hook_clock(uc, addr, size, ud):
+    pass
+
+# ---------------- Miles AIL API (not emulated: audio driver) ----------------
+# cdecl entry points the game's sound module calls (list from emu_call.py); return a fake handle
+# for allocators, 0 otherwise. The game's 70 Hz callback 0x6e84c is driven by the harness once
+# the game has registered it (AIL_register_timer); see tick().
+AIL = [0x9f909, 0x9fa85, 0x9fb18, 0xa0372, 0xa05c6, 0xa06b2, 0xa0790, 0xa092e, 0xa0c42, 0xa0e8d, 0xa1071,
+       0xa10de, 0xa1251, 0xa12d3, 0xa1355, 0xa149c, 0xa1509, 0xa157f, 0xa15f5, 0xa166b, 0xa16e1, 0xa1b5a,
+       0xa1ea7, 0xa1f8c, 0xa2091, 0xa2263, 0xa277e, 0xa29bd, 0xa2aa2, 0xa2b0f, 0xa2c08, 0xa2c75, 0xa2d4f,
+       0xa2e3e, 0xa32ca, 0xa351e, 0xa3d39, 0xa3e9c]
+# [obs] values the game stored (boot level_load-entry capture): DIG 0x19f1b8 at 0x1e4888, MDI
+# 0x19f430 at 0x1e4890, timer 8 at 0x1e488c, divisor 0x174e at 0x1e4894, sequence 0x404040
+AIL_RET = {0xa29bd: 0x404040, 0xa351e: 2, 0xa0372: 8, 0xa06b2: 0x174e, 0xa0e8d: 0x84c100}
+AIL_OUT = {0xa0c42: 0x19f1b8, 0xa277e: 0x19f430}  # *arg0 = driver handle, result 0 = success
+ail_calls = []
+audio = {'t0': 0, 'rate': 22050}
+def mkail(a):
+    def h(uc, addr, size, ud):
+        esp = mu.reg_read(UC_X86_REG_ESP)
+        st = struct.unpack('<6I', mu.mem_read(esp, 24))
+        ail_calls.append((hex(a), [hex(x) for x in st[1:5]], ticks[0]))
+        if args.trace: L('AIL %x args %s from %x' % (a, ' '.join(hex(x) for x in st[1:5]), stat(st[0])))
+        for x in st[1:5]:
+            pass
+        if a == 0xa0790: timer_on[0] = True; L('AIL_start_timer: 70 Hz callback on at tick', ticks[0])
+        mu.reg_write(UC_X86_REG_ESP, esp + 4)
+        if a in AIL_OUT: mu.mem_write(st[1], struct.pack('<I', AIL_OUT[a]))
+        ret = AIL_RET.get(a, 0)
+        # streamed audio (JV player): the sample position advances with time (rate/70 bytes per
+        # tick from the last start or buffer load) [model]
+        if a in (0xa1355, 0xa1f8c): audio['t0'] = ticks[0]
+        if a == 0xa1509: audio['rate'] = st[2]
+        if a == 0xa2091: ret = (ticks[0] - audio['t0']) * audio['rate'] // 70
+        if a == 0xa1ea7: ret = 0  # a buffer is always ready
+        mu.reg_write(UC_X86_REG_EAX, ret & 0xffffffff)
+        mu.reg_write(UC_X86_REG_EIP, st[0])
+    return h
+for a in AIL: mu.hook_add(UC_HOOK_CODE, mkail(a), None, live(a), live(a))
+timer_on = [False]
+
+# ---------------- interrupts delivered by the harness ----------------
+MAGIC = 0x8f8000
+mu.mem_write(MAGIC, b'\xf4')
+isr = [None]
+def run_sub(entry, regs=None, iret=False, far=False):
+    saved = [(c, mu.reg_read(c)) for c in (UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP, UC_X86_REG_ESP, UC_X86_REG_EFLAGS, UC_X86_REG_EIP, UC_X86_REG_DS, UC_X86_REG_ES, UC_X86_REG_FS, UC_X86_REG_GS)]
+    esp = mu.reg_read(UC_X86_REG_ESP)
+    if iret:  # interrupt frame: EIP, CS, EFLAGS
+        esp -= 12; mu.mem_write(esp, struct.pack('<III', MAGIC, 0x160, mu.reg_read(UC_X86_REG_EFLAGS)))
+    elif far:
+        esp -= 8; mu.mem_write(esp, struct.pack('<II', MAGIC, 0x160))
+    else:
+        esp -= 4; mu.mem_write(esp, struct.pack('<I', MAGIC))
+    mu.reg_write(UC_X86_REG_ESP, esp)
+    for k, v in (regs or {}).items(): mu.reg_write(k, v)
+    mu.emu_start(entry, MAGIC, count=50_000_000)
+    for c, v in saved: mu.reg_write(c, v)
+def tick():
+    ticks[0] += 1
+    if timer_on[0] and (mu.reg_read(UC_X86_REG_EFLAGS) & 0x200):
+        run_sub(live(0x6e84c))
+    deliver()
+
+# input script
+events = []
+for e in args.script.split(';'):
+    if not e: continue
+    when, kind, val = e.split(':', 2)
+    events.append([when, kind, val, False])
+hits = collections.Counter()
+def mkhit(a):
+    def h(uc, addr, size, ud): hits[a] += 1
+    return h
+for ev in events:
+    if ev[0].startswith('@'):
+        a = int(ev[0][1:].split('#')[0], 16)
+        if a not in hits: hits[a] = 0; mu.hook_add(UC_HOOK_CODE, mkhit(a), None, live(a), live(a))
+def due(when):
+    if when.startswith('@'):
+        a, n = when[1:].split('#'); return hits[int(a, 16)] >= int(n)
+    return ticks[0] >= int(when)
+pending_release = []
+def deliver():
+    for sc in list(pending_release):
+        key(sc | 0x80); pending_release.remove(sc)
+    for ev in events:
+        if ev[3] or not due(ev[0]): continue
+        ev[3] = True
+        if ev[1] == 'key':
+            sc = int(ev[2], 0); key(sc); pending_release.append(sc)
+            L('KEY %x at tick %d' % (sc, ticks[0]))
+        elif ev[1] == 'mouse':
+            ax, bx, cx, dx = (int(v, 0) for v in ev[2].split(','))
+            mouse_event(ax, bx, cx, dx)
+def key(sc):
+    v = PM_VECTORS.get(9)
+    if not v: L('key %x dropped: no INT 9 handler' % sc); return
+    port60[0] = sc
+    run_sub(v[1], iret=True)
+def mouse_event(ax, bx, cx, dx):
+    mouse['x'], mouse['y'], mouse['b'] = cx, dx, bx
+    if mouse['handler'] is None: L('mouse event dropped: no handler'); return
+    L('MOUSE ax=%x bx=%x cx=%x dx=%x tick %d' % (ax, bx, cx, dx, ticks[0]))
+    run_sub(mouse['handler'], {UC_X86_REG_EAX: ax, UC_X86_REG_EBX: bx, UC_X86_REG_ECX: cx, UC_X86_REG_EDX: dx}, far=True)
+
+# ---------------- run ----------------
+pc = start
+executed = 0
+last_tick_ins = 0
+while True:
+    try:
+        mu.emu_start(pc, stop, count=args.tickins)
+    except UcError as e:
+        L('UcError', e, 'pc', hex(stat(mu.reg_read(UC_X86_REG_EIP)))); break
+    except Exception as e:
+        L('STOP', e); break
+    pc = mu.reg_read(UC_X86_REG_EIP)
+    executed += args.tickins
+    if pc == stop: L('reached stop at tick', ticks[0]); break
+    if want_tick[0]: want_tick[0] = False
+    tick()
+    if ticks[0] % 500 == 0:
+        L('tick', ticks[0], 'pc', hex(stat(pc)), 'stack', stackstr(24))
+    if executed >= args.maxins: L('maxins reached at', hex(stat(pc))); break
+
+L('ticks', ticks[0], 'opens', len(opens))
+out = bytes(mu.mem_read(LO, NA))
+open(args.out + '.emu.bin', 'wb').write(out)
+if attr is not None: np.save(args.out + '.attr.npy', attr)
+json.dump({'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'stdout': [s.decode('latin1') for s in stdout],
+           'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()],
+           'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},
+           'blocks': {hex(stat(k)): v for k, v in blocks.items()}}, open(args.out + '.emu.json', 'w'), indent=0)
+exp = np.frombuffer(open(os.path.join(capdir, 'call0.out.bin'), 'rb').read(), dtype=np.uint8)
+a = np.frombuffer(out, dtype=np.uint8)
+L('diff bytes vs boot level_load-entry capture:', int(np.sum(a != exp)))
