@@ -24,7 +24,7 @@ const S205 = SM + '205';
 // cancel_goto_or_attack), and the playing HSAMPLE in the sound block (0x84c000.., e.g. its
 // play position). Counted exactly per case. Since segment.js SOUND_ISR_RANGES excludes the
 // mixing buffer, 0x144c40.., 0x144f79 and 0x84c051, what remains here is 0 for the mixer
-// cases and the speech start minus 0x84c051.
+// cases and the speech start minus 0x84c03c/0x84c050/0x84c051.
 const MIXER = [[0x402000, 0x404000], [S(0x144c38), S(0x144c50)], [S(0x144f78), S(0x144f80)], [0x84c000, 0x855000]];
 // Speech sample load and start (FUN_0002ce3d -> FUN_0002375e: file load into sample slot 0 and
 // Miles calls) is not ported (gated at 0x2ce77, src/game/subsys/speech.js); its memory effects:
@@ -53,7 +53,7 @@ CASES.push([S200, 0x15193, 0x69ae3, { timerEnd: true }]);
 // check_hotspots, left press on open ground: move order (FUN_00073008, command 1 for leader 0),
 // order marker, spoken acknowledgement (sample started: not ported), deselection.
 CASES.push([S205, 0x15193, 0x69ae3, { timerEnd: true, tolerate: [0x2ce77], skipped: 1,
-  classes: [['speech sample start', SPEECH_PLAY, 1034]] }]);
+  classes: [['speech sample start', SPEECH_PLAY, 1032]] }]);
 all(0x151fa, 0x18ebd, { [P400]: { classes: [['Miles mixer', MIXER, 0]] } }); // check_middle_button
 all(0x1602f, 0x67992); // test_lock_validity (selected unit valid in seg_205)
 CASES.push([P200, 0x16098, 0x18e5a, {}]); // cancel_goto_or_attack
@@ -157,7 +157,7 @@ test('negative control: an extra byte inside a classified range breaks the exact
   const opts = CASES.find(([p, site]) => p === S205 && site === 0x15193)[3];
   const a = 0x854ff0; // sound block byte the capture leaves unchanged in this segment
   const r = await runCase(S205, 0x15193, 0x69ae3, opts, (g) => g.m.w8(a, g.m.u8(a) ^ 0xff));
-  assert.equal(inside(r.addrs, SPEECH_PLAY).length, 1035);
+  assert.equal(inside(r.addrs, SPEECH_PLAY).length, 1033);
 });
 
 test('negative control: without the segment-end timer counters seg_200 check_hotspots differs exactly at 0x129dac', async () => {

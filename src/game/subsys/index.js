@@ -22,3 +22,4 @@ import './control.js';
 import './music.js';
 import './misc2.js';
 import './panel.js';
+import './tail.js';

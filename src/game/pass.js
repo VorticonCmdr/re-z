@@ -6,6 +6,7 @@
 // Subsystems are looked up in `IMPL` by static address; anything missing stops in strict mode.
 import { S } from './memory.js';
 import { randAlt } from './core.js';
+import { timerTick } from './timer.js';
 import { applyPendingInput } from './input.js';
 
 // [site, fn (negative = indirect through that pointer variable), marker, namePtr, drain]
@@ -274,7 +275,11 @@ export function runPass(g) {
   // mouse driver events pending at the loop head (INT 33h callback 0x11ec3, src/game/input.js)
   applyPendingInput(g);
   head(g);
+  const timing = g.env && g.env.timing;
   for (const [site, fn, mk, namePtr, drain] of STEPS) {
+    // 70 Hz ticks that fall before this step (environment input; the original takes them
+    // asynchronously, possibly inside a subsystem; this models them between subsystems)
+    if (timing && timing.ticksBefore) for (let n = timing.ticksBefore(g, site); n > 0; n--) timerTick(g);
     if (mk) marker(g, mk, namePtr, site);
     callFn(g, fn, site);
     if (drain) keyboardDrain(g);
