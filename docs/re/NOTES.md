@@ -569,8 +569,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
 - Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
-  seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
-  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
@@ -707,8 +706,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
   that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
   [0x143b86], read by FUN_00096d00).
-- Gated in the panel: selection kinds other than 0 and 4, the gun counter bar 0x3286f,
-  portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+- Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 ## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
@@ -788,8 +786,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
     destination stride 0x60 / 0x30 only when ECX is exactly that, else 0x220 / 0x110. The
     listing collapses them; decoded from the raw bytes with capstone. FUN_000300ee: tens, then
     units 10 / 5 px right with the glyph source shifted by one byte unless the digit is 4;
-    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters (bar 0x3286f
-    still gated). [static]
+    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters. [static]
   - Speech states 1/2 (0x2d2d3 / 0x2d230): phrase end, t = 16-bit ticks since 0x129dac into
     0x129d98, three bands of flat scope rows (colour 0, 0x50 + min(t, 15) resp. 0x5f -
     min(t, 15), colour 0) with row counts from 0x1210d6 / 0x1210a6 (3 bytes per step t & 0xf,
@@ -798,4 +795,34 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   check_hotspots tick): only 0x14382c differs. [reg: fullpass.test.js]
 - p000 / p001 (non-strict) still reach: factory next item 0x4151e, the multi-frame router
   0x943bf / 0x94419, portrait clear 0x300e1, selection panel clear 0x2e9c5, the gun counter
-  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs] (Superseded: the panel
+  clears and the bar are ported, see "Panel clears and gun bar" below; p000 and p001 are
+  exact whole passes.)
+
+## Panel clears and gun bar (src/game/subsys/panel.js)
+
+- The listing collapses the unrolled MOVSD / REP MOVSB runs; decoded from the raw bytes of
+  ZED.flat with capstone (file offset = static - 0x10000). [static]
+- FUN_0002ec99 (portrait clear, 0x300e1): image 0x2d of [0x129f20] copied as one block to
+  [0x129f10] + [0x129e86]: 336 dwords SVGA (0x2ecc9..0x2ee19, JMP 0x2ee6f) / 84 (0x2ee1b).
+  Same as the portrait images of FUN_0002fe7c. No PUSHAD. [static] [reg: p000]
+- 0x2e9c5 (selection panel clear, kind 0 after a non-zero kind with 0x12e9e8 set):
+  FUN_0002f047 (PUSHAD/POPAD) image 0x73 to [0x129f10] + [0x129e82], 1872 dwords SVGA
+  (0x2f076..0x2f7c6) / 468 (0x2f7cb..0x2f99f), one contiguous block; then FUN_0002ee70 image
+  0x2e to [0x129f10] + [0x129e7e], 336 / 84 dwords. [static] [reg: p000]
+- FUN_0003286f (gun counter bar, called at 0x32cd0 / 0x32d85 after the digits): EAX image of
+  the filled part (0x45 team 0, 0x46 team 1), EBX image of the rest (0x47), ECX filled length
+  = byte table [count + 0x12ea12] SVGA / [+ 0x12ea45] low-res (multiplayer 0x12eba4 /
+  0x12ea78), EBP width 0x50 / 0x28, EDI = [0x129e8a] / [0x129e8e] + [0x129f14] (lower panel).
+  Filled part: columns 0..ECX-1 of image EAX; rest: columns ECX..EBP-1 of image EBX (source
+  and destination both offset by ECX); each part skipped when its length is 0. One REP
+  MOVSB per row, destination stride 0x220 / 0x110. Source rows (units of EBP), SVGA 16 rows:
+  filled 0, 1, 2 x 12, 4, 4; rest 0, 1, 2 x 12, 3, 5 (0x3296b + 0x329c4 add EBP twice to
+  ESI; 0x32add + 0x32b36 add it once to EDX, once to ESI; then EDX += 2 EBP). Low-res 8 rows:
+  0, 1 x 6, 2 for both parts. The odd SVGA rows are confirmed on p000: a perturbed byte of
+  image 0x45 row 4 / image 0x47 row 5 shows in two destination rows, image 0x45 row 3 / image
+  0x47 row 4 in none. [static] [reg: segments.test.js p000 controls]
+- p000 panel segment (0x170a2): the first update after the level load takes all four paths
+  (portrait cache 0x12e9b2 -1 -> -2, 0x12e9e8 = 1 with 0x10cbf6 = 0xff, gun caches -1 -> 4):
+  0 differing bytes; a no-op differs in 27129. The whole pass p000 (strict runPass) is now
+  byte-exact. [reg: segments.test.js, fullpass.test.js]
