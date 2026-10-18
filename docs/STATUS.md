@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-18 (session 1)._
+_Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
@@ -28,9 +28,9 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
-| per-pass simulation: subsystems | purge_crap_waypoints, reset_sounds_played, do_sprite_list, check_CPU_queue, update_group_timers, check_movable, pathfinder (idle scan), do_deaths, computer player (prologue) | byte-exact | `p200` segment cases |
-| do_robots | 0x5f8ad: unit update prologue, idle animation trigger, state 1 (idle/look around), targeting (cones, distance, line of sight), movement/waypoints, sprite-list producer | state 1 matches; states 2/7/0x33 being ported (agents) | `tools/dev/seg_explore.mjs p200 15634` |
-| drawing/HUD state effects, effects/sound, level init | many | in progress (agents) | |
+| per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
+| 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
+| input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build
 
