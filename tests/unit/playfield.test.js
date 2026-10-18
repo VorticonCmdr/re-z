@@ -8,11 +8,14 @@ import { SpriteFile } from '../../src/formats/rsc.js';
 import { vga6ToRgba } from '../../src/formats/palette.js';
 import { Framebuffer } from '../../src/render/framebuffer.js';
 import { Playfield, VIEW_W, VIEW_H } from '../../src/render/playfield.js';
+import { drawStateFromLoopHead } from '../../src/render/loophead.js';
 
 // Playfield renderer vs DOSBox main-loop-head captures (docs/evidence/playfield.md).
 // The port's memory is built from the user's ZED.EXE; only the captured live range
 // 0x2ce000..0x480000 (obj3 data + heap) is copied from the tick. The sprite cache lives
 // above 0x480000; its pixels come from SPRITES.RSC (checked byte-exact below).
+// The frame shown at loop head k was drawn during pass k-1: drawStateFromLoopHead undoes
+// the counters the draw routines update after drawing (src/render/loophead.js).
 const LO = 0x2ce000;
 const HI = 0x480000;
 
@@ -62,6 +65,11 @@ function render(mem, sp, tweak) {
   return { fb, pf };
 }
 
+function renderLoopHead(mem, sp, tweak) {
+  const ds = drawStateFromLoopHead(mem, sp);
+  return { ...render(ds.mem, sp, tweak), ambiguous: ds.ambiguous };
+}
+
 test('sprite cache (pointers 0x19cd68) equals the SPRITES.RSC decode, 4-aligned', async () => {
   const { sprites: sp } = await setup();
   for (const k of [60, 400]) {
@@ -97,7 +105,8 @@ const CASES = [
 for (const [run, k, expected] of CASES) {
   test(`playfield ${run} pass ${k}: viewport pixels vs DOSBox frame`, async () => {
     const { t, mem, sp } = await stateAt(run, k);
-    const { fb, pf } = render(mem, sp);
+    const { fb, pf, ambiguous } = renderLoopHead(mem, sp);
+    assert.deepEqual(ambiguous, [], 'loop-head state fully derivable');
     assert.deepEqual(pf.g.recoveries, []);
     assert.deepEqual(pf.onDemand, [], 'all drawn sprites were in the captured cache');
     assert.equal(mismatches(fb, t), expected);
@@ -105,25 +114,31 @@ for (const [run, k, expected] of CASES) {
 }
 
 test('rendering does not write to the game memory', async () => {
-  const { mem, sp } = await stateAt('l1s_runC', 400);
+  const { mem, sp } = await stateAt('l1s_runC', 401);
   const before = Uint8Array.from(mem.u8a.subarray(LO, HI));
+  renderLoopHead(mem, sp);
   render(mem, sp);
   assert.ok(Buffer.from(before).equals(Buffer.from(mem.u8a.subarray(LO, HI))));
 });
 
-test('negative controls: the comparison detects a missing subsystem, a 1 px shift and the pointer', async () => {
+test('negative control: without the loop-head adapter pass 61 differs (building part +0x13)', async () => {
+  const { t, mem, sp } = await stateAt('l1s_runC', 61);
+  const { fb } = render(mem, sp);
+  assert.equal(mismatches(fb, t), 66);
+});
+
+test('negative controls: the comparison detects a missing subsystem and a 1 px shift', async () => {
   const { t, mem, sp } = await stateAt('l1s_runC', 400);
   for (const name of ['spritelist', 'forts', 'markers', 'objects', 'buildings', 'cursor']) {
-    const { fb } = render(mem, sp, (pf) => pf.skip.add(name));
+    const { fb } = renderLoopHead(mem, sp, (pf) => pf.skip.add(name));
     const n = mismatches(fb, t);
     assert.ok(n > 20, `without ${name}: only ${n} mismatches`);
   }
-  // one unit sprite list entry moved 1 px right (entry with an ordinary sprite)
-  const list = S(0xf4978);
+  // one sprite list entry (an ordinary sprite) moved 1 px right
   const shifted = clone(mem);
-  let e = list;
+  let e = S(0xf4978);
   while (shifted.u16(e + 6) === 0xffff) e += 8;
   shifted.w16(e, shifted.u16(e) + 1);
-  const { fb } = render(shifted, sp);
+  const { fb } = renderLoopHead(shifted, sp);
   assert.ok(mismatches(fb, t) > 0, 'a 1 px shifted sprite was not detected');
 });

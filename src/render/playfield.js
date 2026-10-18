@@ -202,17 +202,26 @@ export class Playfield {
   // ---- draw_markers 0x2b472: 0x1000 records of 6 bytes at 0xff70c ----
   // +0 x, +2 y (map pixels), +4 type, +5 animation. Static markers (anim 0) draw sprite
   // 0x9d0+type via [0xf42fc]; animated ones draw 0x9d5+type one pixel lower while bit 3 of
-  // the counter is set, then advance the counter (1..15, wrapping to 1) AFTER drawing.
-  // Rendering from a loop-head state therefore uses the counter value before that
-  // increment: post 2..15 -> drawn with post-1, post 1 -> drawn with 15 (see the doc for
-  // the ambiguity with markers created later in the pass).
+  // the counter is set. Post-draw mutation (simulation, not done here): visible animated
+  // markers advance the counter (0x2b525: INC, AND 15, 0 -> 1).
   drawMarkers(fb) {
+    const m = this.m;
+    for (const [a, x, y] of this.visibleMarkers()) {
+      const anim = m.u8(a + 5);
+      if (anim === 0) this.blit(fb, x, y, 0x9d0 + m.u8(a + 4)); // [0xf42fc]
+      else this.blit(fb, x, (y + ((anim & 8) >> 3)) & 0xffff, 0x9d5 + m.u8(a + 4)); // [0xf42ec]
+    }
+  }
+
+  // the records draw_markers draws, with their screen position (0x2b4b9's tests)
+  visibleMarkers() {
     const g = this.g;
     const m = this.m;
     const sx = g.d(0xf3f60) | 0; // MOV ESI,[0xf3f60] (dword; high word is the next global)
     const sy = g.d(0xf3f64) | 0;
-    const xmax = this.st.xmax;
-    const ymax = this.st.ymax;
+    const xmax = this.st ? this.st.xmax : g.d(0xf4104) | 0;
+    const ymax = this.st ? this.st.ymax : g.d(0xf4108) | 0;
+    const out = [];
     for (let i = 0; i < 0x1000; i++) {
       const a = S(0xff70c) + i * 6;
       if (m.u16(a) === 0xffff) continue;
@@ -220,14 +229,56 @@ export class Playfield {
       if (x > xmax || x <= -8) continue;
       const y = (m.u16(a + 2) - sy) | 0;
       if (y > ymax || y <= -8) continue;
-      const anim = m.u8(a + 5);
-      if (anim === 0) {
-        this.blit(fb, x, y, 0x9d0 + m.u8(a + 4));
-      } else {
-        const pre = anim === 1 ? 15 : anim - 1;
-        this.blit(fb, x, y + ((pre & 8) >> 3), 0x9d5 + m.u8(a + 4));
-      }
+      out.push([a, x, y]);
     }
+    return out;
+  }
+
+  // ---- do_tracks 0x7d876: 500 records of 6 bytes at 0x17b520 ----
+  // +0 x (0xffff = free), +2 y, +4 life, +5 direction/flags. y < 0: dust puffs, appended
+  // to the sprite list (consumed by drawSpriteList). Otherwise drawn directly with the
+  // 16-bit view test (-8 < x < xmax, -8 < y < ymax):
+  //   flag 0x80: sprite 0x72c + (f&0x7f) + (life < 0x1f ? 2 : life < 0x3e ? 1 : 0);
+  //   flag 0x40: [0x13be2a] + (2 - min(life>>2, 2)) + (f&0x1f) (none if [0x13be2a] = -1);
+  //   else:      [0x13be28] + (2 - min(life>>2, 2)) + f        (none if [0x13be28] = -1).
+  // Post-draw mutations (simulation, not done here): with 0xfe91b clear every live record
+  // decrements its life and is freed when it runs out; puffs move and advance.
+  drawTracks(fb) {
+    const g = this.g;
+    const m = this.m;
+    for (const t of this.visibleTracks()) this.blit(fb, t.x, t.y, t.cx);
+  }
+
+  // the direct track draws: [{a, x, y, cx}]
+  visibleTracks(lifeOf) {
+    const g = this.g;
+    const m = this.m;
+    const out = [];
+    const xmax = sx16((this.st ? this.st.xmax : g.d(0xf4104)) & 0xffff);
+    const ymax = sx16((this.st ? this.st.ymax : g.d(0xf4108)) & 0xffff);
+    for (let i = 0; i < 500; i++) {
+      const a = S(0x17b520) + i * 6;
+      if (m.u16(a) === 0xffff) continue;
+      if (m.u16(a + 2) & 0x8000) continue; // puff: sprite list
+      const x = sx16((m.u16(a) - g.w(0xf3f60)) & 0xffff);
+      const y = sx16((m.u16(a + 2) - g.w(0xf3f64)) & 0xffff);
+      if (x <= -8 || x >= xmax || y <= -8 || y >= ymax) continue;
+      const f = m.u8(a + 5);
+      const life = lifeOf ? lifeOf(a) : m.u8(a + 4);
+      let cx;
+      if (f & 0x80) {
+        cx = (f & 0x7f) + 0x72c + ((life << 24 >> 24) < 0x1f ? 2 : (life << 24 >> 24) < 0x3e ? 1 : 0);
+      } else {
+        const base = g.w(f & 0x40 ? 0x13be2a : 0x13be28);
+        if (base === 0xffff) continue;
+        let ch = life >> 2;
+        if ((ch << 24 >> 24) > 2) ch = 2;
+        const cl = (2 - ch + (f & 0x40 ? f & 0x1f : f)) & 0xff;
+        cx = (cl + base) & 0xffff;
+      }
+      out.push({ a, x, y, cx });
+    }
+    return out;
   }
 
   // ---- draw_building_shad 0x3efca: 0x23 building records of 0x50 bytes at 0x17c0d8 ----
@@ -313,26 +364,24 @@ export class Playfield {
   drawBuildings(fb) {
     const g = this.g;
     const m = this.m;
-    const handlerOf = (a) => m.u32(S(0xd6120) + m.u8(a + 4) * 0x4a + 0x3a) - (S(0x10000) - 0x10000);
-    let lastClock = -1; // last record that draws a production clock in this pass
-    for (let i = 0; i < 0x23; i++) {
-      const a = S(0x17c0d8) + i * 0x50;
-      if (m.u8(a + 4) !== 0xff && handlerOf(a) === 0x413ca && this.fortClock(a)) lastClock = i;
-    }
     for (let i = 0; i < 0x23; i++) {
       const a = S(0x17c0d8) + i * 0x50;
       const t = m.u8(a + 4);
       if (t === 0xff) continue;
-      const handler = handlerOf(a);
+      const handler = this.buildingHandler(a);
       switch (handler) {
         case 0x40c02: this.building40c02(fb, a); break;
         case 0x4106f: this.building4106f(fb, a); break;
-        case 0x413ca: this.building413ca(fb, a, i === lastClock); break;
+        case 0x413ca: this.building413ca(fb, a); break;
         default: g.unsupported(handler, `building type ${t} handler`);
       }
       if (g.b(0x1dc2b7) !== 0 || (g.b(0x115e54) !== 0 && m.u32(a + 0x45) !== 0xffffffff)) g.unsupported(0x3f37b, 'building digits');
       if (g.b(0xff376) !== 0) g.unsupported(0x3f4e4, 'building debug bars');
     }
+  }
+
+  buildingHandler(a) { // static address of [0xd6120 + type*0x4a + 0x3a]
+    return this.m.u32(S(0xd6120) + this.m.u8(a + 4) * 0x4a + 0x3a) - (S(0x10000) - 0x10000);
   }
 
   // building screen test of the handlers (0x40c6a / 0x4107d): 16-bit compares
@@ -376,26 +425,13 @@ export class Playfield {
       this.setColour(g.b(0xfe950 + team));
       this.blit(fb, x, y + 0x20, g.w(0x1330c9));
     }
-    // The part counters are updated AFTER each part is drawn (0x40d9a, 0x40e16, 0x40e9e),
-    // so the loop-head values are converted back to the values drawn (0xfe91b is set by
-    // `animation` 0x1a900 before the draws, so its loop-head value is the one they saw).
-    const powered = team <= 3; // 0x4258d: CF = owner team <= 3
-    const a1a = m.u16(a + 0x1a);
-    const a1c = m.u16(a + 0x1c);
-    const div5 = Math.floor(a1a / 5);
-    // +0x11 := (powered && hp > max - max/5*4) after the draw: the value drawn is the one
-    // stored by the previous pass, equal to the loop-head value unless that condition
-    // changed in the last pass (not detectable from one state: treated as unsupported).
+    // Post-draw mutations (simulation, not done here): +0x11 := powered && hp > max -
+    // max/5*4 (0x40d9a), and with 0xfe91b set +0x13 toggles (0x40e1f) and +0x12 advances
+    // modulo 12 while powered && hp > max - max/5*3 (0x40ea7); each only when the part is
+    // in view. 0x4258d: "powered" = owner team <= 3.
     const v11 = m.u8(a + 0x11);
-    const want11 = powered && a1c > ((a1a - div5 * 4) & 0xffff) ? 1 : 0;
-    if (v11 !== want11) g.unsupported(0x40d9a, `building +0x11 = ${v11} but condition gives ${want11}`);
-    let v13 = m.u8(a + 0x13);
-    let v12 = m.u8(a + 0x12);
-    if (g.b(0xfe91b) !== 0) {
-      if (v13 > 1) g.unsupported(0x40e1f, `building +0x13 = ${v13}`);
-      v13 ^= 1; // INC; AND 1 after the draw
-      if (powered && a1c > ((a1a - div5 * 3) & 0xffff)) v12 = v12 === 0 ? 11 : v12 - 1; // INC; wrap at 12
-    }
+    const v12 = m.u8(a + 0x12);
+    const v13 = m.u8(a + 0x13);
     this.buildingPart(fb, x, y, 0x29, 0, 0xb4b + v11);
     this.buildingPart(fb, x, y, 0x10, 0x16, 0xb62 + v13);
     this.buildingPart(fb, x, y, 0x12, 0xe, 0xb38 + v12);
@@ -407,27 +443,21 @@ export class Playfield {
   //   [+0x34] != 0 (unit just produced): "0:00" while ([0xf3d07] & 2), else nothing;
   //   [+0x34] == 0, [+7] != 0xff: rate = 0x41c81; rate 0 -> "*:**" (0x40bbf), else the
   //   remaining time [+0x22] / rate / 17 seconds (0x42188 -> 0x421ae -> 0x27083).
-  // The production counter [+0x22] is decremented by the rate AFTER the clock is drawn
-  // (0x41594), unless 0x2776f refuses the production step; see clockSeconds().
-  building413ca(fb, a, isLast) {
+  // Post-draw mutations (simulation): [+0x22] -= rate (0x41594) and, when it runs out,
+  // the unit is produced and [+0x34] = 0x44. [+0x34] itself is decremented by the
+  // building loop (0x3f35b) before the handler runs.
+  building413ca(fb, a) {
     const g = this.g;
     const m = this.m;
     const c = this.fortClock(a);
     if (!c) return;
     const ax = (0x4a + m.u16(a) - g.w(0xf3f60)) & 0xffff;
     const bx = (0x4a + m.u16(a + 2) - g.w(0xf3f64)) & 0xffff;
-    if (c.kind === 'stars') { this.text(fb, ax, bx, '*:**'); return; }
-    let secs = c.secs;
-    if (secs === null) {
-      // ambiguous (the two candidates differ): the clock globals 0x13d78f/0x13d793 hold the
-      // minutes/seconds drawn last in the pass; usable only for the last clock drawer
-      if (!isLast) { g.unsupported(0x41594, 'production clock ambiguous'); return; }
-      secs = g.d(0x13d78f) * 60 + g.d(0x13d793);
-    }
-    this.clockText(fb, ax, bx, secs);
+    if (c.kind === 'stars') this.text(fb, ax, bx, '*:**');
+    else this.clockText(fb, ax, bx, c.secs);
   }
 
-  // decides whether 0x413ca draws a clock, and what; null if not
+  // what 0x413ca draws for record a: null, {kind:'stars'} or {kind:'time', secs}
   fortClock(a) {
     const g = this.g;
     const m = this.m;
@@ -442,26 +472,18 @@ export class Playfield {
       if (m.u16(px) === m.u16(a) && m.u16(py) === ((m.u16(a + 2) - 0x10) & 0xffff)) { fort = i; break; }
     }
     if (fort < 0 || g.b(0x10d43d + fort) === 0) return null;
-    if (g.d(0xf3f68) !== 0) return null;
-    const p34 = m.u16(a + 0x34);
-    if (p34 === 0x44) {
-      // production completed in this pass AFTER the countdown was drawn: the drawn
-      // remaining time was below one rate step, i.e. 0 seconds (see the doc)
-      return { kind: 'time', secs: 0 };
-    }
-    if (p34 !== 0) {
+    if (m.u16(a + 0x34) !== 0) {
       if ((g.w(0xf3d07) & 2) === 0) return null;
-      return { kind: 'time', secs: 0 };
+      if (g.d(0xf3f68) !== 0) return null;
+      return { kind: 'time', secs: 0 }; // 0x414e9: ECX = 0
     }
     if (m.u8(a + 7) === 0xff) return null;
+    if (g.d(0xf3f68) !== 0) return null;
     const rate = this.productionRate(a);
     if (rate === 0) return { kind: 'stars' };
-    const post = m.s32(a + 0x22);
-    if (post < 0) { g.unsupported(0x4219d, 'negative production counter'); return null; }
-    const s = (v) => Math.floor(Math.floor(v / rate) / 17);
-    const s0 = s(post); // 0x2776f refused the step: counter unchanged
-    const s1 = s(post + rate); // normal case: decremented after the draw
-    return { kind: 'time', secs: s0 === s1 ? s0 : null };
+    const v = m.s32(a + 0x22);
+    if (v < 0) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return null; }
+    return { kind: 'time', secs: Math.floor(Math.floor(v / rate) / 17) };
   }
 
   productionRate(a) { // 0x41c81 / 0x41ca9
@@ -793,6 +815,7 @@ export class Playfield {
     run('terrain', this.drawTerrain);
     run('markers', this.drawMarkers);
     run('buildingShadows', this.drawBuildingShadows);
+    run('tracks', this.drawTracks);
     run('forts', this.drawForts);
     run('buildings', this.drawBuildings);
     run('objects', this.drawObjects);
