@@ -9,6 +9,7 @@ import { IMPL } from '../../src/game/pass.js';
 const CASES = [
   [0x148e7, 0x1b173],
   [0x1494e, 0x19f1b],
+  [0x15d82, 0x7c057], // do_sprite_list (sort + drawing state)
 ];
 
 for (const [site, fn] of CASES) {
