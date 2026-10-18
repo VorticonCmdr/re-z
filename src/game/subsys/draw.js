@@ -1137,6 +1137,416 @@ function buildingDigits(g, ebp) {
   if (inBox(s16((ax + 0x10) & 0xffff), bx)) digits69c7e(g, r & 0x7f, 2);
 }
 
+
+// sprite-list capacity test used by the list producers (e.g. 0x2b81a): EDI is the local
+// write pointer; a full list sets 0x1c4c6c
+function listFull(g, edi) {
+  if (g.b(0x1c4c6c) !== 0 || (edi | 0) >= S(0xf55f8) || !((g.d(0xf401c) | 0) < S(0xf68ba))) {
+    g.setb(0x1c4c6c, 1);
+    return true;
+  }
+  return false;
+}
+
+// FUN_0002b772 draw_flags: flag poles (64 records of 6 bytes at 0x17fbd4: x, y, team, raise
+// counter +5 running 1..0xa / 0xc..0x11, 0xff = up) and the fort flags (positions
+// 0x10cdbe.. from the fort corners, owner bytes 0x10d43d..) as pairs of sprite-list entries
+export function drawFlags(g) {
+  const m = g.m;
+  let edi = g.d(0xf4010);
+  if (g.d(0xf3f68) !== 0) {
+    if (!((g.d(0xf3f68) | 0) < 0x10)) return;
+  } else {
+    const ax = (g.w(0xf3f60) - 0x10) & 0xffff;
+    const cx = (g.w(0xf3f60) + g.w(0xf4104)) & 0xffff;
+    const bx = (g.w(0xf3f64) - 0x10) & 0xffff;
+    const dx = (g.w(0xf3f64) + g.w(0xf4108)) & 0xffff;
+    let esi = S(0x17fbd4);
+    for (let n = 0x40; n > 0; n--, esi += 6) {
+      if (m.u16(esi) === 0xffff) continue;
+      const a = m.u8(esi + 5);
+      if (a !== 0xff && a !== 0) {
+        const v = (a + 1) & 0xff;
+        m.w8(esi + 5, v === 0xb || v === 0x12 ? 0xff : v);
+      }
+      const x = m.u16(esi);
+      const y = m.u16(esi + 2);
+      if (s16(ax) > s16(x) || s16(bx) > s16(y) || s16(cx) < s16(x) || s16(dx) < s16(y)) continue;
+      if (listFull(g, edi)) continue;
+      const sxv = (x - g.w(0xf3f60)) & 0xffff;
+      m.w16(edi, sxv);
+      m.w16(edi + 8, sxv);
+      const syv = (y - g.w(0xf3f64) + 0x20) & 0xffff;
+      m.w16(edi + 2, syv);
+      m.w16(edi + 0xa, syv - 0x30);
+      let spr = (g.w(0xf3d07) + 0x1e0) & 0xffff;
+      const f = m.u8(esi + 5);
+      if (f !== 0xff && f !== 0) spr = f - 1 + 0xc69;
+      m.w16(edi + 4, spr);
+      m.w16(edi + 0xc, spr + 4);
+      let al = m.u8(esi + 4);
+      if (((al << 24) >> 24) > 3) al = (al + 4) & 0xff;
+      m.w8(edi + 6, al);
+      m.w8(edi + 0xe, al);
+      m.w8(edi + 7, 0xe0);
+      m.w8(edi + 0xf, 0x10);
+      edi += 0x10;
+    }
+  }
+  // 0x2b8c8: fort flags
+  const ax = (g.w(0xf3f60) - 0x20) & 0xffff;
+  const cx = (g.w(0xf3f60) + g.w(0xf4104)) & 0xffff;
+  const bx = (g.w(0xf3f64) - 0x10) & 0xffff;
+  const dx = (g.w(0xf3f64) + g.w(0xf4108)) & 0xffff;
+  g.setw(0x10cdbe, g.w(0xf3d1f) + 0x53);
+  g.setw(0x10cdc0, g.w(0xf3d21) + 0x1b);
+  g.setw(0x10cdc2, g.w(0xf3d1b) + 0x53);
+  g.setw(0x10cdc4, g.w(0xf3d1d) + 0x1b);
+  g.setw(0x10cdc6, 0xffff);
+  g.setw(0x10cdca, 0xffff);
+  if (g.sw(0xf3d7f) >= 3) {
+    g.setw(0x10cdc6, g.w(0xf3d23) + 0x53);
+    g.setw(0x10cdc8, g.w(0xf3d25) + 0x1b);
+    if (g.sw(0xf3d7f) >= 4) {
+      g.setw(0x10cdca, g.w(0xf3d27) + 0x53);
+      g.setw(0x10cdcc, g.w(0xf3d29) + 0x1b);
+    }
+  }
+  const forts = [[0x10d43d, 0x10cdbe, 0x4d2, false], [0x10d43e, 0x10cdc2, 0x4d6, false],
+    [0x10d43f, 0x10cdc6, 0x4de, true], [0x10d440, 0x10cdca, 0x4e2, true]];
+  for (const [flag, pos, base, opt] of forts) {
+    if (listFull(g, edi)) continue;
+    if (g.b(flag) === 0) continue;
+    if (opt && g.w(pos) === 0xffff) continue;
+    const px = g.w(pos);
+    const py = g.w(pos + 2);
+    if (s16(ax) > s16(px) || s16(bx) > s16(py) || s16(cx) < s16(px) || s16(dx) < s16(py)) continue;
+    const sxv = (px - g.w(0xf3f60)) & 0xffff;
+    m.w16(edi, sxv);
+    m.w16(edi + 8, sxv);
+    const syv = (py - g.w(0xf3f64)) & 0xffff;
+    m.w16(edi + 2, syv);
+    m.w16(edi + 0xa, syv - 0x23);
+    m.w16(edi + 4, g.w(0xf3d07) + base);
+    m.w16(edi + 0xc, g.w(0xf3d07) + 0x4da);
+    m.w16(edi + 6, 0);
+    m.w16(edi + 0xe, 0x3000);
+    edi += 0x10;
+  }
+  g.setd(0xf4010, edi);
+}
+
+
+// FUN_00049b5e draw_objects (+ 0x49b93): 200 object records of 0x28 bytes at 0x1b188c. Per
+// live object: countdown +0x1f, the frame (+0x12 += +0x22, stopping at 0 or 4, on passes with
+// 0xfe91b clear), the death timer (0x4a097), then if in view the ground sprite drawn directly
+// and the object as sprite-list entries (special kinds: 0x1748 with 0x134ef0, the burning
+// kinds of 0x49e25 with their flame entries). Gated: animated kinds wrapping (0x49f6f: RNG,
+// explosions), the death timer running out (0x838df), the random smoke (0x2c251).
+const OBJ_ANIMATED = new Set([0x22d, 0x1d5, 0x16cc, 0x16d0, 0x16d4, 0x16d8, 0x16de]);
+const OBJ_BURNING = new Set([0x1673, 0x1637, 0x200, 0x14c5, 0x163f, 0x1638, 0x1640, 0x163c]);
+export function drawObjects(g) {
+  const m = g.m;
+  const d = new Draw(g);
+  let edi = g.d(0xf4010);
+  let esi = S(0x1b188c);
+  for (let n = 0xc8; n > 0; n--, esi += 0x28) {
+    if (m.u16(esi) & 0x8000) continue;
+    edi = drawObject(g, d, esi, edi);
+  }
+  g.setd(0xf4010, edi);
+  d.done();
+}
+
+function drawObject(g, d, esi, edi) {
+  const m = g.m;
+  const t = (m.u8(esi + 0x1f) - 1) & 0xff;
+  m.w8(esi + 0x1f, t & 0x80 ? 0 : t);
+  let ebp = m.u32(esi + 4);
+  const base = m.u16(ebp);
+  if (base === 0x145f) return edi;
+  if (listFull(g, edi)) return edi;
+  if (g.b(0xfe91b) === 0) {
+    if (OBJ_ANIMATED.has(base)) {
+      // 0x49f6f
+      if (base === 0x22d || base === 0x16d8 || base === 0x16de) {
+        const v = m.u8(esi + 0x12) + 1;
+        m.w8(esi + 0x12, v);
+        if ((v & 0xff) >= 6) g.unsupported(0x49fbd, 'animated object frame wrap (RNG, 0x7e1e0, 0x84f8f)');
+      } else {
+        const v = (m.u8(esi + 0x12) + 1) & 3;
+        m.w8(esi + 0x12, v);
+        if (v === 0) g.unsupported(0x49fc3, 'animated object frame wrap (RNG, 0x7e1e0, 0x84f8f)');
+      }
+    } else {
+      const v = (m.u8(esi + 0x12) + m.u8(esi + 0x22)) & 0xff;
+      m.w8(esi + 0x12, v);
+      if (v === 0 || v === 4) m.w8(esi + 0x22, 0);
+    }
+  }
+  // 0x4a097: death timer
+  if (m.u16(esi + 0x23) !== 0) {
+    m.w16(esi + 0x23, m.u16(esi + 0x23) - 1);
+    if (m.u16(esi + 0x23) === 0) {
+      g.unsupported(0x4a0a4, 'object death timer ran out (explosion 0x838df)');
+      return edi;
+    }
+  }
+  const x = (m.u16(esi) - g.d(0xf3f60)) | 0;
+  if (x <= -0x20 || x >= (g.d(0xf4104) | 0)) return edi;
+  const y = (m.u16(esi + 2) - g.d(0xf3f64)) | 0;
+  if (y <= -0x20 || y >= (g.d(0xf4108) | 0)) return edi;
+  m.w16(edi, x);
+  m.w16(edi + 2, y);
+  ebp = m.u32(esi + 4);
+  const cx = m.u16(ebp + 0x16);
+  if (cx !== 0xffff) d.sprite(0xf42ec, cx >= 0xb7c && cx <= 0xb80 ? x + 2 : x, y, cx);
+  const spr = (((m.u8(esi + 0x12) + m.u8(esi + 0x21)) & 0xff) + m.u16(ebp)) & 0xffff;
+  if (spr === 0x1e0) return edi;
+  m.w16(edi + 4, spr);
+  if (g.b(0x134ef0) === 1 && m.u16(ebp) === 0x1748) return object1748(g, esi, ebp, edi);
+  if (m.u8(esi + 0xd) & 0x20) {
+    m.w16(edi + 6, (m.u8(esi + 0xd) >> 1) & 0xf);
+    if (OBJ_BURNING.has(spr)) return objectBurning(g, esi, edi, spr);
+    return edi + 8;
+  }
+  const al = m.s8(ebp + 0x13);
+  m.w16(edi + 2, m.u16(edi + 2) - al);
+  m.w16(edi + 6, ((al & 0xff) << 8) | 0xff);
+  return edi + 8;
+}
+
+// 0x49d73: object 0x1748 while 0x134ef0 = 1, three entries (the third from table 0x1dc287)
+function object1748(g, esi, ebp, edi) {
+  const m = g.m;
+  const al = m.s8(ebp + 0x13);
+  m.w16(edi + 2, m.u16(edi + 2) - al);
+  m.w16(edi + 6, ((al & 0xff) << 8) | 0xff);
+  m.w16(edi + 8, m.u16(edi) + 1);
+  m.w16(edi + 0xa, m.u16(edi + 2) + 8);
+  m.w16(edi + 0xc, 0x124);
+  regionAt(g, (m.u16(edi) + g.w(0xf3f60)) & 0xffff, (m.u16(edi + 2) + g.w(0xf3f64)) & 0xffff);
+  g.setd(0xf4138, m.u8(esi + 8)); // ECX = loop counter (high bytes 0) with CL = +8
+  let c = g.d(0xf4138) & 0xf;
+  if (c === 4) c = 8;
+  m.w8(edi + 0xe, c);
+  m.w8(edi + 0xf, m.u8(edi + 7) + 2);
+  m.w16(edi + 0x10, m.u16(edi) + 5);
+  m.w16(edi + 0x12, m.u16(edi + 2) + 8);
+  m.w16(edi + 0x14, m.u32(S(0x1dc287) + (g.d(0x1c5420) >>> 1) * 4) + 0x125);
+  m.w8(edi + 0x16, 0);
+  m.w8(edi + 0x17, m.u8(edi + 7) + 2);
+  return edi + 0x18;
+}
+
+// 0x49e25: burning object: smoke chain record, flame and three sparks (offsets from the table
+// [0x134f13 + [+0x25]*4]), scratch 0xf4138/0xf413c, a secondary random number per pass
+function objectBurning(g, esi, edi, spr) {
+  const m = g.m;
+  g.setd(0xf4138, m.u16(edi));
+  m.w16(edi + 8, m.u16(edi) - 1);
+  let eax = m.u16(edi + 2);
+  if (spr === 0x1637) eax += 4;
+  g.setd(0xf413c, eax);
+  m.w16(edi + 0xa, eax + 1);
+  m.w16(edi + 0xc, g.w(0xf3d07) + 0x6f6);
+  m.w16(edi + 0xe, 0xe900);
+  edi += 0x10;
+  m.w16(edi, g.d(0xf4138) + 8);
+  m.w16(edi + 2, g.d(0xf413c) + 2);
+  m.w16(edi + 4, g.b(0xfe92d) + 0x708);
+  m.w16(edi + 6, 0xff00);
+  edi += 8;
+  let ebp = m.u32(S(0x134f13) + m.u8(esi + 0x25) * 4);
+  for (const w6 of [0, 0xfe00, 0]) {
+    m.w16(edi, g.d(0xf4138) + m.u32(ebp));
+    m.w16(edi + 2, g.d(0xf413c) + m.u32(ebp + 2));
+    m.w16(edi + 4, g.b(0xf3d07) + 0x6fa);
+    m.w16(edi + 6, w6);
+    ebp += 4;
+    edi += 8;
+  }
+  if ((randAlt(g) & 0x7f) === 0) g.unsupported(0x49f45, 'smoke spawn FUN_0002c251');
+  return edi;
+}
+
+
+// FUN_0007b882: append a sprite-list entry (AX, BX, CX, DX); CF when the list is full
+export function listAppend(g, ax, bx, cx, dx) {
+  const m = g.m;
+  if ((cx & 0xffff) > 0x1c2a) {
+    g.unsupported(0x7b89a, `sprite ${cx & 0xffff} out of range (fatal error 0x64675)`);
+    return false;
+  }
+  const edi = g.d(0xf4010);
+  if ((edi | 0) >= S(0xf55f8)) return true;
+  m.w16(edi, ax);
+  m.w16(edi + 2, bx);
+  m.w16(edi + 4, cx);
+  m.w16(edi + 6, dx);
+  g.setd(0xf4010, edi + 8);
+  return false;
+}
+
+// FUN_0007d876 do_tracks: 500 records of 6 bytes at 0x17b520 (+0 x / 0xffff free, +2 y, +4
+// life, +5 direction/flags). Tracks (y >= 0) are drawn directly and lose one life per pass
+// with 0xfe91b clear; dust puffs (y < 0, at -y) are sprite-list entries that drift by the
+// table 0x13be2c and advance their frame (+4 & 0x7f, end at 5, or 6 for set 0x532).
+export function doTracks(g) {
+  const m = g.m;
+  const d = new Draw(g);
+  const sx = () => g.w(0xf3f60);
+  const sy = () => g.w(0xf3f64);
+  const inView = (ax, bx) => !(s16(ax) <= -8 || s16(ax) >= s16(g.w(0xf4104)) ||
+    s16(bx) <= -8 || s16(bx) >= s16(g.w(0xf4108)));
+  let ebp = S(0x17b520);
+  for (let n = 0x1f4; n > 0; n--, ebp += 6) {
+    if (m.u16(ebp) === 0xffff) continue;
+    const ax = (m.u16(ebp) - sx()) & 0xffff;
+    if (m.u16(ebp + 2) & 0x8000) {
+      // puff
+      const bx = ((-m.u16(ebp + 2)) - sy()) & 0xffff;
+      if (inView(ax, bx)) {
+        let cx = -1;
+        if (m.u8(ebp + 4) & 0x80 && g.w(0x13309a) !== 0xffff) cx = ((m.u8(ebp + 4) & 0x7f) + g.w(0x13309a)) & 0xffff;
+        else if (g.w(0x133098) !== 0xffff) cx = (m.u8(ebp + 4) + g.w(0x133098)) & 0xffff;
+        if (cx >= 0) listAppend(g, ax, bx, cx, 0xff);
+      }
+      if (g.b(0xfe91b) !== 0) continue;
+      const t = S(0x13be2c) + m.u8(ebp + 5) * 4;
+      m.w16(ebp, m.u16(ebp) + m.u16(t));
+      m.w16(ebp + 2, m.u16(ebp + 2) - m.u16(t + 2));
+      const bl = m.u8(ebp + 4) & 0x80;
+      const al = ((m.u8(ebp + 4) & 0x7f) + 1) & 0xff;
+      if (al === (g.w(0x133098) === 0x532 ? 6 : 5)) m.w16(ebp, 0xffff);
+      else m.w8(ebp + 4, al | bl);
+      continue;
+    }
+    const bx = (m.u16(ebp + 2) - sy()) & 0xffff;
+    const f = m.u8(ebp + 5);
+    const life = m.u8(ebp + 4);
+    if (f & 0x80) {
+      if (inView(ax, bx)) {
+        let cx = ((f & 0x7f) + 0x72c) & 0xffff;
+        const sl = (life << 24) >> 24;
+        if (sl < 0x1f) cx += 2;
+        else if (sl < 0x3e) cx += 1;
+        d.sprite(0xf42ec, ax, bx, cx);
+      }
+      if (g.b(0xfe91b) !== 0) continue;
+      m.w8(ebp + 4, life - 1);
+      if (((life - 1) & 0xff) === 0) m.w16(ebp, 0xffff);
+      continue;
+    }
+    if (inView(ax, bx)) {
+      let ch = life >> 2;
+      if (((ch << 24) >> 24) > 2) ch = 2;
+      let cl = (2 - ch) & 0xff;
+      const base = g.w(f & 0x40 ? 0x13be2a : 0x13be28);
+      if (base !== 0xffff) {
+        cl = (cl + (f & 0x40 ? f & 0x1f : f)) & 0xff;
+        d.sprite(0xf42ec, ax, bx, (cl + base) & 0xffff);
+      }
+    }
+    if (g.b(0xfe91b) !== 0) continue;
+    m.w8(ebp + 4, life - 1);
+    if ((life - 1) & 0x80) m.w16(ebp, 0xffff);
+  }
+  d.done();
+}
+
+
+// FUN_0004c891 set_radar_list: the radar dots (6 bytes at 0x1851c8: x, y, colour, kind; count
+// 0xff36b, write pointer 0xf40c0, unit-seen flags 0x1ee486). Each of the player's radar
+// buildings (type 8) shows enemy units within 0x50 * min(rate, 0x19) of it and all own units
+// (0x4c905); without one, only own units (0x4ca43). Listed units get +0x87 bit 7.
+export function setRadarList(g) {
+  const m = g.m;
+  m.fill(S(0x1ee486), 0x3c * 4, 0);
+  g.setb(0xff36b, 0);
+  let edi = S(0x1851c8);
+  g.setb(0x1ee576, 0);
+  for (let i = 0; i < 0x23; i++) {
+    const ebp = S(0x17c0d8) + i * 0x50;
+    if (m.u8(ebp + 4) !== 8) continue;
+    const team = m.u8(m.u32(ebp + 0x1e) + 8);
+    if (team !== g.b(0xfe91d)) continue;
+    let r = productionRate(g, ebp, 0x41c8a);
+    if (r >= 0x1a) r = 0x19;
+    edi = radarAround(g, ebp, edi, team, r);
+    g.setb(0x1ee576, g.b(0x1ee576) + 1);
+  }
+  if (g.b(0x1ee576) === 0) radarOwn(g, edi);
+}
+
+function radarUnitInMap(g, ebp) {
+  const m = g.m;
+  const x = m.s16(ebp + 0x2c);
+  if (x > g.sw(0xf3d17) || x < 0) return false;
+  const y = m.s16(ebp + 0x2e);
+  if (y > g.sw(0xf3d19) || y < 0) return false;
+  return true;
+}
+
+function radarKind(m, ebp) {
+  const al = m.u8(ebp + 0x30);
+  return al !== 4 && m.u8(ebp + 0x79) === 2 ? 0xfe : al;
+}
+
+// FUN_0004c905
+function radarAround(g, bld, edi, team, range) {
+  const m = g.m;
+  g.setd(0xf413c, Math.imul(range * 0x50, range * 0x50) >>> 0);
+  g.setd(0xf40c0, edi);
+  let ebp = S(0x162e54);
+  for (let ch = 0; ch < 0xf0; ch++, ebp += 0xb8) {
+    if (!(m.u8(ebp + 0x31) & 4)) continue;
+    if (!radarUnitInMap(g, ebp)) continue;
+    if ((m.u8(ebp + 0x31) & 3) !== team) {
+      const dx = s16((m.u16(bld) - m.u16(ebp + 0x2c)) & 0xffff);
+      const dy = s16((m.u16(bld + 2) - m.u16(ebp + 0x2e)) & 0xffff);
+      const d2 = (Math.imul(dx, dx) + Math.imul(dy, dy)) >>> 0;
+      if (d2 > g.d(0xf413c)) continue;
+    }
+    if (g.b(0x1ee486 + ch) !== 0) continue;
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) | 0x80);
+    const p = g.d(0xf40c0);
+    m.w16(p, m.u16(ebp + 0x2c));
+    m.w16(p + 2, m.u16(ebp + 0x2e));
+    let c;
+    if ((m.u8(ebp + 0x31) & 3) === g.b(0xfe91d) && (g.d(0xf3f78) & 1) === 0 && m.u8(ebp + 0x67) & 0x80) c = 0x3f;
+    else c = (((m.u8(ebp + 0x62) & 3) << 4) + 0x1a) & 0xff;
+    m.w8(p + 4, c);
+    m.w8(p + 5, radarKind(m, ebp));
+    g.setd(0xf40c0, p + 6);
+    g.setb(0xff36b, g.b(0xff36b) + 1);
+    g.setb(0x1ee486 + ch, 1);
+  }
+  return g.d(0xf40c0);
+}
+
+// FUN_0004ca43
+function radarOwn(g, edi) {
+  const m = g.m;
+  g.setd(0xf40c0, edi);
+  let ebp = S(0x162e54);
+  for (let ch = 0; ch < 0xf0; ch++, ebp += 0xb8) {
+    if (!(m.u8(ebp + 0x31) & 4)) continue;
+    if ((m.u8(ebp + 0x31) & 3) !== g.b(0xfe91d)) continue;
+    if (!radarUnitInMap(g, ebp)) continue;
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) | 0x80);
+    if (g.b(0x1ee486 + ch) !== 0) continue;
+    const p = g.d(0xf40c0);
+    m.w16(p, m.u16(ebp + 0x2c));
+    m.w16(p + 2, m.u16(ebp + 0x2e));
+    m.w8(p + 4, g.b(0x1074c7 + (m.u8(ebp + 0x62) & 3)));
+    m.w8(p + 5, radarKind(m, ebp));
+    g.setd(0xf40c0, p + 6);
+    g.setb(0xff36b, g.b(0xff36b) + 1);
+    g.setb(0x1ee486 + ch, 1);
+  }
+}
+
 register(0x6730a, radarScroll);
 register(0x67a5c, scrollScreen);
 register(0x69bf5, printSyncs);
@@ -1145,6 +1555,10 @@ register(0x4d580, printConfCursor);
 register(0x6a3ee, displaySprmem);
 register(0x3c257, doScr);
 register(0x2b472, drawMarkers);
+register(0x4c891, setRadarList);
+register(0x7d876, doTracks);
+register(0x49b5e, drawObjects);
+register(0x2b772, drawFlags);
 register(0x3f0a3, drawBuildings);
 register(0x2a649, drawBridges);
 register(0x3efca, drawBuildingShad);
