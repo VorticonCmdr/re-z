@@ -7,8 +7,8 @@
 // table. The port runs pass k (non-strict) and is compared with dump k+1, restricted to the
 // unit table, the territories, the waypoint pool and the groups.
 //
-// Tolerated: the gates of other areas recorded by the run (state 0x3a 0x25124, vehicle
-// proximity loop 0x13628); the bytes they leave differing are listed per pass and exact.
+// No gate is tolerated (the vehicles' state 0x3a and the vehicle list check 0x13628 are
+// ported; whole-range checks of these passes: driving.test.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,7 +50,7 @@ function dump(k) {
 const UNIT0 = S(0x162e54);
 const REGIONS = [['units', UNIT0, S(0x16dad4) + 0xb8], ['territories', S(0x17de88), S(0x17de88) + 0x40 * 0x1e],
   ['waypoint pool', S(0xd7adb), S(0xf3cdb)], ['groups', S(0x1857a4), S(0x1857a4) + 0xf0 * 0x48]];
-const TOLERATED = new Set([0x25124, 0x13628]);
+const TOLERATED = new Set();
 
 async function pass(k, perturb) {
   const start = dump(k);
@@ -82,14 +82,8 @@ async function pass(k, perturb) {
   return { r, diffs, gates };
 }
 
-// differing bytes left by the gated state 0x3a handler of the vehicles 11 and 15
-const EXPECTED = {
-  580: ['u11+3c', 'u11+98', 'u15+3c', 'u15+98', 'u15+a0'],
-  581: ['u11+74', 'u15+74'],
-  604: ['u11+3c', 'u11+98', 'u15+3c', 'u15+98', 'u15+a0'],
-  605: ['u11+74', 'u15+74'],
-  606: ['u11+3c', 'u11+98', 'u15+3c', 'u15+98', 'u15+a0'],
-};
+// differing bytes per pass (none)
+const EXPECTED = { 580: [], 581: [], 604: [], 605: [], 606: [] };
 
 for (const k of Object.keys(EXPECTED).map(Number)) {
   test(`idle_long pass ${k} -> ${k + 1}: units on captured flags (FUN_00078390), units/territories/waypoints/groups`, async () => {
