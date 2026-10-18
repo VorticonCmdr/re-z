@@ -2,7 +2,7 @@
 // internal fixups against those bases (same rules as tools/le_flatten.py). The result is a
 // memory image indexed by *static* address (obj1 code 0x10000, obj3 data 0xD0000).
 // Used at runtime to read the original's initialised data tables from the user's ZED.EXE.
-export function loadLE(buf) {
+export function loadLE(buf, relocBases = null) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const le = dv.getUint32(0x3c, true);
   if (buf[le] !== 0x4c || buf[le + 1] !== 0x45) throw new Error('not an LE executable');
@@ -59,12 +59,13 @@ export function loadLE(buf) {
         if (flg & 0x10) { toff = dv.getUint32(p, true); p += 4; } else { toff = dv.getUint16(p, true); p += 2; }
       }
       if (!offs) { offs = []; for (let i = 0; i < cnt; i++) offs.push(dv.getInt16(p + 2 * i, true)); p += 2 * cnt; }
-      const tgt = objs[tobj - 1].base + toff;
+      // relocation target: preferred base (static image) or caller-supplied runtime base
+      const tgt = (relocBases ? relocBases[tobj] : objs[tobj - 1].base) + toff;
       for (const so of offs) {
         const rel = pageVa + so - lo;
         fixups++;
         if (stype === 7) { if (rel >= 0 && rel + 4 <= img.length) idv.setUint32(rel, tgt >>> 0, true); }
-        else if (stype === 8) { if (rel >= 0 && rel + 4 <= img.length) idv.setInt32(rel, tgt - (pageVa + so + 4), true); }
+        else if (stype === 8) { if (rel >= 0 && rel + 4 <= img.length) idv.setInt32(rel, (tgt - (relocBases ? relocBases[o.index] - o.base : 0)) - (pageVa + so + 4), true); }
         else if (stype === 5) { if (rel >= 0 && rel + 2 <= img.length) idv.setUint16(rel, toff & 0xffff, true); }
         else if (stype === 2) { if (rel >= 0 && rel + 2 <= img.length) idv.setUint16(rel, tobj, true); }
         else if (stype === 3) { if (rel >= 0 && rel + 4 <= img.length) { idv.setUint16(rel, toff & 0xffff, true); idv.setUint16(rel + 2, tobj, true); } }
