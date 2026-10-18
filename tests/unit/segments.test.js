@@ -87,6 +87,8 @@ const CASES = [
   [0x14f90, 0x495ea], // draw_squashed_robots
   [0x16cde, 0x274a6], // print_made_guns_list
   [0x16e1f, 0x27333], // print_hardware_manufactured
+  [0x14f24, 0x3f0a3], // draw_buildings (power station parts, two factories producing, fort factory)
+  [0x14df3, 0x2a649], // draw_bridges (level 1: no bridge; list reset)
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
