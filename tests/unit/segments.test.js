@@ -112,6 +112,17 @@ async function segmentDiff(site, impl) {
   return diffMemory(g.m, expected, segmentExclusions(), lo);
 }
 
+// p400: idle pass 400 (a sample is playing; unit 6 arrives, state 0 not yet ported)
+const P400_SKIP = new Set([0x15634, 0x17724]); // 0x17724: pass tail, see the dedicated test below
+
+for (const [site, fn] of CASES.filter(([s]) => !P400_SKIP.has(s))) {
+  test(`p400 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
+    const { g, expected, lo } = await runStepSegment('p400', site, IMPL.get(fn));
+    const d = diffMemory(g.m, expected, segmentExclusions(), lo);
+    assert.equal(d.count, 0, `differing bytes ${d.count}`);
+  });
+}
+
 for (const [site, fn] of CASES) {
   test(`p200 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
     const impl = IMPL.get(fn);
