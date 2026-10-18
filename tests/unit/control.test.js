@@ -1,0 +1,138 @@
+// Input -> selection -> order subsystems (src/game/subsys/control.js, orders.js) against the
+// idle pass p200 and scenario select_move (docs/evidence/scenarios/select_move.json):
+// seg_200 = pass with a left press over unit 0 (selects its squad), seg_205 = pass with a left
+// press on open ground (move order). Each case runs one main-loop step on the captured state
+// before its CALL and compares the whole capture range with the state before the next CALL.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { stepDiff, strictEnv, withEnv, segmentOf, TIMER_ISR_STATIC } from './segment.js';
+import { loadPass } from './passes.js';
+import '../../src/game/subsys/index.js';
+import { IMPL } from '../../src/game/pass.js';
+import { S } from '../../src/game/memory.js';
+
+const SM = '../scenarios/select_move/seg_';
+const P200 = 'p200';
+const S200 = SM + '200';
+const S205 = SM + '205';
+
+// Miles mixer activity while a speech sample plays (seg_205 from the order acknowledgement on):
+// the DMA/timer service of the driver writes its mixing buffer (live 0x402000..0x404000, in
+// the Watcom block next to the excluded 0x404000..0x404800) and sample state 0x144c38..0x144c50 /
+// 0x144f78..0x144f80 inside segments of routines that make no Miles call (e.g. the 71-instruction
+// cancel_goto_or_attack), and the playing HSAMPLE in the sound block (0x84c000.., e.g. its
+// play position). Counted exactly per case, never excluded wholesale.
+const MIXER = [[0x402000, 0x404000], [S(0x144c38), S(0x144c50)], [S(0x144f78), S(0x144f80)], [0x84c000, 0x855000]];
+// Speech sample load and start (FUN_0002ce3d -> FUN_0002375e: file load into sample slot 0 and
+// Miles calls) is not ported (gated at 0x2ce77, src/game/subsys/speech.js); its memory effects:
+const SPEECH_PLAY = [[S(0x129e12), S(0x129e13)], [S(0x1e101c), S(0x1e1048)], [S(0x1e47b0), S(0x1e47b4)],
+  [0x84c000, 0x855000]];
+
+// [pass, site, fn, options]; options: tolerate = gates skipped (recorded, as non-strict mode
+// does), timerEnd = the 70 Hz ISR fired before the subsystem read its counters (the capture
+// shows the counter change inside this segment), classes = exact byte counts per range set.
+const CASES = [];
+const all = (site, fn) => { for (const p of [P200, S200, S205]) CASES.push([p, site, fn, {}]); };
+all(0x149b0, 0x68899); // check_drag_box (no box open)
+all(0x149b5, 0x1830a); // pending request 0x1d5b1b (none)
+all(0x149ba, 0x1833a); // pending request 0x1d5b25 (none)
+all(0x149bf, 0x68b00); // pending request 0x1d5aba (none)
+all(0x14a2a, 0x266ee); // check_drag_building_box (no building box)
+CASES.push([P200, 0x15193, 0x69ae3, {}]); // check_hotspots: hover over the playfield
+// check_hotspots, left press over unit 0: selection of its squad, command 0xf8 (select
+// acknowledgement: unit 0 state 0x2a, members 1 and 2 stop), speech request (the sample does
+// not start: the speech channel is busy). speechStart stores the tick counter 0xf3f13, which
+// the ISR advanced inside this segment (0x38 -> 0x39) before the read.
+CASES.push([S200, 0x15193, 0x69ae3, { timerEnd: true }]);
+// check_hotspots, left press on open ground: move order (FUN_00073008, command 1 for leader 0),
+// order marker, spoken acknowledgement (sample started: not ported), deselection.
+CASES.push([S205, 0x15193, 0x69ae3, { timerEnd: true, tolerate: [0x2ce77], skipped: 1,
+  classes: [['speech sample start', SPEECH_PLAY, 1035]] }]);
+all(0x151fa, 0x18ebd); // check_middle_button
+all(0x1602f, 0x67992); // test_lock_validity (selected unit valid in seg_205)
+CASES.push([P200, 0x16098, 0x18e5a, {}]); // cancel_goto_or_attack
+CASES.push([S200, 0x16098, 0x18e5a, {}]);
+CASES.push([S205, 0x16098, 0x18e5a, { classes: [['Miles mixer', MIXER, 5484]] }]);
+CASES.push([P200, 0x162e7, 0x1a23d, {}]); // call_command_select: nothing selected
+CASES.push([S200, 0x162e7, 0x1a23d, {}]); // unit 0 selected: range circle (bank state)
+CASES.push([S205, 0x162e7, 0x1a23d, {}]); // deselected by the order
+all(0x16349, 0x729c1); // target_aquired (seg_205: marker countdown 0x17 -> 0x16 and sprite)
+all(0x16e89, 0x4df71); // stop_gun_placement
+all(0x16f62, 0x2b6d8); // check_invisible_flags
+all(0x16fc2, 0x69a06); // wait_message
+all(0x16fc7, 0x1bd9a); // flagged unit scan
+all(0x1702d, 0x4c6f4); // update_status_vars (seg_200/205: selected squad panel values)
+all(0x1738e, 0x46ce7); // check_pending_orders (single player: RET)
+all(0x173f5, 0x479bd); // check_command_queue (empty)
+all(0x1745b, 0x47793); // check_for_commands (single player: RET)
+all(0x176bb, 0x1836b); // multiplayer only
+
+function inside(addrs, ranges) {
+  return addrs.filter((a) => ranges.some(([l, h]) => a >= l && a < h));
+}
+
+async function runCase(pass, site, fn, opts = {}, perturb = null) {
+  const impl = IMPL.get(fn);
+  assert.ok(impl, 'implementation registered');
+  const skipped = [];
+  let endTimers = null;
+  if (opts.timerEnd) {
+    const p = loadPass(pass);
+    const st = p.stateAt(segmentOf(p, site) + 1);
+    endTimers = TIMER_ISR_STATIC.map((a) => [S(a), st[S(a) - p.lo]]);
+  }
+  const d = await stepDiff(pass, site, withEnv((g) => {
+    const strict = g.unsupported.bind(g);
+    g.unsupported = (where, detail) => {
+      if ((opts.tolerate || []).includes(where)) { skipped.push(where); return; }
+      strict(where, detail);
+    };
+    if (endTimers) for (const [a, v] of endTimers) g.m.w8(a, v);
+    if (perturb) perturb(g);
+    return impl(g);
+  }, strictEnv()));
+  const addrs = [];
+  for (const [a, n] of d.runs) for (let i = 0; i < n; i++) if (d.g.m.u8(a + i) !== d.expected[a + i - d.lo]) addrs.push(a + i);
+  assert.equal(addrs.length, d.count);
+  return { addrs, skipped, count: d.count };
+}
+
+for (const [pass, site, fn, opts] of CASES) {
+  test(`${pass.replace(SM, 'select_move ')} segment 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
+    const { addrs, skipped } = await runCase(pass, site, fn, opts);
+    assert.equal(skipped.length, opts.skipped || 0, 'skipped gates');
+    let rest = addrs;
+    for (const [name, ranges, n] of opts.classes || []) {
+      assert.equal(inside(addrs, ranges).length, n, name);
+      rest = rest.filter((a) => !ranges.some(([l, h]) => a >= l && a < h));
+    }
+    const show = rest.slice(0, 16).map((a) => (a - 0x1fe000).toString(16)).join(' ');
+    assert.equal(rest.length, 0, `unclassified differing bytes ${rest.length}: ${show}`);
+  });
+}
+
+// Negative controls: a perturbed input before the subsystem must show up in the diff.
+const NEGATIVE = [
+  ['check_hotspots: group 0 names unit 1 as its leader (another unit selected)', S200, 0x15193, 0x69ae3,
+    (g) => g.m.w8(S(0x1857a4 + 0x13), 1)],
+  ['check_hotspots: left latch already set (click ignored)', S200, 0x15193, 0x69ae3,
+    (g) => g.setb(0xfe97d, 1)],
+  ['check_hotspots: move target shifted by 16 px', S205, 0x15193, 0x69ae3,
+    (g) => g.setw(0xf3cdb, g.w(0xf3cdb) + 16), { tolerate: [0x2ce77] }],
+  ['check_hotspots: RNG state perturbed (acknowledgement phrase / member timers)', S200, 0x15193, 0x69ae3,
+    (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 0x5a5a)],
+  ['call_command_select: circle phase 0xfe988 shifted (bank of the last dot)', S200, 0x162e7, 0x1a23d,
+    (g) => g.setb(0xfe988, (g.b(0xfe988) + 5) % 0x17)],
+  ['target_aquired: marker countdown off by one', S205, 0x16349, 0x729c1, (g) => g.setb(0xfe928, g.b(0xfe928) + 1)],
+  ['update_status_vars: squad leader hit points changed', S205, 0x1702d, 0x4c6f4,
+    (g) => g.m.w8(S(0x162e54 + 0x3b), g.m.u8(S(0x162e54 + 0x3b)) + 1)],
+  ['test_lock_validity: selected unit moved off the map', S205, 0x1602f, 0x67992,
+    (g) => g.m.w16(S(0x162e54 + 0x2c), 0x900)],
+];
+
+for (const [name, pass, site, fn, perturb, opts = {}] of NEGATIVE) {
+  test(`negative control: ${name} is detected`, async () => {
+    const r = await runCase(pass, site, fn, { timerEnd: true, ...opts }, perturb);
+    assert.ok(r.count > 0, 'perturbation not detected');
+  });
+}

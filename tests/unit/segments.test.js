@@ -1,30 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runStepSegment, segmentExclusions } from './segment.js';
-import { diffMemory } from './calls.js';
+import { stepDiff, strictEnv, withEnv } from './segment.js';
 import '../../src/game/subsys/index.js';
-import { IMPL, STEPS, keyboardDrain, marker } from '../../src/game/pass.js';
+import { IMPL } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
-
-// Environment for segment runs. Audio: no p200 segment checked here reaches the Miles driver;
-// any AIL call means an unexpected path, so the provider refuses it (the test fails) instead
-// of inventing a driver answer. Video: DAC writes are recorded (output only).
-export function strictEnv() {
-  const calls = [];
-  const audio = new Proxy({}, {
-    get: (_, name) => (...args) => {
-      throw new Error(`unexpected Miles call ${String(name)}(${args.map((a) => '0x' + (a >>> 0).toString(16)).join(',')})`);
-    },
-  });
-  return { audio, video: { setDac: (...a) => calls.push(['dac', ...a]) }, calls };
-}
-
-export function withEnv(impl, env) {
-  return (g) => {
-    g.env = env;
-    return impl(g);
-  };
-}
 
 // [site, static fn] of main-loop steps checked against pass 200 (idle level 1)
 const CASES = [
@@ -72,24 +51,7 @@ const CASES = [
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
-// The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
-// the keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a, site 0x1778f) belong to
-// it; the shared harness stops at the next STEPS entry, so the test applies them.
-async function segmentDiff(site, impl) {
-  const i = STEPS.findIndex((s) => s[0] === site);
-  const next = STEPS[i + 1];
-  const wrapped = (g) => {
-    const r = impl(g);
-    if (!next) {
-      g.setd(0xf3f78, g.d(0xf3f78) + 1);
-      keyboardDrain(g);
-      marker(g, 0x49072, 0x1774a, 0x1778f);
-    }
-    return r;
-  };
-  const { g, expected, lo } = await runStepSegment('p200', site, wrapped);
-  return diffMemory(g.m, expected, segmentExclusions(), lo);
-}
+const segmentDiff = (site, impl) => stepDiff('p200', site, impl);
 
 for (const [site, fn] of CASES) {
   test(`p200 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {

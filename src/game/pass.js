@@ -6,6 +6,7 @@
 // Subsystems are looked up in `IMPL` by static address; anything missing stops in strict mode.
 import { S } from './memory.js';
 import { randAlt } from './core.js';
+import { applyPendingInput } from './input.js';
 
 // [site, fn (negative = indirect through that pointer variable), marker, namePtr, drain]
 export const STEPS = [
@@ -198,7 +199,7 @@ export function keyboardDrain(g) {
 }
 
 // main-loop head 0x14741 .. 0x14884
-function head(g) {
+export function head(g) {
   const copy = [[0x1dcce0, 0xf3d1b], [0x1dcce2, 0xf3d1f], [0x1dcce4, 0xf3d23], [0x1dcce6, 0xf3d27],
     [0x1dcce8, 0xf3d1d], [0x1dccea, 0xf3d21], [0x1dccec, 0xf3d25], [0x1dccee, 0xf3d29]];
   for (const [s, d] of copy) g.setw(d, g.w(s));
@@ -268,6 +269,8 @@ export function checkQuitKeys(g) {
 // Run one pass. Returns 'continue' at the back jump to the loop head.
 export function runPass(g) {
   if (g.b(0xfe91e) !== 0) g.unsupported(0x14741, 'multiplayer main loop');
+  // mouse driver events pending at the loop head (INT 33h callback 0x11ec3, src/game/input.js)
+  applyPendingInput(g);
   head(g);
   for (const [site, fn, mk, namePtr, drain] of STEPS) {
     if (mk) marker(g, mk, namePtr, site);
