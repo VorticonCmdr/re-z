@@ -9,6 +9,7 @@
 // [0x11de68]..+[0x11de6c].
 import { S } from './memory.js';
 import { ail } from './ail.js';
+import { registerSequenceCallback } from './xmidi.js';
 import { cstr } from './crt.js';
 import { selectDir } from './files.js';
 import { fopen, fclose, fseek, ftell, fread, fgets, sscanf } from './stdio.js';
@@ -377,6 +378,19 @@ function startSequence(g, i) {
   ail(g, 'AIL_start_sequence', g.d(seq(i) + 8));
   return 0;
 }
+
+// FUN_0002314e: the XMIDI trigger callback (seq, channel, value), run by the Miles XMIDI
+// service at a controller-119 event (src/game/xmidi.js, from the timer interrupt). [0x11de8e]
+// is never read (tools/xref.py: this store is its only reference). A branch queued by
+// FUN_000231a8 is taken now; otherwise a non-zero trigger value is itself the marker.
+export function triggerCallback(g, sq, channel, value) {
+  g.setd(0x11de8e, 1);
+  if (g.d(0x11de7c) !== 0) {
+    ail(g, 'AIL_branch_index', sq, g.b(0x1e489a));
+    g.setd(0x11de7c, 0);
+  } else if (value !== 0) ail(g, 'AIL_branch_index', sq, value);
+}
+registerSequenceCallback(0x2314e, triggerCallback);
 
 // FUN_000231a8: branch sequence `eax` to marker `edx` now (ebx != 0) or at the next trigger
 export function fn231a8(g, eax, ebx, edx) {
