@@ -361,8 +361,13 @@ function menuLoop(g) {
       g.setb(0xff312, g.b(0xff312) - 1);
       if (g.b(0xff312) === 0) return g.unsupported(0x55e20, 'menu time-out (demo)');
     }
-    // 0x516f4: after a key, AL (left by the calls above) = 0x2e starts the game
-    if (g.b(0x1dccdc) !== 0xff) return g.unsupported(0x51707, 'key in the main menu (AL compare after the fade)');
+    // 0x516f4: after a key, [0x1a4709] = 0 and AL = 0x2e would start the game. AL is EAX of
+    // `MOV EAX,3; CALL [0xf4348]`: the VGA swap wait FUN_00081712 keeps EAX (PUSHAD/POPAD), so
+    // AL = 3 and the start branch is not taken in the menus' VGA mode.
+    if (g.b(0x1dccdc) !== 0xff) {
+      if (g.d(0xf4348) - 0x20f000 !== 0x81712) return g.unsupported(0x5170e, 'menu key with a non-VGA swap entry');
+      g.setb(0x1a4709, 0);
+    }
   }
 }
 

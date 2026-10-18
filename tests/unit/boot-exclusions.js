@@ -40,9 +40,58 @@ export const BOOT_EXCLUSIONS = [
   { lo: 0x402000, hi: 0x40a000, cls: 'heap', reason: 'Watcom C run-time heap (UniVBE driver image, stdio buffers)' },
 ];
 
-export function bootMask(lo, len, classes = null) {
+// --- start-level call (0x55e16 CALL 0x5637a, capture call0.out): the main-entry classes plus
+// timing (the 70 Hz ISR and what it drives), the Miles library and its heap segment, and the
+// game's stream variables written by the Miles end-of-buffer callback.
+const isr = (a, n, what) => ({ lo: a + D, hi: a + D + n, cls: 'timer', reason: `70 Hz timer ISR (FUN_0006e84c) or timer driven: ${what}` });
+const ail = (a, n, what) => ({ lo: a + D, hi: a + D + n, cls: 'ail', reason: `Miles AIL library data (environment; only library code >= 0x9cf00 references it, tools/xref.py): ${what}` });
+export const BOOT_LEVEL_EXCLUSIONS = [
+  ...BOOT_EXCLUSIONS,
+  crt(0x143c18, 4, 'near heap state (FUN_000a467d, FUN_0009f74f)'),
+  crt(0x143c24, 4, 'near heap: largest free block (FUN_000a4a9a, FUN_000a4b7d)'),
+  crt(0x1fe5b4, 8, 'run-time state written only by FUN_000b4ca4'),
+  // how many ticks fall into the boot and where (the port runs synchronously; the counts follow
+  // the frames of the scripted input, not DOSBox's real time)
+  isr(0xd6a5c, 4, 'level clock (seconds)'),
+  isr(0xf3f13, 4, 'tick counter'),
+  isr(0xfe96a, 1, 'ticks since the last frame'),
+  isr(0xfe96d, 1, 'elapsed ticks stored by the swap wait FUN_00081712'),
+  isr(0xfe96f, 7, 'VGA register reads stored by the pointer redraw FUN_0008153d (ISR callback 0x80c88)'),
+  isr(0xff344, 2, 'pointer blink state'),
+  isr(0x10cbfa, 4, 'tick counter'),
+  isr(0x10cc4f, 4, 'countdown'),
+  isr(0x10d4c6, 4, 'wait counter of FUN_0006e83d'),
+  isr(0x115667, 1, 'tick counter modulo 32'),
+  isr(0x129dac, 2, 'low word of the tick counter copied by FUN_0002cebe'),
+  isr(0x129db3, 4, 'tick counter'),
+  isr(0x129df4, 4, 'tick counter'),
+  isr(0x13a5e2, 4, 'return address of the interrupted code'),
+  isr(0x1d59ea, 2, 'pointer animation frame counter (FUN_00080f5c per swap) and sprite (FUN_00080dbb)'),
+  isr(0x1d59f0, 4, 'tick counter (double-click window)'),
+  isr(0x1d5a2c, 1, 'blink colour toggled every N ticks'),
+  isr(0x1d5b03, 2, 'sub-second tick counter'),
+  isr(0x1e02e0, 4, 'tick counter at the start of the last film (JV clock base, FUN_0001ff75)'),
+  isr(0x1f242c, 8, 'four word tick counters'),
+  // stream state of the game's film sound (FUN_00022c51 is the Miles end-of-buffer callback: the
+  // driver runs it at interrupt time when a buffer has played; the port's environment does not
+  // call it). Read again only by the film code (FUN_00022d21, FUN_00022f7b), not by the level.
+  { lo: 0x11de8a + D, hi: 0x11de8e + D, cls: 'eob', reason: 'buffers loaded by the Miles end-of-buffer callback FUN_00022c51 (driver timing)' },
+  { lo: 0x1e4878 + D, hi: 0x1e487c + D, cls: 'eob', reason: 'next stream buffer pointer advanced by FUN_00022c51 (driver timing)' },
+  { lo: 0x1e4880 + D, hi: 0x1e4884 + D, cls: 'eob', reason: 'bytes queued by FUN_00022c51 (driver timing)' },
+  ail(0x143cba, 0x30, 'C library / AIL data after the FILE table (0 game references)'),
+  ail(0x143f14, 0xc, '0 references (written by library code)'),
+  ail(0x1440cc, 0x1a4, 'AIL globals (FUN_000ac369 .. FUN_000bd4aa)'),
+  ail(0x144b94, 0xfc, 'AIL driver state (0 references)'),
+  ail(0x144d08, 4, 'AIL globals'),
+  ail(0x144d94, 4, 'AIL globals'),
+  ail(0x144f74, 0x20, 'AIL globals'),
+  ail(0x1fe158, 0x292, 'AIL globals and the XMIDI sequence state (FUN_000acd53 .. FUN_000ad601, AIL_init_sequence)'),
+  { lo: 0x84c000, hi: 0x855000, cls: 'ailheap', reason: 'second Watcom C heap segment (DPMI block grown by malloc for Miles): AIL driver and sample structures, and the heap end sentinel 0xffffffff at 0x854ffc' },
+];
+
+export function bootMask(lo, len, classes = null, list = BOOT_EXCLUSIONS) {
   const m = new Uint8Array(len);
-  for (const x of BOOT_EXCLUSIONS) {
+  for (const x of list) {
     if (classes && !classes.includes(x.cls)) continue;
     const s = Math.max(x.lo, lo) - lo;
     const e = Math.min(x.hi, lo + len) - lo;
@@ -52,9 +101,9 @@ export function bootMask(lo, len, classes = null) {
 }
 
 // number of bytes per class that differ between `got` (a Memory) and `want` inside the class
-export function hiddenByClass(mem, want, lo) {
+export function hiddenByClass(mem, want, lo, list = BOOT_EXCLUSIONS) {
   const out = {};
-  for (const x of BOOT_EXCLUSIONS) {
+  for (const x of list) {
     let n = 0;
     for (let a = Math.max(x.lo, lo); a < Math.min(x.hi, lo + want.length); a++) if (mem.u8a[a] !== want[a - lo]) n++;
     out[x.cls] = (out[x.cls] || 0) + n;

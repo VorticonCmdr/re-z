@@ -79,6 +79,19 @@ export function DOSBOX_RMINT10(g, st) {
   }
 }
 
+// [obs] the VBE 4F01h ModeInfoBlock DOSBox returns for the game's mode 0x100 (640x400x8): the
+// SVGA library's copy at static 0x1e6773 is identical in the boot capture (call0.out) and the
+// level_start exit capture. Environment value (DOSBox's VESA BIOS), not game data. Fields:
+// attributes 0x9b, window A 7 / B 0, granularity and size 64 KB, segment 0xa000, window
+// function 0AB1:1433, 640 bytes per line, 640x400, 1 plane, 8 bpp, 1 bank, memory model 4
+// (packed pixel), 7 image pages, reserved 1, PhysBasePtr 0x04000000 (byte 0x2b); the rest 0.
+const VBE_MODE_100 = '9b0007004000400000a000003314b10a80028002900100000108010400070100000000000000000000000004';
+export function dosboxVbeModeInfo() {
+  const b = new Uint8Array(256);
+  for (let i = 0; i < VBE_MODE_100.length / 2; i++) b[i] = parseInt(VBE_MODE_100.slice(i * 2, i * 2 + 2), 16);
+  return b;
+}
+
 // the reference DOSBox setup (VGA + VBE 2.0); vbeModeInfo and retraceCalibration are per run
 export const DOSBOX_VIDEO = {
   int10: DOSBOX_INT10,

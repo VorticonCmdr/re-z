@@ -38,14 +38,19 @@ const jvPlayed = (scene, n) => (g) => g.d(0x10cc39) === scene && g.d(0x11de40) !
 // finished (fader steps 0x1fc3dc = 0; the capture's clicks came after it: 0xff30a = 0 there)
 const menuReady = (g) => g.b(0xfe974) === 1 && g.m.u32(S(0x1b10b8) + 0xc) === 0x54307 + 0x20f000 &&
   g.w(0x1fc3dc) === 0;
-export const BOOT_CAPTURE_SCRIPT = [
-  { key: 0x01 }, { key: 0x01, when: jvPlayed(2, 16) }, { key: 0x01, when: jvPlayed(3, 84) },
-  ...click(267, 118, menuReady), { frames: 30 }, ...click(68, 62),
-];
+export function captureScript({ logoKey = 16, introKey = 84, scenesOff = [267, 118], newGame = [68, 62] } = {}) {
+  return [
+    { key: 0x01 }, { key: 0x01, when: jvPlayed(2, logoKey) }, { key: 0x01, when: jvPlayed(3, introKey) },
+    ...click(scenesOff[0], scenesOff[1], menuReady), { frames: 30 }, ...click(newGame[0], newGame[1]),
+  ];
+}
+export const BOOT_CAPTURE_SCRIPT = captureScript();
 
-export function scriptedInput(script, { ticksPerFrame = 1 } = {}) {
+// `idleLimit`: frames allowed after the script has run out (the menus wait for input forever)
+export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = {}) {
   const queue = script.map((e) => ({ ...e }));
   let release = null;
+  let idle = 0;
   const st = { timer: false, frames: 0, ticks: 0, log: [] };
   return {
     state: st,
@@ -56,7 +61,10 @@ export function scriptedInput(script, { ticksPerFrame = 1 } = {}) {
       if (st.timer) for (let i = 0; i < ticksPerFrame; i++) { timerTick(g); st.ticks++; }
       if (release !== null) { keyEvent(g, release | 0x80); release = null; return; }
       const e = queue[0];
-      if (!e) return;
+      if (!e) {
+        if (++idle > idleLimit) throw new Error(`scripted input: ${idleLimit} frames without input after the script`);
+        return;
+      }
       if (e.frames !== undefined) { if (--e.frames <= 0) queue.shift(); return; }
       if (e.when && !e.when(g)) return;
       if (e.key !== undefined) {
