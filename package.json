@@ -1,0 +1,19 @@
+{
+  "name": "z-port",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser port of Z (The Bitmap Brothers, 1996) in vanilla JavaScript. Requires your own copy of the original game files.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/unit/",
+    "verify": "node tools/verify.mjs",
+    "test:browser": "node tests/browser/run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "vite": "6.3.5"
+  }
+}

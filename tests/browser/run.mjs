@@ -1,0 +1,74 @@
+// Browser acceptance: real Vite dev server + headless Chromium + the user's ./game files.
+// Fails (non-zero exit) on any page error, missing files or a pixel-check mismatch.
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { loadCapture } from '../unit/captures.js';
+import { vga6ToRgba } from '../../src/formats/palette.js';
+
+const checks = [];
+function check(name, ok, detail = '') {
+  checks.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`);
+}
+
+const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: 'error' });
+await server.listen();
+const browser = await chromium.launch();
+let failed = false;
+try {
+  const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await page.waitForFunction(() => (window.__z && window.__z.ready) || window.__zError, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__zError || (window.__z && window.__z.fadeDone), null, { timeout: 10000 });
+  const zerr = await page.evaluate(() => window.__zError || null);
+  check('page boots without error', !zerr && errors.length === 0, zerr || errors.join(' | '));
+
+  // Canvas pixels of the initial level-1 view vs the DOSBox capture (same rule as the unit test).
+  const cap = loadCapture('level1_start');
+  const pixels = await page.evaluate(() => {
+    const c = document.getElementById('screen');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    return Array.from(d);
+  });
+  let exact = 0;
+  for (let cy = 0; cy < 368; cy += 16) {
+    for (let cx = 0; cx < 544; cx += 16) {
+      let ok = true;
+      for (let y = cy; y < Math.min(cy + 16, 368) && ok; y++) {
+        for (let x = cx; x < cx + 16; x++) {
+          const i = (y * 640 + x) * 4;
+          const o = (y * 640 + x) * 3;
+          if (pixels[i] !== cap.frame[o] || pixels[i + 1] !== cap.frame[o + 1] || pixels[i + 2] !== cap.frame[o + 2]) {
+            ok = false;
+            break;
+          }
+        }
+      }
+      if (ok) exact++;
+    }
+  }
+  const pal = await page.evaluate(() => Array.from(window.__z.fb.palette6));
+  let same = 0;
+  for (let i = 0; i < 768; i++) if (pal[i] === cap.dac[i]) same++;
+  check('browser palette after fade equals the DOSBox DAC', same === 768, `${same}/768 bytes`);
+  // Same expected value as tests/unit/terrain.test.js (unported sprites explain the rest).
+  check('canvas terrain cells vs DOSBox capture', exact === 524, `exact cells ${exact}/782 (expected 524)`);
+
+  // Real keyboard input changes the view (debug scroll binding).
+  await page.focus('#screen');
+  const before = await page.evaluate(() => ({ ...window.__z.view }));
+  await page.keyboard.press('ArrowUp');
+  const after = await page.evaluate(() => ({ ...window.__z.view }));
+  check('keyboard input reaches the game view', after.y === before.y - 16, `${before.y} -> ${after.y}`);
+} catch (e) {
+  check('browser run', false, String(e));
+} finally {
+  await browser.close();
+  await server.close();
+}
+failed = checks.some((c) => !c.ok);
+if (checks.length === 0) failed = true;
+process.exit(failed ? 1 : 0);

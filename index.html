@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Z (1996) Port</title>
+  <link rel="stylesheet" href="./src/ui/style.css">
+</head>
+<body>
+  <main id="app">
+    <div id="screen-wrap">
+      <canvas id="screen" width="640" height="400" tabindex="0" aria-label="Game screen"></canvas>
+    </div>
+    <section id="import" hidden>
+      <h1>Z <span>(The Bitmap Brothers, 1996)</span></h1>
+      <p>This port runs entirely in your browser and needs your own copy of the original game.
+         Nothing is uploaded anywhere.</p>
+      <p>Select the folder that contains <code>Z/</code> (the installed game, with <code>SPRITES.RSC</code>)
+         and <code>cd/</code> (the CD image <code>z.bin</code>/<code>.iso</code>).</p>
+      <label class="button">Choose game folder
+        <input id="pick" type="file" webkitdirectory directory multiple hidden>
+      </label>
+      <p id="import-status" role="status"></p>
+    </section>
+    <pre id="diag" hidden></pre>
+  </main>
+  <script type="module" src="./src/ui/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+ "build": {
+  "ZED.EXE_sha256": "5d61461181ae0c0b4b718c9f7dab61d027f623e4d5ce02b0b79047d80e36979b",
+  "z.BIN_sha256": "e0e706ebdf9f744f1609b1e8765e3c900b9f8b4c5882493ce3f1e1efc683d4a3",
+  "SPRITES.RSC_sha256": "c5e46c6fe914135756820aa6743dcd954a0c35c020aca7e683990fd0b14d1b85"
+ },
+ "emulator": {
+  "engine": "dosbox-automation 0.84.0-vc1 (f6d9b)",
+  "core": "normal",
+  "cycles": "fixed 60000",
+  "mounts": {
+   "C": "local/dosrun (fresh copy of game/Z)",
+   "D": "imgmount game/cd/z.cue -t iso"
+  },
+  "capture_tool": "tools/dosbox/zdos.py capture_frame()/read_dac() (REST /video/frame?format=raw, ports 0x3C7/0x3C9)"
+ },
+ "start_recipe": "MCP bridge_start; python3 tools/dosbox/boot.py level1 (menu: New Game; Esc skips cutscenes)",
+ "layout": {
+  "obj1_delta": "0x20f000",
+  "obj3_delta": "0x1fe000",
+  "validated_by": "tools/dosbox/zdos.py locate() masked signature scan"
+ },
+ "comparison": "tests/unit/terrain.test.js: count of 16x16 viewport cells (34x23, viewport 544x368 at 0,0) exactly equal to the frame after DAC->RGB round(v*255/63). Unported sprites/overlays/cursor explain the remaining cells.",
+ "verify": "npm test",
+ "state": {
+  "level": 1,
+  "scroll": [
+   208,
+   924
+  ],
+  "game_clock": "0:01:35",
+  "injected": []
+ },
+ "notes": "Scroll as left by the game at level start (not injected). Frame captured during normal play ~95s after start; units have moved.",
+ "name": "level1_start",
+ "artifacts": {
+  "dir": "local/captures/level1_start",
+  "files": {
+   "frame": {
+    "file": "frame.rgb",
+    "sha256": "d51b02b925d064174156618aff0678d258789742d6666f6e3e8e95e94c369b2f"
+   },
+   "dac": {
+    "file": "dac.bin",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0"
+   },
+   "livemap": {
+    "file": "livemap.bin",
+    "sha256": "ff4d774e841f34069a20c6ad22e3d697534aa683d41407bc833e75b83ea418e2"
+   }
+  },
+  "frame_format": "640x400 RGB24, raw framebuffer"
+ },
+ "recreate": "see docs/evidence/level1-terrain.md"
+}

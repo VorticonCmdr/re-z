@@ -1,0 +1,59 @@
+{
+ "edition": "Z (c) The Bitmap Brothers 1996, English DOS CD (volume Z_280796), installed HD files in game/Z",
+ "note": "Hashes identify the supported edition. game/ is never committed.",
+ "files": {
+  "Z/ZED.EXE": "5d61461181ae0c0b4b718c9f7dab61d027f623e4d5ce02b0b79047d80e36979b",
+  "Z/DOS4GW.EXE": "dd9f4f342533f99570475b62e53231a468de2e3d83e4fc31e80c27d3a7d6b49c",
+  "Z/SPRITES.RSC": "c5e46c6fe914135756820aa6743dcd954a0c35c020aca7e683990fd0b14d1b85",
+  "Z/DOOR.PAC": "da360386d917124152bf8b2c724a8460e98a580ff9028e051d61e21ac762af89",
+  "Z/OPTIONS.CFG": "eb1369c5960c1ea98fda15fb28fddd26e22eba5e44950c495097e70cd8302827",
+  "cd/z.BIN": "e0e706ebdf9f744f1609b1e8765e3c900b9f8b4c5882493ce3f1e1efc683d4a3",
+  "cd/z.cue": "2e8f16bb085c51afacb320241c63c7ba003e9fb731fe46bd1c40988b98cc9c3a"
+ },
+ "cd_image_files": {
+  "Z/MAIN.PAC": "78ecac491e58a294228c5ea6cf04596b16c577682abab43e9034bb45e157af05",
+  "Z/WARDATA.PAC": "23de7ed7525567199c68065541a4eb82fde85411c08ab54f2e0dedf1d82cfb43",
+  "Z/HEADFX.PAC": "e78ea4a629c7a936823d30684e8d9e4b6dce5c17302e36af5be451f695418028",
+  "Z/SHEADFX.PAC": "566a1ccaf6591738811a80aff5552110a0445148ebd6a67e59c7ba5d3d3d49ff",
+  "Z/LEVELS.DAT": "872422273f7495894087682adffd77eaed469841bf723cfa9d211b5dc3b9125c",
+  "Z/ROBOTS.DAT": "37a560b970f0679f0a2f792a6fc5d873a866c517cad1665f62c0adaf822e36b9",
+  "Z/MULT.DAT": "b71e60b739b512697c9eb95f91f23443724945bfacbe865a4a916a7729b1d396",
+  "Z/PHRASES.BIN": "943000839b66be0570ae96600f4a0ef5007f52d4447975a0f4e5be86c4dee50c",
+  "Z/LEVEL01/LEVEL01.MAP": "9754e453e30ffe5606ff117d56a3a22f806c6f8f6a9d3ad72c3a6f2ac395d8dd",
+  "Z/LEVEL01/OBJECT01.DAT": "576011d2d209a8d13db72ad12d54a33e739ea705016ddb9635ec47ea13d8422e",
+  "Z/LEVEL01/BUILD01.DAT": "b437ef71228ceb9e6af9caef199af2cd22346a5b0554003425b0aa396bad98ff",
+  "Z/LEVEL01/BRIDGE01.DAT": "8d79333c578953b1fa59f8f7ea14fbe3b79c702cff557c1f12ce584f59ff7575",
+  "Z/LEVEL01/CPUPLR01.DAT": "f745ecbe54147c82fc1d6edd2251113d395949e00161f4197d0f5debf92f8a3b"
+ },
+ "executable": {
+  "format": "MZ stub + LE (DOS/4GW 1.97-era, Watcom C/C++32 run-time)",
+  "le_header_offset": "0x28b8",
+  "objects": [
+   {
+    "n": 1,
+    "base": "0x10000",
+    "size": "0xaecc4",
+    "flags": "0x2045 (code, 32-bit)"
+   },
+   {
+    "n": 2,
+    "base": "0xc0000",
+    "size": "0x1040",
+    "flags": "0x1045 (code, 16:16 alias)"
+   },
+   {
+    "n": 3,
+    "base": "0xd0000",
+    "size": "0x133630",
+    "flags": "0x2043 (data/bss/stack, 32-bit)"
+   }
+  ],
+  "entry": "obj1+0x8ebb0 = 0x9ebb0",
+  "fixups": {
+   "32-bit offset": 43441,
+   "16:32 pointer": 4,
+   "32-bit self-relative": 1,
+   "16-bit selector": 6
+  }
+ }
+}
