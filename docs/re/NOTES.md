@@ -1021,7 +1021,12 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - State 0x3a FUN_00025124: +0x98 bit 0 cleared, FUN_00057466, then state 0x3a again (also over
   the state 9 of 0x574c1). Types and states: 0x7ad19 sets the driving state by type (6 -> 9,
   0x19 -> 0x36, 0x1e -> 0x37, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else
-  0x35); level 1 only has type 0x22. [static]
+  0x35); level 1 only has type 0x22. [static] [oracle: port state right before do_robots of
+  non-strict pass 724, unit 11 starting a move order (route, waypoints, state): 159 bytes
+  changed, byte-exact; the watch on 0x7ad19 fired]
+- Exhaust FUN_0007e1fd (type 0x22, called when the track frame +0x32 wraps to 0) is not
+  reachable while 0x13bb44[0x3a] = 2: the unit-update prologue resets +0x32 > 2 to 0 before
+  the handler, so the INC & 3 in FUN_0007db23 never yields 0. [static] [obs: byte in tick477]
 - FUN_00057466, per pass: [0x138b00] = 0; FUN_000570f1 (+0x6f bit 0: parked next to another
   vehicle, gated 0x570fb); FUN_00057abe (stat slot +4: low nibble += signed high nibble,
   clamped 0..2); FUN_00057b2e returns at once for types 0x22/0x20/0x1b/0x24/0x26 (others
