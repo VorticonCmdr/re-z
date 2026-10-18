@@ -19,3 +19,6 @@ import './timers.js';
 import './cheats.js';
 import './frame.js';
 import './control.js';
+import './music.js';
+import './misc2.js';
+import './panel.js';

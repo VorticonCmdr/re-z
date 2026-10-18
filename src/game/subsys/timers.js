@@ -4,6 +4,7 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
 import { randAlt } from '../core.js';
+import { setTeamColours } from './control.js';
 
 const s32 = (v) => v | 0;
 const s16 = (v) => (v << 16) >> 16;
@@ -128,18 +129,7 @@ function calcTerritoryPercents(g) {
   for (let t = 0; t < 4; t++) g.setb(0x115e55 + t, teamShare(g, t) & 0xff);
 }
 
-// FUN_000438d0 set_team_colours: through table 0xf44dc by [0xfe948]: teams 0..3 fill the
-// 16-byte remap at 0xd0018 with 0x10/0x20/0x30/0x40.. and clear [0xff324]; 4..7 only set it
-function setTeamColours(g) {
-  const t = g.b(0xfe948);
-  const fn = g.d(0xf44dc + t * 4) - 0x20f000;
-  const base = { 0x5f3c9: 0x10, 0x5f3e2: 0x20, 0x5f3fb: 0x30, 0x5f414: 0x40 }[fn];
-  if (base !== undefined) {
-    for (let i = 0; i < 0x10; i++) g.setb(0xd0018 + i, base + i);
-    g.setb(0xff324, 0);
-  } else if (fn === 0x5f42d) g.setb(0xff324, 1);
-  else g.unsupported(fn, 'team colour routine');
-}
+// FUN_000438d0 set_team_colours: translated in control.js (shared playfield colour model)
 
 // FUN_00043e0d set_distortion_level: radio distortion from the damage of the unit at [0xf416c]
 function setDistortionLevel(g) {
@@ -168,5 +158,5 @@ function setDistortionLevel(g) {
 }
 
 register(0x672c5, calcTerritoryPercents);
-register(0x438d0, setTeamColours);
+register(0x438d0, setTeamColours); // control.js
 register(0x43e0d, setDistortionLevel);

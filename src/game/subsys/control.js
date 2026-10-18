@@ -503,26 +503,8 @@ register(0x4c6f4, updateStatusVars);
 register(0x479bd, checkCommandQueue);
 register(0x46ce7, multiplayerOnly(0x46cf1));
 register(0x47793, multiplayerOnly(0x4779d));
-register(0x1836b, multiplayerOnly(0x18375));
 register(0x1a23d, callCommandSelect);
 register(0x729c1, targetAquired);
 
-// FUN_0001beee wibble_near_timer: every 0xaa passes the four 0x11d5cf.. flags are raised
-function wibbleNearTimer(g) {
-  const eax = g.d(0xf3f78);
-  if (g.d(0x11c265) !== eax) return;
-  g.setd(0x11c265, (eax + 0xaa) >>> 0);
-  g.setb(0x1cce8e, 1);
-  g.setb(0x11d5d0, 1);
-  g.setb(0x11d5cf, 1);
-  g.setb(0x11d5d1, 1);
-  g.setb(0x11d5d2, 1);
-}
-
-register(0x1beee, wibbleNearTimer);
-// set_team_colours 0x438d0 as a main-loop step is registered by the drawing/team-colour work
-// (branch commit cf81b21); setTeamColours above is only used inside call_command_select.
-register(0x46a5c, multiplayerOnly(0x46a65)); // sync_wait
-register(0x85928, () => {}); // RET
-register(0x4c5a4, () => {}); // RET
-register(0x69bf4, () => {}); // RET
+// wibble_near_timer 0x1beee, sync_wait 0x46a5c, 0x1836b and the RET steps are registered in
+// timers.js / frame.js / cheats.js.

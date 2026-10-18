@@ -516,3 +516,60 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   area at static 0x42c210..0x42d6bb, and 0xf4000, 0x1d59ea, 0x1fe14c). [obs]
 - obj2 (the 16-bit object) is based at live 0x19d000 and copied by FUN_0006e490 to
   conventional memory ([0xf40f4] = 0xdad0); [0xf4158] = copy - obj2 base. [obs]
+## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
+
+- Listing caveat: `local/le/zed.asm` collapses long runs of identical instructions (it shows
+  17 lines and skips the rest), e.g. 0x2ff28..0x30078 is 336 MOVSD followed by `JMP 0x300ce`
+  and 0x3007a 84 MOVSD, but the listing jumps from 0x2ff38 to 0x3007a. Unrolled copies were
+  read from the raw bytes (capstone over `local/le/ZED.flat`). [static]
+- FUN_0004591d (step 0x16ef9) chooses the music mood: a team-0 unit within sqrt([0x13447b +
+  level*4]) of fort 0 (+0x50, +0x50) gives mood 7, a team-1 unit near fort 1 mood 8 (first
+  time: FUN_00045469 notice), else the level-progress mood from [0xd6a58] (tables 0x1343f8..
+  0x134448, 16 tracks each). Same mood: [0x115ea6] counts down (0xff per new track);
+  [0x11d767] (with [0x134469]) delays the next check. The squared distance is left in
+  [0xf40c0] for every unit tested. A new track goes to FUN_000231a8: queued in 0x1e489a /
+  0x11de7c, or (with [0x13454c]) straight to the Miles driver FUN_000a3d39 (gated). Quirk:
+  when the countdown of mood 7/8 runs out (0x45c8f entered from 0x45ab9/0x45b46) AL is the
+  low byte of the last distance and ESI the caller's register (gated). Danger tracks use all
+  of EAX of FUN_0006f178 (randAltEax). [static] [reg: p200, select_move 200/205/230]
+- [0xf436c] (step 0x17032) = 0x69ae2 (RET) in p200 and select_move; the bytes that change
+  in that segment are all sound-ISR bytes. [obs] [reg]
+- draw_fort_overlays 0x12cc2 draws nothing: it appends one sprite-list entry per enemy fort
+  via FUN_0007b882 (sprite 0x69b, or 0x699 + [0xfe92e]/4 while the fort flag is set).
+  FUN_0007b882 stores the caller's return address into code byte 0x6592c for sprites >
+  0x1c2a (gated). [static] [reg]
+- FUN_00013614: FUN_00056c33 rebuilds the vehicle list 0x17cbc8 (20-byte records, units with
+  +0x79 = 1, count [0xff358]) every pass; level 1 has none. [reg]
+- fly_fade 0x82629 = FUN_0009cdf7 step + [0xff30a] + DAC upload (FUN_00082640: [0xf4350] =
+  0x82476 retrace wait, port reads only). The fader state 0x1fb7dc..0x1fc3e6 lies inside the
+  harness STACK_RANGE (live 0x3f0000..0x401630), so segment diffs do not check it. [static]
+- do_replay 0x95d54 when not replaying ([0x1a4709] < 2): FUN_0009600f clears the 0x80 x 8
+  byte table 0x1cceac and sets [0x1cd2ac] = its live address, every pass. [reg]
+- The sound driver also writes 0x144c40..0x144c4c, 0x144f79 and live 0x402038.. (outside
+  SOUND_ISR_RANGES) periodically while a sample plays: in select_move seg_205 in every fifth
+  segment (after check_CPU_queue, draw_flags, do_explosions, do_animals, 0x42bbf, ...). [obs]
+- Control panel FUN_00036b19 (step 0x170a2), into heap panel buffers [0x129f10] (main) and
+  [0x129f14] (lower), graphics directory [0x129f20] (8-byte entries, +4 offset): [static] [reg:
+  p200, select_move 205/230]
+  - 0x10cc02 -= ticks since the last pass (70 Hz counter 0x10cbfa, kept in 0x10cbfe).
+  - Buttons (0x3332f) and counters (0x32b56: gun slots of the live buildings per team,
+    FUN_00027985, + 0xfe934/5, capped at 50) are dirty-checked: a cache dword per item, the
+    image is copied only when it changes, and a copy flag 0x12e9e6..0x12e9ee is set to 3.
+  - Radar 0x3514b, redrawn every pass: buildings into the layers [0x129f2c]/[0x129f40]/
+    [0x129f24] (0x35706), a blink every 4th pass (0x3549a, 0x12a020), then compose (0x33c05):
+    terrain [0x129f30] through the colour table 0x12a97c, overlaid by the non-zero pixels of
+    [0x129f40]; markers 0x1851c8 (colour 0x3f is kept), the hover map [0x129f28] (cleared to
+    0xff), the view rectangle (0x35a80, clipped to [0x12ea02] x [0x12ea06]).
+  - Copies to the screen (0x2e5df: strips of the main panel by flag, 0x2e746: lower panel)
+    only change game memory through the SVGA bank (0x37bb1 -> 0x1e6652, 0x1e649c, 0x1e6494):
+    a row ending on a bank start or a carry out of DI selects the next bank.
+  - Talking face / speech scope (speech states 3 and 4, 0x2cfc4): face parts composed into
+    [0x11f8a8] when the expression word 0x129dc3 changes (0x2d514, 0x2d31f), two timers on
+    the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
+    (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
+- Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
+  seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
+  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, face states 1/2
+  (0x2d2d3/0x2d230), the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
+  low-res panel copy 0x2dc69, multiplayer parts.

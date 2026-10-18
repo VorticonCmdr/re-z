@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { runStepSegment, segmentExclusions, segmentOf, stepDiff, strictEnv, withEnv } from './segment.js';
 import { diffMemory } from './calls.js';
 import '../../src/game/subsys/index.js';
-import { IMPL } from '../../src/game/pass.js';
+import { IMPL, STEPS, keyboardDrain, marker } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
 import { DRAW_CONTROL } from '../../src/game/subsys/draw.js';
 
@@ -111,6 +111,20 @@ const CASES = [
   [0x17578, 0x46a5c], // sync_wait (single player)
   [0x176bb, 0x1836b], // FUN_0001836b (single player)
   [0x15692, 0x99740], // computer player (prologue)
+  // src/game/subsys/music.js, misc2.js
+  [0x16ef9, 0x4591d], // music mood (both fort scans, same mood: countdown 0x115ea6)
+  [0x14e55, 0x12e2f], // draw_forts (drawing state only)
+  [0x15cbc, 0x12cc2], // draw_fort_overlays (one sprite-list entry)
+  [0x156f6, 0x13614], // vehicle list 0x17cbc8 (no unit with +0x79 = 1)
+  [0x15d19, 0x42bbf], // overlay animations (both records idle)
+  [0x17114, 0x4366e], // panel message lines (none)
+  [0x175d4, 0x82629], // fly_fade (no fade running)
+  [0x1763c, 0x17d93], // show_recorder_status (recorder off)
+  [0x15ad2, 0x943b0], // multi_frame_router (idle)
+  [0x15057, 0x95d54], // do_replay (not replaying: key table cleared)
+  [0x17032, 0x69ae2], // [0xf436c] = 0x69ae2 (RET; asserted below)
+  // src/game/subsys/panel.js
+  [0x170a2, 0x36b19], // control panel: dirty checks, radar redraw, SVGA bank of the copies
 ];
 
 const segmentDiff = (site, impl, capture = 'p200') => stepDiff(capture, site, impl);
@@ -246,6 +260,85 @@ for (const [name, site, fn] of [['print_lock', 0x1621f, 0x5eb6a], ['show_selecte
   });
 }
 
+// ---- music.js / misc2.js / panel.js controls ----
+// Overwrite controls: a byte the subsystem rewrites (with the same value on p200) is
+// perturbed before the call; the port must still be byte-exact and a no-op must not be.
+const OVERWRITE = [
+  ['music mood: distance scratch 0xf40c0', 0x16ef9, 0x4591d, (g) => g.setd(0xf40c0, 0x12345678)],
+  ['vehicle list count 0xff358', 0x156f6, 0x13614, (g) => g.setb(0xff358, 5)],
+  ['overlay animations: 0x1da47c', 0x15d19, 0x42bbf, (g) => g.setb(0x1da47c, 0)],
+  ['fly_fade: 0xff30a', 0x175d4, 0x82629, (g) => g.setb(0xff30a, 1)],
+  ['do_replay: key table 0x1cceac and pointer 0x1cd2ac', 0x15057, 0x95d54, (g) => {
+    g.setd(0x1cceac + 0x3f8, 0xdeadbeef);
+    g.setd(0x1cd2ac, 0);
+  }],
+  ['draw_fort_overlays: the list slot at [0xf4010]', 0x15cbc, 0x12cc2, (g) => g.m.w32(g.d(0xf4010), 0x55aa55aa)],
+  ['draw_forts: SVGA bank 0x1e6652', 0x14e55, 0x12e2f, (g) => g.setw(0x1e6652, g.w(0x1e6652) ^ 1)],
+  ['panel: a radar pixel in the panel buffer', 0x170a2, 0x36b19,
+    (g) => g.m.w8((g.d(0x12a95c) + g.d(0x12a964) + 5 * g.d(0x12a954) + 7) >>> 0, 0xee)],
+  ['panel: a radar marker pixel', 0x170a2, 0x36b19, (g) => {
+    const xt = g.m.u32(S(0x12a982) + g.m.u16(S(0x1851c8)) * 4);
+    const yt = g.m.u32(S(0x12c986) + g.m.u16(S(0x1851c8) + 2) * 4);
+    g.m.w8((g.d(0x12a95c) + g.d(0x12a964) + yt * g.d(0x12a954) + xt) >>> 0, 0x3e);
+  }],
+  ['panel: the hover map [0x129f28]', 0x170a2, 0x36b19, (g) => g.m.w8(g.d(0x129f28) + 0x100, 0x12)],
+  ['panel: a building block in the radar layer [0x129f40]', 0x170a2, 0x36b19,
+    (g) => g.m.w8((g.d(0x129f40) + g.m.u32(S(0x12a024))) >>> 0, 0x99)],
+  ['panel: SVGA bank 0x1e6652', 0x170a2, 0x36b19, (g) => g.setw(0x1e6652, g.w(0x1e6652) ^ 3)],
+];
+
+for (const [name, site, fn, perturb] of OVERWRITE) {
+  test(`overwrite control: ${name} is rewritten by the port, not by a no-op`, async () => {
+    const impl = IMPL.get(fn);
+    const port = await segmentDiff(site, withEnv((g) => { perturb(g); return impl(g); }, strictEnv()));
+    assert.equal(port.count, 0, `port leaves ${port.count} differing bytes`);
+    const noop = await segmentDiff(site, (g) => perturb(g));
+    assert.ok(noop.count > 0, 'a no-op is not detected');
+  });
+}
+
+// Input controls: a perturbed input must reach a gate (throw) or make the port differ in more
+// bytes than the perturbed input itself (diff, N = bytes of the perturbation).
+const INPUT = [
+  ['music mood: countdown 0x115ea6 at 1 -> new track (RNG, 0xd7969)', 0x16ef9, 0x4591d,
+    (g) => g.setd(0x115ea6, 1), 'diff', 2],
+  ['music mood: level progress 0xd6a58 = 5 -> mood 7', 0x16ef9, 0x4591d, (g) => g.setw(0xd6a58, 5), 'diff', 1],
+  ['music mood: multiplayer flag', 0x16ef9, 0x4591d, (g) => g.setb(0xfe91e, 1), 'throw'],
+  ['draw_fort_overlays: fort flag 0x10d43d clear -> sprite 0x69b', 0x15cbc, 0x12cc2,
+    (g) => g.setb(0x10d43d, 0), 'diff', 1],
+  ['vehicle list: unit 0 made a vehicle', 0x156f6, 0x13614,
+    (g) => g.m.w8(S(0x162e54) + 0x79, 1), 'throw'],
+  ['show_recorder_status: replay state 3', 0x1763c, 0x17d93, (g) => g.setb(0x1a4709, 3), 'throw'],
+  ['multi_frame_router: state 1', 0x15ad2, 0x943b0, (g) => g.setb(0x1f21bc, 1), 'throw'],
+  ['do_replay: replay state 2', 0x15057, 0x95d54, (g) => g.setb(0x1a4709, 2), 'throw'],
+  // the fader state 0x1fb7dc..0x1fc3e6 lies inside STACK_RANGE (excluded): only 0xff30a shows
+  ['fly_fade: two steps left -> 0xff30a = 1', 0x175d4, 0x82629, (g) => g.setw(0x1fc3dc, 2), 'diff', 0],
+  ['overlay animations: record position set', 0x15d19, 0x42bbf, (g) => g.setd(0x1d6271, 0x100), 'throw'],
+  ['panel: radar blink phase 0x12a020 = 3 -> blink colours written', 0x170a2, 0x36b19,
+    (g) => g.setb(0x12a020, 3), 'diff', 1],
+  ['panel: view scroll x moved -> view rectangle', 0x170a2, 0x36b19,
+    (g) => g.setw(0xf3f60, g.w(0xf3f60) + 0x40), 'diff', 1],
+  ['panel: gun cache 0x12e9c2 stale -> digit redraw gate', 0x170a2, 0x36b19, (g) => g.setd(0x12e9c2, 0x31), 'throw'],
+  ['panel: mouse over the radar -> tooltip gate', 0x170a2, 0x36b19, (g) => {
+    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 4);
+    g.setw(0xf3cdd, g.d(0x12a96c) + 4);
+  }, 'throw'],
+];
+
+for (const [name, site, fn, perturb, kind, n] of INPUT) {
+  test(`input control: ${name}`, async () => {
+    const impl = IMPL.get(fn);
+    const env = strictEnv();
+    env.video.setDac = () => {};
+    const run = () => segmentDiff(site, withEnv((g) => { perturb(g); return impl(g); }, env));
+    if (kind === 'throw') await assert.rejects(run, /unsupported original code path/);
+    else {
+      const port = await run();
+      assert.ok(port.count > n, `port differs in ${port.count} bytes, perturbation ${n}`);
+    }
+  });
+}
+
 
 // swap_wait (0x176b5, pointer step [0xf4348] = 0x816a4): presentation + tick wait. Ticks
 // before the call are already in the captured memory (0xfe96a = 8 under the debugger); one
@@ -277,3 +370,52 @@ for (const pass of ['p200', 'p400', '../scenarios/select_move/seg_200', '../scen
     assert.equal(d.count, 0, `differing bytes ${d.count}: ${d.runs.slice(0, 8).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ')}`);
   });
 }
+
+// The same subsystems on the select_move passes (a squad selected at 200, a move ordered at
+// 205, walking at 230). Not checked: 0x15d19 on seg_205, whose segment holds ~6000 bytes of
+// the sound driver's periodic interrupt work (0x144c40.., 0x144f79, live 0x402038..: the
+// same runs appear in every fifth segment of that pass, e.g. after check_CPU_queue and
+// do_animals); 0x42bbf takes the same idle path there as on seg_200.
+// 0x170a2 (panel) on seg_205/seg_230 runs the talking face and the speech scope (speech
+// states 4 and 3) and the selection bar; on seg_200 it reaches the gated redraw of the
+// selected-unit panel (asserted below).
+const SELECT_MOVE = [0x16ef9, 0x14e55, 0x15cbc, 0x156f6, 0x15d19, 0x17114, 0x175d4, 0x1763c, 0x15ad2,
+  0x15057, 0x17032, 0x170a2];
+for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
+  for (const site of SELECT_MOVE) {
+    if (pn === 'seg_205' && site === 0x15d19) continue;
+    if (pn === 'seg_200' && site === 0x170a2) continue;
+    test(`select_move ${pn} segment at 0x${site.toString(16)} is byte-exact`, async () => {
+      const st = STEPS.find((s) => s[0] === site);
+      const impl = (g) => IMPL.get(st[1] < 0 ? g.d(-st[1]) - (S(0x10000) - 0x10000) : st[1])(g);
+      const d = await segmentDiff(site, withEnv(impl, strictEnv()), `../scenarios/select_move/${pn}`);
+      const show = d.runs.slice(0, 12).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
+      assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
+    });
+  }
+}
+
+test('select_move seg_200 panel step stops at the selected-unit panel redraw gate (0x2ea06)', async () => {
+  await assert.rejects(segmentDiff(0x170a2, withEnv(IMPL.get(0x36b19), strictEnv()), '../scenarios/select_move/seg_200'),
+    /0x2ea06/);
+});
+
+// Overwrite controls on seg_230: the scope row and the face buffer are redrawn by the port.
+for (const [name, perturb] of [
+  ['first scope row pixel', (g) => g.m.w8((g.d(0x129f10) + 0xfc2 + 4) >>> 0, 0xee)],
+  ['LCG 0x120a24', (g) => g.setw(0x120a24, g.w(0x120a24) ^ 0x100)],
+]) {
+  test(`select_move seg_230 panel: ${name} perturbed is detected or rewritten`, async () => {
+    const pn = '../scenarios/select_move/seg_230';
+    const port = await segmentDiff(0x170a2, withEnv((g) => { perturb(g); return IMPL.get(0x36b19)(g); }, strictEnv()), pn);
+    const noop = await segmentDiff(0x170a2, (g) => perturb(g), pn);
+    assert.ok(noop.count > 0, 'a no-op is not detected');
+    if (name.startsWith('LCG')) assert.ok(port.count > 0, 'an LCG perturbation is not detected');
+    else assert.equal(port.count, 0, `port leaves ${port.count} differing bytes`);
+  });
+}
+
+test('the indirect step 0x17032 calls [0xf436c] = 0x69ae2 (RET) in p200', async () => {
+  const { g } = await runStepSegment('p200', 0x17032, () => {});
+  assert.equal(g.d(0xf436c) - (S(0x10000) - 0x10000), 0x69ae2);
+});

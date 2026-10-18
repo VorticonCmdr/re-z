@@ -139,6 +139,8 @@ export const STEPS = [
 export const IMPL = new Map(); // static fn address -> (g) => void
 
 export function register(addr, f) {
+  // one translation per routine: a second registration is a merge error
+  if (IMPL.has(addr)) throw new Error(`subsystem 0x${addr.toString(16)} registered twice`);
   IMPL.set(addr, f);
 }
 
