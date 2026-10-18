@@ -52,6 +52,9 @@ const CASES = [
   [0x16877, 0x43f9a], // monitor_speech (pending request 2 while state 0: return)
   [0x168dd, 0x44153], // monitor_box_speech (no box: return)
   [0x16942, 0x46672], // random_atmosphere (code flag byte 0x466a7 = 0)
+  // src/game/subsys/fort.js
+  [0x15bf2, 0x83850], // do_fort_fx (fort tables walked; no damage, no active record)
+  [0x1615a, 0x1267b], // do_fort_sequence (no sequence running)
   // src/game/subsys/random.js
   [0x15c56, 0x85e1a], // start_random (one RNG draw > 10: no spawn)
 ];
@@ -110,6 +113,8 @@ const NEGATIVE = [
   ['do_animals: RNG state 0xf3cdf perturbed', 0x15b34, 0x872db, (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 1)],
   ['do_animals: one critter wait word +0x27 off by one', 0x15b34, 0x872db,
     (g) => g.m.w16(S(0x182f54 + 0x27), g.m.u16(S(0x182f54 + 0x27)) + 1)],
+  ['do_fort_fx: first effect record of fort 0 marked active', 0x15bf2, 0x83850,
+    (g) => g.m.w8(S(0x16f5b8 + 0xe), g.m.u8(S(0x16f5b8 + 0xe)) | 2)],
 ];
 
 for (const [name, site, fn, perturb] of NEGATIVE) {

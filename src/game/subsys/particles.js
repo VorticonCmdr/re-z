@@ -118,6 +118,36 @@ CODE_CALLBACKS.set(0x6b2c6, (g, { ebp }) => {
   m.w8(ebp + 0xe, 4);
 });
 
+// 0x6af43 (FUN_0006af34): fort debris, expiry 0x6b734
+function fortDebrisInit(g, ebp) {
+  const m = g.m;
+  sparkInit(g, ebp);
+  m.w8(ebp + 0xc, (m.u8(ebp + 0xc) - 2) & 0xff);
+  m.w32(ebp + 0x14, S(0x6b734));
+  m.w16(ebp + 0x12, 0x190);
+  let r = ((randEax(g, 0x6af5e) & 0x3f) - 0x20) | 0;
+  if (r === 0) r = 6;
+  m.w16(ebp + 0x20, r & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+  m.w8(ebp + 0xd, 4);
+  m.w8(ebp + 0xe, 4);
+}
+CODE_CALLBACKS.set(0x6af43, (g, { ebp }) => fortDebrisInit(g, ebp));
+// 0x6ba50 (FUN_0006ba41): short-lived fort sparks
+CODE_CALLBACKS.set(0x6ba50, (g, { ebp }) => {
+  const m = g.m;
+  fortDebrisInit(g, ebp);
+  m.w32(ebp + 0x14, S(0x6c05a));
+  m.w8(ebp + 0xc, (m.u8(ebp + 0xc) + 1) & 0xff);
+  m.w16(ebp + 0x12, 0x1c);
+  m.w8(ebp + 0x19, 0);
+  m.w8(ebp + 0x1a, 7);
+  m.w8(ebp + 0x10, 4);
+  m.w8(ebp + 0x11, 4);
+  m.w8(ebp + 0xd, 4);
+  m.w8(ebp + 0xe, 4);
+});
+
 // 0x6c05a: default expiry: free the particle
 CODE_CALLBACKS.set(0x6c05a, (g, { ebp }) => g.m.w16(ebp, FREE));
 

@@ -7,3 +7,4 @@ import './particles.js';
 import './fx.js';
 import './speech.js';
 import './shwing.js';
+import './fort.js';
