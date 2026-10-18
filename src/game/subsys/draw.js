@@ -1757,7 +1757,22 @@ export function drawCursorType(g) {
           arrow();
           return;
         }
-        g.unsupported(0x194ad, 'pointer over an own unit with a selection');
+        // 0x194ad: an own unit under the pointer with a selection
+        const sel = selectedUnit(g);
+        if (ebp !== sel) {
+          selectCursor(g); // another own unit: 0x1951a -> 0x19c83
+          return;
+        }
+        if (m.u8(sel + 0x30) === 0x20) {
+          g.unsupported(0x194c4, 'pointer over the selected unit in state 0x20');
+          return;
+        }
+        if (m.u8(sel + 0x79) !== 2 || (m.u8(m.u32(sel + 0x10) + 0x81) & 0x7f) === 0x10 ||
+          (m.u8(m.u32(sel + 0x10)) & 0x7f) === 0x10) {
+          selectCursor(g);
+          return;
+        }
+        g.unsupported(0x19cdb, 'gun cursor with path preview (0x5eefa)');
         return;
       }
     }
@@ -1767,6 +1782,15 @@ export function drawCursorType(g) {
     return;
   }
   g.unsupported(0x19539, 'pointer shape with a selection');
+}
+
+// 0x19c83: the "select" pointer
+function selectCursor(g) {
+  g.setb(0xfe974, 1);
+  g.setw(0xf3d5d, 7);
+  g.setw(0xf3db7, 0xae8);
+  g.setw(0xf3d5f, 0);
+  g.setw(0xf3d61, 0);
 }
 
 // FUN_00019059 show_selected_name: counter 0x11d6e0; the name of the selected unit for 0x22

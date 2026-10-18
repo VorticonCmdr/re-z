@@ -201,11 +201,11 @@ for (const [name, site, fn, perturb] of NEGATIVE) {
 // select_move scenario, pass 200 (tools/dosbox/capture_scenario.py): the squad of unit 0 is
 // selected during this pass with the pointer over it, so the selection drawers run: the
 // pointed name (every pass while hovering), the selected name (first pass), the lock markers
-// (line drawers), and the pointer test over a unit. Steps whose code is gated on this pass
-// (draw_cursor_type at 0x16417: own unit pointed with a selection) are not listed.
+// (line drawers), and the pointer tests over a unit (before and after the selection).
 const SELECT_200 = 'scenarios/select_move/seg_200';
 const SELECT_CASES = [
   [0x1512a, 0x192e2], // draw_cursor_type: pointer over an own unit, no selection yet
+  [0x16417, 0x192e2], // draw_cursor_type: pointer over the selected unit (select pointer 0xae8)
   [0x1621f, 0x5eb6a], // print_lock: lock markers of the selected squad
   [0x16481, 0x19059], // show_selected_name: name of the selected unit
   [0x164ea, 0x19098], // draw_pointed_name: name of the unit under the pointer
