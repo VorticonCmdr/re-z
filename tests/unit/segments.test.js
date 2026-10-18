@@ -15,6 +15,7 @@ const CASES = [
   [0x157b9, 0x1a286], // check_movable
   [0x15817, 0x4b426], // pathfinder (idle scan)
   [0x15874, 0x61315], // do_deaths
+  [0x15692, 0x99740], // computer player (prologue)
 ];
 
 for (const [site, fn] of CASES) {
