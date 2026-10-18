@@ -567,10 +567,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     [0x11f8a8] when the expression word 0x129dc3 changes (0x2d514, 0x2d31f), two timers on
     the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
-- Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
-  seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
-  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, face states 1/2
-  (0x2d2d3/0x2d230), the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+- Gated in the panel: selection kinds other than 0 and 4, the gun counter bar 0x3286f,
+  portrait clear 0x2ec99, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 ## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
@@ -636,6 +634,28 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   [0xf3f78] = [0x11d76a] = 0) starts an ambient sample on channel 0 / HSAMPLE 0x84c038 with
   the same library path; byte-exact with REFERENCE_DIG. Its sample volume does not separate
   master volumes 0x27 and 0x28 (seg_205 does). No sample starts in p001. [reg: control.test]
-- Still gated on select_move seg_200 after the computer player turn (non-strict run): the
-  selected-unit panel redraw 0x2ea06 (FUN_0002e8c2, FUN_000300ee, glyph blitters 0x30155 /
-  0x314e2) and the face frame drawer of speech state 1 (0x2d2d3). [obs]
+- Control panel, now translated (src/game/subsys/panel.js) [reg: select_move seg_200 0x170a2
+  byte-exact, negative controls; whole pass 200 below]:
+  - 0x2ea06 selected-unit panel: layout record [0xf3d6c] * 4 + 0x12ed70 (SVGA) / 0x12ee60,
+    strip FUN_0002e8c2 (source image 0x73 / 0x72 up to width +2, middle image +1 for width +3,
+    rest up to 0x4e / 0x27, second image +0 at [0x129e7e]; widths from the word tables
+    0x12ef2c / 0x12efe6 in dwords and 0x12eeb0 / 0x12efa8 in bytes), background image 6 (20 x
+    24 / 10 x 12 bytes), then the number [0xf3d67] in colour 0x57. Quirk: when [0x10cbf7] !=
+    [0xf3d67] the stored kind 0x10cbf6 is 4 (AL still holds the selection kind), not
+    [0xf3d6c] | 0x80. [static]
+  - Digit glyphs FUN_00030155 = FUN_000314e2 (identical bytes): image digit + 0x34, 16 rows x
+    12 pixels (VGA 8 x 6), colour 0 -> BL except the last pixel of a row (transparent),
+    destination stride 0x60 / 0x30 only when ECX is exactly that, else 0x220 / 0x110. The
+    listing collapses them; decoded from the raw bytes with capstone. FUN_000300ee: tens, then
+    units 10 / 5 px right with the glyph source shifted by one byte unless the digit is 4;
+    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters (bar 0x3286f
+    still gated). [static]
+  - Speech states 1/2 (0x2d2d3 / 0x2d230): phrase end, t = 16-bit ticks since 0x129dac into
+    0x129d98, three bands of flat scope rows (colour 0, 0x50 + min(t, 15) resp. 0x5f -
+    min(t, 15), colour 0) with row counts from 0x1210d6 / 0x1210a6 (3 bytes per step t & 0xf,
+    resp. 15 - t); state 3 after t >= 0x10, state 0 after t >= 0x11. [static] [reg]
+- Whole pass select_move 200 with the computer player turn skipped (non-strict, early
+  check_hotspots tick): only 0x14382c differs. [reg: fullpass.test.js]
+- p000 / p001 (non-strict) still reach: factory next item 0x4151e, the multi-frame router
+  0x943bf / 0x94419, portrait clear 0x300e1, selection panel clear 0x2e9c5, the gun counter
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]

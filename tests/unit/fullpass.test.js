@@ -93,15 +93,19 @@ const addrsOf = (d) => {
   for (const [a, k] of d.runs) for (let i = 0; i < k; i++) out.push(a + i);
   return out;
 };
-test('whole pass select_move 205 without the computer player turn differs only in its byte and the mixer', async () => {
-  const { r, g, d } = await wholePass(...S205, null, { strict: false, early: [0x15193] });
-  assert.equal(r, 'continue');
-  assert.deepEqual(g.recoveries.map((x) => x.split(':')[0]), ['unsupported original code path at 0x9979f']);
-  const a = addrsOf(d);
-  const mixer = a.filter((x) => x >= S(0x144f78) && x < S(0x144f80));
-  assert.equal(mixer.length, 5, 'Miles mixer bytes');
-  assert.deepEqual(a.filter((x) => !mixer.includes(x)).map((x) => (x - 0x1fe000).toString(16)), ['14382c']);
-});
+// The same for pass 200 (selection; the speech start there finds the channel busy): only the
+// computer player's byte remains.
+for (const [pass, mixerBytes] of [[S205, 5], [['../scenarios/select_move/seg_200', 200], 0]]) {
+  test(`whole pass select_move ${pass[1]} without the computer player turn differs only in its byte and the mixer`, async () => {
+    const { r, g, d } = await wholePass(...pass, null, { strict: false, early: [0x15193] });
+    assert.equal(r, 'continue');
+    assert.deepEqual(g.recoveries.map((x) => x.split(':')[0]), ['unsupported original code path at 0x9979f']);
+    const a = addrsOf(d);
+    const mixer = a.filter((x) => x >= S(0x144f78) && x < S(0x144f80));
+    assert.equal(mixer.length, mixerBytes, 'Miles mixer bytes');
+    assert.deepEqual(a.filter((x) => !mixer.includes(x)).map((x) => (x - 0x1fe000).toString(16)), ['14382c']);
+  });
+}
 
 test('negative control: without the early tick the speech start time 0x129dac differs in pass 205', async () => {
   const { g, d } = await wholePass(...S205, null, { strict: false });

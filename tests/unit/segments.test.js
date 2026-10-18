@@ -365,14 +365,13 @@ for (const pass of ['p200', 'p400', '../scenarios/select_move/seg_200', '../scen
 // same runs appear in every fifth segment of that pass, e.g. after check_CPU_queue and
 // do_animals); 0x42bbf takes the same idle path there as on seg_200.
 // 0x170a2 (panel) on seg_205/seg_230 runs the talking face and the speech scope (speech
-// states 4 and 3) and the selection bar; on seg_200 it reaches the gated redraw of the
-// selected-unit panel (asserted below).
+// states 4 and 3) and the selection bar; on seg_200 the redraw of the selected-unit panel
+// (layout strip, background, two digit glyphs) and the opening scope (speech state 1).
 const SELECT_MOVE = [0x16ef9, 0x14e55, 0x15cbc, 0x156f6, 0x15d19, 0x17114, 0x175d4, 0x1763c, 0x15ad2,
   0x15057, 0x17032, 0x170a2];
 for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
   for (const site of SELECT_MOVE) {
     if (pn === 'seg_205' && site === 0x15d19) continue;
-    if (pn === 'seg_200' && site === 0x170a2) continue;
     test(`select_move ${pn} segment at 0x${site.toString(16)} is byte-exact`, async () => {
       const st = STEPS.find((s) => s[0] === site);
       const impl = (g) => IMPL.get(st[1] < 0 ? g.d(-st[1]) - (S(0x10000) - 0x10000) : st[1])(g);
@@ -383,10 +382,19 @@ for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
   }
 }
 
-test('select_move seg_200 panel step stops at the selected-unit panel redraw gate (0x2ea06)', async () => {
-  await assert.rejects(segmentDiff(0x170a2, withEnv(IMPL.get(0x36b19), strictEnv()), '../scenarios/select_move/seg_200'),
-    /0x2ea06/);
-});
+// seg_200 panel: a perturbed selected-unit kind (another layout record), a different number
+// [0xf3d67] (other digit glyphs) and a later speech start (another scope opening step) are seen
+for (const [name, perturb] of [
+  ['unit number 0xf3d67 + 1', (g) => g.setb(0xf3d67, g.b(0xf3d67) + 1)],
+  ['selection kind 0xf3d6c + 1', (g) => g.setb(0xf3d6c, g.b(0xf3d6c) + 1)],
+  ['speech start time 0x129dac - 3 (scope opening step)', (g) => g.setw(0x129dac, g.w(0x129dac) - 3)],
+]) {
+  test(`negative control: select_move seg_200 panel with ${name} is detected`, async () => {
+    const d = await segmentDiff(0x170a2, withEnv((g) => { perturb(g); return IMPL.get(0x36b19)(g); }, strictEnv()),
+      '../scenarios/select_move/seg_200');
+    assert.ok(d.count > 0, 'perturbation not detected');
+  });
+}
 
 // Overwrite controls on seg_230: the scope row and the face buffer are redrawn by the port.
 for (const [name, perturb] of [
