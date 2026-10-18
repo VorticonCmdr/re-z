@@ -186,6 +186,48 @@ heap pointers equal the original's.
   advances on its odd passes. [static] [obs: alternates between captured passes]
 - The timer "digits" of buildings/bridges (0x3f37b, 0x2a566) only format numbers with
   0x69c7e into 0xff397; nothing is drawn. [static]
+<<<<<<< HEAD
+
+## Effects, critters, weapons, sound (details: docs/evidence/subsys-effects.md)
+
+- RNG call forms: FUN_0006f2ec is `CALL 0x6f215` falling through into FUN_0006f2f1 (map AX
+  into [BX, CX] with two 16-bit DIVs), so the ring logs 0x6f2f1 as the caller.
+  [reg: p200 start_random] FUN_0006f329 = FUN_0006f178 + FUN_0006f2f1, & 0xffff. [static]
+  FUN_0006f215 returns EAX with the high word of [0x11d530] (its last 32-bit load). [static]
+- Main-loop markers: 44 of them are a single store to 0x11d530 (no 0x10cbe9), made only when
+  [0xfe91e] = 0; the name copy is unconditional (e.g. before draw_bridges 0x14de2..0x14df1).
+  Modelled by SINGLE_MARKER in src/game/pass.js. [static: listing scan] [reg: p200 0x14d8f]
+- background_animation (0x1a96b): table 0x15eed4, 16-byte entries (+0 animation pointer,
+  +4/+5/+6/+7 countdowns/frame/reload, +8 cell index, +0xa/+0xb neighbour flags, +0xc start
+  delay), [0xf3f4c] entries; only rows within the view +-2 rows advance. Frame tiles are
+  written to plane0/plane1; FUN_00082d00 writes the screen x 0x13c96e before its y test.
+  [reg: p200]
+- Sample layer (Watcom C): FUN_00022780 play sample id (table 0x1e1028, 0x30-byte entries;
+  channel table 0x1e47ac, 12 bytes: HSAMPLE, priority; [0x11de82] channels, 2 in the
+  reference setup), FUN_000226e9 channel choice, FUN_00022b1e free test (AIL_sample_status
+  == 2), FUN_00022930 stop, FUN_00022bd0 pan = x/2, FUN_000456fe pan from 0x13c96e. The AIL_*
+  wrappers 0xa0e8d.. are identified by their debug format strings (0x147ead..). [static]
+  [obs: p200 0x1e47ac = 0x84c038 prio 5 on channel 0]
+- Critters: 0x182f54, 100 x 0x40 (do_animals 0x872db); critter spawn FUN_00085c8b (type
+  table 0x13cc15, 16 bytes per type); stationary effects 0x181334, 150 x 0x30 (FUN_0002c3ab,
+  do_stationary_effects 0x2be21); birds 0x184a48, 32 x 0x3c (do_birds runs only at detail
+  level 0xff36d = 3); explosions 0x16f3c4, 50 x 10; exhaust 0x17a9e0, 20 x 6; sand spurts
+  0x177ed4, 20 x 8; missile trails 0x16e424, 400 x 10; bullets 0x17fd54, 200 x 0x1c;
+  projectiles 0x16db8c, 50 x 0x2c; particles 0x149714, [0x1c5414] x 0x2c (free = 0xfc18);
+  shwing slots 0x1c4104, 64 x 0x18; fort effects 4 x 50 x 0x12 at 0x16f5b8; fort sequences
+  0x10d4d4, 4 x 0x14. [static] [reg: p200 for critters]
+- Effect records hold live code pointers called with `CALL [reg+off]` (critter +0x12,
+  stationary +0xc, particle +0x14 and the spawn init [0xf409c]). [static]
+- Several spawn sites pass EDI/ESI = 0 (or the tileset number 0..4) as the colour-word
+  pointer, so the original reads the real-mode IVT at linear 0; reference value 0x1060.
+  [obs: l1s_runA/B/C tick0.mem] [static: 0x86d3e, 0x8664f, 0x880a1]
+- do_birds' soldier test stores the random number, not the bird x, at 0x88871 (code-object
+  bytes used as variables) and compares soldiers against it. [static]
+- do_missile_trails reads the caller's EBP+0x18 for trails with bit 0 of +7. [static]
+- Draw calls in these subsystems (particles, trails, bullets, shwing parts) go straight to
+  the screen; their draw-time state lives in game memory (bank 0x1e6652 of FUN_00037bb1,
+  remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Not modelled yet. [static]
+=======
 - Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
   +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
   chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
@@ -193,3 +235,4 @@ heap pointers equal the original's.
   pass (0x6f2ec). [reg: p200, docs/evidence/unitsprites.md]
 - SVGA bank switching (0x37bb1, VESA chipset 0x1b): current bank 0x1e6652, window
   position 0x1e649c = (bank << 6) / granularity ([0x1e6656] >> 16). [reg]
+>>>>>>> main
