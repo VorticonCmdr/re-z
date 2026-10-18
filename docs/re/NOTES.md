@@ -206,9 +206,9 @@ heap pointers equal the original's.
   pass after the steps**, with DL/DH = signed x/y pixels moved. It looks up plane-1 map
   cells (0xfa910) through the terrain table +0x1c (XLAT of cell & 0x7f, negative = blocked)
   after FUN_00064174 swapped +0x1c to a direction variant (+0x154 for facing 3/4/5, +0x2a8
-  for 7/0/1, only for the 15 base tables 0x1066b6..). The unit's own class +0x61 and table
-  entries +0x2d/+0x35/+0x36/+0x37 are zeroed for the check and then set to 0xff (not
-  restored). FUN_00056cb5 is a constant CLC, so the failure branch 0x635eb is dead.
+  for 7/0/1, only for the 15 base tables 0x1066b6..). The table bytes at [+0x1c] + +0x61
+  (the unit's own class) + {0, 0x2d, 0x35, 0x36, 0x37} are zeroed for the check and then set
+  to 0xff (not restored). FUN_00056cb5 is a constant CLC, so the failure branch 0x635eb is dead.
   [static] [reg: p200 exercises the remap and the right/left/up/down and diagonal checks]
 - On a blocked step (0x79901) FUN_000634d5 retries when the blocking cell (0xf40d8 / 0xf40dc)
   is one height class (+0x18 table vs +0x61) above or below. [static]
@@ -227,6 +227,9 @@ heap pointers equal the original's.
   object listed in 0x10746f (FUN_00029255 with [0x11d769] = 1) or within 8 px of a marker
   record at 0x17fbd4 (FUN_0002b70a, loop counter in the global 0xf4140, hit in 0xd6a48).
   [reg: p200 (marker scan, no hit)]
+  Quirk: when the target is inside an object whose 0x10746f flag is 0, the marker probe
+  uses the object record's +0x2c/+0x2e (ESI was overwritten at 0x639d2), i.e. the next
+  record's type pointer words, not the group target. [static]
 - An object found in range by a walking unit goes through FUN_000771af / FUN_00060508
   (walk into a vehicle, gun or building door by object type word; other types set +0x34 =
   0xff). [reg: p200 unit 7, object 28 of type 0x1753 -> rejected]

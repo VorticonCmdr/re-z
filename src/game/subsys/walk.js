@@ -399,11 +399,13 @@ function objectAtGroupTarget(g, ebp, dh) {
   g.setb(0x11d769, 1);
   const rec = pointInObject(g, dh, ax, bx);
   g.setb(0x11d769, 0);
+  let probe = grp;
   if (rec !== null) {
     const type = typeIndex(g, m.u32(rec + 4));
     if (g.b(0x10746f + type) !== 0) return { cf: true, eax: Math.floor((rec - S(0x1b188c)) / 0x28) & 0xff };
+    probe = rec; // quirk (0x639d2): ESI is the object record here, so the marker probe reads rec+0x2c/+0x2e
   }
-  const id = markerNear(g, ax, bx);
+  const id = markerNear(g, m.u16(probe + 0x2c), m.u16(probe + 0x2e));
   if (id === null) return none;
   return { cf: true, eax: (-id) | 0 };
 }
