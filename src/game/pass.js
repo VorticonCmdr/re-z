@@ -290,7 +290,10 @@ export function runPass(g) {
       g.setd(0xf3f78, g.d(0xf3f78) + 1);
     }
   }
-  return tail(g);
+  const r = tail(g);
+  // ticks of the tail (after the last step, before the next loop head 0x14741)
+  if (timing && timing.ticksBefore) for (let n = timing.ticksBefore(g, 0x14741); n > 0; n--) timerTick(g);
+  return r;
 }
 
 // 0x1772f..: post-swap bookkeeping, end-of-level checks, keyboard commands
