@@ -24,6 +24,12 @@ compares the next loop head byte for byte: passes 1, 200 and 400 of idle level 1
 exact. Inputs replayed: the 70 Hz tick schedule, the mouse events, the 256 pointer save-under
 pixels (fed back, not verified).
 
+Strongest trajectory check: `tests/unit/replay.test.js` replays run capture r260 (260 passes
+of idle level 1 from the run's own pass-0 loop head, recorded tick schedule) strictly and
+compares all 31 checkpoint loop heads byte for byte, excluding only the stack in use, the
+audio output and two DMA-clock variables; this includes the Miles timer interrupt's work
+(sample positions/done status, XMIDI sequencer, trigger callback). ~1.3 s.
+
 ## Ported game code (verified headlessly)
 
 | area | original | status | evidence |
@@ -55,9 +61,11 @@ pixels (fed back, not verified).
 - DPMI allocation addresses (pool at 0x40a000).
 - Keyboard scancodes are drained between subsystems.
 - Mouse: INT 33h position and event callback.
-- Audio (src/game/ail.js): HDIGDRIVER facts installed into memory (format, HSAMPLE pool
-  0x84c038 x 16, master volume, DMA state), XMIDI answers and the .DIG driver call through
-  `g.env.audio`; the sample library itself is ported.
+- Audio (src/game/ail.js): HDIGDRIVER / HMDIDRIVER facts installed into memory, XMIDI API
+  answers, the .DIG driver call, the sound card's DMA clock (nominal 93 ms per half buffer,
+  [approx]) and MIDI output through `g.env.audio`; the sample library, the Miles timer
+  interrupt (200 Hz PIT, src/game/miles.js), the mixer's position/status logic and the XMIDI
+  sequencer (src/game/xmidi.js) are ported.
 
 Details: `docs/re/NOTES.md`.
 
@@ -98,8 +106,10 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
-- Miles: done for samples (src/game/ail.js, the linked sample library is ported; HDIGDRIVER
-  facts are environment inputs). XMIDI sequences stay environment calls.
+- Miles: samples, mixer positions and the XMIDI service are ported; the XMIDI API calls of the
+  level start (init/start/stop/end/volume) are still environment calls (a ported level start
+  does not yet write the HSEQUENCE record). Capture wanted: a capture_run variant recording
+  the slot-2 timer accumulator (live 0x342154) at every stop (docs/re/NOTES.md, Miles timer).
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.

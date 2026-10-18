@@ -1106,3 +1106,89 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   Port passes on the way: 368 unit 11 boards vehicle object 11, 369 first state 0x3a, 384 an
   object (in use) within 8 of the turret scan, 388 robot arrival. Whether the original boards
   at 368 is not verified (no dump between 177 and 421). [obs: port run]
+  (Resolved, next section: both effects are modelled; r260 replays exact at all checkpoints.)
+
+## Miles timer interrupt, sample playback and XMIDI service (src/game/miles.js, xmidi.js)
+
+- The PIT runs at 200 Hz, not 70 Hz: the Miles timer ISR 0xac376 programs it for its
+  fastest timer (divisor [0x144256] = 0x174e, period [0x14425a] = 5000 us) and keeps per
+  timer slot a callback 0x1440cc, status 0x14410c (2 = on), accumulator 0x14414c, period
+  0x14418c, due count 0x1441cc, argument 0x14420c. Each PIT interrupt adds 5000 to every
+  running slot's accumulator; reaching the period subtracts it and makes the callback due;
+  after EOI the due callbacks of slots 0..14 run (unless the API lock 0x144262 > 0), slot 15
+  chains to the BIOS clock. Reference slots: 0 = DIG service 0xadd10 (5000 us, HDIGDRIVER
+  0x19f1b8), 1 = XMIDI service 0xb0cc0 (8333 us, HMDIDRIVER 0x19f430), 2 = the game's 70 Hz
+  callback 0x6e84c (14285 us, registered by FUN_0002345d at level start), 15 = BIOS (54925 us).
+  [static] [obs: r260 start] The 70 Hz tick is a fixed subsequence of the PIT interrupts: at
+  all 31 r260 checkpoints the PIT count derived from slot 1 and from slot 2 agree, and the
+  XMIDI interval counter (HSEQUENCE +0x34) advanced by exactly the slot-1 count. [obs]
+  [reg: tests/unit/replay.test.js]
+- Port: gameTick (miles.js) delivers PIT interrupts up to the next 70 Hz callback; pass.js
+  and swap_wait use it instead of the bare callback. PIT interrupts after the last tick
+  before a step are not in the run schedule (between 0 and 2 at r260 loop heads); they come
+  with the next tick unless env.timing.pitBefore names them. The replay takes them at
+  checkpoint loop heads from the dump's slot-2 accumulator [input derived from the dump: the
+  accumulators themselves are then not independent evidence, the sequence and mixer state
+  are]. Negative control: without them HSEQUENCE is one 120 Hz period behind at loop head 20.
+- DIG service 0xadd10 (every PIT interrupt): returns while [dig+0x54] = 0 (DMA stopped);
+  reads the driver's current-half word [[dig+0x34]] into [0x1fe370]; when it differs from
+  [dig+0x38] it mixes every HSAMPLE with status 4 (FUN_000bd1d0) into the build buffer
+  [dig+0x50] (0x402038, 0x2000 bytes = 1024 stereo frames of dword accumulators), copies it
+  into the other DMA half (FUN_000bd3eb), stores the count in [dig+0x64] / [0x1fe378], and
+  after the third mix without a sample stops the DMA (driver 0x402, [dig+0x54] = 0); the next
+  AIL_start_sample restarts it (0x401). [static]
+- Mixer FUN_000bd1d0 (ported without the audio data): flags into [0x144f74] (bit 0 stereo out,
+  1 stereo source, 3 16-bit, 4 signed, 6 volume scaling, 5 resampling); step = rate * 65536 /
+  [dig+0x14] (11025), resampled when |step - 0x10000| > [0x1fe2cc] = 0x28f (so 11050 Hz plays
+  1:1): fraction [0x144f88] = step << 16, integer [0x144f8c], +1 [0x144f90]; the mixer
+  routine (table 0xbb5a4 by flags, e.g. 0xbcd67 for 0x61) advances the source per output frame
+  by the step with the fraction restarting at 0x80000000 on every call, while source < end
+  ([0x144f7c]) and build < end ([0x144f84]); position +0x18 = source - start; at the end
+  loop count 0 restarts, > 1 decrements and restarts, 1 ends: the other buffer's done flag
+  (+0x24 = 1 from AIL_init_sample) gives status 2. A 0x850-byte sample at 13000 Hz takes
+  0x4b7 source bytes per mix [obs: p000 positions 0x4b7, 0x11f (after a loop), ...]; at rest
+  [0x144f78] = start + the position where the last mix began, [0x144f74] = 0x10. [obs: r260]
+  [reg]
+- [0x144f94] is a Watcom heap variable (FUN_000b4196), not mixer state. [static]
+- The DMA clock (which half the card plays) is environment (audio.dmaHalf, advanced by
+  audio.pitInterrupt). In the breakpoint-driven DOSBox captures it follows host time, not
+  emulated time: p000 shows five mixes in six consecutive PIT interrupts (nominally one half
+  buffer = 1024 frames / 11025 Hz = 93 ms = 18.6 PIT periods), and at r260 checkpoint 130 the
+  sample started 124 PIT periods earlier had had its 7 mixes and at least one more. [obs] So
+  completion times in captures are not reproducible; the reference provider uses the nominal
+  93 ms [approx], with the half word 0 at each DMA start [?] and [dig+0x38] taken from
+  [0x1fe370]. [0x1fe370] / [0x1fe378] at rest therefore depend on the clock and are the only
+  DIG bytes the replay excludes. In r260 all samples (passes 0, 126, 241: three-loop 0x850
+  bytes at 13000 / 11025 Hz, 0x1ddc bytes at 11050 Hz) finish before the next checkpoint and
+  before the next channel choice under both clocks. [reg]
+- XMIDI service 0xb0cc0 (ported, xmidi.js): per 120 Hz period and playing sequence (8 records
+  of 0x718 bytes from 0x404040; driver facts installed by installMdiDriver): +0x34++, tempo
+  error +0x58 += tempo % (+0x48); per 100: queued note releases (+0x554 count, +0x558 channel,
+  +0x5d8 key, +0x658 time), interval countdown +0x30, at <= 0 the events up to the next delay
+  byte (meta 0x2f / 0x51 / 0x58, System Exclusive, channel messages through FUN_000b0350,
+  note-on queueing with its varlen duration), then the beat count (+0x6c += +0x68 against
+  +0x70; +0x5c beat, +0x60 measure). FUN_000b0350 logs controllers into +0xd4 (FUN_000b0180),
+  handles the XMIDI controllers (0x73 indirect, 0x74/0x75 FOR/NEXT, 0x76 beat reset, 0x77
+  trigger -> callback [seq+0x20](seq, channel, value), 0x6d branch) and sends the rest to the
+  driver (output: audio.midiMessage). AIL_branch_index FUN_000b29c0: RBRN marker lookup,
+  pointer = EVNT + 8 + offset, countdown 0, FOR counts -1 (with [0x1fe2f0] = 0). [static]
+  [reg: HSEQUENCE byte-exact at all r260 checkpoints]
+- Level 1's sequence: controller 119 every 480 intervals (4 s); value 0 except before each
+  marker definition (controller 120 = n) where it is n (branch to the next position), and at
+  the end 18 (loop back to marker 18); also 6 at 23038 and 13 at 32638. At the r260 start the
+  countdown is 101 with the pointer at EVNT + 0x3d (delays 0x7f 0x7f 0x06 follow), so the
+  first trigger is the 361st period: [0x11de8e] = 1 between checkpoints 10 (period 187) and 20
+  (period 370), as observed. [static] [obs] [reg]
+- Trigger callback FUN_0002314e (sound.js): [0x11de8e] = 1 (never read: its only relocated
+  reference is this store); a branch queued by FUN_000231a8 ([0x11de7c], marker [0x1e489a]) is
+  taken and the queue cleared, else a non-zero value is the marker. [static]
+- Not ported (gated): the end of a sequence (AIL_stop_sequence), channel locks (controller
+  0x6e), beat / prefix / end callbacks, event traps, stereo or 16-bit sample sources, sample
+  callbacks, the remaining XMIDI API (init/start/stop/end/volume stay environment calls, so a
+  ported level start does not yet write the HSEQUENCE record).
+- Captures wanted: (1) capture_run variant that also records at every stop the dword at live
+  0x342154 (slot-2 accumulator; schedule entry [tick, elapsed, acc]: tests/unit/replay.js then
+  delivers the PIT interrupts before every step exactly) and, while a sample plays, the
+  HSAMPLE status/position (live 0x84c03c + i*0x894, +0x14); (2) a run with DOSBox sound
+  output disabled / non-adaptive mixer to test whether the DMA then follows emulated time
+  (would turn the nominal DMA clock into a checked model).
