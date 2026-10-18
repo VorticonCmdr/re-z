@@ -4,7 +4,7 @@
 at the pass start, then sparse diffs at each call site, plus the next loop head.
 
 Usage: capture_pass.py NAME PASS
-Output: local/captures/passes/NAME/start.bin (range 0x2ce000..0x860000), segments.npz-like
+Output: local/captures/passes/NAME/start.bin (range 0x21f000..0x860000, older captures 0x2ce000..), segments.npz-like
 files seg<i>.diff (u32 offset, u32 len, bytes...) and index.json (site, eip, registers).
 Scenario: fresh working copy, Scenes Off, New Game, no input. Fresh DOSBox required."""
 import hashlib, json, os, re, struct, sys, zlib
@@ -13,7 +13,7 @@ import zdos as z
 import boot
 
 LOOP = 0x14741
-LO, HI = 0x2ce000, 0x860000
+LO, HI = 0x21f000, 0x860000  # obj1 (code object: profiling names, flags like 0x466a7, draw locals) .. DPMI blocks
 SKIP = {0x1b08c, 0x47546}
 
 

@@ -94,3 +94,8 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 - Captures wanted: p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.
+- Captures before 2026-10-18 (and still capture_call/capture_scenario) start at 0x2ce000, so the
+  code object (obj1 at live 0x21f000) is neither an input nor checked: e.g. random_atmosphere's
+  flag 0x466a7 (set by the loop head) is unknown at a segment start. capture_pass.py now starts
+  at 0x21f000; recapture p000/p001/p200 with it when segment-level evidence for code-object
+  state is needed, and extend calls.js/scenario readers to honour the recorded range.
