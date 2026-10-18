@@ -81,3 +81,18 @@ Details: `docs/re/NOTES.md`.
 Playable slice: start level 1 from the original files alone (ported init), then draw the
 playfield with units and forts. Then select a squad, order a move, robots walk (do_robots
 and pathfinder), and a flag capture changes territory, all in the browser.
+
+## Open follow-ups (from merged work)
+
+- Merge the two translations of FUN_00085c8b (`unitsprites.js` startEffect, `critters.js`
+  spawnCritter).
+- Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
+  memory image (now `g.env.lowMemory`); needs a formal capture.
+- Miles sample structures at 0x84c000.. change when a sample starts: model via `g.env.audio`
+  return values and handle these bytes in captures.
+- Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
+- Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
+  rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.
+- Captures wanted: p201 segmented; a start_random spawn; combat (explosions, bullets, sand
+  spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
+  sample start with AIL returns; detail level 3 birds; a gun/building completing.
