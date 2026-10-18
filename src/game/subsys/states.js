@@ -8,7 +8,7 @@ const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
 
 // FUN_00063608 / FUN_00063641: CF = +0x02 (resp. +0x3e) < (rand & 0x7f)
-const roll02 = (g, ebp) => g.m.u8(ebp + 2) < (rand(g, 0x6360d) & 0x7f);
+export const roll02 = (g, ebp) => g.m.u8(ebp + 2) < (rand(g, 0x6360d) & 0x7f);
 const roll3e = (g, ebp) => g.m.u8(ebp + 0x3e) < (rand(g, 0x63646) & 0x7f);
 
 // target found within twice the range byte +0x04 (ADD DL,DL; CMP DL,[EBP+4]; JA)
