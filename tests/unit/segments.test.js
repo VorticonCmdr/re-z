@@ -307,7 +307,9 @@ const INPUT = [
     (g) => g.setb(0x12a020, 3), 'diff', 1],
   ['panel: view scroll x moved -> view rectangle', 0x170a2, 0x36b19,
     (g) => g.setw(0xf3f60, g.w(0xf3f60) + 0x40), 'diff', 1],
-  ['panel: gun cache 0x12e9c2 stale -> digit redraw gate', 0x170a2, 0x36b19, (g) => g.setd(0x12e9c2, 0x31), 'throw'],
+  // p200 caches equal the counts; 10 more bought guns -> digits and bar (FUN_0003286f) redrawn
+  ['panel: bought guns 0xfe934 + 10 -> gun digits and bar redrawn', 0x170a2, 0x36b19,
+    (g) => g.setb(0xfe934, g.b(0xfe934) + 10), 'diff', 1],
   ['panel: mouse over the radar -> tooltip gate', 0x170a2, 0x36b19, (g) => {
     g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 4);
     g.setw(0xf3cdd, g.d(0x12a96c) + 4);
@@ -416,3 +418,53 @@ test('the indirect step 0x17032 calls [0xf436c] = 0x69ae2 (RET) in p200', async 
   const { g } = await runStepSegment('p200', 0x17032, () => {});
   assert.equal(g.d(0xf436c) - (S(0x10000) - 0x10000), 0x69ae2);
 });
+
+// p000 (level-1 pass 0): the first panel update after the level load clears the portrait
+// (FUN_0002ec99, cache 0x12e9b2 -> -2) and the selection panel (FUN_0002f047, FUN_0002ee70;
+// 0x12e9e8 = 1, 0x10cbf6 = 0xff) and draws both gun counters with their bars (FUN_0003286f,
+// caches -1 -> 4).
+const panelP000 = (perturb) => stepDiff('p000', 0x170a2, withEnv((g) => {
+  if (perturb) perturb(g);
+  return IMPL.get(0x36b19)(g);
+}, strictEnv()));
+const img = (g, i) => (g.d(0x129f20) + g.m.u32((g.d(0x129f20) + i * 8 + 4) >>> 0)) >>> 0;
+
+test('p000 segment at 0x170a2 (control panel: portrait / selection clears, gun bars) is byte-exact', async () => {
+  const d = await panelP000();
+  const show = d.runs.slice(0, 12).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
+  assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
+});
+
+// Overwrite controls: the last byte of each block copy and corner bytes of both bars are
+// perturbed before the call; the port rewrites them.
+const lowBar = (g, pos, row, col) => (g.d(0x129f14) + g.d(pos) + row * 0x220 + col) >>> 0;
+for (const [name, addr] of [
+  ['portrait clear, last byte', (g) => g.d(0x129f10) + g.d(0x129e86) + 336 * 4 - 1],
+  ['selection clear 0x73, last byte', (g) => g.d(0x129f10) + g.d(0x129e82) + 1872 * 4 - 1],
+  ['selection clear 0x2e, last byte', (g) => g.d(0x129f10) + g.d(0x129e7e) + 336 * 4 - 1],
+  ['gun bar 0, row 15 column 0', (g) => lowBar(g, 0x129e8a, 15, 0)],
+  ['gun bar 1, row 15 last column', (g) => lowBar(g, 0x129e8e, 15, 0x4f)],
+]) {
+  test(`p000 panel overwrite control: ${name}`, async () => {
+    const port = await panelP000((g) => g.m.w8(addr(g) >>> 0, g.m.u8(addr(g) >>> 0) ^ 0xff));
+    assert.equal(port.count, 0, `port leaves ${port.count} differing bytes`);
+  });
+}
+
+// Source-row controls of the bar (SVGA rows 0, 1, 2 x 12, then 4, 4 for the filled part and
+// 3, 5 for the rest): a perturbed image byte differs by itself (1 byte), and by one more for
+// each destination row that reads it. Image 0x45 row 3 and image 0x47 row 4 are never read.
+for (const [name, i, row, col, n] of [
+  ['image 0x45 row 4 column 0 (rows 14, 15)', 0x45, 4, 0, 3],
+  ['image 0x45 row 3 column 0 (unread)', 0x45, 3, 0, 1],
+  ['image 0x47 row 5 last column (bars 0 and 1, row 15)', 0x47, 5, 0x4f, 3],
+  ['image 0x47 row 4 last column (unread)', 0x47, 4, 0x4f, 1],
+]) {
+  test(`p000 panel bar source control: ${name}`, async () => {
+    const d = await panelP000((g) => {
+      const a = img(g, i) + row * 0x50 + col;
+      g.m.w8(a, g.m.u8(a) ^ 0xff);
+    });
+    assert.equal(d.count, n);
+  });
+}
