@@ -20,6 +20,9 @@ export const RET_STUB = 0x69ae2; // SVGA [0xf436c]/[0xf435c]/[0xf4368]: a bare R
 
 export const codeTarget = (g, ptr) => (g.d(ptr) - S(0x10000) + 0x10000) >>> 0;
 
+// Negative controls only (tests/unit/segments.test.js): false skips commitDrawState
+export const DRAW_CONTROL = { commit: true };
+
 // Drawing context: a Playfield seeded from memory whose draw state is written back by
 // done() (commitDrawState). Every blit goes through the driver pointer the original calls.
 export class Draw {
@@ -44,7 +47,7 @@ export class Draw {
     this.pf.setColour(slot);
   }
   done() {
-    this.pf.commitDrawState();
+    if (DRAW_CONTROL.commit) this.pf.commitDrawState();
   }
 }
 

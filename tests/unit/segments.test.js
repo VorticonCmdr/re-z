@@ -5,6 +5,7 @@ import { diffMemory } from './calls.js';
 import '../../src/game/subsys/index.js';
 import { IMPL, STEPS, keyboardDrain, marker } from '../../src/game/pass.js';
 import { S } from '../../src/game/memory.js';
+import { DRAW_CONTROL } from '../../src/game/subsys/draw.js';
 
 // Environment for segment runs. Audio: no p200 segment checked here reaches the Miles driver;
 // any AIL call means an unexpected path, so the provider refuses it (the test fails) instead
@@ -142,7 +143,23 @@ for (const [site, fn] of CASES) {
 }
 
 // Negative controls: a perturbed input before the subsystem must show up in the diff.
+// the list-full flag 0x1c4c6c set while the subsystem runs: no sprite-list entries
+const listFullDuring = (g) => {
+  const v = g.b(0x1c4c6c);
+  g.setb(0x1c4c6c, 1);
+  return () => g.setb(0x1c4c6c, v);
+};
+
 const NEGATIVE = [
+  // drawing / HUD (draw.js). A perturbation may return an undo applied after the subsystem,
+  // so that only the subsystem's reaction is left in the diff.
+  ['draw_buildings: sprite list full, no building top entry', 0x14f24, 0x3f0a3, listFullDuring],
+  ['draw_flags: sprite list full', 0x15758, 0x2b772, listFullDuring],
+  ['draw_objects: sprite list full', 0x158d8, 0x49b5e, listFullDuring],
+  ['set_radar_list: another player team', 0x15fc9, 0x4c891, (g) => { g.setb(0xfe91d, g.b(0xfe91d) ^ 1); return () => g.setb(0xfe91d, g.b(0xfe91d) ^ 1); }],
+  ['scroll_screen: scroll speed 0xf3db3 = 2', 0x14b48, 0x67a5c, (g) => g.setw(0xf3db3, 2)],
+  ['radar_scroll: a radar target at (0, 0)', 0x14ae7, 0x6730a, (g) => { g.setw(0xf3ce3, 0); g.setw(0xf3ce5, 0); }],
+  ['show_selected_name: early return (0xf3f68 set) skips the counter', 0x16481, 0x19059, (g) => { g.setd(0xf3f68, 1); return () => g.setd(0xf3f68, 0); }],
   ['animation: 0xfe988 off by one', 0x14a87, 0x1a900, (g) => g.setb(0xfe988, g.b(0xfe988) + 1)],
   ['background_animation: a frame countdown byte flipped', 0x14d8f, 0x1a96b,
     (g) => g.m.w8(S(0x15f118), g.m.u8(S(0x15f118)) ^ 0x40)],
@@ -153,13 +170,29 @@ const NEGATIVE = [
     (g) => g.m.w8(S(0x16f5b8 + 0xe), g.m.u8(S(0x16f5b8 + 0xe)) | 2)],
 ];
 
+// Omission controls: the drawing state (bank, sprite core locals, ...) not written back
+for (const [name, site, fn] of [['do_scr', 0x14bf3, 0x3c257], ['draw_buildings', 0x14f24, 0x3f0a3]]) {
+  test(`negative control: ${name} without commitDrawState is detected`, async () => {
+    const impl = IMPL.get(fn);
+    DRAW_CONTROL.commit = false;
+    try {
+      const d = await segmentDiff(site, withEnv(impl, strictEnv()));
+      assert.ok(d.count > 0, 'omission not detected');
+    } finally {
+      DRAW_CONTROL.commit = true;
+    }
+  });
+}
+
 for (const [name, site, fn, perturb] of NEGATIVE) {
   test(`negative control: ${name} is detected`, async () => {
     const impl = IMPL.get(fn);
     const env = strictEnv();
     const d = await segmentDiff(site, withEnv((g) => {
-      perturb(g);
-      return impl(g);
+      const undo = perturb(g);
+      const r = impl(g);
+      if (typeof undo === 'function') undo();
+      return r;
     }, env));
     assert.ok(d.count > 0, 'perturbation not detected');
   });

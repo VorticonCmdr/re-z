@@ -28,6 +28,9 @@ export const VIEW_H = 368;
 
 const sx16 = (v) => (v << 16) >> 16;
 
+// EAX returned by INT 10h/4F05 for window 1 in the reference DOSBox (see commitDrawState)
+export const VESA_4F05_EAX = 0x014f;
+
 // Sprite source reading the original's sprite cache in memory (pointer table 0x19cd68;
 // entry: u8 height, u8 width/8, one byte per row, pixels from the next 4-aligned address,
 // already linear in SVGA mode). A sprite that is not loaded would need the file loader
@@ -289,6 +292,12 @@ export class Playfield {
       const gran = sx16(g.d(0x1e6656) >>> 16);
       g.setw(0x1e649c, Math.trunc((sx16(st.bank) << 6) / gran));
       g.setw(0x1e6494, 1);
+      // int386 (0x9ef70 -> 0xaa5c2) stores the BIOS outputs of the last call (window 1) in
+      // the REGS struct 0x1e6490: EAX = 0x014f (AH = 1: DOSBox has no window B) and cflag
+      // (+0x18) = 0; EBX..EDI come back unchanged. Environment constant [obs: p200, all
+      // segments after a bank switch].
+      g.setd(0x1e6490, VESA_4F05_EAX);
+      g.setd(0x1e64a8, 0);
     }
     if (st.locals) {
       // FUN_0003cf5a's variables in the code object
