@@ -3,6 +3,7 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
+import { randAlt } from '../core.js';
 
 const s32 = (v) => v | 0;
 const s16 = (v) => (v << 16) >> 16;
@@ -121,3 +122,51 @@ register(0x1beee, wibbleNearTimer);
 register(0x42f5f, randomRemark);
 register(0x4551d, cheer);
 register(0x455cf, boo);
+
+// FUN_000672c5 calc_territory_percents: shares of teams 0..3 into 0x115e55..0x115e58
+function calcTerritoryPercents(g) {
+  for (let t = 0; t < 4; t++) g.setb(0x115e55 + t, teamShare(g, t) & 0xff);
+}
+
+// FUN_000438d0 set_team_colours: through table 0xf44dc by [0xfe948]: teams 0..3 fill the
+// 16-byte remap at 0xd0018 with 0x10/0x20/0x30/0x40.. and clear [0xff324]; 4..7 only set it
+function setTeamColours(g) {
+  const t = g.b(0xfe948);
+  const fn = g.d(0xf44dc + t * 4) - 0x20f000;
+  const base = { 0x5f3c9: 0x10, 0x5f3e2: 0x20, 0x5f3fb: 0x30, 0x5f414: 0x40 }[fn];
+  if (base !== undefined) {
+    for (let i = 0; i < 0x10; i++) g.setb(0xd0018 + i, base + i);
+    g.setb(0xff324, 0);
+  } else if (fn === 0x5f42d) g.setb(0xff324, 1);
+  else g.unsupported(fn, 'team colour routine');
+}
+
+// FUN_00043e0d set_distortion_level: radio distortion from the damage of the unit at [0xf416c]
+function setDistortionLevel(g) {
+  const m = g.m;
+  const clear = () => { for (const a of [0x129daf, 0x129dae, 0x129db0, 0x129db1, 0x129db2]) g.setb(a, 0); };
+  const ebx = g.d(0xf416c);
+  if (g.d(0xf3f68) !== 0 || ebx === 0) { clear(); return; } // FUN_00044269
+  const lvl = Math.floor(m.u8(ebx + 0x10) / 0xe) & 0xff;
+  if (lvl === 0) { clear(); return; }
+  if (lvl < 0xa) { // FUN_0002d6df
+    const src = S(0x129e13) + lvl * 5;
+    [0x129daf, 0x129dae, 0x129db0, 0x129db1, 0x129db2].forEach((a, i) => g.setb(a, m.u8(src + i)));
+  }
+  // FUN_000441b5: the speaking unit [0xf4174] (or its group leader)
+  let ebp = g.d(0xf4174);
+  let ok = ebp !== 0 && (m.u8(ebp + 0x31) & 4);
+  if (ok && m.u8(ebp + 0x5c) !== 0) {
+    const esi = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+    if (m.u8(esi + 0x12) === 0 || m.u8(esi + 0x13) === 0xff) ok = false;
+    else ebp = S(0x162e54) + ((0xb8 * m.u8(esi + 0x13)) & 0xffff);
+  }
+  if (!ok) { g.setd(0xf4174, 0); return; }
+  if (!(m.u8(ebp + 0x31) & 4) || g.w(0x10cc02) !== 0) return;
+  if ((randAlt(g) & 0x1f) !== 0) return;
+  g.unsupported(0x43e64, 'distorted radio message (FUN_00043e70)');
+}
+
+register(0x672c5, calcTerritoryPercents);
+register(0x438d0, setTeamColours);
+register(0x43e0d, setDistortionLevel);

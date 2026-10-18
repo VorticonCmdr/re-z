@@ -76,6 +76,10 @@ const CASES = [
   [0x1543d, 0x42f5f], // random remark
   [0x154a6, 0x4551d], // make_all_robots_cheer
   [0x1550d, 0x455cf], // make_all_robots_boo
+  [0x150c2, 0x672c5], // calc_territory_percents
+  [0x17038, 0x438d0], // set_team_colours
+  [0x17326, 0x438d0], // set_team_colours (second site)
+  [0x172c2, 0x43e0d], // set_distortion_level
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
