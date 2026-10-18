@@ -52,9 +52,13 @@ def main(ticks):
     i = 0
     print('reached loop; frame', z.status().get('frame'))
     metas = []
-    for k in range(ticks):
-        metas.append(dump(k, stop))
-        print('tick', k, metas[-1]['frame'], metas[-1]['mem_sha256'][:12])
+    want = sorted(ticks) if isinstance(ticks, list) else list(range(ticks))
+    for k in range(max(want) + 1):
+        if k in want:
+            metas.append(dump(k, stop))
+            print('tick', k, metas[-1]['frame'], metas[-1]['mem_sha256'][:12])
+        if k == max(want):
+            break
         sid = stop['stop_id']
         z.req('POST', '/debug/continue')
         stop = wait_stop(sid, 10000)
@@ -67,4 +71,6 @@ def main(ticks):
 
 
 if __name__ == '__main__':
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 4)
+    # argument: N (passes 0..N-1) or a comma list of pass numbers, e.g. 0,1,60,61,400,401
+    a = sys.argv[1] if len(sys.argv) > 1 else '4'
+    main([int(x) for x in a.split(',')] if ',' in a else int(a))
