@@ -8,8 +8,10 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { startMove } from './movement.js';
 import { productionRate } from './draw.js';
+import * as P from './cpuplan.js';
+import * as O from './cpuorders.js';
 import {
-  TERR, TERR_END, UNITS, GROUPS, CPUGRP, findTerritory, groupLeader, fn96824, fn96c38, fn96d00, fn9bc5c,
+  TERR, TERR_END, UNITS, GROUPS, CPUGRP, findTerritory, groupLeader, fn96824, fn96c38, fn96d00, fn9bc5c, fn99bd5,
 } from '../territory.js';
 
 const s16 = (v) => (v << 16) >> 16;
@@ -55,7 +57,7 @@ function fn975e2(g) {
     if (!(m.u8(esi + 0x10) & 8) || !(m.u8(esi + 0x10) & 0x10)) continue;
     if (!(m.u8((m.u32(esi) + 0x18) >>> 0) & 2)) continue;
     if (fn97625(g, esi)) continue;
-    g.unsupported(0x97616, 'FUN_00098019');
+    P.fn98019(g, esi);
   }
 }
 
@@ -158,7 +160,26 @@ function plan(g) {
     fn96d00(g);
   }
   mark(g, 0x998dd);
-  g.unsupported(0x99903, 'computer player planning (FUN_00096509 ...)');
+  P.fn96509(g);
+  mark(g, 0x9990c);
+  P.fn964ac(g);
+  mark(g, 0x99939);
+  fn99bd5(g);
+  mark(g, 0x9995a);
+  P.fn972b4(g);
+  mark(g, 0x99983);
+  O.fn9aae9(g);
+  mark(g, 0x999b1);
+  O.fn9abe7(g);
+  mark(g, 0x999dd);
+  O.fn9aa4e(g);
+  mark(g, 0x99a09);
+  if (O.fn9a372(g)) return; // JC 0x99bd4
+  for (const [a, f] of [[0x99a3f, O.fn9a4ec], [0x99a71, O.fn9a6d0], [0x99aa1, O.fn9b010], [0x99acc, O.fn9b1df],
+    [0x99af8, O.fn9b0ba], [0x99b1f, O.fn9a7ce], [0x99b52, O.fn9a101], [0x99b7b, O.fn9a164], [0x99baa, O.fn9b671]]) {
+    mark(g, a);
+    f(g);
+  }
 }
 
 // FUN_00099740: computer player, called every pass. The turn runs in single player with the

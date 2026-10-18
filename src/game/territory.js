@@ -8,6 +8,7 @@
 import { S } from './memory.js';
 import { rand } from './core.js';
 import { allocTemp, freeTemp } from './files.js';
+import { executeCommand } from './subsys/orders.js';
 
 export const TERR = S(0x17de88); // 64 territory records of 0x1e bytes
 export const TERR_END = TERR + 0x40 * 0x1e; // ESI after a failed FUN_0009c1c5 scan
@@ -139,7 +140,7 @@ function markTerritories(g) {
 const FLAG_TYPES = [0xc8, 0x271, 0x2d5, 0x307, 0x20d, 0x226, 0x23f, 0x258, 0x339, 0x36b, 0x39d, 0x7d];
 
 // FUN_0009bfd5: does territory `esi` contain a building or a flag-type object? (CF)
-function fn9bfd5(g, esi) {
+export function fn9bfd5(g, esi) {
   const m = g.m;
   let ebp = BUILD;
   g.setb(0x1fb7d4, 0);
@@ -226,7 +227,7 @@ function fn9bf23(g) {
 }
 
 // FUN_0009b988: order the group of unit `ebp` towards territory `esi` (EAX = 0 on entry)
-export function fn9b988(g, ebp, esi) {
+export function fn9b988(g, ebp, esi, eax = 0) {
   const m = g.m;
   if (m.u8(ebp + 0x79) === 2) return;
   if (fn97ac6(g, esi, ebp)) {
@@ -241,7 +242,7 @@ export function fn9b988(g, ebp, esi) {
   }
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 1);
-  g.setw(0xf3e13, 0);
+  g.setw(0xf3e13, eax); // AX of the caller (0x9b9aa)
   let ax = m.u8(esi + 0x12) << 4;
   let bx = m.u8(esi + 0x13) << 4;
   if (m.u8(esi + 0x18) & 1) {
@@ -343,13 +344,20 @@ export function fn46a75(g) {
     g.unsupported(0x46b88, 'FUN_00075882 order');
     return;
   }
-  if (g.b(0x134e88) !== 0) { g.unsupported(0x46bd3, 'order path 0x46bd3'); return; }
+  // 0x46bd3: drop the group's queued order, then execute the command at once (FUN_00046e55)
+  const now = () => {
+    const e = g.d(0xf4048);
+    removeOrder(g, (GROUPS + ((0x48 * g.m.u8((e + 0x5d) >>> 0)) & 0xffff)) >>> 0);
+    executeCommand(g);
+  };
+  const later = () => { executeCommand(g); g.setb(0x1d5abb, 1); }; // 0x46bc0
+  if (g.b(0x134e88) !== 0) { now(); return; }
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x46ab1, 'multiplayer order'); return; }
-  if (g.b(0xf3f39) === 0) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
-  if (g.b(0x1436c4) !== 0) { g.unsupported(0x46bd3, 'order path 0x46bd3'); return; }
-  if (s8(g.b(0xff210)) <= -1) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
+  if (g.b(0xf3f39) === 0) { later(); return; }
+  if (g.b(0x1436c4) !== 0) { now(); return; }
+  if (s8(g.b(0xff210)) <= -1) { later(); return; }
   const ebp = g.d(0xf4048);
-  if ((g.m.u8(ebp + 0x31) & 3) !== 1) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
+  if ((g.m.u8(ebp + 0x31) & 3) !== 1) { later(); return; }
   // FUN_000965f4
   if ((g.m.u8(ebp + 0x31) & 3) !== 1) { g.unsupported(0x96609, 'FUN_000967d5'); return; }
   const grp = GROUPS + 0x48 * g.m.u8(ebp + 0x5d); // FUN_00096768

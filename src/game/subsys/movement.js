@@ -23,7 +23,7 @@ function freeChain(g, p) {
 }
 
 // FUN_0007a326: drop both chains (the path only for members / units with +0x31 bit 2)
-function dropChains(g, ebp) {
+export function dropChains(g, ebp) {
   const m = g.m;
   if ((m.u8(ebp + 0x31) & 4) || m.u8(ebp + 0x5c) !== 0xff) {
     freeChain(g, ebp + 0x14);

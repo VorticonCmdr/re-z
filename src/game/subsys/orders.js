@@ -367,7 +367,7 @@ function releaseCpuQueue(g, ebx) {
 }
 
 // FUN_00046e55: execute command [0xff210]
-function executeCommand(g) {
+export function executeCommand(g) {
   if (g.b(0x1a4709) === 1 && g.b(0xff210) !== 0xfa && g.b(0xff210) !== 0xf9) {
     g.unsupported(0x46e70, 'command recording (replay 0x1a4705)');
     return;
@@ -565,7 +565,7 @@ function multiSelect(g) {
 }
 
 // FUN_0007a6aa: STC iff the group has members with and without +0x87 bit 5
-function mixedBit5(g, grp) {
+export function mixedBit5(g, grp) {
   const m = g.m;
   const scan = (want) => {
     for (let i = 0; i < 0x15; i++) {
