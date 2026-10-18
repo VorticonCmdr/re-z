@@ -80,9 +80,11 @@ Evidence tags: **[obs]** observed in DOSBox, **[static]** inferred from code,
 - Main loop: head at 0x14741, tail at 0x17d8e. Each pass is one simulation step:
   `do_robots` processes all 240 unit slots once per pass. [static]
 - `swap_wait` (SVGA: 0x816a4 via the pointer at 0xf4348) presents the frame, then waits until
-  0xfe96a ≥ max(1, 0xfe974). 0xfe974 is only ever set to 0 or 1, so the pass rate is
-  CPU-bound with a 70 Hz ceiling. The elapsed count is stored at 0xfe96d, which is never read.
-  [static]
+  0xfe96a > max(1, AL), AL = the caller's EAX = [0xfe96c] (loaded at 0x17641). With
+  [0xfe96c] = 3 a pass takes at least 4 ticks (70/4 = 17.5 passes/s), which explains the
+  4 ticks per pass of the reference runs. The elapsed count is stored at 0xfe96d, which is
+  never read. [static] [obs: EAX = 3, ECX = 0 at 0x176b5 in p200/p400/select_move]
+  (Corrected; an earlier version said max(1, [0xfe974]).)
 - Port contract: "ticks per pass" is an explicit environment input. Timer-driven state is
   advanced per tick, and simulation state per pass. In DOSBox with `cycles fixed 60000` the
   measured rate is 4 ticks per pass for the first level-1 passes. [obs: tick dumps, fe96d = 4]

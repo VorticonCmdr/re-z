@@ -1,21 +1,16 @@
 // End of a main-loop pass: present the frame and wait for the 70 Hz timer (static addresses).
 import { register } from '../pass.js';
 import { timerTick } from '../timer.js';
-
-// Presentation half of swap_wait (0x816a4..0x816db: page flip, pointer); provided by the
-// drawing modules through setPresentFrame.
-let presentFrame = (g) => g.unsupported(0x816a5, 'swap_wait presentation (page flip, pointer)');
-export function setPresentFrame(fn) {
-  presentFrame = fn;
-}
+import { presentFrame } from './present.js';
 
 // FUN_000816a4 (pointer step [0xf4348]) swap_wait. Ticks: g.env.timing.ticksElapsed(g) =
 // timer ticks that fell into this pass before the wait (host clock, or a recorded count);
 // they are applied here [approximation: the original takes them asynchronously anywhere in
-// the pass]. Then the wait itself: until [0xfe96a] > max(1, [0xfe974]) (CMP AL,[0xfe96a]; JNC).
+// the pass]. Then the wait itself: until [0xfe96a] > max(1, AL) (CMP AL,[0xfe96a]; JNC), AL
+// being the caller's EAX = [0xfe96c] (loaded at 0x17641, preserved up to the call).
 export function swapWait(g) {
-  let al = g.b(0xfe974);
-  presentFrame(g);
+  let al = g.b(0xfe96c);
+  presentFrame(g, 0); // ECX at the call [obs: 0 at 0x176b5 in p200, p400, select_move 200/205/230]
   const timing = g.env.timing;
   if (!timing || typeof timing.ticksElapsed !== 'function') {
     g.unsupported(0x816dd, 'swap_wait needs env.timing.ticksElapsed');

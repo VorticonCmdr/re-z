@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runStepSegment, segmentExclusions } from './segment.js';
+import { runStepSegment, segmentExclusions, segmentOf } from './segment.js';
 import { diffMemory } from './calls.js';
 import '../../src/game/subsys/index.js';
 import { IMPL, STEPS, keyboardDrain, marker } from '../../src/game/pass.js';
@@ -284,3 +284,34 @@ for (const [name, site, fn] of [['print_lock', 0x1621f, 0x5eb6a], ['show_selecte
   });
 }
 
+
+// swap_wait (0x176b5, pointer step [0xf4348] = 0x816a4): presentation + tick wait. Ticks
+// before the call are already in the captured memory (0xfe96a = 8 under the debugger); one
+// more tick fell into the presentation's retrace waits in each capture (0xfe96d = 9 after),
+// so ticksElapsed = 1 [obs: p200, p400, select_move 200/230]. The pointer
+// save-under pixels (16x16 at [0x1a4200]+0x12) come from the screen, which the harness does
+// not render: they are fed back from the expected state, so those 256 bytes are NOT verified.
+for (const pass of ['p200', 'p400', '../scenarios/select_move/seg_200', '../scenarios/select_move/seg_230']) {
+  test(`${pass} segment at 0x176b5 (swap_wait) is byte-exact except the fed-back save-under`, async () => {
+    let expectedRef;
+    const impl = (g) => {
+      const dst = g.m.u32(S(0x1a4200)) + 0x12;
+      g.env = {
+        timing: { ticksElapsed: () => 1 },
+        video: {
+          setDac() {},
+          framePixels: (x, y, w, h) => expectedRef.slice(dst - expectedLo, dst - expectedLo + w * h),
+        },
+      };
+      IMPL.get(0x816a4)(g);
+    };
+    let expectedLo;
+    const { loadPass } = await import('./passes.js');
+    const p = loadPass(pass);
+    expectedLo = p.lo;
+    expectedRef = p.stateAt(segmentOf(p, 0x176b5) + 1);
+    const { g, expected, lo } = await runStepSegment(pass, 0x176b5, impl);
+    const d = diffMemory(g.m, expected, segmentExclusions(), lo);
+    assert.equal(d.count, 0, `differing bytes ${d.count}: ${d.runs.slice(0, 8).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ')}`);
+  });
+}
