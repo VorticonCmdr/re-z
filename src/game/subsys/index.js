@@ -3,3 +3,4 @@ import './misc.js';
 import './robots.js';
 import './unitsprites.js';
 import './upkeep.js';
+import './draw.js';
