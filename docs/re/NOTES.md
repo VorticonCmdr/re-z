@@ -65,3 +65,74 @@ Evidence tags: **[obs]** observed in DOSBox, **[static]** inferred from code,
 | 0x1b37f0 | working palette (768 bytes) | [static] |
 | 0x1fb7dc | fade state, 256 × 12 bytes | [static] |
 | 0xd2394 | LEVELS.DAT copy | [obs] |
+
+## Timing (environment contract)
+
+- The PIT runs at divisor 0x4295, i.e. 70.0 Hz (FUN_0006e821).
+- The game's 70 Hz callback is at 0x6e84c (the chained BIOS ISR stub is at 0x6e980). On every
+  tick it:
+  - decrements the wait counter 0x10d4c6 (FUN_0006e83d waits on it);
+  - increments 0xfe96a (ticks since the last frame), 0xf3f13, 0x129db3, 0x129df4, 0x10cbfa,
+    0x1d59f0 and the word counters 0x1f242c..0x1f2432;
+  - advances 0x115667 modulo 32;
+  - advances the level clock 0xd6a5c by one every 70 ticks (seconds, capped at 0x8c9f).
+  [static]
+- Main loop: head at 0x14741, tail at 0x17d8e. Each pass is one simulation step:
+  `do_robots` processes all 240 unit slots once per pass. [static]
+- `swap_wait` (SVGA: 0x816a4 via the pointer at 0xf4348) presents the frame, then waits until
+  0xfe96a ≥ max(1, 0xfe974). 0xfe974 is only ever set to 0 or 1, so the pass rate is
+  CPU-bound with a 70 Hz ceiling. The elapsed count is stored at 0xfe96d, which is never read.
+  [static]
+- Port contract: "ticks per pass" is an explicit environment input. Timer-driven state is
+  advanced per tick, and simulation state per pass. In DOSBox with `cycles fixed 60000` the
+  measured rate is 4 ticks per pass for the first level-1 passes. [obs: tick dumps, fe96d = 4]
+
+## RNG
+
+- FUN_0006f215: a 16-bit state word at 0xf3cdf, stepped by an RCR/XOR/RCL sequence
+  (`src/game/rng.js`, a bit-exact translation including CF). [reg: tick-to-tick state
+  transitions reached in exactly the observed number of steps]
+- FUN_0006f178: a second stream using the state at 0xf3ec1 (swapped in for one call).
+- Each call appends a 16-byte record (pass counter 0xf3f78, caller address − 0x1001f, 0xfe934,
+  current profile function 0x11d530) to a debug ring at 0x13a1e2 (64 entries, write index at
+  0x1d5afa). This is a built-in trace of RNG call sites per pass. [static] [obs]
+
+## Determinism of the original (scenario: scenes off, New Game, no input)
+
+- Two fresh DOSBox runs, compared at main-loop passes 0 and 5: obj3 differs in only 36–37
+  bytes. The differences are the ISR counters (phase offset of one tick: 0x10d4c6, 0x115667,
+  0x129db3, 0x1f242c..), the sound driver state (0x1e0f68..), 0x1fe14c, the stack area
+  0x2031c6 and 0xf4000. RNG state, units and map are identical. [obs: local/captures/l1s_runA,
+  l1s_runB]
+
+## Level loading (FUN_0004e93b)
+
+The level files are raw images of memory, read to fixed addresses. The checksums computed
+after loading (FUN_0004903f, for network sync) confirm the destinations:
+
+| file | static address | size |
+|---|---|---|
+| OBJECTnn.DAT | 0xd5364 | 1500 (150 × 10-byte records) |
+| BUILDnn.DAT | 0x17c0d8 | 2800 (modified by init) |
+| BRIDGEnn.DAT | 0xff3d4 | 312 |
+| MULT.DAT | 0x143418 | 628 |
+| CPUPLRnn.DAT | 0x17de88 | 2217 (modified by init) |
+| ROBOTS.DAT | heap (live 0x40b000) | 25000 |
+
+[obs: tick-0 memory byte-equal for OBJECT, BRIDGE and MULT]
+
+## Units
+
+- Table at 0x162e54: 240 records of 0xB8 bytes (+1 spare, ends at 0x16dad4). +0x31 bit 2 =
+  active, bits 0–1 = team. +0x2c/+0x2e = x/y. +0x5c = 0xff for a squad leader, 1/2 for the
+  members. +0x24 = 0x12345678 marker.
+- create_robot at 0x50582 (not found by auto-analysis):
+  - finds a free slot (FUN_0004fab8), zeroes it, and copies stats from the ROBOTS.DAT
+    record selected by 0xff202;
+  - draws one RNG value into +0xb0 (rand & 15);
+  - takes x/y from AX/BX and the team from 0xff20a.
+- The level-start spawn chain is 0x560f8 → 0x4f7c0 (both teams) → FUN_0004fad4, which walks
+  the roster bytes at 0xfe98b (0xff = empty) → 0x4fb5b (a squad of 3 via 0x504bf) or
+  0x4ffdb (a vehicle). Level 1 spawns 20 units. [obs: execute breakpoint trace]
+- The code contains self-modifying displacements (`[ESI+0x12345678]` placeholders patched at
+  runtime). The flat image is therefore not the executing code for those routines.

@@ -9,7 +9,7 @@ import zdos as z
 import boot
 
 LOOP = 0x14741
-OUT = os.path.join(z.ROOT, 'local/captures/l1_ticks')
+OUT = os.path.join(z.ROOT, os.environ.get('ZCAP_OUT', 'local/captures/l1_ticks'))
 
 
 def wait_stop(since, timeout_ms):
@@ -39,17 +39,18 @@ def main(ticks):
     sid = z.req('GET', '/debug/status')['stop']['stop_id']
     z.bp_add(z.live(LOOP, d))
     z.req('POST', '/debug/continue')
+    # Menu (320x200, cursor = driver/8): Scenes "Off", then New Game. With cutscenes off no
+    # key presses are needed after New Game, so nothing is pending when the loop is reached.
+    z.mouse_to(267 * 8, 118 * 8)
+    z.click()
+    z.wait_frames(30)
     z.mouse_to(68 * 8, 62 * 8)
     z.click()
-    stop = None
-    for i in range(12):
-        stop = wait_stop(sid, 4000)
-        if stop:
-            break
-        z.key('KBD_esc')
+    stop = wait_stop(sid, 15000) or wait_stop(sid, 15000) or wait_stop(sid, 15000)
     if not stop:
         raise SystemExit('main loop not reached')
-    print('reached loop after', i, 'Esc presses; frame', z.status().get('frame'))
+    i = 0
+    print('reached loop; frame', z.status().get('frame'))
     metas = []
     for k in range(ticks):
         metas.append(dump(k, stop))
@@ -61,7 +62,7 @@ def main(ticks):
             raise SystemExit('loop head not hit again')
     z.req('DELETE', '/debug/breakpoints')
     z.req('POST', '/debug/continue')
-    json.dump({'deltas': {k: hex(v) for k, v in d.items()}, 'ticks': metas, 'esc_presses_before_loop': i},
+    json.dump({'deltas': {k: hex(v) for k, v in d.items()}, 'ticks': metas, 'procedure': 'scenes off + new game, no keys after'},
               open(os.path.join(OUT, 'index.json'), 'w'), indent=1)
 
 
