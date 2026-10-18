@@ -12,6 +12,9 @@ execute breakpoint at `[ESP]` conditioned on `ESP == entry ESP + 4`, so recursio
 
 | routine | capture | result | exclusions | test |
 |---|---|---|---|---|
+| FUN_0005637a level load (single player) | level_load/call0 | 0 bytes outside exclusions | stack, ISR timing, AIL state, Watcom heap (tests/unit/level-exclusions.js) | tests/unit/level.test.js |
+| 0x56018..0x14741 level start | level_start/call0 | 0 bytes outside exclusions | as above | tests/unit/level.test.js |
+| chain load -> start | level_load in -> level_start out | 0 bytes outside exclusions | as above + 24 run-to-run bytes | tests/unit/level.test.js (+ negative controls) |
 | FUN_0004f7c0 level-start spawn (20 units, groups, stat slots, RNG + RNG debug ring) | spawn_units/call0 | byte-exact | stack below entry ESP | tests/unit/spawn.test.js (+ negative control) |
 
 Level: **routine/segment comparison**. The routine's inputs (rosters, ROBOTS.DAT in the
