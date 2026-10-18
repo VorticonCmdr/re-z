@@ -31,7 +31,7 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
-| idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original's unit/group/RNG/waypoint state at every idle_long dump 85..177 | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
+| idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build

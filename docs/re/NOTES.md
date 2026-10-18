@@ -804,8 +804,10 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
 Evidence: scenario idle_long (51 loop-head dumps, docs/evidence/scenarios/idle_long.json).
 `tools/dev/scenpairs.mjs` runs whole passes between consecutive dumps (non-strict, recoveries
 listed). Run from the level start (`call0.out.bin`), the port's unit table, groups, RNG word and
-waypoint pool equal the original's at every dump from 85 to 177 (only pixel/sound buffers
-differ). [obs]
+waypoint pool equal the original's at every dump from 85 to 177; 4341..5545 other bytes differ
+(mostly static 0x64e4xx..0x64eexx = live 0x84c4xx.., the HSAMPLE pool, and heap 0x7d5700 /
+0x7d6800), not classified. A strict session started from loop head 85 runs to pass 258 and
+stops at pass 259 at 0x79185. [obs]
 
 - Idle animation (FUN_0005fa8e -> table 0x1395eb, 5 rows of 4 starters, row = group +0x41,
   column = rand & 3): every level-1 squad has +0x41 = 2, so only row 2 runs (0x6288d / 0x628dd).
@@ -824,8 +826,10 @@ differ). [obs]
   Both stop at once when FUN_0006149e returns CF. [reg: passes 88, 89]
 - FUN_0006149e: CF for leaders / units without a group, group +9 bit 0, +0x3d, +0x3a (unless
   [0x115728]), +0x10 with members, or an enemy unit (FUN_00077515, AL = 0) within twice +4. It
-  stores DX of FUN_00077515 at 0xf3e99 (0xff7f with no enemy). On FUN_00077515's early exits DL
-  is the caller's register: gated (0x614f1). [reg: passes 89 (scan), 98]
+  stores DX of FUN_00077515 at 0xf3e99 (0xff7f with no enemy) [static: the word is rewritten
+  later in the same pass (0x248 / 0x24a at loop heads 89 / 90), so the store is not observable
+  in loop-head pairs]. On FUN_00077515's early exits DL is the caller's register: gated
+  (0x614f1). [reg: pass 89 runs the scan; units / RNG byte-exact]
 - Order step FUN_0007a5c4 without a new order, with [0x1f21bd] set (the pass the route graph
   rebuild completes, cleared by do_robots): FUN_0007b659 (leader takes the group order +0x3a),
   then the whole step again if +0x5a > 0 (0x7a652 JG 0x7a5c4). FUN_0007b659 also runs after the

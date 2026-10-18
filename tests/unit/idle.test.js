@@ -6,7 +6,7 @@
 // Paths covered (from instrumented runs of these pairs):
 //   86: idle animation starters 0x6288d and 0x628dd (table 0x1395eb, row 2 = group +0x41);
 //   88, 89: states 0x22 (FUN_0006200e) and 0x26 (FUN_00062116) incl. FUN_0006149e's
-//           nearest-enemy scan (no enemy: 0xf3e99 = 0xff7f);
+//           nearest-enemy scan (its 0xf3e99 store is rewritten later in the pass);
 //   98: the order step in the pass the route graph rebuild completes ([0x1f21bd]):
 //       FUN_0007b659 for all 20 units (no group order pending);
 //   144: a due computer-player queue entry (FUN_000966c1, command 1) -> route planner with
