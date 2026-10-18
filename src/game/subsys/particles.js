@@ -207,7 +207,9 @@ export function doPixelFx(g) {
         m.w8(esi + 0xa, m.u8(ebp + 0x23));
         m.w8(esi + 0xb, m.u8(ebp + 0x23));
       }
-      callCode(g, m.u32(ebp + 0x14), { ebp }, 0x6c631);
+      const cb = m.u32(ebp + 0x14);
+      callCode(g, cb, { ebp }, 0x6c631);
+      if (!CODE_CALLBACKS.has((cb - D_CODE) >>> 0)) break; // gated expiry (non-strict): leave the particle
       if (m.s16(ebp + 4) < 0) break;
       if (m.u16(ebp) === FREE) break;
       state = 'move';

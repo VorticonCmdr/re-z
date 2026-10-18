@@ -1005,3 +1005,51 @@ stops at pass 259 at 0x79185. [obs]
   the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
   the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
   at pass 259 is not verified. [obs: port run]
+
+## Combat orders: group fire 0x7a95f, rifle state 0x14, bullets (src/game/subsys/unitorders.js, combat.js)
+
+Evidence kinds: [oracle] = tools/oracle/emu_call.py running the original main-loop subsystem
+(do_robots 0x5f8ad from site 0x15634, do_bullets 0x59f76 from 0x15e3f, ...) on the port's
+memory right before that call in a headless non-strict level-1 run (range 0x19f000..0x860000,
+so the DIG block 0x19f1b8 and the code object are inputs; the sample library runs for real,
+the driver call 0x9fe91 is stubbed), compared byte for byte with the port's result.
+
+- Unit update dispatch: 0x5fa5f loads BL = +0x35 before the order step FUN_0007a5c4 and
+  0x5fa73 calls the state handler [EBX*4 + 0x1391f4] afterwards. The order handlers POP EBX
+  (the state loaded before the step) except the move start (0x7ad0b: BL = 2, or the vehicle
+  state) and 0x7a95f/0x7a834/0x7a86d/0x7a8a6 (MOV BL,[EBP+0x35]: the state the group order
+  just set). `orderStep` returns that value. [static] [reg: existing do_robots cases]
+- Order 0xc for type-4 units (0x7a95f): +0x5a = 0, each group slot (+0x13.., leader first)
+  runs FUN_0007a9f7 until [0x13b9d0] is set. FUN_0007a9f7 skips inactive units and states
+  0x17 0x2e 0x19..0x1f 0x22 0x26 0x29, stores the target in +0x68/+0x6a, faces it
+  (FUN_00059cd8) and, when the group's +0x95 sum (FUN_00078d2a) is non-zero, runs
+  FUN_0007aacb (state 0x42 with own +0x95, the loop stops; without, the old facing returns);
+  else state 0x14, frame 3, +0x3c = 1 (+0x5c odd: 2). +0x98 bit 3 (FUN_00068f92's critter
+  order) clears itself and forces the 0x14 path ([0x1396e5] = 1). +0x79 = 3 / 0xf / 0x10
+  (other loops 0x7a8df / 0x7a780 / 0x7a6cc) are gated. [static] [oracle: pass 391 of the
+  headless run, units 3/4 -> state 0x14, unit 5 (state 0x26) skipped]
+- State 0x14 FUN_00075884: +0x3c - 1, at 0: +0x3c = 3, frame +0x32 + 1; > 4: stand
+  (FUN_000775fd); = 4: with +0x78 != 0 back to 3 (wait), else the shot (FUN_00075910; +0x79
+  0xf / 0x10 use 0x75980 / 0x75abe, gated) and +0x78 = 0x64 - +0x75 (reload, counted down by
+  the unit update). [oracle: pass 392 shots of units 3 and 4]
+- FUN_00075910: near the view (FUN_00082d00) and [0x107dc9] = 0: sample 0x1b, pan, [0x107dc9]
+  = 1; aim spread FUN_00063764 (distance byte FUN_000600ce > 6: two RNG calls, offset =
+  table [0xf4038] words * (rand / (0xffff / DI)) >> 10; soldiers pass DI = 1, so the offset is
+  0 unless rand = 0xffff); bullet FUN_0005a611 from (x+2, y+2) with +0x76 as +0xc.
+- FUN_0005a611: STC for a zero-length shot or ESI = 0; FUN_0005a66c (unit at the target by
+  FUN_00078dfc with box table 0x139673; another team's unit -> [0xfe980] = shooter index,
+  FUN_00074020 target reaction: gated); FUN_0005a6e5: [0xf3e93] = (+0x62 & 3) << 4 | team,
+  first free record (FUN_0005a6b1), +0/+6 x, +2/+8 y, +0xa = +0x63, +0xb = +0x71, +0xc,
+  +0xd = [0xfe980] (the do_robots loop counter = shooter), +4, Bresenham set-up (+0xe sign,
+  +0xf kind 0/2/4/6, +0x10/+0x12 major, +0x14 major/2, +0x16 minor); [0x138d9d] set (angle
+  via FUN_00012131) is gated; +5 = table 0x10714b[class of the cell [+0x10]] + 1. [oracle:
+  pass 392 bullet records byte-exact]
+- Bullet plot (0x5a1cd, CALL [0xf4378] = SVGA 0x3d646): a 2x2 dot through FUN_0003d5d9;
+  only the bank switch (0x1e6652, 0x1e649c, 0x1e6494) is game memory. [oracle: do_bullets
+  passes 393..397 byte-exact; residue 0x1e6491 = AH of the INT 10h REGS, 1 in DOSBox, 0 in
+  the oracle's BIOS model]
+- The original fires the same way: idle_long dumps 477/579/682 hold two freed bullet
+  records (x = 0xffff, other fields kept) with shooters 3 and 4, origins (0x192, 0x462) and
+  (0x18c, 0x44a), +0xa/+0xb/+0xc = 5/0xf/0xf, height 1 — the port's bullets of pass 392
+  except the target. Dumps 421..424 hold none, so the original's shot lies between loop heads
+  424 and 477 (the port's at 392: the runs differ after pass 177). [obs]

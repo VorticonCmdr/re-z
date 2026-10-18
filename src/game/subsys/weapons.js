@@ -1,7 +1,8 @@
 // Weapons in flight: bullets (do_bullets) and projectiles (do_projectiles).
 // Hit tests against terrain, critters and units are ported up to the point where a unit is
 // hit; the damage itself is unit logic (other modules) and stops with unsupported.
-import { S } from '../memory.js';
+import { S, D_CODE } from '../memory.js';
+import { putPixel } from './control.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { callCode, CODE_CALLBACKS, randRange, mapCell, s16, s8 } from './fxcommon.js';
@@ -280,7 +281,14 @@ function bulletDraw(g, ebp) {
   if (!(m.u8(ebp + 0x1a) & 1)) {
     if (ax < g.sw(0xf40fc) || ax > g.sw(0xf4104) || bx < g.sw(0xf4100)) return;
     if (s16(bx + 2) > g.sw(0xf4108)) return;
-    drawBoundary(g, 0x5a1cd, 'bullet plot [0xf4378]');
+    // CALL [0xf4378]: SVGA 0x3d646, a 2x2 dot (colour (+4 & 0xf0) + 0x17) through
+    // FUN_0003d5d9; only its bank switching is game memory
+    const t = (g.d(0xf4378) - D_CODE) >>> 0;
+    if (t !== 0x3d646) { drawBoundary(g, 0x5a1cd, `bullet plot [0xf4378] = 0x${t.toString(16)}`); return; }
+    putPixel(g, ax, bx);
+    putPixel(g, ax + 1, bx);
+    putPixel(g, ax + 1, bx + 1);
+    putPixel(g, ax, bx + 1);
     return;
   }
   ax = s16(ax - 8);
