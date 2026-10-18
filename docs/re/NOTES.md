@@ -200,10 +200,12 @@ heap pointers equal the original's.
 
 - State 0x33 handler FUN_00027b24 sets +0x35 = 4, calls the state-4 handler FUN_0007674c,
   and if the unit is still in state 4 restores 0x33 and sets +0x32 = (+0x78 == 0x64 -
-  [[+0x08]+0x20]). Table 0x1391f4 maps only states 4 and 0x33 to these. [static] [reg]
+  [[+0x08]+0x20]), the value the firing code (0x76939) stores into +0x78. Of table 0x1391f4
+  entries 0..0x4f, only states 4 and 0x33 point to these. [static] [reg]
 - Level 1's two guns (units 9 and 19, +0x79 = 2, +0x30 = 0x16) are in state 0x33 with +0x08
   pointing to 0x2c-byte records at 0x177f74/0x177fa0: +0x12 = allowed facing mask (0xff),
-  +0x20 = 0x61, +0x0e/+0x10 a position used by the forced-fire path. [obs: p200]
+  +0x20 = 0x61, +0x0e/+0x10 a target position written by the order code 0x7b361 (from
+  +0x50/+0x52, which also sets +0x31 bit 4). [obs: p200] [static]
 - FUN_0007674c, idle path (+0x81 = 0xffff, +0x67 bits 5/7, +0x31 bit 4, +0x62 bit 3 clear):
   - 0xfe91b != 0 (odd passes): +0x3d counts down to 0; +0x3c counts down, and when it goes
     negative the gun turns to the next facing (+0x39 + 1) if the mask allows another one,
@@ -216,8 +218,23 @@ heap pointers equal the original's.
   - A hit in range (2*DL <= +0x04; 8-bit ADD on odd passes, 32-bit SHL on even ones) that is
     still an active enemy (FUN_0009a349) continues at 0x76888 (aim + fire). [static]
   - No RNG calls on these paths. [static] [reg: ring index/state unchanged per call]
+  - The l1s_runC check is field-level (the handler run alone, once per pass, on loop-head
+    memory from ticks 2/61/201 up to 60/200/400): 12 facing turns per gun, at the do_robots
+    of passes 62, 94, 126, ... (every 32 passes, both guns together). [obs]
 - 0x76757: while +0x81 != 0xffff it is incremented and the handler returns until it reaches
   7 (then 0xffff); the CMP [0xfe91b] before the INC is dead. [static]
-- Gated: 0x767bf (+0x67 bit 5 with +0x78 = 0: fire at the record position via 0x6373b /
-  0x7698b), 0x76af4 (attack order: +0x31 bit 4, +0x62 bit 3 or +0x67 bit 7), 0x76888
-  (target in range: 0x9c181, 0x75635, 0x7483c, 0x63764, 0x74020, 0x7698b shot creation).
+- Who sets the gate bits [static, by grep of local/le/zed.asm for the writes]:
+  - +0x81 = 0: 0x472f8 and 0x9c653, right after creating a unit (0x4fb02), on the unit at
+    [0x13635c] (presumably the new one [?]); such a gun then waits 7 passes (0x76757).
+  - +0x67 bit 5: 0x57466 (called from other unit code, e.g. 0x1f590 which sets state 9,
+    and 0x2512b..0x258ac) and 0x7ab06.
+  - +0x31 bit 4: 0x7b361 (copies the order target +0x50/+0x52 into [+0x08]+0x0e/+0x10),
+    called from 0x7b2a3.
+  - +0x62 bit 3 / +0x67 bit 7: 0x75635 (called by this routine's firing path 0x768a0),
+    0x74020, 0x74a95, 0x735f3, 0x7ae1d, 0x7b2a3.
+  - 0x7ab06 / 0x7b2a3 look like order handlers; whether they are reached from the order
+    step 0x7a5c4 (gated for +0x5a > 0 in robots.js) is not checked [?].
+- Gated: 0x76757 is translated; gated are 0x767bf (+0x67 bit 5 with +0x78 = 0: turn to the
+  record position and fire, 0x6373b / 0x7698b), 0x76af4 (+0x31 bit 4, +0x62 bit 3 or +0x67
+  bit 7), 0x76888 (target in range: 0x9c181, 0x75635, 0x7483c, 0x63764, 0x74020, shot
+  creation 0x7698b).

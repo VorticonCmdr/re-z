@@ -1,6 +1,7 @@
 // Vehicle / gun unit state handlers (+0x79 = 2). Static addresses in comments.
-// +0x08 points to the unit's 0x2c-byte placement record (level 1: 0x177f74.., +0x12 =
-// allowed facing mask, +0x20 = reload base, +0x0e/+0x10 = a position).
+// +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
+// mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
+// written by the order code 0x7b361).
 import { S } from '../memory.js';
 import { findEnemyUnit } from './targeting.js';
 
@@ -8,8 +9,8 @@ const UNITS = 0x162e54;
 const UNIT = 0xb8;
 
 // FUN_00027b24: state 0x33. Runs the state-4 guard routine as state 4, then, if the unit is
-// still in state 4, puts it back into 0x33 and sets the animation flag +0x32 when the
-// reload counter +0x78 is at its start value 0x64 - [rec+0x20].
+// still in state 4, puts it back into 0x33 and sets +0x32 = 1 when the countdown +0x78
+// equals 0x64 - [rec+0x20] (the value the firing code stores there), else 0.
 export function stateVehicleGuard33(g, ebp) {
   const m = g.m;
   m.w8(ebp + 0x35, 4);
@@ -49,10 +50,10 @@ export function vehicleGuard(g, ebp) {
     return;
   }
   // FUN_00057a18 is TEST EBP,EBP: never zero here
-  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x76af4, 'gun with an attack order (+0x31 bit 4)'); return; }
+  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x31 bit 4, set by 0x7b361)'); return; }
   // 0x767fd
-  if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x76af4, 'gun with an attack order (+0x62 bit 3)'); return; }
-  if (m.u8(ebp + 0x67) & 0x80) { g.unsupported(0x76af4, 'gun with an attack order (+0x67 bit 7)'); return; }
+  if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x62 bit 3, set by 0x75635/0x74a95/0x7ae1d..)'); return; }
+  if (m.u8(ebp + 0x67) & 0x80) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x67 bit 7, set by 0x75635/0x74020)'); return; }
   if (g.b(0xfe91b) === 0) { sweepScan(g, ebp); return; }
   // 0x7681e
   const edi = m.u32(ebp + 8);

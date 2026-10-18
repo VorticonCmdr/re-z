@@ -1,21 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { loadPass, memoryFrom } from './passes.js';
 import { segmentOf, segmentExclusions } from './segment.js';
-import { diffMemory } from './calls.js';
-import { ROOT } from './fixtures.js';
 import { Game } from '../../src/game/core.js';
 import { S } from '../../src/game/memory.js';
 import { doRobots, STATE_HANDLERS } from '../../src/game/subsys/robots.js';
 import { stateVehicleGuard33 } from '../../src/game/subsys/vehicles.js';
 
 // State 0x33 (FUN_00027b24 -> FUN_0007674c), the stationary guns of level 1 (units 9 and 19,
-// +0x79 = 2). Checked on idle pass 200 (local/captures/passes/p200) by running the whole
-// do_robots (0x15634) in strict mode. States 2 and 7 (units 3, 7, 10, 11, 12, 15) are not
-// ported in this module: when they are absent from STATE_HANDLERS they get a no-op stub,
-// and the differences they leave are counted and attributed exactly below.
+// +0x79 = 2). Checked by running the whole do_robots (0x15634) in strict mode on pass
+// captures. The other unported states (2 and 7, and 0x2a in select_move) always get a no-op
+// stub, also once they are ported elsewhere, so the residual differences they leave stay
+// exactly countable. The stubs cannot change the guns' results: units 3 and 7 are unit 9's
+// team mates, units 10..15 update after unit 9's search, and all of unit 19's search
+// candidates are its team mates (only enemy units are tested).
 const UNIT = 0xb8;
 const unitAt = (i) => S(0x162e54) + i * UNIT;
 const VEHICLES = [9, 19];
@@ -32,27 +30,40 @@ async function runP200(vehicleImpl = stateVehicleGuard33, passName = 'p200', stu
   const mem = await memoryFrom(pass.stateAt(k), pass.lo);
   const g = new Game(mem, { strict: true });
   const saved = new Map(STATE_HANDLERS);
-  const stubbed = [];
   const calls = [];
-  for (const st of stubStates) {
-    if (!STATE_HANDLERS.has(st)) {
-      stubbed.push(st);
-      STATE_HANDLERS.set(st, () => {});
-    }
-  }
+  const marks = []; // [unit, 'in'/'out', sprite-list end, chain end] around every handler
+  for (const st of stubStates) STATE_HANDLERS.set(st, () => {});
   STATE_HANDLERS.set(0x33, (gg, ebp) => {
     const rng = [gg.w(0xf3cdf), gg.d(0x1d5afa)];
     vehicleImpl(gg, ebp);
     calls.push((ebp - S(0x162e54)) / UNIT);
     assert.deepEqual([gg.w(0xf3cdf), gg.d(0x1d5afa)], rng, 'vehicle state 0x33 draws no random numbers');
   });
+  for (const [st, h] of [...STATE_HANDLERS]) {
+    STATE_HANDLERS.set(st, (gg, ebp) => {
+      const u = (ebp - S(0x162e54)) / UNIT;
+      marks.push([u, 'in', gg.d(0xf4010), gg.d(0xf401c)]);
+      h(gg, ebp);
+      marks.push([u, 'out', gg.d(0xf4010), gg.d(0xf401c)]);
+    });
+  }
   try {
     doRobots(g);
   } finally {
     STATE_HANDLERS.clear();
     for (const [st, h] of saved) STATE_HANDLERS.set(st, h);
   }
-  return { g, mem, expected: pass.stateAt(k + 1), lo: pass.lo, calls, stubbed };
+  marks.push([-1, 'in', g.d(0xf4010), g.d(0xf401c)]);
+  // sprite-list entries (8 bytes) and chain records (16 bytes) each vehicle appended
+  // (0x7b8cc runs after the handler, before the next unit's handler)
+  const sprites = new Map();
+  for (let j = 0; j < marks.length; j++) {
+    const [u, w] = marks[j];
+    if (w !== 'out' || !VEHICLES.includes(u)) continue;
+    const next = marks.slice(j + 1).find((x) => x[1] === 'in');
+    sprites.set(u, { list: [marks[j][2], next[2] - marks[j][2]], chain: [marks[j][3], next[3] - marks[j][3]] });
+  }
+  return { g, mem, expected: pass.stateAt(k + 1), lo: pass.lo, calls, sprites };
 }
 
 const inRange = (a, lo, n) => a >= lo && a < lo + n;
@@ -68,23 +79,35 @@ function diffList(mem, expected, lo) {
   return out;
 }
 
+// The guns' own sprite-list output must be exact (lengths asserted so it is not vacuous).
+function checkSprites(d, sprites) {
+  assert.deepEqual(VEHICLES.map((i) => [sprites.get(i).list[1], sprites.get(i).chain[1]]), SPRITE_LENGTHS);
+  for (const i of VEHICLES) {
+    for (const [a, n] of [sprites.get(i).list, sprites.get(i).chain]) {
+      assert.deepEqual(d.filter((x) => inRange(x, a, n)), [], `unit ${i} sprite output`);
+    }
+  }
+}
+// unit 9 is in view: one 8-byte entry, no chain record; unit 19 (y = 0xa8) is not
+const SPRITE_LENGTHS = [[8, 0], [0, 0]];
+
 // Globals the last active unit (19, a vehicle) leaves behind with its unit search
 // (FUN_00077515): the cone pointer 0xf40ac and the candidate list 0x1b0f95 up to its 0xff
 // terminator (10 bytes in p200; beyond it the list holds leftovers of longer lists).
 const SEARCH = [[S(0xf40ac), 4], [S(0x1b0f95), 10]];
 
 test('state 0x33 on p200: vehicles 9 and 19 byte-exact, residual differences attributed', async () => {
-  const { mem, expected, lo, calls, stubbed } = await runP200();
+  const { mem, expected, lo, calls, sprites } = await runP200();
   assert.deepEqual(calls, VEHICLES);
   const d = diffList(mem, expected, lo);
   for (const i of VEHICLES) {
     assert.deepEqual(d.filter((a) => inRange(a, unitAt(i), UNIT)), [], `unit ${i} record`);
   }
+  checkSprites(d, sprites);
   for (const [a, n] of [...SEARCH, [S(0xf3cdf), 2], [S(0x1d5afa), 4]]) {
     assert.deepEqual(d.filter((x) => inRange(x, a, n)), [], `global 0x${(a - 0x1fe000).toString(16)}`);
   }
   assert.equal(expected[S(0x1b0f95) + 9 - lo], 0xff, 'search list terminator');
-  if (stubbed.length < 2) return; // states 2/7 ported elsewhere: the counts below no longer apply
   // Residual differences, all attributable to the stubbed state-2/7 units. The vehicle path
   // (0x27b24, 0x7674c, 0x77515, 0x9a349) writes none of these addresses except the
   // line-of-sight scratch, and in the port its unit searches run no line-of-sight check
@@ -135,7 +158,7 @@ test('negative controls: no state 0x33 update, or no unit search, are detected',
 });
 
 test('state 0x33 on select_move pass 200 (sweep branch 0x7694c): vehicles 9 and 19 byte-exact', async () => {
-  const { mem, expected, lo, calls, stubbed } = await runP200(stateVehicleGuard33, SELECT_MOVE_200, [2, 7, 0x2a]);
+  const { mem, expected, lo, calls, sprites } = await runP200(stateVehicleGuard33, SELECT_MOVE_200, [2, 7, 0x2a]);
   assert.deepEqual(calls, VEHICLES);
   assert.equal(expected[S(0xfe91b) - lo], 0, 'sweep branch');
   const d = diffList(mem, expected, lo);
@@ -143,11 +166,11 @@ test('state 0x33 on select_move pass 200 (sweep branch 0x7694c): vehicles 9 and 
     assert.deepEqual(d.filter((a) => inRange(a, unitAt(i), UNIT)), [], `unit ${i} record`);
     assert.equal(mem.u8(unitAt(i) + 0x74), 4, 'facing scanned this pass');
   }
+  checkSprites(d, sprites);
   assert.equal(expected[S(0x1b0f95) + 9 - lo], 0xff, 'search list terminator');
   for (const [a, n] of [...SEARCH, [S(0xf3cdf), 2], [S(0x1d5afa), 4], [S(0x13a1e2), 0x400]]) {
     assert.deepEqual(d.filter((x) => inRange(x, a, n)), [], `global 0x${(a - 0x1fe000).toString(16)}`);
   }
-  if (stubbed.length < 3) return;
   // Residual differences (41 bytes), all from the stubbed units. None of these addresses is
   // written by the vehicle path (0x27b24, 0x7674c, 0x77515, 0x9a349).
   const buckets = {
