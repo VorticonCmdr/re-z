@@ -106,7 +106,7 @@ const CASES = [
 // The segment of the last step (0x17724) runs into the tail: the pass counter (0x17729),
 // the keyboard drain (0x1772f) and the marker of 0x49072 (0x1774a, site 0x1778f) belong to
 // it; the shared harness stops at the next STEPS entry, so the test applies them.
-async function segmentDiff(site, impl) {
+async function segmentDiff(site, impl, passName = 'p200') {
   const i = STEPS.findIndex((s) => s[0] === site);
   const next = STEPS[i + 1];
   const wrapped = (g) => {
@@ -118,7 +118,7 @@ async function segmentDiff(site, impl) {
     }
     return r;
   };
-  const { g, expected, lo } = await runStepSegment('p200', site, wrapped);
+  const { g, expected, lo } = await runStepSegment(passName, site, wrapped);
   return diffMemory(g.m, expected, segmentExclusions(), lo);
 }
 
@@ -214,6 +214,26 @@ for (const [name, site, fn, perturb, kind, n] of INPUT) {
       assert.ok(port.count > n, `port differs in ${port.count} bytes, perturbation ${n}`);
     }
   });
+}
+
+// The same subsystems on the select_move passes (a squad selected at 200, a move ordered at
+// 205, walking at 230). Not checked: 0x15d19 on seg_205, whose segment holds ~6000 bytes of
+// the sound driver's periodic interrupt work (0x144c40.., 0x144f79, live 0x402038..: the
+// same runs appear in every fifth segment of that pass, e.g. after check_CPU_queue and
+// do_animals); 0x42bbf takes the same idle path there as on seg_200.
+const SELECT_MOVE = [0x16ef9, 0x14e55, 0x15cbc, 0x156f6, 0x15d19, 0x17114, 0x175d4, 0x1763c, 0x15ad2,
+  0x15057, 0x17032];
+for (const pn of ['seg_200', 'seg_205', 'seg_230']) {
+  for (const site of SELECT_MOVE) {
+    if (pn === 'seg_205' && site === 0x15d19) continue;
+    test(`select_move ${pn} segment at 0x${site.toString(16)} is byte-exact`, async () => {
+      const st = STEPS.find((s) => s[0] === site);
+      const impl = (g) => IMPL.get(st[1] < 0 ? g.d(-st[1]) - (S(0x10000) - 0x10000) : st[1])(g);
+      const d = await segmentDiff(site, withEnv(impl, strictEnv()), `../scenarios/select_move/${pn}`);
+      const show = d.runs.slice(0, 12).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
+      assert.equal(d.count, 0, `differing bytes ${d.count}: ${show}`);
+    });
+  }
 }
 
 test('the indirect step 0x17032 calls [0xf436c] = 0x69ae2 (RET) in p200', async () => {
