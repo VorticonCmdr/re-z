@@ -13,7 +13,7 @@ import { diffMemory } from './calls.js';
 import { Game } from '../../src/game/core.js';
 import { S } from '../../src/game/memory.js';
 import { head, marker, STEPS } from '../../src/game/pass.js';
-import { mouseEvent } from '../../src/game/input.js';
+import { mouseEvent, applyPendingInput } from '../../src/game/input.js';
 import '../../src/game/subsys/index.js';
 
 const DIR = path.join(DATA_ROOT, 'local/captures/scenarios/select_move');
@@ -110,4 +110,18 @@ test('negative control: a release at another position is detected', async () => 
   for (const e of eventsOf(201)) mouseEvent(g, { ...e, cx: e.cx + 8 });
   const exp = dump(202);
   assert.notEqual(g.w(0x1d5a22), exp[S(0x1d5a22) - LO] | (exp[S(0x1d5a22) - LO + 1] << 8));
+});
+
+// Host contract: runPass drains g.env.input.takeMouseEvents() at the loop head, in order.
+test('host input queue: move + press + release applied in order at the loop head', async () => {
+  const mem = await memoryFrom(dump(196), LO);
+  const g = new Game(mem, { strict: true });
+  const queue = [...eventsOf(196), ...eventsOf(200), ...eventsOf(201)];
+  g.env = { input: { takeMouseEvents: () => queue.splice(0) } };
+  applyPendingInput(g);
+  assert.equal(queue.length, 0);
+  const ref = new Game(await memoryFrom(dump(196), LO), { strict: true });
+  for (const e of [...eventsOf(196), ...eventsOf(200), ...eventsOf(201)]) mouseEvent(ref, e);
+  assert.equal(diffMemory(g.m, ref.m.get(LO, 0x860000 - LO), [], LO).count, 0);
+  assert.deepEqual([g.w(0xf3cdb), g.w(0xf3cdd), g.b(0xfe968), g.b(0x1d5a2b)], [292, 110, 0, 0]);
 });

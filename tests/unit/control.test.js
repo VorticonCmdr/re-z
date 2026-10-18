@@ -13,6 +13,7 @@ import { S } from '../../src/game/memory.js';
 
 const SM = '../scenarios/select_move/seg_';
 const P200 = 'p200';
+const P400 = 'p400'; // idle pass 400 (local/captures/passes/p400): a sample plays (mixer active)
 const S200 = SM + '200';
 const S205 = SM + '205';
 
@@ -32,13 +33,16 @@ const SPEECH_PLAY = [[S(0x129e12), S(0x129e13)], [S(0x1e101c), S(0x1e1048)], [S(
 // does), timerEnd = the 70 Hz ISR fired before the subsystem read its counters (the capture
 // shows the counter change inside this segment), classes = exact byte counts per range set.
 const CASES = [];
-const all = (site, fn) => { for (const p of [P200, S200, S205]) CASES.push([p, site, fn, {}]); };
+const all = (site, fn, extra = {}) => {
+  for (const p of [P200, P400, S200, S205]) CASES.push([p, site, fn, extra[p] || {}]);
+};
 all(0x149b0, 0x68899); // check_drag_box (no box open)
 all(0x149b5, 0x1830a); // pending request 0x1d5b1b (none)
 all(0x149ba, 0x1833a); // pending request 0x1d5b25 (none)
 all(0x149bf, 0x68b00); // pending request 0x1d5aba (none)
 all(0x14a2a, 0x266ee); // check_drag_building_box (no building box)
 CASES.push([P200, 0x15193, 0x69ae3, {}]); // check_hotspots: hover over the playfield
+CASES.push([P400, 0x15193, 0x69ae3, {}]);
 // check_hotspots, left press over unit 0: selection of its squad, command 0xf8 (select
 // acknowledgement: unit 0 state 0x2a, members 1 and 2 stop), speech request (the sample does
 // not start: the speech channel is busy). speechStart stores the tick counter 0xf3f13, which
@@ -48,12 +52,14 @@ CASES.push([S200, 0x15193, 0x69ae3, { timerEnd: true }]);
 // order marker, spoken acknowledgement (sample started: not ported), deselection.
 CASES.push([S205, 0x15193, 0x69ae3, { timerEnd: true, tolerate: [0x2ce77], skipped: 1,
   classes: [['speech sample start', SPEECH_PLAY, 1035]] }]);
-all(0x151fa, 0x18ebd); // check_middle_button
+all(0x151fa, 0x18ebd, { [P400]: { classes: [['Miles mixer', MIXER, 2420]] } }); // check_middle_button
 all(0x1602f, 0x67992); // test_lock_validity (selected unit valid in seg_205)
 CASES.push([P200, 0x16098, 0x18e5a, {}]); // cancel_goto_or_attack
+CASES.push([P400, 0x16098, 0x18e5a, {}]);
 CASES.push([S200, 0x16098, 0x18e5a, {}]);
 CASES.push([S205, 0x16098, 0x18e5a, { classes: [['Miles mixer', MIXER, 5484]] }]);
 CASES.push([P200, 0x162e7, 0x1a23d, {}]); // call_command_select: nothing selected
+CASES.push([P400, 0x162e7, 0x1a23d, {}]);
 CASES.push([S200, 0x162e7, 0x1a23d, {}]); // unit 0 selected: range circle (bank state)
 CASES.push([S205, 0x162e7, 0x1a23d, {}]); // deselected by the order
 all(0x16349, 0x729c1); // target_aquired (seg_205: marker countdown 0x17 -> 0x16 and sprite)
@@ -66,6 +72,13 @@ all(0x1738e, 0x46ce7); // check_pending_orders (single player: RET)
 all(0x173f5, 0x479bd); // check_command_queue (empty)
 all(0x1745b, 0x47793); // check_for_commands (single player: RET)
 all(0x176bb, 0x1836b); // multiplayer only
+all(0x152be, 0x1beee); // wibble_near_timer (not due)
+all(0x17038, 0x438d0); // set_team_colours (player slot)
+all(0x17326, 0x438d0);
+all(0x17578, 0x46a5c); // sync_wait (single player: RET)
+all(0x174b8, 0x85928); // RET
+all(0x1751b, 0x4c5a4); // RET
+all(0x1724a, 0x69bf4); // RET
 
 function inside(addrs, ranges) {
   return addrs.filter((a) => ranges.some(([l, h]) => a >= l && a < h));
@@ -128,6 +141,7 @@ const NEGATIVE = [
     (g) => g.m.w8(S(0x162e54 + 0x3b), g.m.u8(S(0x162e54 + 0x3b)) + 1)],
   ['test_lock_validity: selected unit moved off the map', S205, 0x1602f, 0x67992,
     (g) => g.m.w16(S(0x162e54 + 0x2c), 0x900)],
+  ['set_team_colours: colour slot 2 instead of the player slot', P200, 0x17326, 0x438d0, (g) => g.setb(0xfe948, 2)],
 ];
 
 for (const [name, pass, site, fn, perturb, opts = {}] of NEGATIVE) {

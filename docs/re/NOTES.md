@@ -328,3 +328,69 @@ heap pointers equal the original's.
   order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
   units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
   pending order after the walk back (0x7765c).
+
+## Player input, selection and orders (src/game/input.js, subsys/control.js, orders.js, unitorders.js, route.js)
+
+- Mouse callback 0x11ec3 (INT 33h function 0Ch): with [0x10d361] = 0 it stores AX/BX/CX/DX
+  as words at 0xf3ef5/0xf3ef7/0xf3ef9/0xf3efb and runs FUN_0006ee6f. That routine doubles CX/DX
+  in SVGA mode ([0xff352] = 2, [0xff355] = 0), and only for a move event (AX bit 0) divides them
+  by 8 into the cursor 0xf3cdb/0xf3cdd (clamped while a drag box 0xff37c or building box
+  0x11ed81 is open, 0x6ef21/0x6ef93). It then sets 0xfe968 = BL and clears the latches 0xfe97d
+  (left), 0xfe97e (right) and 0xff35b (middle) of released buttons. Double click (0x6f02d): a
+  release stores the position (doubled driver units on a pure button event) in 0x1d5a22/24 and
+  zeroes the 70 Hz counter 0x1d59f0. A press within 0x14 ticks and 8 units records the cursor in
+  0x1d5a00/02 and the pass in 0x1d59fc. Every press sets 0x1d5a2b = 1 and 0x1d5a22/24 = 0xfc18.
+  The listing misdecodes 0x6effc (CMP DX,[0x10d564]; JLE 0x6f00c from the raw bytes).
+  [static] [reg: select_move press passes 200/205 byte-exact incl. the loop head; releases
+  201/206 against tick202/tick207, where 0x1d59f0 = [0xfe96d], the pass's ticks]
+- Host contract: `g.env.input.takeMouseEvents()` returns pending driver events `{ax, bx, cx, dx}`.
+  runPass applies them in order before the loop-head code, matching capture_scenario.py, which
+  delivers them while paused at 0x14741. [reg]
+- check_hotspots 0x69ae3: table 0x1b10b8, 20-byte entries (x0, y0, x1, y1 signed; live
+  pointers hover, left, right; x0 = -1 ends it). Left is edge-triggered by 0xfe97d, so the second
+  playfield entry gets its hover 0x69bbc on a press pass. The playfield left handler is
+  FUN_00067d9a. [static] [reg: p200, p400, seg_200, seg_205]
+- Click on a unit (FUN_00078e69/78db3 hit box: table [0xf404c] = 0x13b65c + 4 * [0x1394e8 +
+  type], signed bytes): FUN_00069200 selects the group leader. This sets 0xf3ce1/0xf3deb,
+  0x11d648, 0xf41a8, 0xfe92b and group +9 bit 1, and gives a spoken acknowledgement
+  (FUN_00045e73: phrase from 0x1157bb by a random unused bit of mask 0x10d2a7, FUN_00046086,
+  randAlt). Then command 0xf8 goes through FUN_00046a75. In single player with [0xf3f39] = 1
+  and [0x1436c4] = 1 that is 0x46bd3: free the CPU-queue entries of the group (FUN_00096779),
+  then FUN_00046e55 immediately. Quirk: there EBP = dword [0xf4048] after only its low word was
+  set to the unit index, so the group byte is read at 0x36005d. Command 0xf8 = FUN_000693f1:
+  leader state 0x2a (FUN_000628b1, unless on water/bridge cells), members in interruptible
+  states (table 0x139837) stand (FUN_000775fd, two RNG draws each). [reg: seg_200 check_hotspots]
+- Click on ground with a selection (0x68032 -> 0x6827b -> FUN_00073008): the target is the
+  cursor map position (no object, building, fort entrance or blocked corner +-7 in the unit's
+  terrain table +0x18). It is stored at 0x19ccc4, then command 1 (+0x5a = 1, +0x50/+0x52 target,
+  group +0x3a/+0x2c..). Then come the marker 0xfe958 (FUN_000732a5; target_aquired draws it
+  0x17 passes), the order acknowledgement (FUN_00045f7d, mask 0x10d2a9, phrases 0x1157c7) and
+  the deselection (FUN_00067945). FUN_00028cce is called there with AX = the terrain class value
+  and BX = cursor y & 0xfff0, which FUN_00019e97 leaves behind. [reg: seg_205 check_hotspots,
+  except the speech sample start, see below]
+- Unit side (pass after the order): order step FUN_0007a5c4 -> handler table 0x13b994 [+0x5a]
+  -> 1 = FUN_0007ab60. It drops the chains, reuses a free waypoint record for the target, runs
+  the route planner FUN_0004b9a2, sets +0x14, follows the path (FUN_0007a2d3: state 2) and
+  negates +0x5a. Route planner: moves of >= 120 px snap both ends to roads (plane-1 classes
+  7/0x33/0x17, FUN_0004bec2 with 8 rays and FUN_0004c3ab centring). Both ends in the same region
+  of [0xf40a8] (0x88-byte records) means no route (the select_move case: region 12). [reg:
+  seg_205 do_robots] The region chain (FUN_0004bd1d/0004bd84) is translated but not exercised by
+  a capture [static]; 0x4bde7 shortcut (> 5 links) and 0x4bc51 smoothing are gated.
+- States started by selection/orders: 0x2a FUN_0006151b (turn one step per pass to +0x86, then
+  state +0x85 = 0x25), 0x25 FUN_000620eb (acknowledge frames on even passes, then
+  FUN_000775fd), 0 FUN_00076e10 (stand up; with +0x31 bit 6 state 0xf). [reg: seg_200, seg_205,
+  seg_230 do_robots byte-exact]
+- call_command_select (FUN_0004d074): dashed range circle of the selected unit (radius
+  [[+8]+5] * 8 in 0xf3df9; one octant set every 23 Bresenham steps, phase 0xfe988). The 2x2 dots
+  only change the SVGA bank state (FUN_0003d5d9: bank = [0x131371 + y] + [0x131365] + carry of
+  the 16-bit x add). [reg: seg_200]
+- Sound in these segments: from the order acknowledgement on (seg_205), the Miles driver's
+  service writes its mixing buffer (live 0x402000..0x404000), state 0x144c38..0x144c50 /
+  0x144f78.. and the playing HSAMPLE (0x84c000..). It does this inside segments of routines
+  without Miles calls, e.g. cancel_goto_or_attack. These bytes are counted exactly per case
+  (tests/unit/control.test.js), not excluded. The speech sample start itself (FUN_0002ce3d ->
+  FUN_0002375e: sprintf of the file name, file load into sample slot 0, AIL calls; 1035 bytes in
+  seg_205) is gated at 0x2ce77 and tolerated in that one case. [obs]
+- speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
+  check_hotspots segment before the read, so that case runs with the segment-end timer
+  counters. [obs]
