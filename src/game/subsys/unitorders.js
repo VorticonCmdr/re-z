@@ -10,6 +10,9 @@ import { leaveSlot, followPath, newWaypoint } from './movement.js';
 import { buildingAt } from './unitsprites.js';
 import { planRoute } from './route.js';
 import { takeGroupOrder } from './states.js';
+
+// 0x7ad19: driving state of a vehicle by type (+0x30); others 0x35
+const VEHICLE_STATE = new Map([[6, 9], [0x19, 0x36], [0x1e, 0x37], [0x20, 0x38], [0x22, 0x3a], [0x24, 0x3b], [0x26, 0x3c]]);
 import { boarding, orderDone } from './walk.js';
 
 const UNIT0 = 0x162e54;
@@ -170,13 +173,19 @@ function orderMove(g, ebp) {
     if (!boarding(g, ebp)) orderDone(g, ebp);
     return;
   }
-  // 0x7ad0b (AL = 0)
+  // 0x7ad0b (AL = 0): XCHG [EBP+0x5f],AL
   const old5f = m.u8(ebp + 0x5f);
   m.w8(ebp + 0x5f, 0);
   if (m.u8(ebp + 0x79) === 1) {
-    g.unsupported(0x7ad19, 'move order start of a vehicle (state by type)');
-    void old5f;
-    return;
+    // 0x7ad19: a vehicle's driving state by type, +0x5f back, moving (stat slot +0x17)
+    m.w8(ebp + 0x35, VEHICLE_STATE.get(m.u8(ebp + 0x30)) ?? 0x35);
+    m.w8(ebp + 0x5f, old5f);
+    m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+    if (!(m.u8(ebp + 0x6f) & 1)) {
+      const edi = m.u32(ebp + 8);
+      m.w8(edi + 0x17, (m.u8(edi + 0x17) | 1) & 0xfd);
+    }
   }
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff); // pending

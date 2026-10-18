@@ -324,7 +324,8 @@ heap pointers equal the original's.
   show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
   select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
   regression test: other subsystems of the pass are not run]
-- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), FUN_00063190
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9; since ported, see
+  "Driving vehicles" below), FUN_00063190
   beyond its member exit (0x631aa: leaders / [0x135210]), leader boarding (0x79185),
   order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3 order checks, 0x793f8
   inside a vehicle / parked / +0x34 / +0x62 bit 5, entering a vehicle or building at the end
@@ -1005,3 +1006,80 @@ stops at pass 259 at 0x79185. [obs]
   the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
   the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
   at pass 259 is not verified. [obs: port run]
+
+## Driving vehicles: state 0x3a, robot steps, tracks, vehicle list check (src/game/subsys/vehicles.js, walk.js, misc2.js)
+
+Evidence kinds: [reg] tests/unit/driving.test.js (idle_long whole passes 421-424, 477-480,
+579-582, 604-607, 682-685, the whole captured range against the next loop head with the
+standard segment exclusions; units 11 and 15 are type-0x22 vehicles, unit 15 drives in
+477..479); [oracle] tools/oracle/emu_call.py running FUN_0005f92f / FUN_00013614 on the same
+loop-head memory as the port's updateUnit / vehicleChecks (both parities of [0xfe91b]),
+byte-exact. Coverage that selected the ported blocks: the oracle's block list of do_robots and
+FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on passes 85..177
+(no vehicles). [obs]
+
+- State 0x3a FUN_00025124: +0x98 bit 0 cleared, FUN_00057466, then state 0x3a again (also over
+  the state 9 of 0x574c1). Types and states: 0x7ad19 sets the driving state by type (6 -> 9,
+  0x19 -> 0x36, 0x1e -> 0x37, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else
+  0x35); level 1 only has type 0x22. [static]
+- FUN_00057466, per pass: [0x138b00] = 0; FUN_000570f1 (+0x6f bit 0: parked next to another
+  vehicle, gated 0x570fb); FUN_00057abe (stat slot +4: low nibble += signed high nibble,
+  clamped 0..2); FUN_00057b2e returns at once for types 0x22/0x20/0x1b/0x24/0x26 (others
+  gated); FUN_00057d09 (even passes, the run-over check: soldiers of other teams from the 3x3
+  sectors in the box (x-8, y-8)..(x+0x10, y+0x10) or the wider box at 0xf3eaf.. (by 0xa/6, +5
+  unless the cell class [[+0x10]] & 0x7f is 7 or 0x33), [0xf4154] = the vehicle; hits gated
+  0x57e4f / 0x57f0b); +0x66 counts down; then by stat slot +0x17: bit 1 (path pending, not
+  seen): next waypoint loop, state 9, moving; bit 0 clear: [0x138b00] = 1 (stands); else,
+  unless +0x67 bit 3, one driving step 0x574e7. [reg] [static for bit 1]
+- Driving step 0x574e7: [0xf3dbb]/[0xf3dbd] = position; near the view (FUN_00082d00) the
+  engine pan [0x11d732] = screen x clamped 0..0xff and, while [0xff35d] = 0, the engine kind by
+  type (0x1e 1, 6/0x24 2, 0x18/0x19 3, 0x22 4, 0x26 5, 0x20 7); [0xf3fd8] = 0x788d9,
+  [0x138aff] = 0, the stepper of table 0x139320; FUN_000579dc (+0x9f countdown, then a pending
+  facing +0x9e); +6 = [0xff343]; position written back, FUN_00078d78, and if it changed the
+  tracks FUN_0007db23. [reg] [oracle: engine sound with the view moved onto unit 15]
+- Turret (odd passes): +0x3c counts down; below 0 the turret facing (stat slot +0x15) turns to
+  the next allowed one (+0x12 mask, as for guns), +0x3c = 0xa. Scan FUN_00077515 with +0x39 =
+  the turret facing; no unit: FUN_000775a1 (objects 0x1b188c) with the turret facing still in
+  +0x39, then FUN_00057b13 (recoil restart). An object within 8 that is not in use (+0xd bit 0)
+  makes a unit in state 0x12 in slot +0x170 or +0x2e0 (two and four slots on) get out at the
+  vehicle and use it (FUN_00060508, +0x62 bit 5), vehicle speed nibble 1 (FUN_00057aaa)
+  [static: not reached in any capture or oracle attempt]. Even passes: +0x74 cycles and is
+  scanned without turning. Targets in range (0x57871 / 0x57927, firing), +0x67 bit 5 (0x5763c),
+  +0x31 bit 4 / +0x62 bit 3 (0x5815b, 0x577de) are gated. At the end a standing vehicle takes
+  the group order (FUN_0007b659). [reg]
+- Robot terrain callback 0x788d9: FUN_00064174 remaps +0x1c and its CF is used (set for facings
+  7/0/1, and for 3/4/5 without a match): then byte +0x42 of the remapped table and of table
+  +0x18 is 0 when the group has a move order (+0x3a = 1) into a type-0 building (FUN_00028cce),
+  else 0xff, restored after the check. Own class and 0x2d/0x35/0x36/0x37 zeroed, then 0xff (as
+  for soldiers). The position (0xf3dbb and +0x2c, 0xf3dbd and +0x2e) is moved by -7/-8 around
+  FUN_000789d4, a 2x2-cell variant of the soldier check (rows +0/+0x80/+0x100, columns +0..+2).
+  No block and [0x138afd] = 0: +0x65 = 0. [reg: 477..479] [static: blocked cases]
+- Robot arrival 0x79896: position from 0xf3dbb/0xf3dbd, +0x6f bit 6 cleared; unless parked
+  (+0x6f bit 0), FUN_0007a395 AL != 0 -> FUN_0007a2d3 (next waypoint); else leader: group +9
+  bit 5 cleared, +0x98 bit 2 cleared, stat slot +0x17 bit 0 cleared, FUN_0007b3b5 (parked:
+  FUN_000571ac gated). [oracle: port loop head 388, unit 11 reaches its target]
+- Robot blocked 0x79a35: +0x62 bit 6 -> restore and arrival; [0xff372] = 0 with [0xff359] != 0:
+  restore (with [0x13b658] the back-off 0x79af1 is gated); FUN_00063190; else FUN_00063367
+  gated (0x79a7b). [static]
+- Tracks FUN_0007db23 (not for +0x31 bit 6 / +0x6f bit 0): with randAlt & 1 FUN_0007d6ee on the
+  type's table (0x22: 0x13c2f0; 10 bytes per facing: sprite, pad, two x/y word pairs; up to two
+  marks with chance 1/2 each in free records of 0x17b520 (500 x 6), +4 = randAlt & 0x80, y
+  negated after the cell check FUN_0007d7f0, which drops marks on cells other than plane-1
+  classes 0/8/0x16/0x23/0x24/0x2d/0x35/0x36/0x37). Frame +0x32: 0x22/0x26 cycle 0..3, at each
+  wrap 0x22 with +0x32 = 0 calls FUN_0007e1fd (gated) and then FUN_0007d600 (table 0x13c2a0:
+  sprite | 0x40, +4 = 0x32, chance 3/4 each; the second record's +4/+5 are written before its
+  chance is drawn). Then smoke by health +8 against fifths of the maximum +0xa (gated, level 1
+  vehicles are undamaged). Types other than 0x22/0x26 (FUN_0007d56c) are gated. [reg: 477..479]
+- Vehicle list check 0x13628 (FUN_00013614 after FUN_00056c33): for each listed vehicle that
+  stands (stat slot +0x17 bit 0 clear) and whose group has no order (+0x3a), FUN_0001375f finds
+  another listed vehicle of its team within 8 pixels (dx^2 + dy^2 <= 0x40 from the listed
+  positions); if that one also stands without an order and is not in a type-0 building
+  (FUN_00028cce), FUN_0001368f moves it to the first of 8 spots (offset pairs 0x11c1cc, start
+  rand & 0x38, [0x1dec68]) with no vehicle within 8 and passable 2x2 cells (table 0x106ab1), by
+  FUN_0007a04e. [reg: no pair in idle_long] [oracle: tick477 with unit 15 moved next to unit 11
+  and stopped: startMove of unit 15, byte-exact]
+- Strict play from the level start now runs to pass 394 and stops at pass 395 in the order
+  0xc fire path 0x7a95f (combat/orders area). Non-strict to pass 3000 reaches no vehicle gate.
+  Port passes on the way: 368 unit 11 boards vehicle object 11, 369 first state 0x3a, 384 an
+  object (in use) within 8 of the turret scan, 388 robot arrival. Whether the original boards
+  at 368 is not verified (no dump between 177 and 421). [obs: port run]
