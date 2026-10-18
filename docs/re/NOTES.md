@@ -217,6 +217,10 @@ heap pointers equal the original's.
   walk frame +0x32 / counter +0x3c around the step and the regroup, so it stays in state 7
   until the walk counter is 0 and the group is no longer moving (FUN_000775fd -> state 1).
   [static] [reg: p200 units 11/12 reach +0x48 = 0 inside the state-7 step]
+- Regression evidence (tests/unit/walk.test.js): p200 do_robots with all units in states
+  1/2/7, the waypoint pool, groups and RNG byte-exact (21 remaining bytes from the unported
+  state-0x33 units, classified); select_move segmented passes 200 (walking units, pool,
+  groups, RNG) and 205 (walking units, incl. leader 10 with +0x5a = -1). [reg]
 - 0x790aa writes dword [0x11d530] = 1 (the profiling slot) on both continuations; it shows
   up in the RNG ring records of later units. [reg: p200 ring]
 - Leaders in state 2 with group order 1 check the group target (FUN_00063987): inside an
