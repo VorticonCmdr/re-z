@@ -8,6 +8,8 @@ import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
+import { spawnCritter } from './critters.js';
+import { randRange as fxRandRange } from './fxcommon.js';
 
 const sx16 = (v) => (v << 16) >> 16;
 const sx8 = (v) => (v << 24) >> 24;
@@ -860,82 +862,12 @@ export function buildingAt(g, x, y, destroyed) {
   return null;
 }
 
-// FUN_0006f2ec: rand (its CALL returns to 0x6f2f1), then FUN_0006f2f1 maps it to [bx, cx]
+// FUN_0006f2ec, 16-bit result (translated once, in fxcommon.js)
 export function randRange(g, bx, cx) {
-  const r = rand(g, 0x6f2f1) & 0xffff;
-  if (bx >= cx) [bx, cx] = [cx, bx];
-  const range = (cx - bx + 1) & 0xffff;
-  if (range === 0) { g.unsupported(0x6f313, 'DIV by zero'); return 0; }
-  const q = (Math.floor(0xffff / range) + 1) & 0xffff;
-  if (q === 0) { g.unsupported(0x6f322, 'DIV by zero'); return 0; }
-  return (Math.floor(r / q) + bx) & 0xffff;
+  return fxRandRange(g, bx, cx) & 0xffff;
 }
 
-// FUN_00085c8b: start an effect in the first free slot (FUN_000870c0: 100 x 0x40 bytes at
-// 0x182f54, free = first word 0xffff). ax/bx position (negative bx: mirrored), cx kind
-// (table 0x13cc15, 16 bytes per kind), edi0 optional frame list, esi0 attached object,
-// dl/dh parameters; 0xf3e93/0xf3e95/0xf3e97 are inputs.
+// FUN_00085c8b: start an effect (translated once, in critters.js spawnCritter)
 export function startEffect(g, ax, bx, cx, edi0, esi0, dl, dh) {
-  const m = g.m;
-  if (g.w(0xf3f17) === 0) return;
-  let edi = -1;
-  for (let i = 0; i < 0x64; i++) {
-    if (m.u16(S(0x182f54) + i * 0x40) === 0xffff) { edi = S(0x182f54) + i * 0x40; break; }
-  }
-  if (edi < 0) return;
-  g.setb(0x1c5185, 0);
-  if (bx & 0x8000) { bx = (-bx) & 0xffff; g.setb(0x1c5185, 1); }
-  if (ax & 0x8000) ax = (-ax) & 0xffff;
-  m.w16(edi, ax);
-  m.w16(edi + 4, ax);
-  m.w16(edi + 8, ax);
-  m.w16(edi + 2, bx);
-  m.w16(edi + 0xa, bx);
-  m.w16(edi + 0x27, g.w(0xf3e95));
-  m.w8(edi + 0x2d, g.w(0xf3e93) & 0xff);
-  m.w8(edi + 0x3b, g.w(0xf3e93) & 0xff);
-  m.w8(edi + 0x34, g.b(0xf3e97));
-  m.w8(edi + 0x3a, 0);
-  m.w16(edi + 0x10, 0);
-  m.w8(edi + 0x2f, 1);
-  m.w8(edi + 0x35, 0);
-  m.w8(edi + 0x36, 0);
-  m.w8(edi + 0x37, 0);
-  g.setw(0xf3e97, cx);
-  const k = S(0x13cc15) + (cx & 0xff) * 16;
-  m.w16(edi + 0x1e, m.u16(k + 4));
-  m.w16(edi + 0x18, m.u16(k + 6));
-  m.w16(edi + 0x1a, m.u16(k + 8));
-  if (m.u16(k + 0xa) !== 0) m.w8(edi + 0x37, 1);
-  m.w8(edi + 0x3d, m.u16(k + 0xc) & 0xff);
-  m.w16(edi + 6, m.u16(k + 0xe));
-  const kax = m.u16(k);
-  const kbx = m.u16(k + 2);
-  m.w8(edi + 0x20, kbx >> 8);
-  m.w8(edi + 0x21, kbx & 0xff);
-  m.w16(edi + 0x1c, kax);
-  let v = ((((m.u8(edi + 0x2d) & 0xe0) >> 5) * m.u8(edi + 0x21)) + m.u16(edi + 0x1c)) & 0xffff;
-  m.w16(edi + 0x16, v);
-  v = (v + m.u8(edi + 0x21)) & 0xffff;
-  m.w16(edi + 0x23, v);
-  if (g.b(0x1c5185) !== 0) m.w8(edi + 0x35, m.u8(edi + 0x35) | 0x10);
-  m.w8(edi + 0x25, 0);
-  m.w8(edi + 0x38, dh);
-  if (!(dh & 0x80)) {
-    m.w8(edi + 0x35, m.u8(edi + 0x35) | 0x20);
-    m.w32(edi + 0x12, esi0 >>> 0);
-    m.w8(edi + 0x25, 0);
-  }
-  m.w8(edi + 0x2e, 0);
-  m.w8(edi + 0x39, 0x10);
-  m.w8(edi + 0x2f, dl);
-  m.w8(edi + 0x31, dl);
-  m.w8(edi + 0x30, (cx >> 8) & 0xff);
-  m.w8(edi + 0x32, 0);
-  m.w8(edi + 0x33, 0);
-  if (edi0 !== 0xffffffff) {
-    m.w8(edi + 0x35, m.u8(edi + 0x35) | 0x44);
-    const w = m.u16(edi0);
-    if (w !== 0x7e && w !== 0x7d && w !== 0x7c) m.w8(edi + 0x33, w >> 8);
-  }
+  spawnCritter(g, { ax, bx, cx, dl, dh, esi: esi0 >>> 0, edi: edi0 >>> 0 });
 }

@@ -84,8 +84,6 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 ## Open follow-ups (from merged work)
 
-- Merge the two translations of FUN_00085c8b (`unitsprites.js` startEffect, `critters.js`
-  spawnCritter).
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
 - Miles sample structures at 0x84c000.. change when a sample starts: model via `g.env.audio`
