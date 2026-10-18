@@ -595,7 +595,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   - The router globals 0x1f21b8..0x1f2410 lie inside the harness STACK_RANGE.
   [reg: tests/unit/router.test.js: 14 loop-head pass pairs of l1s_runA/B/C (start, rows 0..4,
   row 0x3b, idle) incl. globals; full recompute from loop head 0 with wiped links equals the
-  graph of loop head 200; p001 segment 0x15ad2 byte-exact incl. the globals]
+  graph of loop head 200; p000 (start) and p001 (row 0) segments 0x15ad2 byte-exact incl. the
+  globals]
 - Face frame drawer states 1 / 2 (0x2d2d3 / 0x2d230): the scope switching on / off. t =
   [0xf3f13] - [0x129dac] (16-bit) into 0x129d98; three runs of flat rows from the table
   0x1210a6 (SVGA 0x1210d6, 16 entries summing to 0x26 / 0x4c rows): blank, colour 0x50 +
@@ -606,7 +607,9 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   where monitor_speech sets state 2 before the panel; state 2 from pass 1 on. [static]
   [reg: tests/unit/face.test.js: passes 2..4 of runs A/B exact (scope rows, speech block,
   LCGs, no other writes); pass 0 exact with the counter taken from loop head 1's 0x129dac
-  (circular for the clock, the rows still check t); p001 segment 0x170a2 byte-exact]
+  (circular for the clock, the rows still check t); p000: the drawer alone on the state before
+  0x170a2 with the real counter gives the segment's face regions (state 1 -> 3); p001 segment
+  0x170a2 byte-exact]
   The 2 -> 0 completion (t >= 0x11, around passes 6..8) is not covered by any capture.
   The tickpairs regions "static 0x5a2000.." (live 0x79ff00..0x7a1900, the tool subtracts
   0x1fe000 from a heap address) were these scope rows in the main panel buffer [0x129f10]
@@ -619,7 +622,9 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   so it always accepts; [0x1ebe00] = 4), or with +6 bit 0 already set keep 0xff. Then
   FUN_00041710 (+0x26 = value * 0xdd (32-bit) / [0xf3d81], +0x22 = |+0x26 - +0x2a| or 1,
   +0xa = 0; item 0xff uses 0x11111111), +6 |= 1, [0x1ebe00] = 5, and production continues in
-  the same pass (0x414c8 -> 0x4151e). [static] [reg: tests/unit/factory.test.js, loop heads]
+  the same pass (0x414c8 -> 0x4151e). [static] [reg: tests/unit/factory.test.js: loop heads
+  of runs A/B/C; p000 segment 0x14f24 byte-exact incl. the RNG ring and 0x1fb390]
+  p000 has one extra executed call site, 0x14808 (133 segments), not in p001. [obs]
   - Computer player first choice (+6 bit 1 clear, then set): FUN_00096c38 + FUN_000964ac
     (team strength sums 0xd6a60 / 0xd6a64; 0x143858 = 100 * ((t1 - t0) / 2) / t1 when
     t1 > t0), candidates FUN_0009c896 into 0x1fb390 (items 0..31 whose tier byte +0x4b

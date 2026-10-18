@@ -14,6 +14,7 @@ import { Memory, S } from '../../src/game/memory.js';
 import { Game } from '../../src/game/core.js';
 import '../../src/game/subsys/index.js';
 import { IMPL } from '../../src/game/pass.js';
+import { segmentExclusions, stepDiff, strictEnv, withEnv, STACK_RANGE } from './segment.js';
 
 const drawBuildings = IMPL.get(0x3f0a3);
 
@@ -75,4 +76,21 @@ test('draw_buildings item choice negative controls', () => {
     drawBuildings(g);
     assert.ok(diffs(g, exp).some((s) => s.includes(where)), name);
   }
+});
+
+// p000 (level-1 pass 0, segmented at every main-loop call): the draw_buildings segment with
+// both item choices is byte-exact, including the RNG debug ring of FUN_00096c38's draws and
+// the candidate list 0x1fb390 (inside STACK_RANGE, compared here by narrowing the exclusion).
+test('p000 segment at 0x14f24 (draw_buildings, both fort factories choose) is byte-exact', async () => {
+  const ex = segmentExclusions().filter(([l, h]) => !(l === STACK_RANGE[0] && h === STACK_RANGE[1]));
+  ex.push([STACK_RANGE[0], S(0x1fb390)], [S(0x1fb3b0), STACK_RANGE[1]]);
+  let pre;
+  const d = await stepDiff('p000', 0x14f24, withEnv((g) => {
+    pre = [4, 7].map((i) => g.m.u8(S(0x17c0d8) + i * 0x50 + 7));
+    return drawBuildings(g);
+  }, strictEnv()), ex);
+  assert.deepEqual(pre, [0xff, 0xff]);
+  assert.equal(d.count, 0, `differing bytes ${d.count}`);
+  const n = await stepDiff('p000', 0x14f24, withEnv((g) => { g.setw(0xf3d79, 3); return drawBuildings(g); }, strictEnv()), ex);
+  assert.ok(n.count > 0, 'another player item must be detected');
 });

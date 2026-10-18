@@ -11,7 +11,8 @@ import { loadTick } from './ticks.js';
 import { Memory, S } from '../../src/game/memory.js';
 import { Game } from '../../src/game/core.js';
 import { faceFrame } from '../../src/game/subsys/panel.js';
-import { stepDiff, strictEnv, withEnv } from './segment.js';
+import { stepDiff, strictEnv, withEnv, segmentOf } from './segment.js';
+import { loadPass, memoryFrom } from './passes.js';
 import '../../src/game/subsys/index.js';
 import { IMPL } from '../../src/game/pass.js';
 
@@ -87,6 +88,26 @@ test('face frame drawer negative controls: wrong run table or one tick off is de
   g.setd(0x129d94, 1); // switching on instead of off
   faceFrame(g);
   assert.ok(diffs(g, exp).some((s) => s.startsWith('scope rows')));
+});
+
+// p000 (pass 0, segmented): the whole panel step still reaches other gates (portrait clear,
+// digits), so the face drawer alone runs on the state before the panel call (with the real
+// 70 Hz counter, not taken from the result) and its regions are compared after the segment.
+test('p000 segment at 0x170a2: face speech state 1 regions are byte-exact', async () => {
+  const p = loadPass('p000');
+  const k = segmentOf(p, 0x170a2);
+  const g = new Game(await memoryFrom(p.stateAt(k), p.lo), { strict: true });
+  assert.deepEqual([g.d(0x129d94), g.d(0x129d8c)], [1, 1]);
+  const after = p.stateAt(k + 1);
+  const exp = new Uint8Array(g.m.u8a.length);
+  exp.set(after, p.lo);
+  faceFrame(g);
+  assert.equal(g.d(0x129d94), 3);
+  assert.deepEqual(diffs(g, exp), []);
+  const n = new Game(await memoryFrom(p.stateAt(k), p.lo), { strict: true });
+  n.setd(0xf3f13, n.d(0xf3f13) + 1);
+  faceFrame(n);
+  assert.ok(diffs(n, exp).length > 0, 'one tick later must differ (state clock)');
 });
 
 // p001 (level-1 pass 1, segmented): the control panel step runs the face in speech state 2

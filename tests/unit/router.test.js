@@ -117,14 +117,17 @@ test('multi_frame_router negative controls: a moved node edge or a wrong distanc
 // p001 (level-1 pass 1, segmented at every main-loop call): the router step of row 0 is
 // byte-exact, including the router globals 0x1f21b8..0x1f2410 that lie inside STACK_RANGE
 // (the default exclusion is narrowed so that they are compared).
-test('p001 segment at 0x15ad2 (multi_frame_router, row 0) is byte-exact incl. router globals', async () => {
-  const ex = segmentExclusions().filter(([l, h]) => !(l === STACK_RANGE[0] && h === STACK_RANGE[1]));
-  ex.push([STACK_RANGE[0], S(0x1f21b8)], [S(0x1f2410), STACK_RANGE[1]]);
-  let pre;
-  const d = await stepDiff('p001', 0x15ad2, (g) => { pre = [g.b(0x1f21bc), g.d(0x1f2400)]; multiFrameRouter(g); }, ex);
-  assert.deepEqual(pre, [2, 0]);
-  assert.equal(d.count, 0, `differing bytes ${d.count}`);
-  // negative control: skipping the step is detected in the work buffer
-  const n = await stepDiff('p001', 0x15ad2, () => {}, ex);
-  assert.ok(n.count > 0x20, `no-op differs in ${n.count} bytes`);
-});
+// p000 (pass 0, segmented) holds the start (state 1).
+for (const [pass, state, what] of [['p000', 1, 'start'], ['p001', 2, 'row 0']]) {
+  test(`${pass} segment at 0x15ad2 (multi_frame_router, ${what}) is byte-exact incl. router globals`, async () => {
+    const ex = segmentExclusions().filter(([l, h]) => !(l === STACK_RANGE[0] && h === STACK_RANGE[1]));
+    ex.push([STACK_RANGE[0], S(0x1f21b8)], [S(0x1f2410), STACK_RANGE[1]]);
+    let pre;
+    const d = await stepDiff(pass, 0x15ad2, (g) => { pre = [g.b(0x1f21bc), g.d(0x1f2400)]; multiFrameRouter(g); }, ex);
+    assert.deepEqual(pre, [state, 0]);
+    assert.equal(d.count, 0, `differing bytes ${d.count}`);
+    // negative control: skipping the step is detected in the work buffer
+    const n = await stepDiff(pass, 0x15ad2, () => {}, ex);
+    assert.ok(n.count > 0x20, `no-op differs in ${n.count} bytes`);
+  });
+}
