@@ -1,0 +1,279 @@
+// Unit side of the player's orders: the per-unit order step FUN_0007a5c4 (run by the unit
+// update before the state handler), the order handlers of table 0x13b994 and the unit states
+// that a selection or an order starts (0x2a turn, 0x25 acknowledge, 0 stand up). Static
+// addresses in comments; untranslated branches stop with g.unsupported.
+import { S } from '../memory.js';
+import { rand } from '../core.js';
+import { randRange } from './fxcommon.js';
+import { stopUnit } from './orders.js';
+import { leaveSlot, followPath, newWaypoint } from './movement.js';
+import { buildingAt } from './unitsprites.js';
+import { planRoute } from './route.js';
+
+const UNIT0 = 0x162e54;
+const s8 = (v) => (v << 24) >> 24;
+
+// FUN_0007a366 / FUN_0007a326 (as in movement.js): free a waypoint chain
+function freeChain(g, p) {
+  const m = g.m;
+  let ebx = m.u32(p);
+  while (ebx !== 0 && ebx >= S(0xd7adb) && ebx < S(0xf3cdb)) {
+    const next = m.u32(ebx + 4);
+    m.w32(ebx + 4, 0xffffffff);
+    ebx = next;
+  }
+  m.w32(p, 0);
+}
+function dropChains(g, ebp) {
+  const m = g.m;
+  if ((m.u8(ebp + 0x31) & 4) || m.u8(ebp + 0x5c) !== 0xff) {
+    freeChain(g, ebp + 0x14);
+    const r = m.u32(ebp + 8);
+    m.w8(r + 0x17, m.u8(r + 0x17) & 0xfe);
+  }
+  freeChain(g, ebp + 0xc);
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);
+}
+
+// FUN_0007a5c4: order step for +0x5a > 0 (a new order: 1 = move, ...)
+export function orderStep(g, ebp) {
+  const m = g.m;
+  if (m.s8(ebp + 0x5a) <= 0) {
+    if (g.b(0x1f21bd) !== 0) g.unsupported(0x7a647, 'order step with 0x1f21bd set (FUN_0007b659)');
+    return;
+  }
+  m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
+  const f98 = m.u8(ebp + 0x98);
+  if (f98 & 0x20) {
+    if (f98 & 4) return;
+    if (f98 & 0x10) {
+      m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 4);
+      m.w8(ebp + 0xa5, 0x22);
+      m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xef);
+      if (m.s8(ebp + 0x5c) < 0) {
+        const grp = g.d(0xf3f84);
+        m.w8(grp + 9, m.u8(grp + 9) | 0x20);
+      }
+    }
+  }
+  // FUN_0007a6aa with ESI = [0xf3f84]
+  if (g.d(0xf3f84) === 0xffffffff) {
+    g.unsupported(0x7a612, 'order step of a unit without a group ([0xf3f84] = -1)');
+    return;
+  }
+  if (mixedBit5(g, g.d(0xf3f84))) return;
+  membersBit4(g, ebp); // FUN_00063cbd
+  cancelFetch(g, ebp); // FUN_0007a659
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+  const k = m.u8(ebp + 0x5a);
+  const h = ORDER_HANDLERS.get(k);
+  if (!h) {
+    g.unsupported((g.d(0x13b994 + ((k * 4) & 0x3fc)) - 0x20f000) >>> 0, `order handler for +0x5a = ${k}`);
+    return;
+  }
+  h(g, ebp);
+}
+
+// FUN_0007a6aa: STC iff the group (ESI) has members with and without +0x87 bit 5
+function mixedBit5(g, grp) {
+  const m = g.m;
+  const scan = (want) => {
+    for (let i = 0; i < 0x15; i++) {
+      const u = m.u8(grp + 0x13 + i);
+      if (u === 0xff) continue;
+      if (((m.u8(S(UNIT0) + ((0xb8 * u) & 0xffff) + 0x87) & 0x20) !== 0) === want) return true;
+    }
+    return false;
+  };
+  return scan(true) && scan(false);
+}
+
+// FUN_00063cbd -> FUN_00063cf0 for every group member with +0x87 bit 4
+function membersBit4(g, ebp) {
+  const m = g.m;
+  const esi = S(0x1857b7) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  for (let i = 0; i < 0x15; i++) {
+    const u = m.u8(esi + i);
+    if (u === 0xff) continue;
+    const e = S(UNIT0) + ((0xb8 * u) & 0xffff);
+    if (m.u8(e + 0x87) & 0x10) g.unsupported(0x63cf9, 'member with +0x87 bit 4 (FUN_00063cf0)');
+  }
+}
+
+// FUN_0007a659: a leader's members that fetch (+0x5a = 5 / -5 with +0x50 = 0xd80) stop
+function cancelFetch(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x5c) !== 0xff) return;
+  let ebx = S(0x1857b8) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  const saved = g.d(0xf3f84);
+  for (let cl = 0x14; cl > 0; cl--, ebx++) {
+    const u = m.u8(ebx);
+    if (u === 0xff) continue;
+    const e = S(UNIT0) + ((0xb8 * u) & 0xffff);
+    const v = m.u8(e + 0x5a);
+    if (v !== 5 && v !== 0xfb) continue;
+    if (m.u16(e + 0x50) !== 0xd80) continue;
+    m.w8(e + 0x5a, 0);
+    stopUnit(g, e);
+  }
+  g.setd(0xf3f84, saved);
+}
+
+// Order handler 1 (FUN_0007ab60): move to (+0x50, +0x52)
+function orderMove(g, ebp) {
+  const m = g.m;
+  leaveSlot(g, ebp); // FUN_000612c6 (EDI = EBP)
+  if (m.u8(ebp + 0x79) === 2) return;
+  dropChains(g, ebp); // FUN_0007a326
+  if ((m.u8(ebp + 0x31) & 0x40) && (m.u8(ebp + 0x6f) & 0x10)) return;
+  m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) & 0xdf);
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xbf);
+  if (m.u8(ebp + 0x5c) === 0xff) {
+    const ebx = g.d(0xf3f84);
+    m.w8(ebx + 9, m.u8(ebx + 9) & 0xf7);
+    if (m.u16(ebp + 0x54) !== 0) m.w8(ebx + 9, m.u8(ebx + 9) | 8);
+  }
+  if (m.u16(ebp + 0x54) === 3) {
+    m.w8(ebp + 0x89, 0xc);
+    m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 0x10);
+    if (m.u8(ebp + 0xa5) === 0) m.w8(ebp + 0xa5, 0x20);
+  }
+  if (m.u16(ebp + 0x54) === 4 && m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x30) === 0x18 || m.u8(ebp + 0x30) === 0x19)) {
+    m.w8(ebp + 0x89, 2);
+    m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 0x10);
+    if (m.u8(ebp + 0xa5) === 0) m.w8(ebp + 0xa5, 0x20);
+  }
+  // 0x7ac06: a free waypoint record for the target
+  let edi = S(0xd7adb);
+  let n = 0x12c0;
+  for (; n > 0; n--, edi += 8) if (m.u32(edi + 4) === 0xffffffff) break;
+  if (n === 0) return;
+  const rec = edi;
+  m.w16(rec, m.u16(ebp + 0x50));
+  m.w16(rec + 2, m.u16(ebp + 0x52));
+  m.w32(rec + 4, 0);
+  planRoute(g, ebp, rec); // FUN_0004b9a2 (EBX = &rec.next, ECX = 0x13)
+  m.w32(ebp + 0x14, rec); // FUN_0001b130 (its duplicate check only executes a NOP)
+  detourBuildingPath(g, ebp); // FUN_0007add3
+  detourRuinPath(g, ebp); // FUN_0007adfb
+  if (m.u8(ebp + 0x5c) === 0xff) leaderOrderStart(g, ebp); // 0x7ac64
+  if (followPath(g, ebp)) { // FUN_0007a2d3 CF
+    g.unsupported(0x7acfe, 'move order: nothing to follow (FUN_00079145 / FUN_0007b3b5)');
+    return;
+  }
+  // 0x7ad0b (AL = 0)
+  const old5f = m.u8(ebp + 0x5f);
+  m.w8(ebp + 0x5f, 0);
+  if (m.u8(ebp + 0x79) === 1) {
+    g.unsupported(0x7ad19, 'move order start of a vehicle (state by type)');
+    void old5f;
+    return;
+  }
+  m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+  m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff); // pending
+}
+
+// FUN_0007add3: a target inside a building of type 0 gets a waypoint in front of it
+function detourBuildingPath(g, ebp) {
+  const m = g.m;
+  const ecx = m.u32(ebp + 0x14);
+  const r = buildingAt(g, m.u16(ecx), m.u16(ecx + 2), false);
+  if (!r) return;
+  if (m.u8(g.d(0xf4154) + 4) !== 0) return;
+  g.unsupported(0x7adf1, 'move target inside a type-0 building (FUN_00060829)');
+}
+
+// FUN_0007adfb: unit type 0x24 with a destroyed building at the target
+function detourRuinPath(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x30) !== 0x24) return;
+  const ecx = m.u32(ebp + 0x14);
+  if (buildingAt(g, m.u16(ecx), m.u16(ecx + 2), true)) g.unsupported(0x7ae13, 'type 0x24 target in a ruin (FUN_00060829)');
+}
+
+// 0x7ac64: a leader starting a move: group bookkeeping
+function leaderOrderStart(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
+  const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  if (m.u8(grp + 0x3a) === 1) {
+    // FUN_00028cce at the group target (PUSHAD: memory effects of FUN_00028e6e remain, but
+    // 0xf4154 is saved and restored around it)
+    const saved = g.d(0xf4154);
+    const r = buildingAt(g, m.u16(grp + 0x2c), m.u16(grp + 0x2e), false);
+    const hit = r && m.u8(g.d(0xf4154) + 4) === 0;
+    g.setd(0xf4154, saved);
+    if (hit) {
+      g.unsupported(0x7aca4, 'group move target inside a type-0 building (FUN_00069da3)');
+      return;
+    }
+  }
+  const ebx = g.d(0xf3f84);
+  if (!(m.u8(ebp + 0x6f) & 0x10)) {
+    m.w8(ebx + 0x3b, 0xff);
+    if (m.u8(ebp + 0x98) & 0x20) {
+      m.w8(ebx + 0x3d, 0x78);
+      if (m.u8(ebx + 0x10) === 0) m.w8(ebx + 0x3d, m.u8(ebx + 0x3d) >> 2);
+    }
+  }
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xdf);
+  m.w8(ebx + 8, m.u8(ebx + 0x3c));
+}
+
+const ORDER_HANDLERS = new Map([
+  [1, orderMove],
+]);
+
+// ---- unit states started by selections and orders --------------------------------------
+
+// FUN_0006151b, state 0x2a: turn one step towards facing +0x86 (0xff = none), then
+// continue in state +0x85
+export function stateTurn(g, ebp) {
+  const m = g.m;
+  const al = m.u8(ebp + 0x86);
+  if (al !== 0xff && m.u8(ebp + 0x39) !== al) {
+    const d = (al - m.u8(ebp + 0x39)) & 0xff;
+    if (!(d & 4)) m.w8(ebp + 0x39, (m.u8(ebp + 0x39) + 1) & 7);
+    else m.w8(ebp + 0x39, (m.u8(ebp + 0x39) - 1) & 7);
+    return;
+  }
+  m.w8(ebp + 0x35, m.u8(ebp + 0x85));
+}
+
+// FUN_000620eb, state 0x25: acknowledge animation (frames +0x32 on even passes, +0x7d holds
+// frame 2), then the unit stands (FUN_000775fd)
+export function stateAcknowledge(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (m.u8(ebp + 0x32) === 2 && m.u8(ebp + 0x7d) !== 0) {
+    m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+    return;
+  }
+  const v = (m.u8(ebp + 0x32) + 1) & 3;
+  m.w8(ebp + 0x32, v);
+  if (v === 0) stopUnit(g, ebp);
+}
+
+// FUN_00076e10, state 0: waiting for a path (+0x31 bit 6) -> state 0xf; else stand (state 1,
+// FUN_00076e31)
+export function stateStand(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x31) & 0x40) {
+    m.w8(ebp + 0x35, 0xf);
+    if (m.s8(ebp + 0x5c) < 0) {
+      const ebx = g.d(0xf3f84);
+      m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+    }
+    return;
+  }
+  m.w8(ebp + 0x35, 1);
+  m.w16(ebp + 0x32, 1);
+  m.w8(ebp + 0x3d, 8);
+  m.w8(ebp + 0x3c, rand(g, 0x76e44) & 3);
+  m.w8(ebp + 0x40, m.u8(ebp + 0x39));
+  m.w8(ebp + 0x41, 0);
+  m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
+}
+
+void s8;
+void newWaypoint;

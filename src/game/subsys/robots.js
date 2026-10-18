@@ -8,6 +8,8 @@ import { rand } from '../core.js';
 import { stateIdle } from './states.js';
 import { stateVehicleGuard33 } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
+// order step and order-started states: src/game/subsys/unitorders.js
+import { orderStep, stateTurn, stateAcknowledge, stateStand } from './unitorders.js';
 
 const UNITS = 0x162e54;
 const UNIT = 0xb8;
@@ -271,24 +273,15 @@ export function updateUnit(g, ebp) {
   appendUnitSprites(g, ebp);
 }
 
-// FUN_0007a5c4: per-unit order/movement step driven by +0x5a (signed); idle units have 0
-function orderStep(g, ebp) {
-  const m = g.m;
-  const v = m.s8(ebp + 0x5a);
-  if (v > 0) {
-    g.unsupported(0x7a5ca, `order step with +0x5a = ${v}`);
-    return;
-  }
-  if (g.b(0x1f21bd) === 0) return;
-  g.unsupported(0x7a647, 'order step with 0x1f21bd set');
-}
-
 // state handlers (table at static 0x1391f4)
 export const STATE_HANDLERS = new Map([
   [1, stateIdle], // FUN_00076eaf
   [0x33, stateVehicleGuard33], // FUN_00027b24
   [2, stateWalk], // FUN_00078f98
   [7, stateWalkBack], // FUN_000763c7
+  [0, stateStand], // FUN_00076e10 (unitorders.js)
+  [0x2a, stateTurn], // FUN_0006151b (unitorders.js)
+  [0x25, stateAcknowledge], // FUN_000620eb (unitorders.js)
 ]);
 
 register(0x5f8ad, doRobots);
