@@ -98,8 +98,8 @@ test('select_move pass 200: walking units, waypoints, groups and RNG byte-exact'
 });
 
 test('select_move pass 205: walking units byte-exact (leader 10 with a pending order +0x5a = -1)', async () => {
-  const r = await run(undefined, SM + '205', [0x7a5ca, 0x620eb, 0x76e10]);
-  assert.deepEqual(r.skipped, [[0x7a5ca, 0], [0x620eb, 0], [0x76e10, 3]]);
+  const r = await run(undefined, SM + '205', [0x7a5ca, 0x620eb]);
+  assert.deepEqual(r.skipped, [[0x7a5ca, 0], [0x620eb, 0]]);
   assert.deepEqual([4, 5, 10, 11, 12, 15].map((i) => r.states[i]), [2, 7, 2, 7, 7, 7]);
   for (const i of [4, 5, 10, 11, 12, 15]) assert.equal(inside(r.addrs, [unitRange(i)]), 0, `unit ${i} record`);
 });
