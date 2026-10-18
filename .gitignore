@@ -1,9 +1,9 @@
 # Original game data (proprietary) - never commit
-/game/
+/game
 # Ghidra project (contains imported proprietary binaries)
-/ghidra/
+/ghidra
 # Local generated artifacts: flattened binaries, traces, captures, asset dumps
-/local/
+/local
 node_modules/
 dist/
 .DS_Store

@@ -109,6 +109,18 @@ const CASES = [
   [0x15758, 0x2b772], // draw_flags (flag poles and fort flags into the sprite list)
   [0x14f24, 0x3f0a3], // draw_buildings (power station parts, two factories producing, fort factory)
   [0x14df3, 0x2a649], // draw_bridges (level 1: no bridge; list reset)
+  [0x15634, 0x5f8ad], // do_robots (all 20 units)
+  [0x152be, 0x1beee], // wibble_near_timer
+  [0x1531c, 0x4533e], // crap_timer
+  [0x1537a, 0x4539c], // fort_timer
+  [0x153e0, 0x45430], // commentary timer
+  [0x1543d, 0x42f5f], // random remark
+  [0x154a6, 0x4551d], // make_all_robots_cheer
+  [0x1550d, 0x455cf], // make_all_robots_boo
+  [0x150c2, 0x672c5], // calc_territory_percents
+  [0x17038, 0x438d0], // set_team_colours
+  [0x17326, 0x438d0], // set_team_colours (second site)
+  [0x172c2, 0x43e0d], // set_distortion_level
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
@@ -202,7 +214,7 @@ for (const [name, site, fn, perturb] of NEGATIVE) {
 // selected during this pass with the pointer over it, so the selection drawers run: the
 // pointed name (every pass while hovering), the selected name (first pass), the lock markers
 // (line drawers), and the pointer tests over a unit (before and after the selection).
-const SELECT_200 = 'scenarios/select_move/seg_200';
+const SELECT_200 = '../scenarios/select_move/seg_200';
 const SELECT_CASES = [
   [0x1512a, 0x192e2], // draw_cursor_type: pointer over an own unit, no selection yet
   [0x16417, 0x192e2], // draw_cursor_type: pointer over the selected unit (select pointer 0xae8)

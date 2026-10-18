@@ -14,3 +14,4 @@ import './robots.js';
 import './unitsprites.js';
 import './upkeep.js';
 import './draw.js';
+import './timers.js';

@@ -186,7 +186,6 @@ heap pointers equal the original's.
   advances on its odd passes. [static] [obs: alternates between captured passes]
 - The timer "digits" of buildings/bridges (0x3f37b, 0x2a566) only format numbers with
   0x69c7e into 0xff397; nothing is drawn. [static]
-<<<<<<< HEAD
 
 ## Effects, critters, weapons, sound (details: docs/evidence/subsys-effects.md)
 
@@ -227,7 +226,6 @@ heap pointers equal the original's.
 - Draw calls in these subsystems (particles, trails, bullets, shwing parts) go straight to
   the screen; their draw-time state lives in game memory (bank 0x1e6652 of FUN_00037bb1,
   remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Not modelled yet. [static]
-=======
 - Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
   +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
   chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
@@ -235,4 +233,98 @@ heap pointers equal the original's.
   pass (0x6f2ec). [reg: p200, docs/evidence/unitsprites.md]
 - SVGA bank switching (0x37bb1, VESA chipset 0x1b): current bank 0x1e6652, window
   position 0x1e649c = (bank << 6) / granularity ([0x1e6656] >> 16). [reg]
->>>>>>> main
+
+## Vehicle state 0x33 / 4 (guns)
+
+`src/game/subsys/vehicles.js`, test `tests/unit/vehicles.test.js`.
+
+- State 0x33 handler FUN_00027b24 sets +0x35 = 4, calls the state-4 handler FUN_0007674c,
+  and if the unit is still in state 4 restores 0x33 and sets +0x32 = (+0x78 == 0x64 -
+  [[+0x08]+0x20]), the value the firing code (0x76939) stores into +0x78. Of table 0x1391f4
+  entries 0..0x4f, only states 4 and 0x33 point to these. [static] [reg]
+- Level 1's two guns (units 9 and 19, +0x79 = 2, +0x30 = 0x16) are in state 0x33 with +0x08
+  pointing to 0x2c-byte records at 0x177f74/0x177fa0: +0x12 = allowed facing mask (0xff),
+  +0x20 = 0x61, +0x0e/+0x10 a target position written by the order code 0x7b361 (from
+  +0x50/+0x52, which also sets +0x31 bit 4). [obs: p200] [static]
+- FUN_0007674c, idle path (+0x81 = 0xffff, +0x67 bits 5/7, +0x31 bit 4, +0x62 bit 3 clear):
+  - 0xfe91b != 0 (odd passes): +0x3d counts down to 0; +0x3c counts down, and when it goes
+    negative the gun turns to the next facing (+0x39 + 1) if the mask allows another one,
+    then +0x3c = 0x0f (a disallowed facing returns with +0x3c negative, so it turns again
+    on the next odd pass) [static for masks != 0xff]; with +0x3d = 0 it scans for enemy
+    units in its facing (FUN_00077515, AL = 0). [reg: p200; l1s_runC loop heads 2..400]
+  - 0xfe91b = 0 (even passes): +0x74 = (+0x74 + 1) & 7 and the scan runs with +0x39
+    temporarily replaced by +0x74 (XCHG), so a gun sweeps all 8 directions every 16 passes
+    without turning. [reg: select_move seg_200]
+  - A hit in range (2*DL <= +0x04; 8-bit ADD on odd passes, 32-bit SHL on even ones) that is
+    still an active enemy (FUN_0009a349) continues at 0x76888 (aim + fire). [static]
+  - No RNG calls on these paths. [static] [reg: ring index/state unchanged per call]
+  - The l1s_runC check is field-level (the handler run alone, once per pass, on loop-head
+    memory from ticks 2/61/201 up to 60/200/400): 12 facing turns per gun, at the do_robots
+    of passes 62, 94, 126, ... (every 32 passes, both guns together). [obs]
+- 0x76757: while +0x81 != 0xffff it is incremented and the handler returns until it reaches
+  7 (then 0xffff); the CMP [0xfe91b] before the INC is dead. [static]
+- Who sets the gate bits [static, by grep of local/le/zed.asm for the writes]:
+  - +0x81 = 0: 0x472f8 and 0x9c653, right after creating a unit (0x4fb02), on the unit at
+    [0x13635c] (presumably the new one [?]); such a gun then waits 7 passes (0x76757).
+  - +0x67 bit 5: 0x57466 (called from other unit code, e.g. 0x1f590 which sets state 9,
+    and 0x2512b..0x258ac) and 0x7ab06.
+  - +0x31 bit 4: 0x7b361 (copies the order target +0x50/+0x52 into [+0x08]+0x0e/+0x10),
+    called from 0x7b2a3.
+  - +0x62 bit 3 / +0x67 bit 7: 0x75635 (called by this routine's firing path 0x768a0),
+    0x74020, 0x74a95, 0x735f3, 0x7ae1d, 0x7b2a3.
+  - 0x7ab06 / 0x7b2a3 look like order handlers; whether they are reached from the order
+    step 0x7a5c4 (gated for +0x5a > 0 in robots.js) is not checked [?].
+- Gated: 0x76757 is translated; gated are 0x767bf (+0x67 bit 5 with +0x78 = 0: turn to the
+  record position and fire, 0x6373b / 0x7698b), 0x76af4 (+0x31 bit 4, +0x62 bit 3 or +0x67
+  bit 7), 0x76888 (target in range: 0x9c181, 0x75635, 0x7483c, 0x63764, 0x74020, shot
+  creation 0x7698b).
+## Walking (unit states 2 and 7; src/game/subsys/walk.js)
+
+- State 2 (FUN_00078f98) and state 7 (FUN_000763c7) move a unit with one stepper call per
+  pass: table 0x139320 indexed by +0x7e (0 = 0x79e06 right/x-major, 2 = 0x79e7b right/
+  y-major, 4 = 0x79ef0 left/x-major, 6 = 0x79f65 left/y-major; odd kinds skip the step in
+  state 2). Bresenham over +0x48 (remaining), +0x4a/+0x4c/+0x4e (error terms), y sign byte
+  +0x40, at most +0x60 pixels per pass (0 = no step). The position is in the globals
+  0xf3dbb/0xf3dbd, copied back to +0x2c/+0x2e by the caller. [static] [reg: p200]
+- The terrain callback [0xf3fd8] (0x63517; robots in state 7 use 0x788d9) runs **once per
+  pass after the steps**, with DL/DH = signed x/y pixels moved. It looks up plane-1 map
+  cells (0xfa910) through the terrain table +0x1c (XLAT of cell & 0x7f, negative = blocked)
+  after FUN_00064174 swapped +0x1c to a direction variant (+0x154 for facing 3/4/5, +0x2a8
+  for 7/0/1, only for the 15 base tables 0x1066b6..). The table bytes at [+0x1c] + +0x61
+  (the unit's own class) + {0, 0x2d, 0x35, 0x36, 0x37} are zeroed for the check and then set
+  to 0xff (not restored). FUN_00056cb5 is a constant CLC, so the failure branch 0x635eb is dead.
+  [static] [reg: p200 exercises the remap and the right/left/up/down and diagonal checks]
+- On a blocked step (0x79901) FUN_000634d5 retries when the blocking cell (0xf40d8 / 0xf40dc)
+  is one height class (+0x18 table vs +0x61) above or below. [static]
+- At +0x48 = 0, 0x79855 sets state 0 (soldiers) and FUN_0007b3b5 checks order completion;
+  state 2 then continues at 0x793f8 (path, regroup, formation spot), state 7 restores its
+  walk frame +0x32 / counter +0x3c around the step and the regroup, so it stays in state 7
+  until the walk counter is 0 and the group is no longer moving (FUN_000775fd -> state 1).
+  [static] [reg: p200 units 11/12 reach +0x48 = 0 inside the state-7 step]
+- Regression evidence (tests/unit/walk.test.js): p200 do_robots with all units in states
+  1/2/7, the waypoint pool, groups and RNG byte-exact (21 remaining bytes from the unported
+  state-0x33 units, classified); select_move segmented passes 200 (walking units, pool,
+  groups, RNG) and 205 (walking units, incl. leader 10 with +0x5a = -1). [reg]
+- 0x790aa writes dword [0x11d530] = 1 (the profiling slot) on both continuations; it shows
+  up in the RNG ring records of later units. [reg: p200 ring]
+- Leaders in state 2 with group order 1 check the group target (FUN_00063987): inside an
+  object listed in 0x10746f (FUN_00029255 with [0x11d769] = 1) or within 8 px of a marker
+  record at 0x17fbd4 (FUN_0002b70a, loop counter in the global 0xf4140, hit in 0xd6a48).
+  [reg: p200 (marker scan, no hit)]
+  Quirk: when the target is inside an object whose 0x10746f flag is 0, the marker probe
+  uses the object record's +0x2c/+0x2e (ESI was overwritten at 0x639d2), i.e. the next
+  record's type pointer words, not the group target. [static]
+- An object found in range by a walking unit goes through FUN_000771af / FUN_00060508
+  (walk into a vehicle, gun or building door by object type word; other types set +0x34 =
+  0xff). [reg: p200 unit 7, object 28 of type 0x1753 -> rejected]
+- Exploratory whole-pass comparisons (tools/dev/tick_units.mjs: do_robots on a loop-head
+  dump after the `animation` toggle of 0xfe91b/0xf3d07, compared with the next loop head)
+  show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
+  select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
+  regression test: other subsystems of the pass are not run]
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), the blocked
+  step when no height change resolves it (0x7993a: 0x63190 / regroup / state 0xf), leader
+  boarding (0x79185), order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3
+  order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
+  units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
+  pending order after the walk back (0x7765c).

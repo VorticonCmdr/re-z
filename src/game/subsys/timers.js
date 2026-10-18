@@ -1,0 +1,172 @@
+// Level-clock driven timers: commentary speech triggers, cheering/booing (static addresses).
+// [0xd6a5c] is the level clock (seconds), [0xf3f68] non-zero once the level is decided.
+import { S } from '../memory.js';
+import { register } from '../pass.js';
+import { randRange } from './fxcommon.js';
+import { randAlt } from '../core.js';
+
+const s32 = (v) => v | 0;
+const s16 = (v) => (v << 16) >> 16;
+
+// FUN_000452e0: territory share (percent) of team AL among the live territory records
+// (64 x 0x1e bytes at 0x17de88, live = first word > 0). Counts are left in 0x10cc17/0x10cc1b.
+export function teamShare(g, al) {
+  const m = g.m;
+  let own = 0;
+  let all = 0;
+  for (let i = 0; i < 0x40; i++) {
+    const e = S(0x17de88) + i * 0x1e;
+    if (m.s16(e) <= 0) continue;
+    all++;
+    if (m.u8(e + 8) === al) own++;
+  }
+  g.setd(0x10cc17, own);
+  g.setd(0x10cc1b, all);
+  if (own === 0) return 0;
+  return Math.floor(((own * 100) & 0xffff) / (all & 0xffff)) & 0xffff; // MUL BX / DIV BX
+}
+
+// next unit after `start` that leads a group (+0x5c = 0xff) of team `team`, or null
+function nextLeader(g, start, team) {
+  const m = g.m;
+  for (let ebp = start; ebp <= S(0x16dad4); ebp += 0xb8) {
+    if (m.u8(ebp + 0x5c) !== 0xff) continue;
+    const al = m.u8(ebp + 0x31);
+    if ((al & 4) && (al & 3) === team) return ebp;
+  }
+  return null;
+}
+
+// FUN_0004533e crap_timer: the player is losing (share < 25%, < 12% in multiplayer)
+function crapTimer(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  const ecx = s32(g.d(0xd6a5c));
+  if (ecx < 0xb4 || ecx < s32(g.d(0x10cc1f))) return;
+  const share = s16(teamShare(g, g.b(0xfe91d)));
+  if (share >= (g.b(0xfe91e) !== 0 ? 0xc : 0x19)) return;
+  g.unsupported(0x45389, 'losing commentary (FUN_000456ae)');
+  g.setd(0x10cc1f, (g.d(0xd6a5c) + 0xa) >>> 0);
+}
+
+// FUN_0004539c fort_timer: the player holds >= 75%: next own group leader taunts
+function fortTimer(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  const ecx = s32(g.d(0xd6a5c));
+  if (ecx < 0xb4 || ecx < s32(g.d(0x10cc23))) return;
+  if (s16(teamShare(g, g.b(0xfe91d))) < 0x4b) return;
+  g.setd(0x10cc23, (g.d(0xd6a5c) + 0xa) >>> 0);
+  const ebp = nextLeader(g, g.d(0x10cbf1), g.b(0xfe91d));
+  if (ebp === null) {
+    g.setd(0x10cbf1, S(0x162e54));
+    return;
+  }
+  g.setd(0x10cbf1, ebp + 0xb8);
+  g.unsupported(0x4542a, 'winning taunt (FUN_0004653f)');
+}
+
+// FUN_00045430: pending commentary every 10 s while [0x10cc4c] is set
+function commentaryTimer(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.b(0x10cc4c) === 0 || s32(g.d(0xd6a5c)) < s32(g.d(0x10cc48))) return;
+  g.setd(0x10cc48, (g.d(0xd6a5c) + 0xa) >>> 0);
+  g.unsupported(0x4545e, 'commentary (FUN_00045688, FUN_00012564)');
+}
+
+// FUN_0001beee wibble_near_timer: every 170 passes re-arm the "near" speech flags
+function wibbleNearTimer(g) {
+  const eax = g.d(0xf3f78);
+  if (g.d(0x11c265) !== eax) return;
+  g.setd(0x11c265, (eax + 0xaa) >>> 0);
+  for (const a of [0x1cce8e, 0x11d5d0, 0x11d5cf, 0x11d5d1, 0x11d5d2]) g.setb(a, 1);
+}
+
+// FUN_00042f5f: occasional random remark (single player)
+function randomRemark(g) {
+  if (g.b(0xfe91e) !== 0) return;
+  if (g.d(0x1dc283) !== 0) {
+    g.setd(0x1dc283, g.d(0x1dc283) - 1);
+    return;
+  }
+  if (g.sb(0x115e56) > 0xf || g.sb(0x115e55) < 0x50 || g.d(0x1c5424) !== 0) return;
+  if (s16(randRange(g, 0, 0x9c4)) > 0x2a) return;
+  g.unsupported(0x42fab, 'random remark (FUN_00042fbc)');
+  g.setd(0x1dc283, 0x2710);
+}
+
+// FUN_0004551d make_all_robots_cheer: one group leader of team [0x10cc2f] per pass
+function cheer(g) {
+  if (s32(g.d(0xf3f68)) >= 0xa9) return;
+  if (s32(g.d(0x10cc27)) <= 0 || g.sb(0x1dccdf) <= 0 || g.d(0x10cc02) !== 0) return;
+  const ebp = nextLeader(g, g.d(0x10cc2b), g.b(0x10cc2f));
+  if (ebp === null) {
+    g.setd(0x10cc27, 0xffffffff);
+    return;
+  }
+  g.setd(0x10cc2b, ebp + 0xb8);
+  g.unsupported(0x45599, 'group cheers (FUN_00046596)');
+}
+
+// FUN_000455cf make_all_robots_boo
+function boo(g) {
+  if (s32(g.d(0xf3f68)) >= 0xa9) return;
+  if (s32(g.d(0x10cc30)) <= 0) return;
+  g.setb(0x1dccde, g.b(0x1dccde) - 1);
+  if (!(g.b(0x1dccde) & 0x80)) return;
+  g.unsupported(0x455fe, 'booing (FUN_000134b2, FUN_000604cc, FUN_00046604)');
+}
+
+register(0x4533e, crapTimer);
+register(0x4539c, fortTimer);
+register(0x45430, commentaryTimer);
+register(0x1beee, wibbleNearTimer);
+register(0x42f5f, randomRemark);
+register(0x4551d, cheer);
+register(0x455cf, boo);
+
+// FUN_000672c5 calc_territory_percents: shares of teams 0..3 into 0x115e55..0x115e58
+function calcTerritoryPercents(g) {
+  for (let t = 0; t < 4; t++) g.setb(0x115e55 + t, teamShare(g, t) & 0xff);
+}
+
+// FUN_000438d0 set_team_colours: through table 0xf44dc by [0xfe948]: teams 0..3 fill the
+// 16-byte remap at 0xd0018 with 0x10/0x20/0x30/0x40.. and clear [0xff324]; 4..7 only set it
+function setTeamColours(g) {
+  const t = g.b(0xfe948);
+  const fn = g.d(0xf44dc + t * 4) - 0x20f000;
+  const base = { 0x5f3c9: 0x10, 0x5f3e2: 0x20, 0x5f3fb: 0x30, 0x5f414: 0x40 }[fn];
+  if (base !== undefined) {
+    for (let i = 0; i < 0x10; i++) g.setb(0xd0018 + i, base + i);
+    g.setb(0xff324, 0);
+  } else if (fn === 0x5f42d) g.setb(0xff324, 1);
+  else g.unsupported(fn, 'team colour routine');
+}
+
+// FUN_00043e0d set_distortion_level: radio distortion from the damage of the unit at [0xf416c]
+function setDistortionLevel(g) {
+  const m = g.m;
+  const clear = () => { for (const a of [0x129daf, 0x129dae, 0x129db0, 0x129db1, 0x129db2]) g.setb(a, 0); };
+  const ebx = g.d(0xf416c);
+  if (g.d(0xf3f68) !== 0 || ebx === 0) { clear(); return; } // FUN_00044269
+  const lvl = Math.floor(m.u8(ebx + 0x10) / 0xe) & 0xff;
+  if (lvl === 0) { clear(); return; }
+  if (lvl < 0xa) { // FUN_0002d6df
+    const src = S(0x129e13) + lvl * 5;
+    [0x129daf, 0x129dae, 0x129db0, 0x129db1, 0x129db2].forEach((a, i) => g.setb(a, m.u8(src + i)));
+  }
+  // FUN_000441b5: the speaking unit [0xf4174] (or its group leader)
+  let ebp = g.d(0xf4174);
+  let ok = ebp !== 0 && (m.u8(ebp + 0x31) & 4);
+  if (ok && m.u8(ebp + 0x5c) !== 0) {
+    const esi = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+    if (m.u8(esi + 0x12) === 0 || m.u8(esi + 0x13) === 0xff) ok = false;
+    else ebp = S(0x162e54) + ((0xb8 * m.u8(esi + 0x13)) & 0xffff);
+  }
+  if (!ok) { g.setd(0xf4174, 0); return; }
+  if (!(m.u8(ebp + 0x31) & 4) || g.w(0x10cc02) !== 0) return;
+  if ((randAlt(g) & 0x1f) !== 0) return;
+  g.unsupported(0x43e64, 'distorted radio message (FUN_00043e70)');
+}
+
+register(0x672c5, calcTerritoryPercents);
+register(0x438d0, setTeamColours);
+register(0x43e0d, setDistortionLevel);
