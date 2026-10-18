@@ -328,3 +328,82 @@ heap pointers equal the original's.
   order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
   units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
   pending order after the walk back (0x7765c).
+
+## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
+
+Ported as memory effects only. Each drawing call goes through `Draw` (Playfield +
+`commitDrawState()`), so the sprite core's code-object locals, the SVGA bank 0x1e6652 /
+0x1e649c / 0x1e6494, the remap 0xd0008, 0xff324, the clip ymin/ymax and the rotozoom
+scratch end up as the original leaves them. The video driver pointer is checked on every
+call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = RET).
+- VESA REGS struct 0x1e6490: after a bank switch the int386 output (0x9ef70 -> 0xaa5c2) is
+  EAX = 0x014f (AH = 1: DOSBox has no window B, from the window-1 call) and cflag (+0x18) =
+  0; EBX..EDI are echoed. Written by commitDrawState as an environment constant. [obs: all
+  p200 segments after a switch; reg]
+- do_scr 0x3c257: writes the row-drawer pointers 0x132455..0x132461 (relocated immediates,
+  four variants by scroll x & 0xc) and the tile scratch 0x131361 (left by the last row
+  drawer). Only the straddle drawers switch banks: after the dword that ends at tile
+  boundary 16k (k = 1..[0x131359]) in every variant; the bank-straddling row comes from
+  table 0x131911 (by screen row). [static: raw bytes 0x3bfe5.., the listing is misaligned
+  there; reg: x phase 0 (p200), x phase 4 (select_move 205, exploratory)]
+- Line drawers [0xf432c] = 0x3d673 (horizontal) / [0xf4330] = 0x3d70d (vertical): bank of
+  the first pixel from the row tables 0x131cd1 (window offset) and 0x131371 (bank) plus the
+  carry of offset + x; straddling rows (0x131551) and vertical carries switch on the wrap.
+  The horizontal drawer rejects y < 0 (unsigned compare with [0xf4108]). [reg: print_lock
+  on select_move 200]
+- draw_buildings 0x3f0a3 is building simulation as much as drawing: armed-unit counts per
+  team 0xfe934.. (0x56bb0), the production bonus 0x133001..4 from owned regions (0x41d6b),
+  the destroyed/damaged lists 0x1ebce8 / 0x1ebd74, the +0x34 countdown, the handlers'
+  production step (rate into 0xf4138, the wobble word +0xa, +0x22 -= rate unless the unit
+  limit 0x17e730 / 7 free slots / 4 guns per region block it: 0x2776f, 0x276bf, 0x27748),
+  the fort-factory hit points from the fort globals (0x41cd1), the factory clock text even
+  for buildings off screen (0x40ba5 is called before the view test of 0x4106f; the sprite
+  core clips it), the building top as a sprite-list entry (0x40eb6) and the damage effect
+  records (0x82b15: list entries, 0x13c952, a secondary random number for sprite 0x6f6).
+  [reg: p200 and select_move 200]
+  Quirk: 0x413ca finds its fort with FUN_000127ce but the CMP that follows overwrites the
+  CF of the search, so a miss reads the owner flag 0x10d43d + 4. [static]
+- draw_flags 0x2b772 and draw_objects 0x49b5e produce sprite-list entries (flags as entry
+  pairs, burning objects as five entries); draw_objects also advances object frames
+  (+0x12 += +0x22, stops at 0 or 4) on passes with 0xfe91b clear, the countdown +0x1f and
+  the death timer +0x23. [reg: p200]
+- set_radar_list 0x4c891: radar dots (0x1851c8, 6 bytes, count 0xff36b), units in range of
+  the player's radar buildings (type 8; range 0x50 * min(rate, 0x19), 16-bit IMUL squares),
+  all own units; listed units get +0x87 bit 7 (the bit the walking notes see set "by a later
+  subsystem"). [reg: p200]
+- draw_cursor_type 0x192e2 is the pointer logic: pointer copies 0xf3e9b/0x11d6ec (screen) and
+  0x11d6f7/0x11d6e8 (map), object under the pointer 0x1dfc91 (0x291d1), unit under the
+  pointer 0x1dfc89/0x1dfc8d (0x78db3 with the per-kind box table 0x13b65c via 0x1394e8),
+  pointer shape 0xf3db7/0xf3d5d/0xf3d5f/0xf3d61 and 0xfe974. [reg: p200 (nothing pointed),
+  select_move 200 (own unit pointed, before and after the selection)]
+- show_selected_name 0x19059 counts 0x11d6e0 every pass (no selection needed) and shows the
+  selected unit's name for 0x22 passes through draw_pointed_name 0x19098: small font
+  0x5bd14 (font base 0x138dcc, end 0x138dd0, count 0x138de5, last position 0x138de1/3,
+  0x1cce99/0x1d59bd cleared per char by 0x5c439), the squad record in 0xf40c0. Quirk: a
+  unit named "Flamer" is renamed "Pyros" in place in its name record. [reg: select_move 200]
+- print_lock 0x5eb6a: corner brackets per unit of the selected squad (group table 0x18e804,
+  0xf4 bytes per group, 0x6dae1), box from the per-kind table 0x13963b ([0xf404c]), then
+  the unit's colour slot. [reg: select_move 200]
+- print_made_guns_list 0x274a6 resets the icon hotspot table 0x1e5108 (0x1a4 dwords) every
+  pass while the player owns a fort and writes 0xf3e93 per player building. [reg: p200]
+- show_current_order 0x4d149 clears the conf-cursor sprite 0x13527c every pass. [reg]
+- swap_wait drawing half 0x816a4..0x816db (presentFrame, present.js): page swap
+  0x131365/0x131369, display start 4F07 (0x1e6494 = 0, 0x1e6498 = start % 640, 0x1e649c =
+  start / 640; chipset 0x1b), the pointer save-under 0x812b7 twice (EAX = 0, EBX = -700:
+  restores the old save-under and saves at (0, 0); then at the pointer from 0x80f5c), the
+  pointer animation 0x1d59ea, shape 0x1d59eb (high word = caller ECX on the plain shapes),
+  remap slots saved/restored through 0x138eb2. The save-under buffer [0x1a4200] + 0x12 holds
+  16 x 16 screen pixels: an explicit input (g.env.video.framePixels). The wait loop after it
+  waits while AL >= [0xfe96a], AL = the caller's EAX = [0xfe96c] (0x17641), not [0xfe974].
+  The vertical-retrace loops (0x3c439/0x3c43e) only read port 0x3da. [static; exploratory
+  check: p200, select_move 200/205 segment 123 byte-exact with the buffer given as input]
+- Gated (g.unsupported) here: radar/scroll none; building rebuild (0x25682, 0x3f715),
+  production completion and the choice of the next item (0x41710, 0x41aa6, 0x9c3f7,
+  0x9c451, 0x26ace), 0x4106f in view (its drawing calls the RNG), building damage effect
+  spawns (0x82e0c, 0x2c251), animated objects wrapping (0x49f6f), object death (0x838df),
+  bridge destruction (0x2a881), sprite > 0x1c2a in a puff (fatal error), small-font special
+  characters and fonts 0x12ea/0x1aeb, the pointer over a unit with other selection states,
+  the move/attack pointer with a selection (0x19539, path preview 0x5eefa), the current
+  order path (0x4d16e), the gun placement grid (0x4d639), the held object (0x4d79b), names
+  of objects, the drag box, the building panel (0x25974), the waypoint debug display, the
+  debug value displays (0x1aeea, 0x2bce2, 0xff376 bars, display_sprmem), show_resource (VGA).
