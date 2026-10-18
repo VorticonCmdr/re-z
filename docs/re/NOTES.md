@@ -600,8 +600,9 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   step 8 = 2 * (10 * M / 127 + 1) * 128 >> 7; new: volume 0x7f -> step 0x52) [obs]; DMA
   state +0x54: not observable in captured memory, 1 assumed [?].
 - Speech start FUN_0002ce3d -> FUN_0002375e (EAX = 0, EDX = [0x129dbf]): unless cached
-  ([0x1e1028] != 0, [0x11de70] = EAX, [0x11de74] = EDX; nothing writes these two in the code
-  paths seen, both -1 in seg_205) slot 0 is released and defined from "rob%2.2i.raw"
+  ([0x1e1028] != 0, [0x11de70] = EAX, [0x11de74] = EDX; the only relocated references to
+  these two are the reads in FUN_0002375e [static: tools/xref.py], both -1 in seg_205, so the
+  cache never hits unless something unrelocated writes them [?]) slot 0 is released and defined from "rob%2.2i.raw"
   (0x14693c; [0x10d44b] - 2 = 0..3 selects fob/gob/sob/iob, jump table 0x237c3) with priority
   0xff, mono, rate 0x2b11, volume 0x7f; then sample 0 is played. The return value is 0 even
   when FUN_00022780 fails (its channel is discarded), or the FUN_00022282 error; AL goes to
@@ -631,6 +632,10 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   step: the ISR fired before the speech start copied 0xf3f13 into 0x129dac (the same fact as
   the segment case's end timers). Delivering it before the next step instead changes 0x129dac
   and, through the face timers, the face buffer. [reg: fullpass.test.js]
+- Idle level-1 pass 0 (p000): random_atmosphere (step 0x16942, armed by the loop head because
+  [0xf3f78] = [0x11d76a] = 0) starts an ambient sample on channel 0 / HSAMPLE 0x84c038 with
+  the same library path; byte-exact with REFERENCE_DIG. Its sample volume does not separate
+  master volumes 0x27 and 0x28 (seg_205 does). No sample starts in p001. [reg: control.test]
 - Still gated on select_move seg_200 after the computer player turn (non-strict run): the
   selected-unit panel redraw 0x2ea06 (FUN_0002e8c2, FUN_000300ee, glyph blitters 0x30155 /
   0x314e2) and the face frame drawer of speech state 1 (0x2d2d3). [obs]

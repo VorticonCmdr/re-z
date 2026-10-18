@@ -57,6 +57,12 @@ CASES.push([S200, 0x15193, 0x69ae3, { timerEnd: true }]);
 // "rob19" (FUN_0002ce3d -> FUN_0002375e): slot 0 shares the data of the loaded slot 146, and the
 // Miles sample library (re)initialises HSAMPLE 0x84c038 on channel 0 (scale tables included).
 CASES.push([S205, 0x15193, 0x69ae3, { timerEnd: true, audio: true }]);
+// Idle level-1 pass 0 (local/captures/passes/p000): random_atmosphere starts an ambient sample
+// (FUN_00022780 -> the Miles sample library, channel 0 -> HSAMPLE 0x84c038) without any input.
+// The trigger is the code-object byte 0x466a7, which the loop head of pass 0 armed ([0xf3f78] =
+// [0x11d76a] = 0 at the pass start, src/game/pass.js); code bytes are outside the capture range.
+const ARM_ATMOSPHERE = (g) => g.m.w8(S(0x466a7), 1);
+CASES.push(['p000', 0x16942, 0x46672, { audio: true, pre: ARM_ATMOSPHERE }]);
 all(0x151fa, 0x18ebd, { [P400]: { classes: [['Miles mixer', MIXER, 0]] } }); // check_middle_button
 all(0x1602f, 0x67992); // test_lock_validity (selected unit valid in seg_205)
 CASES.push([P200, 0x16098, 0x18e5a, {}]); // cancel_goto_or_attack
@@ -104,6 +110,7 @@ async function runCase(pass, site, fn, opts = {}, perturb = null) {
   if (opts.audio) env.audio = referenceAudio();
   const d = await stepDiff(pass, site, withEnv((g) => {
     if (opts.audio) installDigDriver(g, opts.dig || REFERENCE_DIG);
+    if (opts.pre) opts.pre(g);
     const strict = g.unsupported.bind(g);
     g.unsupported = (where, detail) => {
       if ((opts.tolerate || []).includes(where)) { skipped.push(where); return; }
@@ -189,6 +196,17 @@ for (const [name, opts, perturb, where] of [
     const r = await runCase(S205, 0x15193, 0x69ae3, { ...SPEECH, ...opts }, perturb);
     assert.ok(r.count > 0, 'perturbation not detected');
     assert.ok(inside(r.addrs, [where]).length > 0, `no differing byte in 0x${where[0].toString(16)}..`);
+  });
+}
+
+// The ambient sample start of p000 checks the same library and driver facts on a second capture.
+for (const [name, opts] of [
+  ['without the loop-head trigger 0x466a7 (no sample start)', { audio: true }],
+  ['with master volume 0x14 (0x27 gives the same tables for this sample volume)', { audio: true, pre: ARM_ATMOSPHERE, dig: { ...REFERENCE_DIG, masterVolume: 0x14 } }],
+]) {
+  test(`negative control: p000 random_atmosphere ${name} is detected`, async () => {
+    const r = await runCase('p000', 0x16942, 0x46672, opts);
+    assert.ok(r.count > 0, 'perturbation not detected');
   });
 }
 
