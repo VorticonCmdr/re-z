@@ -98,14 +98,18 @@ levels stop with `g.unsupported`.
 | chain | ZED.EXE (buildMemory) | `level_start/call0.out` (main-loop head 0x14741) | 0 |
 
 Bytes hidden per class, start-level call: crt 11, stack 669, heap 20617, timer 29, eob 5,
-ail 278, ailheap 1654, univbe 0. Chain: univbe 248, crt 164, stack 2170, heap 13567, timer 33,
-eob 5, ail 288, ailheap 1654 (plus the level comparisons' own `chain` classes). The test also
+ail 274, ailheap 1654, univbe 0. Chain: univbe 248, crt 164, stack 2170, heap 13567, timer 33,
+eob 5, ail 282, ailheap 1654, and only by the level comparisons' `chain` ranges: 21 bytes of
+the JV player state 0x1e0f68 (the level_start capture's run read its last film to another
+frame) and 2 bytes of the start-up time 0x1fe14c. The test also
 asserts the DOS model at the start-level call: handles 0..6 busy, SPRITES.RSC on 5, the AIL
 drivers' file on 6, C:\Z current (D: is \z after the boot's last directory switch).
 
 Negative controls: the RNG seed (clock() at main + 1), the New Game click one menu pixel to the
 right (still on the button: only the event state differs), the E_intro key one frame earlier
-(film state and JV buffers), and the RNG seed in the chain.
+(film state and JV buffers), one more busy DOS handle at the hand-over (the DOS model check),
+an input event whose condition never comes true (the input driver throws after 2000 frames
+without delivering instead of hanging), and the RNG seed in the chain.
 
 ### Method
 
@@ -139,7 +143,7 @@ delivered at frames (keys only when the previous key word was read).
 |---|---|---|
 | timer | 20 counters (0xd6a5c, 0xf3f13, 0xfe96a.., 0x10cbfa, 0x129db3, 0x1d59ea, 0x1e02e0, 0x1f242c, ...) | how many 70 Hz ticks fall into the boot (the port runs synchronously) |
 | eob | 0x11de8a, 0x1e4878, 0x1e4880 | written only by the Miles end-of-buffer callback FUN_00022c51 at driver interrupt time; read again only by the film code |
-| ail | 0x143cba+0x30, 0x143f14+0xc, 0x1440cc+0x1a4, 0x144b94+0xfc, 0x144d08, 0x144d94, 0x144f74+0x20, 0x1fe158+0x292 | Miles library data; no fixup site below 0x9cf00 targets these ranges |
+| ail | 0x143cd2+0x18, 0x143f14+0xc, 0x1440cc+0x1a4, 0x144b94+0xfc, 0x144d08, 0x144d94, 0x144f74+0x20, 0x1fe158+0x292 | Miles library data; no fixup site below 0x9cf00 targets these ranges |
 | ailheap | live 0x84c000..0x855000 | second Watcom heap segment: AIL structures, heap end sentinel at 0x854ffc |
 | crt | + 0x143c18, 0x143c24 (near heap), 0x1fe5b4 (FUN_000b4ca4) | run-time internal |
 

@@ -78,7 +78,7 @@ export const BOOT_LEVEL_EXCLUSIONS = [
   { lo: 0x11de8a + D, hi: 0x11de8e + D, cls: 'eob', reason: 'buffers loaded by the Miles end-of-buffer callback FUN_00022c51 (driver timing)' },
   { lo: 0x1e4878 + D, hi: 0x1e487c + D, cls: 'eob', reason: 'next stream buffer pointer advanced by FUN_00022c51 (driver timing)' },
   { lo: 0x1e4880 + D, hi: 0x1e4884 + D, cls: 'eob', reason: 'bytes queued by FUN_00022c51 (driver timing)' },
-  ail(0x143cba, 0x30, 'C library / AIL data after the FILE table (0 game references)'),
+  ail(0x143cd2, 0x18, 'C library / AIL data after the FILE table (0 game references)'),
   ail(0x143f14, 0xc, '0 references (written by library code)'),
   ail(0x1440cc, 0x1a4, 'AIL globals (FUN_000ac369 .. FUN_000bd4aa)'),
   ail(0x144b94, 0xfc, 'AIL driver state (0 references)'),

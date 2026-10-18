@@ -46,7 +46,8 @@ export function captureScript({ logoKey = 16, introKey = 84, scenesOff = [267, 1
 }
 export const BOOT_CAPTURE_SCRIPT = captureScript();
 
-// `idleLimit`: frames allowed after the script has run out (the menus wait for input forever)
+// `idleLimit`: frames allowed without delivering anything (an event whose condition never comes
+// true, or the end of the script: the menus wait for input forever)
 export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = {}) {
   const queue = script.map((e) => ({ ...e }));
   let release = null;
@@ -60,18 +61,19 @@ export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = 
       st.frames++;
       if (st.timer) for (let i = 0; i < ticksPerFrame; i++) { timerTick(g); st.ticks++; }
       if (release !== null) { keyEvent(g, release | 0x80); release = null; return; }
-      const e = queue[0];
-      if (!e) {
-        if (++idle > idleLimit) throw new Error(`scripted input: ${idleLimit} frames without input after the script`);
-        return;
+      if (++idle > idleLimit) {
+        throw new Error(`scripted input: ${idleLimit} frames without delivering an event (${queue.length} pending)`);
       }
-      if (e.frames !== undefined) { if (--e.frames <= 0) queue.shift(); return; }
+      const e = queue[0];
+      if (!e) return;
+      if (e.frames !== undefined) { idle = 0; if (--e.frames <= 0) queue.shift(); return; }
       if (e.when && !e.when(g)) return;
       if (e.key !== undefined) {
         if (g.d(0xf4158) === 0) return; // keyboard handler not installed yet
         const slot = (g.d(0xf4158) + S(0xc00f0)) >>> 0;
         if (g.m.u16(slot) !== 0) return; // previous key not read yet
         keyEvent(g, e.key);
+        idle = 0;
         release = e.key;
         st.log.push(['key', e.key, st.frames]);
         queue.shift();
@@ -79,6 +81,7 @@ export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = 
       }
       if (e.mouse) {
         mouseEvent(g, e.mouse);
+        idle = 0;
         st.log.push(['mouse', e.mouse, st.frames]);
         queue.shift();
       }
