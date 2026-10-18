@@ -162,6 +162,12 @@ test('negative controls: the comparison detects a missing subsystem and a 1 px s
     const n = mismatches(fb, t);
     assert.ok(n > 20, `without ${name}: only ${n} mismatches`);
   }
+  // the soldiers' chain records go through the rotozoom (angle 0xff - [+9]); drawn
+  // unrotated they differ
+  {
+    const { fb } = renderLoopHead(mem, sp, (pf) => { pf.rotozoom = function (f, ax, bx, cx) { this.blit(f, ax, bx, cx); }; });
+    assert.equal(mismatches(fb, t), 530);
+  }
   // one sprite list entry (an ordinary sprite) moved 1 px right
   const shifted = clone(mem);
   let e = S(0xf4978);

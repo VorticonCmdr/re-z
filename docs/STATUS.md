@@ -9,8 +9,13 @@ level-start scroll position (208, 924), with the level palette after the gamma t
 fade from black. Arrow keys move the view in 16 px steps. This is a **debug binding**, not
 the original's scrolling.
 
-Not yet ported: sprites (units, forts, buildings, objects), HUD panels, cursor, the
-simulation, input semantics, audio, menus.
+Playfield renderer (`src/render/playfield.js`, not yet wired into the browser route): draws
+the 544×368 viewport (terrain, markers, forts, buildings, objects, the sprite list with
+units, the mouse pointer) from a game state in memory, pixel-exact against DOSBox
+captures (`docs/evidence/playfield.md`). Untranslated drawers (combat effects, selection
+UI, messages) are gated with `unsupported`.
+
+Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 
 ## Supported build
 
@@ -21,7 +26,7 @@ simulation, input semantics, audio, menus.
 
 | Command | Level | What it checks |
 |---|---|---|
-| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), CD file hashes |
+| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), CD file hashes |
 | `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 

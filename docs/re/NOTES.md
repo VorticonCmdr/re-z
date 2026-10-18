@@ -136,3 +136,37 @@ after loading (FUN_0004903f, for network sync) confirm the destinations:
   0x4ffdb (a vehicle). Level 1 spawns 20 units. [obs: execute breakpoint trace]
 - The code contains self-modifying displacements (`[ESI+0x12345678]` placeholders patched at
   runtime). The flat image is therefore not the executing code for those routines.
+
+## Playfield drawing (details: docs/evidence/playfield.md)
+
+- Video driver table: the active entries 0xf42ec.. are copied from the SVGA set at
+  0xf442c. [0xf42ec]/[0xf42f0]/[0xf42fc] = sprite draw 0x3cf5a (AX x, BX y, CX sprite, all
+  16-bit, sign-extended); [0xf4304] = 0x3d424 (silhouette); [0xf4308] = 0x466a8 (rotozoom);
+  [0xf4314] = do_scr 0x3c257; [0xf436c]/[0xf435c]/[0xf4368] = 0x69ae2 (RET). [static]
+- Sprite rows: the per-row byte of a sprite entry selects the span mode: 0 opaque,
+  2 colour 0 transparent, 4 remapped through the 256-byte table 0xd0008 (all pixels),
+  6 remapped with colour 0 transparent. 0xff324 = 1 draws every non-zero pixel as colour
+  255 and is cleared after the draw. Left clipping sets x to 0 (not to the clip minimum).
+  [reg: playfield pixel-exact]
+- Team colours: colour slot n (table 0xf44dc) writes remap[0x10..0x1f] = base + i with
+  base 0x10/0x20/0x30/0x40 (n = 0..3) or 0x50 (n = 8); slots 4..7 (0x5f42d) set the
+  silhouette flag instead. set_team_colours 0x438d0 selects slot [0xfe948] after all
+  playfield draws (0x17038, 0x17326), so the next pass's markers use the player colour.
+  [reg]
+- Sprite list: 8-byte entries 0xf4978..[0xf4010] (x, y, sprite, word: low byte colour slot
+  or bit 7 = keep colour, high byte signed y offset; 0xffff = chain of 16-byte records at
+  0xf55fa + [+4]). Reset at 0x14b5b after the loop head, sorted in place (0x7bf86) and
+  drawn by do_sprite_list, so at a loop head it is the list just drawn. [reg]
+- Double buffering: swap_wait (0x816a4) flips the pages (0x3c416), then draws the mouse
+  pointer onto the now visible page (0x80f5c; save-under 0x812b7). The displayed frame
+  therefore contains the pointer drawn with the loop-head pointer state. [reg]
+- Draw routines that update their own counters after drawing: markers (+5), type-8
+  building parts (+0x11/+0x12/+0x13), the fort factory production counter (+0x22), track
+  lives; background_animation (0x1a96b) changes map cells after do_scr. The fort
+  factory clock draws remaining = [+0x22] / rate / 17 s as "M:SS" (0x421ae keeps the
+  minutes/seconds in 0x13d78f/0x13d793). [static] [reg: l1s_runC 61/201/401 need the
+  part-counter inversion]
+- 0xfe91b is toggled once per pass by `animation` (0x1a900) before any drawing; 0xf3d07
+  advances on its odd passes. [static] [obs: alternates between captured passes]
+- The timer "digits" of buildings/bridges (0x3f37b, 0x2a566) only format numbers with
+  0x69c7e into 0xff397; nothing is drawn. [static]

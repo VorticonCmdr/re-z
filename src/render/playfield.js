@@ -377,8 +377,9 @@ export class Playfield {
   // repair bookkeeping (simulation, not ported) and then the type's handler [ESI+0x3a]
   // (type table 0xd6120, 0x4a bytes per type). The handlers mix drawing and state updates;
   // the drawing of the handlers below is translated, other types are unsupported when
-  // reached. The digit overlay (0x1dc2b7 / 0x115e54) and the debug bars (0xff376) are
-  // unsupported when enabled.
+  // reached. The timer "digits" (0x3f37b, enabled by 0x1dc2b7 / 0x115e54) only format
+  // numbers into 0xff397 (0x69c7e has no drawing call left): nothing to draw. The debug
+  // bars (0xff376, [0xf4318] boxes and 0x69d5a/0x44211 text) are unsupported when enabled.
   drawBuildings(fb) {
     const g = this.g;
     const m = this.m;
@@ -393,7 +394,6 @@ export class Playfield {
         case 0x413ca: this.building413ca(fb, a); break;
         default: g.unsupported(handler, `building type ${t} handler`);
       }
-      if (g.b(0x1dc2b7) !== 0 || (g.b(0x115e54) !== 0 && m.u32(a + 0x45) !== 0xffffffff)) g.unsupported(0x3f37b, 'building digits');
       if (g.b(0xff376) !== 0) g.unsupported(0x3f4e4, 'building debug bars');
     }
   }
@@ -881,8 +881,7 @@ export class Playfield {
           cl = (cl - 1) & 0xff;
         } while (cl !== 0);
       }
-      // 0x2a566: bridge timer digits when 0x115e54 is set
-      if (g.b(0x115e54) !== 0 && m.s32(a + 0x140) >= 0) g.unsupported(0x2a566, 'bridge timer digits');
+      // 0x2a566 (after each record): only formats a timer with 0x69c7e, no drawing
     }
   }
 
