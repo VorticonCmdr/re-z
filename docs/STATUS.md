@@ -4,18 +4,25 @@ _Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
-Load the original files, then show level 1 ("Virgin Soldiers"): the terrain at the original's
-level-start scroll position (208, 924), with the level palette after the gamma table and the
-fade from black. Arrow keys move the view in 16 px steps. This is a **debug binding**, not
-the original's scrolling.
+- `npm run dev`, then open the page: **game mode** runs the ported simulation from level 1's
+  first main-loop head in strict mode (dev only: the start state is the DOSBox capture
+  `local/captures/calls/level_start/call0.out.bin`, served by the dev server, until the boot
+  path is ported). It stops with a diagnostic at the first untranslated original path
+  (currently in pass 0: the control panel's portrait clear, being ported).
+- `?demo`: the same, non-strict. Untranslated paths are skipped and listed under the screen;
+  the state may then diverge from the original. Runs at the original pace (>= 4 ticks of
+  70 Hz per pass); mouse input reaches the game through the INT 33h contract.
+- `?viewer`: the terrain viewer (static build without the dev state also falls back to it).
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
+  No sound output yet (the Miles calls are answered by the reference provider).
 
-Playfield renderer (`src/render/playfield.js`, not yet wired into the browser route): draws
-the 544×368 viewport (terrain, markers, forts, buildings, objects, the sprite list with
-units, the mouse pointer) from a game state in memory, pixel-exact against DOSBox
-captures (`docs/evidence/playfield.md`). Untranslated drawers (combat effects, selection
-UI, messages) are gated with `unsupported`.
+## Whole-pass reproduction (strongest check)
 
-Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
+`tests/unit/fullpass.test.js` runs `runPass` in strict mode from a captured loop head and
+compares the next loop head byte for byte: passes 1, 200 and 400 of idle level 1, and passes
+200 (selection), 205 (move order, speech) and 230 (walking) of the select_move scenario are
+exact. Inputs replayed: the 70 Hz tick schedule, the mouse events, the 256 pointer save-under
+pixels (fed back, not verified).
 
 ## Ported game code (verified headlessly)
 
