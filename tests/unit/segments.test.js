@@ -121,6 +121,16 @@ const CASES = [
   [0x17038, 0x438d0], // set_team_colours
   [0x17326, 0x438d0], // set_team_colours (second site)
   [0x172c2, 0x43e0d], // set_distortion_level
+  [0x165b1, 0x1bf63], // cheat code A
+  [0x1660e, 0x1c07c], // cheat code B
+  [0x169a3, 0x1bfd4], // cheat message A
+  [0x16a02, 0x1c0ed], // cheat message B
+  [0x1717d, 0x43280], // multiplayer messages
+  [0x1724a, 0x69bf4], // RET
+  [0x174b8, 0x85928], // RET
+  [0x1751b, 0x4c5a4], // RET
+  [0x17578, 0x46a5c], // sync_wait (single player)
+  [0x176bb, 0x1836b], // FUN_0001836b (single player)
   [0x15692, 0x99740], // computer player (prologue)
 ];
 
@@ -141,6 +151,17 @@ async function segmentDiff(site, impl, capture = 'p200') {
   };
   const { g, expected, lo } = await runStepSegment(capture, site, wrapped);
   return diffMemory(g.m, expected, segmentExclusions(), lo);
+}
+
+// p400: idle pass 400 (a sample is playing; unit 6 arrives, state 0 not yet ported)
+const P400_SKIP = new Set([0x15634, 0x17724]); // 0x17724: pass tail, see the dedicated test below
+
+for (const [site, fn] of CASES.filter(([s]) => !P400_SKIP.has(s))) {
+  test(`p400 segment at 0x${site.toString(16)} (fn 0x${fn.toString(16)}) is byte-exact`, async () => {
+    const { g, expected, lo } = await runStepSegment('p400', site, IMPL.get(fn));
+    const d = diffMemory(g.m, expected, segmentExclusions(), lo);
+    assert.equal(d.count, 0, `differing bytes ${d.count}`);
+  });
 }
 
 for (const [site, fn] of CASES) {

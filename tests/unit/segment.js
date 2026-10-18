@@ -14,7 +14,12 @@ export const TIMER_ISR_STATIC = [0xf3f13, 0xf3f14, 0xf3f15, 0xf3f16, 0xfe96a, 0x
   0xd6a5c, 0xd6a5d, 0x1f242c, 0x1f242d, 0x1f242e, 0x1f242f, 0x1f2430, 0x1f2431, 0x1f2432, 0x1f2433, 0x10cc4f,
   0x10cc50, 0x10cc51, 0x10cc52];
 // Miles sound driver state updated by its own interrupt (static addresses / live block)
-export const SOUND_ISR_RANGES = [[S(0x144140), S(0x1441a0)], [S(0x144c50), S(0x144c80)], [0x404000, 0x404800]];
+// Written by the Miles sound interrupt while a sample plays: driver state at 0x144140..,
+// 0x144c40.., 0x144f79, the sample structure byte 0x84c051, and the DMA/mix buffer in the
+// DPMI block 0x402000..0x404800 [obs: identical runs in unrelated p400 segments (sample
+// playing), e.g. update_group_timers, animation, monitor_speech].
+export const SOUND_ISR_RANGES = [[S(0x144140), S(0x1441a0)], [S(0x144c40), S(0x144c80)], [S(0x144f79), S(0x144f7a)],
+  [0x84c051, 0x84c052], [0x402000, 0x404800]];
 export const STACK_RANGE = [0x3f0000, 0x401630];
 
 export function segmentExclusions() {

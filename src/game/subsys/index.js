@@ -16,3 +16,5 @@ import './upkeep.js';
 import './draw.js';
 import './hud.js';
 import './timers.js';
+import './cheats.js';
+import './frame.js';
