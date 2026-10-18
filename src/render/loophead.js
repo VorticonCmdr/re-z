@@ -151,5 +151,90 @@ export function drawStateFromLoopHead(mem, sprites) {
     else amb(0x41594, a, 'production clock: decrement after the draw not determinable');
   }
 
+  // Draw state inherited by the first draws of a pass (markers use the team-colour remap
+  // without selecting a colour): set_team_colours (0x438d0, called at 0x17038 and 0x17326
+  // after all playfield draws) selects colour slot [0xfe948]; the pointer draw in swap_wait
+  // saves and restores the 16 remap bytes (0x5f385/0x5f39e). So the remap and 0xff324 seen
+  // by pass k-1's first draws are those left by pass k-2's set_team_colours, which the
+  // loop-head values reproduce while [0xfe948] is unchanged. Checked, not assumed:
+  {
+    const slot = g.b(0xfe948);
+    const want = slot < 4 ? [0x10, 0x20, 0x30, 0x40][slot] : slot === 8 ? 0x50 : -1;
+    const remap = m.get(S(0xd0008) + 0x10, 16);
+    if (want < 0 || remap.some((v, i) => v !== want + i)) amb(0x438d0, S(0xd0018), `remap 0x10..0x1f does not match colour slot ${slot}`);
+    if (slot < 4 && g.b(0xff324) !== 0) amb(0x438d0, S(0xff324), '0xff324 set at the loop head');
+  }
+
+  // background_animation (0x1a96b) runs AFTER do_scr: map cells it changed in pass k-1
+  // are in the loop-head map but were drawn only in pass k. Entries (16 bytes at
+  // 0x15eed4, [0xf3f4c] of them, a null definition pointer ends the table): +0 live pointer
+  // to the definition (+1 delay byte, +2.. up to 16 tile words, -1 terminated), +4 frame
+  // counter, +5 delay, +6 frame, +7 frame period, +8 map index, +0xa/+0xb neighbour flags
+  // (0x20: also write the cell to the right / below), +0xc start countdown. Entries whose
+  // row is within the scrolled window run 0x1a9e8, which writes a cell exactly when it
+  // leaves the counters at (+4 = +7, +5 = 0) (0x1aa04/0x1aa1c/0x1aa5f paths); the previous
+  // cell is the previous frame (frame 0 -> the last frame of the definition). The one pass
+  // in which +0xc reaches 0 cannot be told apart and is treated as running (see the doc).
+  {
+    const sy = g.w(0xf3f64);
+    let lo = sy - 0x20;
+    if (lo & 0x8000 || lo < 0) lo = 0;
+    lo = ((lo & 0xfff0) << 3) & 0xffff;
+    let hi = (sy + (g.d(0xf4108) & 0xffff) + 0x20) & 0xffff;
+    if (sx16(hi) > sx16(g.w(0xf3d19))) hi = g.w(0xf3d19);
+    hi = ((hi & 0xfff0) << 3) & 0xffff;
+    const n = g.d(0xf3f4c);
+    for (let i = 0; i < n; i++) {
+      const e = S(0x15eed4) + i * 16;
+      const def = m.u32(e);
+      if (def === 0) break;
+      const idx = m.u16(e + 8);
+      if (sx16(lo) > sx16(idx) || sx16(hi) < sx16(idx)) continue;
+      if (m.u8(e + 0xc) !== 0) continue;
+      if (!(m.u8(e + 4) === m.u8(e + 7) && m.u8(e + 5) === 0)) continue;
+      const frames = [];
+      for (let f = 0; f < 16; f++) {
+        const t = m.u16(def + 2 + 2 * f);
+        if (t === 0xffff) break;
+        frames.push(t);
+      }
+      const f = m.u8(e + 6);
+      if (frames.length === 0 || f >= frames.length) { amb(0x1aa70, e, `animation frame ${f}/${frames.length}`); continue; }
+      const prev = frames[f === 0 ? frames.length - 1 : f - 1];
+      const cur = frames[f];
+      const cell = S(0xf6910) + idx;
+      if (m.u8(cell) !== (cur & 0xff) || (m.u8(cell + 0x4000) & 0x80) !== ((cur >> 8) & 0x80) || ((cur >> 8) & 0x7f) || ((prev >> 8) & 0x7f)) {
+        amb(0x1aa70, e, 'animated cell does not hold the frame just written');
+        continue;
+      }
+      const put = (off, t) => {
+        m.w8(cell + off, t & 0xff);
+        m.w8(cell + off + 0x4000, (m.u8(cell + off + 0x4000) & 0x7f) | ((t >> 8) & 0x80));
+      };
+      put(0, prev);
+      const b = m.u8(e + 0xb) === 0x20;
+      const a = m.u8(e + 0xa) === 0x20;
+      // neighbours (0x1ab17..): AL+0x14 below; AL+1 right; both: right AL+1, below AL+0x14,
+      // diagonal AL+0x15 (AL = low byte, AH unchanged)
+      const lo8 = (t, d) => (t & 0xff00) | ((t + d) & 0xff);
+      if (b && !a) put(0x80, lo8(prev, 0x14));
+      else if (!b && a) put(1, lo8(prev, 1));
+      else if (b && a) { put(1, lo8(prev, 1)); put(0x80, lo8(prev, 0x14)); put(0x81, lo8(prev, 0x15)); }
+    }
+  }
+
+  // Counters of gated (untranslated) drawers that are updated before their test:
+  // show_selected_name (0x19062) increments 0x11d6e0 when [0xf3f68] = 0, then draws while
+  // it is <= 0x22: the entry value is one less.
+  if (g.d(0xf3f68) === 0) g.setd(0x11d6e0, (g.d(0x11d6e0) - 1) >>> 0);
+  // Not derivable, deliberately not flagged (they would be flagged in every quiet pass):
+  // target_aquired (0x729c1) and the message box of 0x4366e (0x1c5177) count down to 0
+  // after their test, so a loop-head 0 hides a last draw in the previous pass.
+
+  // The building panel (draw_building_box 0x25974, active while [0x11eab4] != 0) previews
+  // a unit through 0x270e6, which resets and reuses the sprite list after do_sprite_list:
+  // the loop-head list is then not the one drawn.
+  if (g.d(0x11eab4) !== 0) amb(0x270e6, S(0xf4978), 'sprite list reused by the building panel');
+
   return { mem: copy, ambiguous };
 }

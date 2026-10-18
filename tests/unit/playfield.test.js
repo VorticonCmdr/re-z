@@ -113,6 +113,34 @@ for (const [run, k, expected] of CASES) {
   });
 }
 
+test('dependence on the inherited draw state: only the markers use the seeded remap', async () => {
+  for (const [run, k] of [['l1s_runC', 60], ['l1s_runC', 401], ['l1s_runB', 5]]) {
+    const { mem, sp } = await stateAt(run, k);
+    const { pf } = renderLoopHead(mem, sp);
+    // 40 visible static markers x 4 team-colour pixels, drawn before any colour selection
+    assert.deepEqual(pf.inherited, { remapPixels: 160, silhouettes: 0 }, `${run} ${k}`);
+  }
+  // a remap that set_team_colours (slot [0xfe948]) cannot have left is reported
+  const { mem, sp } = await stateAt('l1s_runC', 60);
+  for (let i = 0; i < 16; i++) mem.w8(S(0xd0018) + i, 0x20 + i);
+  const ds = drawStateFromLoopHead(mem, sp);
+  assert.equal(ds.ambiguous.length, 1);
+  assert.match(ds.ambiguous[0], /^0x438d0/);
+});
+
+test('untranslated drawers are gated: all closed in the captures, an open one stops strict rendering', async () => {
+  for (const [run, k] of CASES) {
+    const { mem, sp } = await stateAt(run, k);
+    const pf = new Playfield(drawStateFromLoopHead(mem, sp).mem, sp);
+    pf.initState();
+    const open = Object.entries(pf.gates()).filter(([, f]) => f()).map(([n]) => n);
+    assert.deepEqual(open, [], `${run} ${k}`);
+  }
+  const { mem, sp } = await stateAt('l1s_runC', 400);
+  mem.w16(S(0xf3ce1), 1); // one unit selected: selection drawers would run
+  assert.throws(() => renderLoopHead(mem, sp), /unsupported original code path at currentOrder/);
+});
+
 test('rendering does not write to the game memory', async () => {
   const { mem, sp } = await stateAt('l1s_runC', 401);
   const before = Uint8Array.from(mem.u8a.subarray(LO, HI));

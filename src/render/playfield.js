@@ -27,6 +27,10 @@ export class Playfield {
     this.sprites = sprites;
     this.onDemand = []; // sprite indices whose cache pointer was -1 (the original loads them)
     this.skip = new Set(); // subsystem names to skip (negative controls only)
+    // Dependence on the draw state inherited from the previous pass (seeded from memory):
+    // remapped team-colour pixels (source 0x10..0x1f) and silhouette draws made before the
+    // first colour selection of the render. Zero means the seed did not affect the frame.
+    this.inherited = { remapPixels: 0, silhouettes: 0 };
   }
 
   // ---- draw state (globals of the original) ----
@@ -38,6 +42,7 @@ export class Playfield {
       ff324: g.b(0xff324),
       f4130: g.d(0xf4130) | 0,
       d052c: g.w(0xd052c),
+      seeded: true, // no colour selected yet in this render
     };
     // rotozoom scratch buffer 0x1e6898 (0x4000 sampled, writes may run 0x300 past it) and
     // span table 0x1eaca8 (8 bytes per screen row), seeded from memory (see the doc)
@@ -115,6 +120,7 @@ export class Playfield {
     const W = fb.width;
     const src = spr.pixels;
     if (st.ff324 === 1) {
+      if (st.seeded) this.inherited.silhouettes++;
       // silhouette (reached from both the clipped and the unclipped path, 0x3d072/0x3d308)
       for (let r = 0; r < h; r++) {
         const o = (y + r) * W + x;
@@ -125,6 +131,7 @@ export class Playfield {
       return;
     }
     const remap = st.remap;
+    if (st.seeded) this.countInherited(spr, row0, h, pix, stride, bw);
     for (let r = 0; r < h; r++) {
       const mode = spr.rows[row0 + r];
       const o = (y + r) * W + x;
@@ -148,12 +155,23 @@ export class Playfield {
     }
   }
 
+  countInherited(spr, row0, h, pix, stride, bw) {
+    for (let r = 0; r < h; r++) {
+      if (!(spr.rows[row0 + r] & 4)) continue;
+      for (let i = 0; i < bw; i++) {
+        const v = spr.pixels[pix + r * stride + i];
+        if (v >= 0x10 && v < 0x20) this.inherited.remapPixels++;
+      }
+    }
+  }
+
   // ---- team colour selectors, table 0xf44dc (SVGA) ----
   // 0x5f3c9/0x5f3e2/0x5f3fb/0x5f414: remap[0x10+i] = base+i (base 0x10/0x20/0x30/0x40) and
   // clear 0xff324; slots 4..7 = 0x5f42d (silhouette: 0xff324 = 1, remap untouched);
   // slot 8 = 0x5f3b7 (base 0x50, 0xff324 untouched). Slots 9..15 index past the table.
   setColour(n) {
     const st = this.st;
+    st.seeded = false;
     const fns = [0x10, 0x20, 0x30, 0x40];
     if (n < 4) {
       for (let i = 0; i < 16; i++) st.remap[0x10 + i] = fns[n] + i;
@@ -809,17 +827,201 @@ export class Playfield {
     }
   }
 
+  // ---- draw_bridges 0x2a649: 12 records of 0x1a bytes at 0xff3d4 (BRIDGEnn.DAT) ----
+  // +0 x, +2 y (0xffff = none), +4/+6 width/height, +8/+0xa build progress, +0xc
+  // orientation (0 horizontal), +0xe segments, +0xf flags (bit 1 = built). The timer and
+  // destruction bookkeeping before the draw is simulation (not done here).
+  //   built: segments from (x+16, y) (horizontal, sprite [0x107dd8]+1 via [0xf42f0]) or
+  //     (x, y+16) (vertical, [0x107dd8] via [0xf42ec]), CL = [+0xe]-1 segments (8-bit);
+  //   unbuilt with [+8] != 0xffff and [+8] <= [+0xa]>>1: construction sprites 0x2a7b5.
+  // Each segment is skipped unless -0x40 < x-sx < xmax and -0x40 < y-sy < ymax (32-bit).
+  drawBridges(fb) {
+    const g = this.g;
+    const m = this.m;
+    const sx = g.d(0xf3f60) | 0;
+    const sy = g.d(0xf3f64) | 0;
+    const vis = (x, y) => {
+      const ax = (x - sx) | 0;
+      const by = (y - sy) | 0;
+      return ax > -0x40 && ax < this.st.xmax && by > -0x40 && by < this.st.ymax ? [ax, by] : null;
+    };
+    for (let i = 0; i < 12; i++) {
+      const a = S(0xff3d4) + i * 0x1a;
+      if (m.u16(a) === 0xffff) continue;
+      const vertical = m.u16(a + 0xc) !== 0;
+      if (m.u8(a + 0xf) & 2) {
+        let x = m.u16(a) + (vertical ? 0 : 0x10);
+        let y = m.u16(a + 2) + (vertical ? 0x10 : 0);
+        let cl = (m.u8(a + 0xe) - 1) & 0xff;
+        do {
+          const p = vis(x, y);
+          if (p) {
+            const c = g.w(0x107dd8);
+            if (vertical) this.blit(fb, p[0], p[1], c); // word test (0x2a756)
+            else this.blit(fb, p[0], p[1], c + 1);
+          }
+          if (m.u8(a + 0xc) !== 0) y += 0x10; // byte test (0x2a771)
+          else x += 0x10;
+          cl = (cl - 1) & 0xff;
+        } while (cl !== 0);
+      } else {
+        const half = m.u16(a + 0xa) >> 1;
+        if (m.u16(a + 8) === 0xffff || sx16(m.u16(a + 8)) > sx16(half)) continue;
+        // 0x2a7b5: alternating construction sprites from (x+16, y+16)
+        let toggle = 0;
+        let x = m.u16(a) + 0x10;
+        let y = m.u16(a + 2) + 0x10;
+        let cl = (((m.u16(a + (vertical ? 6 : 4)) >> 4) - 2) & 0xff);
+        do {
+          const p = vis(x, y);
+          if (p) this.blit(fb, p[0], p[1], ((vertical ? g.w(0x1c4c93) : g.w(0x1c4c95)) + toggle) & 0xffff);
+          toggle ^= 1;
+          if (m.u8(a + 0xc) !== 0) y += 0x10;
+          else x += 0x10;
+          cl = (cl - 1) & 0xff;
+        } while (cl !== 0);
+      }
+      // 0x2a566: bridge timer digits when 0x115e54 is set
+      if (g.b(0x115e54) !== 0 && m.s32(a + 0x140) >= 0) g.unsupported(0x2a566, 'bridge timer digits');
+    }
+  }
+
+  // ---- draw_squashed_robots 0x495ea: 50 records of 6 bytes at 0x17a8b4 ----
+  // +0 x (0 = free; negative = mirrored: -x and sprite+1), +2 y, +4 colour slot. Sprite
+  // [0x133084] (+1), then 0x13d at the same place (0x13e if the SCREEN x is negative - the
+  // original negates a copy and reloads the position, 0x49676..0x49686). View test: 16-bit,
+  // -0x10 <= x-sx <= xmax and -0x10 <= y-sy <= ymax.
+  drawSquashedRobots(fb) {
+    const g = this.g;
+    const m = this.m;
+    for (let i = 0; i < 0x32; i++) {
+      const a = S(0x17a8b4) + i * 6;
+      if (m.u16(a) === 0) continue;
+      this.setColour(m.u8(a + 4));
+      let ax = m.u16(a);
+      let cx = g.w(0x133084);
+      if (ax & 0x8000) { ax = (-ax) & 0xffff; cx = (cx + 1) & 0xffff; }
+      ax = sx16((ax - g.w(0xf3f60)) & 0xffff);
+      if (ax < -0x10 || ax > sx16(this.st.xmax & 0xffff)) continue;
+      const bx = sx16((m.u16(a + 2) - g.w(0xf3f64)) & 0xffff);
+      if (bx < -0x10 || bx > sx16(this.st.ymax & 0xffff)) continue;
+      this.blit(fb, ax, bx, cx);
+      this.blit(fb, ax, bx, ax < 0 ? 0x13e : 0x13d);
+    }
+  }
+
+  // ---- print_made_guns_list 0x274a6: icons over the playfield ----
+  // While the player's fort flag (0x10d43d + [0xfe91d]) is set: for each of the player's
+  // buildings (owner team & 3 = [0xfe91d]) whose +0x4b is not 0xff, sprite 0x12d7 at the
+  // current slot (from (8,8), 16 px right per icon: 0x27603), then if +0x4c.. hold more
+  // entries the count icons 0x12aa / 0x1283+n (0x275b7); the slot moves 16 px down per
+  // building and wraps to the next column of 32 px at [0xf412c]-32 (SVGA) or 200-32.
+  drawMadeGunsList(fb) {
+    const g = this.g;
+    const m = this.m;
+    const team = g.b(0xfe91d);
+    if (g.b(0x10d43d + team) === 0) return;
+    let x = 8;
+    let y = 8;
+    let col = 8;
+    let limit = (g.b(0xff352) !== 0 ? g.d(0xf412c) : 0xc8) - 0x20;
+    for (let i = 0; i < 0x23; i++) {
+      const a = S(0x17c0d8) + i * 0x50;
+      if (m.u8(a + 4) === 0xff) continue;
+      if ((m.u8(m.u32(a + 0x1e) + 8) & 3) !== team) continue;
+      if (m.u8(a + 0x4b) === 0xff) continue;
+      this.blit(fb, x, y, 0x12d7);
+      x += 0x10;
+      let n = 0;
+      if (m.u8(a + 0x4c) !== 0xff) { n++; if (m.u8(a + 0x4d) !== 0xff) { n++; if (m.u8(a + 0x4e) !== 0xff) n++; } }
+      if (n !== 0) {
+        this.blit(fb, x + 2, y + 3, 0x12aa);
+        this.blit(fb, x + 9, y + 3, 0x1283 + n);
+      }
+      y += 0x10;
+      if (y >= limit) { y = 8; col += 0x20; }
+      x = col;
+    }
+  }
+
+  // ---- print_conf_cursor 0x4d580: sprite [0x13527c] at ([0x135274], [0x135278]) ----
+  drawConfCursor(fb) {
+    const g = this.g;
+    if (g.d(0x13527c) === 0xffffffff) return;
+    this.blit(fb, g.d(0x135274), g.d(0x135278), g.d(0x13527c));
+  }
+
+  // Routines of the pass that draw into the viewport but are not translated: their entry
+  // conditions are evaluated and g.unsupported() is raised when one of them would draw.
+  // Each takes its condition from the routine's first instructions (see the doc).
+  gates() {
+    const g = this.g;
+    const m = this.m;
+    const any = (base, n, stride, empty = 0xffff) => {
+      for (let i = 0; i < n; i++) if (m.u16(S(base) + i * stride) !== empty) return true;
+      return false;
+    };
+    return {
+      // pre-list
+      gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4, // 0x4d639
+      currentOrder: () => g.w(0xf3ce1) !== 0 && g.b(0x135281) !== 0, // show_current_order 0x4d149
+      losDebug: () => g.b(0xff356) !== 0, // 0x6cac4 (do_robots, do_explosions, stop_gun_placement)
+      // post-list
+      pixelFx: () => { for (let i = 0; i < g.d(0xf41ac); i++) if (m.u16(S(0x149714) + i * 0x2c) !== 0xfc18) return true; return false; }, // 0x6c1b4
+      bullets: () => any(0x17fd54, 200, 0x1c), // do_bullets 0x59f76
+      missileTrails: () => any(0x16e424, 400, 10), // 0x59465
+      projectiles: () => any(0x16db8c, 50, 0x2c), // 0x5896f
+      shwing: () => { for (let i = 0; i < 64; i++) if (m.u32(S(0x1c4104) + i * 0x18) !== 0) return true; return false; }, // play_shwing 0x3eb7d
+      lock: () => g.w(0xf3ce1) !== 0, // print_lock 0x5eb6a (selection)
+      dragBox: () => g.b(0xff37c) !== 0, // 0x68a38
+      commandSelect: () => g.w(0xf3ce1) !== 0, // call_command_select -> 0x4d074
+      targetAcquired: () => g.b(0xfe928) !== 0, // 0x729c1
+      selectedName: () => g.d(0xf3f68) === 0 && g.w(0xf3ce1) !== 0 && g.d(0x11d6e0) + 1 <= 0x22, // 0x19059 (INC, then test)
+      pointedName: () => g.d(0x1dfc8d) !== 0 && g.d(0xf3f68) === 0, // 0x19098
+      objectName: () => g.d(0xf3f68) === 0 && g.d(0x1dfc91) !== 0 && (m.u8(m.u32(g.d(0x1dfc91) + 4) + 0x12) & 0x20) !== 0, // 0x19256
+      cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0, // draw_cursor_object 0x4d79b
+      messages1: () => g.d(0x11d751) !== 0, // 0x1bfd4
+      messages2: () => g.d(0x11d755) !== 0, // 0x1c0ed
+      waypoints: () => g.b(0x11d633) !== 0 && g.d(0x11d648) !== 0, // display_waypoints 0x18c6a
+      buildingBox: () => g.d(0x11eab4) !== 0, // draw_building_box 0x25974
+      hardware: () => g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
+      chat: () => g.b(0x11587b) !== 0 && g.w(0x1c4734 + 0x16d) !== 0xffff, // 0x4366e
+      messageBox: () => g.d(0x1c5177) !== 0, // 0x4366e second part
+      network: () => g.b(0xfe91e) !== 0, // 0x43280, sync_wait 0x46a5c, 0x8b755 (multiplayer)
+      recorder: () => g.b(0x1a4709) !== 0, // show_recorder_status 0x17d93
+    };
+  }
+
+  checkGates(names) {
+    const gates = this.gates();
+    for (const n of names) if (gates[n]()) this.g.unsupported(n, 'untranslated drawing would run');
+  }
+
   render(fb) {
     this.initState();
     const run = (name, f) => { if (!this.skip.has(name)) f.call(this, fb); };
+    // main-loop order (0x14741..): do_scr, draw_markers, draw_building_shad, do_tracks,
+    // background_animation (no drawing), draw_bridges, draw_forts, 0x4d639, draw_buildings,
+    // draw_squashed_robots, show_current_order, ... simulation ..., draw_objects, ...,
+    // do_sprite_list, post-list drawers, swap_wait (pointer)
     run('terrain', this.drawTerrain);
     run('markers', this.drawMarkers);
     run('buildingShadows', this.drawBuildingShadows);
     run('tracks', this.drawTracks);
+    run('bridges', this.drawBridges);
     run('forts', this.drawForts);
+    this.checkGates(['gunPlacement']);
     run('buildings', this.drawBuildings);
+    run('squashed', this.drawSquashedRobots);
+    this.checkGates(['currentOrder', 'losDebug']);
     run('objects', this.drawObjects);
     run('spritelist', this.drawSpriteList);
+    this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing', 'lock', 'dragBox',
+      'commandSelect', 'targetAcquired', 'selectedName', 'pointedName', 'objectName', 'cursorObject',
+      'messages1', 'messages2', 'waypoints']);
+    run('confCursor', this.drawConfCursor);
+    run('madeGuns', this.drawMadeGunsList);
+    this.checkGates(['buildingBox', 'hardware', 'chat', 'messageBox', 'network', 'recorder']);
     run('cursor', this.drawCursor);
     return fb;
   }
