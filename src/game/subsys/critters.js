@@ -461,7 +461,7 @@ function stepTick(m, esi) {
   m.w8(esi + 0x39, 0x10);
 }
 
-// FUN_00087755 / FUN_00087a7b: CF = another bird nest (0x184854, 50 x 10 bytes) at exactly
+// FUN_00087755 / FUN_00087a7b: CF = an entry of the 50 x 10-byte table 0x184854 lies at exactly
 // the critter's position (kind 1 never)
 function onNest(g, esi) {
   const m = g.m;
