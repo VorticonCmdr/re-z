@@ -1718,21 +1718,6 @@ function baseSprite(g, d, ebp, ax, bx, tbl, flag, fx, fy) {
   return true;
 }
 
-// FUN_000276bf: CF = the unit limit (the first part of FUN_0002776f)
-function unitLimit(g, ebp) {
-  const m = g.m;
-  if (g.b(0xfe91e) !== 0) { g.unsupported(0x276ec, 'multiplayer unit limit'); return true; }
-  const team = m.u8(m.u32(ebp + 0x1e) + 8);
-  const dl = (g.b(0xfe934 + team) + queuedItems(g, team)) & 0xff;
-  if (!(dl < g.b(0x17e730))) return true;
-  let free = 0;
-  for (let i = 0, u = S(0x162e54); i < 0xf0; i++, u += 0xb8) {
-    if (m.u8(u + 0x31) & 4) continue;
-    if (++free === 7) return false;
-  }
-  return true;
-}
-
 // 0x41ded: type 1 (vehicle factory)
 function building41ded(g, d, ebp) {
   const m = g.m;

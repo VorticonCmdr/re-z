@@ -2,6 +2,7 @@
 // presents the playfield. Strict: an untranslated original path stops the loop with a
 // diagnostic (nothing is approximated silently).
 import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
+import { DOSBOX_REFERENCE } from '../game/dos.js';
 import { buildMemory } from '../game/image.js';
 import { startBoot } from '../game/bootlevel.js';
 import { Vga } from '../game/vga.js';
@@ -161,10 +162,12 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
 // canvas); the level runs in a Session as in runGame. `audio` must be enabled from a user
 // gesture before (the films' sound). Callbacks: onError(err, state), onStatus(state),
 // onDialog(name), onEnded(state) when the program ended (Quit to DOS).
-export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onError, onStatus, onDialog, onEnded } = {}) {
+export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves = null, onError, onStatus, onDialog, onEnded } = {}) {
   const input = new HostInput();
   const vga = new Vga();
-  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input,
+  // saves (src/ui/saves.js): the files kept in the browser and the store for written ones
+  const dosProfile = saves ? { dos: { ...DOSBOX_REFERENCE, overlay: saves.overlay, persist: saves.persist } } : {};
+  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input, ...dosProfile,
     mouse: { int33: input.int33 }, strict });
   const fb = new Framebuffer();
   const presenter = new Presenter(canvas, fb);

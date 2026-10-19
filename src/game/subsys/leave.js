@@ -21,7 +21,7 @@ import { keyCheck48d64, registerHotspot } from './control.js';
 import { fortCamera } from './fort.js';
 import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
-import { nameField } from './savegame.js';
+import { nameField, saveDialog, loadDialog } from './savegame.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
 import { gameMenu as gameMenuDialog } from './gamemenu.js';
@@ -370,6 +370,34 @@ function releaseCpuQueue(g) {
   }
 }
 
+// 0x17f9e (L) / 0x1800e (S): the load / save dialog straight from the keyboard; quit from it
+// (q, Enter): the level is left with code 0x29 / 0x2a; else back to the main loop (JMP 0x14741)
+function* saveLoadKey(g, dialog, code) {
+  g.setb(0x1d5b05, 1);
+  stopSounds(g); // FUN_000180c4
+  if (code === 0x2a) { g.setd(0x140f72, 0); g.setd(0x140f76, 0); } // (FUN_00017ee0 sets them again)
+  dialogScreen(g); // FUN_00017ee0
+  g.setw(0xf3d5f, 0);
+  g.setw(0xf3d61, 0);
+  g.setb(0x10d431, 1);
+  const outer = g.dialog;
+  g.dialog = code === 0x2a ? 'save' : 'load';
+  try {
+    yield* dialog(g);
+  } finally {
+    g.dialog = outer;
+  }
+  g.setb(0x10d431, 0);
+  if (g.b(0x10d4d1) !== 0) {
+    writeOptions(g); // FUN_0001eae4
+    g.setb(0x10d4d1, 0);
+    return leave(g, code); // [0x11598d] = code, FUN_000892cf, JMP 0x13ae4
+  }
+  fn69ab7(g);
+  g.setb(0x1d5b05, 0);
+  return 'continue';
+}
+
 // FUN_00017f57: the in-game menu (FUN_0008a832, src/game/subsys/gamemenu.js); OPTIONS.CFG is
 // written after it (FUN_0001eae4); Quit Game leaves the level with code 0x28
 function* gameMenu(g) {
@@ -532,8 +560,8 @@ function* keyCommand(g, ax) {
     if (g.b(0xfe91e) === 0) {
       if (al === 0x6d || al === 0x4d) return yield* playerCommand(g, 0xf9); // 0x17eb4
       if (g.d(0x11d773) === 0 && g.d(0x11d76f) === 0) {
-        if (al === 0x6c || al === 0x4c) { g.unsupported(0x17f9e, 'L: load a game'); return 'continue'; }
-        if (al === 0x73 || al === 0x53) { g.unsupported(0x1800e, 'S: save the game'); return 'continue'; }
+        if (al === 0x6c || al === 0x4c) return yield* saveLoadKey(g, loadDialog, 0x29); // 0x17f9e
+        if (al === 0x73 || al === 0x53) return yield* saveLoadKey(g, saveDialog, 0x2a); // 0x1800e
       }
     }
     if (g.b(0xfe968) & 1) skip = true;

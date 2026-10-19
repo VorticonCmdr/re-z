@@ -10,6 +10,7 @@ import { Presenter } from '../render/present.js';
 import { parseOptions, DEFAULT_OPTIONS } from '../formats/options.js';
 import { gammaTable, applyGamma, PaletteFader } from '../formats/palette.js';
 import { devStartState, bootFiles, runGame, runFlow } from './game.js';
+import { savedFiles } from './saves.js';
 import { AudioPlayer } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -195,7 +196,9 @@ async function startFlow(fs, provider, params) {
     keys: 'M menu, P pause, Ctrl+Q quit the level',
     front: 'Esc skips the films',
   };
+  const saves = await savedFiles(); // saved games and options kept in this browser (IndexedDB)
   const game = runFlow($('screen'), {
+    saves,
     zedExe: files.zedExe,
     fs: files.sfs,
     sound: files.sound,

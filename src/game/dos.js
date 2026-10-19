@@ -50,6 +50,8 @@ export class Dos {
     for (const k of fs.cd.keys()) addDirs('D:', k, '');
     this.log = [];
     this.overlay = new Map(); // files written by the game (dirKey -> bytes)
+    // files the host kept from earlier sessions (saved games, OPTIONS.CFG; src/ui/saves.js)
+    if (profile.overlay) for (const [k, v] of profile.overlay) this.overlay.set(k, v);
   }
 
   // absolute 'X:' + upper-case path parts joined by '/', relative to the drive root; for C:
@@ -150,7 +152,11 @@ export class Dos {
     return f.pos;
   }
   length(h) { const d = this.file(h).data; return d.partialLength ?? d.length; }
-  close(h) { this.handles.delete(h); } // INT 21h/3Eh
+  close(h) { // INT 21h/3Eh; a written file goes to the host's store (profile.persist)
+    const f = this.handles.get(h);
+    if (f && f.writable && this.p.persist) this.p.persist(f.key, f.data);
+    this.handles.delete(h);
+  }
 
   // DPMI 0501h / 0502h
   dpmiAlloc(size) {

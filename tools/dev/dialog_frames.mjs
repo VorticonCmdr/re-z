@@ -5,9 +5,15 @@
 //   node tools/dev/dialog_frames.mjs DUMP 'SCRIPT' UNTIL ORACLE.svga_*.bin...
 import fs from 'node:fs';
 import { sessionAtDump, runScript } from '../../tests/unit/ingame.js';
+import { dos } from '../../src/game/dos.js';
 
 const [dump, script, until, ...oracles] = process.argv.slice(2);
 const s = await sessionAtDump(dump, { poke: (process.env.POKE || '').split(',').filter(Boolean).map((p) => p.split('=').map((x) => parseInt(x, 16))) });
+// FILES=C:SAVE0.Z=path,...: files in the DOS model's overlay (as emu_m2.py --files-in)
+for (const f of (process.env.FILES || '').split(',').filter(Boolean)) {
+  const i = f.indexOf('=');
+  dos(s.g).overlay.set(f.slice(0, i), new Uint8Array(fs.readFileSync(f.slice(i + 1))));
+}
 const frames = [];
 const keep = (tag, ss) => { try { frames.push([tag, ss.render().pixels.slice(0, 640 * 400)]); } catch (e) { frames.push([tag, null, e.message]); } };
 const r = runScript(s, script, +until, { at: (k, ss) => keep(`L${k}`, ss), frame: (n, ss) => keep(`F${n}`, ss), maxFrames: +(process.env.MAXF || 30) });
