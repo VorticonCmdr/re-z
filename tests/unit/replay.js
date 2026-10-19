@@ -40,7 +40,10 @@ export function loadRun(name) {
     }
     return b;
   };
-  return { name, dir, index, schedule, start, lo, hi, checkpoints, dump };
+  // mouse events, delivered at the loop head of their pass (capture_run.py ACTIONS)
+  const ep = path.join(dir, 'events.json');
+  const events = fs.existsSync(ep) ? JSON.parse(fs.readFileSync(ep, 'utf8')) : [];
+  return { name, dir, index, schedule, start, lo, hi, checkpoints, dump, events };
 }
 
 // Ticks of one pass: before each step site, inside swap_wait, and in the tail. Ticks recorded
@@ -188,7 +191,13 @@ export async function replayRun(run, opts = {}) {
         return 0;
       },
     },
-    input: { takeMouseEvents: () => [] },
+    input: {
+      takeMouseEvents: () => {
+        const out = run.events.filter((e) => e.pass === curPass).map(({ ax, bx, cx, dx }) => ({ ax, bx, cx, dx }));
+        curPass = -1; // once per pass
+        return out;
+      },
+    },
     audio: recordedDma ? recordedDmaClock(g, () => target) : referenceAudio(),
     lowMemory: dosboxLowMemory(),
     video: { setDac() {}, framePixels: (x, y, w, h) => new Uint8Array(w * h) },
@@ -198,7 +207,9 @@ export async function replayRun(run, opts = {}) {
   const mask = exclusionMask(run.lo, run.hi, exclusions);
   const results = [];
   let tick0 = g.b(0xfe96a);
+  let curPass = 0;
   for (let p = 0; p < last; p++) {
+    curPass = p;
     cur = planPass(run.schedule[p], tick0);
     const k = p + 1;
     const check = run.checkpoints.includes(k) && checkAt(k);

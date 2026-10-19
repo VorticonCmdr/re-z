@@ -12,7 +12,10 @@ input after the menus) recorded so the port can replay it exactly:
   - dump<k>.bin at the loop heads of the checkpoint passes.
 Breakpoint stops freeze emulated time, so recording does not change the run.
 
-Usage: [WATCH=static,static,...] capture_run.py NAME N [checkpoint ...]
+Usage: [WATCH=static,...] [ACTIONS=spec.json] capture_run.py NAME N [checkpoint ...]
+  ACTIONS: {"<pass>": [["move", x, y], ["press"], ["release"], ...]} applied at that pass's
+  loop head (screen pixels; as tools/dosbox/capture_scenario.py); every call of the mouse event
+  callback 0x11ec3 is logged to events.json as {pass, ax, bx, cx, dx}.
   WATCH: extra execute breakpoints; every hit is logged as (pass, address, [0xfe96a], slot-2
   accumulator) in watch.json and does not count as a main-loop step.
 Output: local/captures/runs/NAME/. Fresh DOSBox required (bridge_start)."""
@@ -22,6 +25,7 @@ import zdos as z
 import boot
 
 LOOP = 0x14741
+HANDLER = 0x11ec3  # INT 33h event callback
 LO, HI = 0x21f000, 0x860000
 SKIP = {0x1b08c, 0x47546}
 FE96A = 0xfe96a + 0x1fe000  # live
@@ -72,6 +76,22 @@ def main():
     for a in watch:
         z.bp_add(z.live(a, d))
     hits = []
+    actions = {}
+    if os.environ.get('ACTIONS'):
+        actions = {int(k): v for k, v in json.load(open(os.environ['ACTIONS'])).items()}
+        z.bp_add(z.live(HANDLER, d))
+    events = []
+
+    def act(k):
+        for a in actions.get(k, []):
+            if a[0] == 'move':
+                z.mouse_to(a[1] * 4, a[2] * 4)
+            elif a[0] in ('press', 'release'):
+                btn = a[1] if len(a) > 1 else 'left'
+                z.req('POST', '/input/sequence', {'events': [{'type': 'mouse_button', 'button': btn,
+                                                             'pressed': a[0] == 'press', 'delay_ms': 0}]})
+            print('pass', k, 'action', a, flush=True)
+    act(0)
     meta = {'passes': N, 'range': [hex(LO), hex(HI)], 'deltas': {k: hex(v) for k, v in d.items()},
             'start_sha256': hashlib.sha256(start).hexdigest(), 'checkpoints': {}, 'scenario':
             'idle level 1, Scenes Off, New Game, no input'}
@@ -101,6 +121,7 @@ def main():
             schedule.append(cur)
             cur = []
             p += 1
+            act(p)
             if p in checkpoints:
                 blob = z.mem(LO, HI - LO)
                 open(os.path.join(out, 'dump%d.bin' % p), 'wb').write(blob)
@@ -111,6 +132,7 @@ def main():
             cur.append([hex(eip), tick])
     json.dump(schedule, open(os.path.join(out, 'schedule.json'), 'w'))
     json.dump(hits, open(os.path.join(out, 'watch.json'), 'w'))
+    json.dump(events, open(os.path.join(out, 'events.json'), 'w'), indent=1)
     json.dump(meta, open(os.path.join(out, 'index.json'), 'w'), indent=1)
     z.req('DELETE', '/debug/breakpoints')
     z.req('POST', '/debug/continue')
