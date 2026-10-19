@@ -133,6 +133,26 @@ CODE_CALLBACKS.set(0x6a804, (g, { ebp }) => {
   m.w8(ebp + 0xe, 1);
 });
 
+// FUN_0006a869: blood particles (init 0x6a878: as 0x6a804 with a lower climb -((rand & 3) + 1))
+export function spawnBlood(g, cx) {
+  g.setd(0xf409c, S(0x6a878));
+  spawnParticles(g, cx);
+}
+CODE_CALLBACKS.set(0x6a878, (g, { ebp }) => {
+  const m = g.m;
+  m.w8(ebp + 0x19, rand(g, 0x6a87d) & 3);
+  const r1 = rand(g, 0x6a887);
+  const bl = r1 & 0xf, bh = (r1 >> 8) & 0xf;
+  const r2 = rand(g, 0x6a894) & 0x707;
+  m.w8(ebp + 0xa, ((r2 & 0xff) + bl - 0xc) & 0xff);
+  m.w8(ebp + 0xb, ((r2 >> 8) + bh - 0xc) & 0xff);
+  m.w8(ebp + 0xc, -((rand(g, 0x6a8ac) & 3) + 1) & 0xff);
+  m.w32(ebp + 0x14, g.w(0xf3ebf) === 0x76f ? S(0x6a8dd) : S(0x6c05a));
+  m.w16(ebp + 0x12, 0xc8);
+  m.w8(ebp + 0xd, 2);
+  m.w8(ebp + 0xe, 1);
+});
+
 // FUN_0006aa34: generic spark init
 function sparkInit(g, ebp) {
   const m = g.m;
