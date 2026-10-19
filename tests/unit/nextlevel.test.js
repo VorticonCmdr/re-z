@@ -10,33 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_ROOT } from './fixtures.js';
-import { levelSetupFromCapture } from './levels.js';
+import { levelSetupFromCapture, INGAME_CLASSES, INGAME_ONLY_PASSES, classifyIngame } from './levels.js';
 import { nextLevelState } from './nextlevel.js';
 
-const LO = 0x21f000;
-const D1 = 0x20f000; // obj1 static -> live
-const D3 = 0x1fe000; // obj3 static -> live
-// classes (live ranges) where the oracle models the environment differently from the port
-const CLASSES = {
-  // the LE fixups of types 2 / 6 (selector words; local/le/ZED.fixups.json): DOS/4GW's selectors
-  // in the oracle, the object numbers in the port's image
-  codeSel: [0x1391b, 0x13927, 0x42baa, 0x42bb6, 0x48643, 0x6e4dd, 0x6e5dc, 0x6e85a, 0x6e985, 0x6f3bd].map((a) => [a + D1, a + D1 + 2]),
-  // [0xf3d8d] retrace calibration (the oracle's port-0x3da model)
-  retrace: [[0xf3d8d + D3, 0xf3d8f + D3]],
-  // INT 33h function 3 (the results screen's wait): the oracle's mouse model position
-  mouse: [[0xf3cdb + D3, 0xf3cdf + D3]],
-  // Watcom run-time stdio / heap data (the oracle emulates stdio at the library boundary)
-  stdio: [[0x143c00 + D3, 0x143d40 + D3], [0x1fc600 + D3, 0x1fca20 + D3], [0x1fe14c + D3, 0x1fe152 + D3]],
-  // Miles AIL: driver state, XMIDI state and the TIMB copy, the C heap (sequence records), the
-  // Watcom heap segment of the HSAMPLEs / mixer and its end sentinel (the oracle stubs the API)
-  ail: [[0x144150 + D3, 0x144156 + D3], [0x144188 + D3, 0x14418a + D3], [0x1fe380 + D3, 0x1fe5b0 + D3],
-    [0x402000, 0x40a000], [0x84c000, 0x855000]],
-  // the stack below [0xf4034] (the original's frames)
-  stack: [[0x3fd000, 0x401630]],
-  // DOS/4GW bookkeeping at the freed DPMI block
-  dpmiHeader: [[0x855000, 0x855008]],
-};
-const NAMES = Object.keys(CLASSES);
+const NAMES = Object.keys(INGAME_CLASSES).filter((k) => !INGAME_ONLY_PASSES.includes(k));
 
 function oracleNext(level) {
   const dir = path.join(DATA_ROOT, 'local/captures/oracle/nextlevel');
@@ -50,18 +27,7 @@ function oracleNext(level) {
   return new Uint8Array(buf);
 }
 
-function classify(mem, o) {
-  const cls = new Int8Array(o.length).fill(-1);
-  NAMES.forEach((k, i) => { for (const [a, b] of CLASSES[k]) cls.fill(i, Math.max(a, LO) - LO, Math.min(b, LO + o.length) - LO); });
-  const counts = Object.fromEntries(NAMES.map((k) => [k, 0]));
-  const rest = [];
-  for (let i = 0; i < o.length; i++) {
-    if (mem[LO + i] === o[i]) continue;
-    if (cls[i] >= 0) counts[NAMES[cls[i]]]++;
-    else rest.push(LO + i);
-  }
-  return { counts, rest };
-}
+const classify = (mem, o) => classifyIngame(mem, o, NAMES);
 
 async function run(level, perturb) {
   const { c } = await levelSetupFromCapture(level);

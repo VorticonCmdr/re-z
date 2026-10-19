@@ -615,6 +615,15 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   classified environment bytes. [oracle] [reg: tests/unit/nextlevel.test.js] The fort
   sequence's jump to it (0x126d8) stays gated in src/game/subsys/fort.js; nextLevelFrames is
   the entry (src/game/bootlevel.js).
+- Vehicle move start 0x7ad0b..0x7ad63: MOV EBX,2, then for vehicles MOV BL = the driving state;
+  the unit update 0x5fa73 calls [EBX*4 + 0x1391f4] with it in the same pass (the vehicle
+  wrapper, not the walk state 2). [static] [oracle: level 7 pass 104]
+- FUN_000438ed (sprite load on demand, called by the sprite cores at 0x3cf67 / 0x466bd) runs
+  the converter FUN_0003c5e1, whose temporary buffer is the rotozoom scratch 0x1e6898. [static]
+  [oracle: level 10 pass 33]
+- Whole passes of levels 2..19 equal the oracle from each level's first loop head up to the
+  first untranslated path (docs/STATUS.md "Campaign levels"). [oracle] [reg:
+  tests/unit/levelplay.test.js]
 - The level start's CALL 0x43e70 receives EBX = 0x1073a6 (the radar builder's XLAT base) with BX
   = the y of the last unit FUN_0009c10d handles; it reaches [0xf41bc] when the speech state
   [0x129d8c] is set (after a level). [oracle] [reg]

@@ -102,3 +102,62 @@ export function oracleLevelEnd(level, kind = 'emu.bin') {
   if (h !== meta.levels[level]?.[kind]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
   return new Uint8Array(buf);
 }
+
+// ---- whole-state comparisons with the in-game oracle (tools/oracle/emu_m2.py --ingame, from live
+// 0x21f000): tests/unit/nextlevel.test.js, tools/dev/level_pass_cmp.mjs
+const LO = 0x21f000;
+const D1 = 0x20f000; // obj1 static -> live
+const D3 = 0x1fe000; // obj3 static -> live
+// classes (live ranges) where the oracle models the environment differently from the port
+export const INGAME_CLASSES = {
+  // the LE fixups of types 2 / 6 (selector words; local/le/ZED.fixups.json): DOS/4GW's selectors
+  // in the oracle, the object numbers in the port's image
+  codeSel: [0x1391b, 0x13927, 0x42baa, 0x42bb6, 0x48643, 0x6e4dd, 0x6e5dc, 0x6e85a, 0x6e985, 0x6f3bd].map((a) => [a + D1, a + D1 + 2]),
+  // [0xf3d8d] retrace calibration (the oracle's port-0x3da model)
+  retrace: [[0xf3d8d + D3, 0xf3d8f + D3]],
+  // INT 33h function 3 (the results screen's wait): the oracle's mouse model position
+  mouse: [[0xf3cdb + D3, 0xf3cdf + D3]],
+  // Watcom run-time stdio / heap data (the oracle emulates stdio at the library boundary)
+  stdio: [[0x143c00 + D3, 0x143d40 + D3], [0x1fc600 + D3, 0x1fca20 + D3], [0x1fe14c + D3, 0x1fe152 + D3]],
+  // Miles AIL: driver state, the DIG service's last-mix flag 0x1fe378, XMIDI state and the TIMB copy, the C heap (sequence records), the
+  // Watcom heap segment of the HSAMPLEs / mixer and its end sentinel (the oracle stubs the API)
+  ail: [[0x144150 + D3, 0x144156 + D3], [0x144188 + D3, 0x14418a + D3], [0x1fe370 + D3, 0x1fe5b0 + D3],
+    [0x402000, 0x40a000], [0x84c000, 0x855000]],
+  // the stack below [0xf4034] (the original's frames)
+  stack: [[0x3fd000, 0x401630]],
+  // DOS/4GW bookkeeping at the freed DPMI block
+  dpmiHeader: [[0x855000, 0x855008]],
+  // ---- in-game passes only (tools/dev/level_pass_cmp.mjs): pixels of the displayed frame
+  // (pointer save-under 0xf4870, page-copy piece 0x1a4208), the interrupted code's return address
+  // 0x13a5e2 (ISR), the mixer's last-call statics 0x144f78.., the game's sample channel table
+  // 0x1e47ac.. (sample handles and status: the oracle stubs the sample API), the BIOS output byte
+  // 0x1e6491 (INT 10h), ESPs saved by stack-walking code (0x1f23fc router, 0x1fb138 flood fill:
+  // the oracle's entry ESP)
+  pixels: [[0xf4870 + D3, 0xf4970 + D3]],
+  isr: [[0x13a5e2 + D3, 0x13a5e6 + D3]],
+  mixer: [[0x144f78 + D3, 0x144f94 + D3], [0x1e47ac + D3, 0x1e4890 + D3],
+    // the channels the game keeps for its looped samples (water 0x11d731, factory 0x11d73a) and
+    // the XMIDI trigger callback's flag 0x11de8e (the port runs the XMIDI service)
+    [0x11d731 + D3, 0x11d732 + D3], [0x11d73a + D3, 0x11d73b + D3], [0x11de8e + D3, 0x11de92 + D3],
+    [0x134471 + D3, 0x134472 + D3], // the channel of the last one-shot effect sample (playSample)
+    // the per-channel stop flags 0x10cc06 + channel (FUN_000229b5 and the looped-sample stops)
+    [0x10cc06 + D3, 0x10cc10 + D3]],
+  bios: [[0x1e6491 + D3, 0x1e6492 + D3]],
+  esp: [[0x1f23fc + D3, 0x1f2400 + D3], [0x1fb138 + D3, 0x1fb13c + D3]],
+};
+export const INGAME_ONLY_PASSES = ['pixels', 'isr', 'mixer', 'bios', 'esp'];
+
+// counts of the differing bytes per class (names: the classes used) and the unclassified ones
+export function classifyIngame(mem, o, names = Object.keys(INGAME_CLASSES)) {
+  const cls = new Int8Array(o.length).fill(-1);
+  names.forEach((k, i) => { for (const [a, b] of INGAME_CLASSES[k]) cls.fill(i, Math.max(a, LO) - LO, Math.max(Math.min(b, LO + o.length) - LO, 0)); });
+  const counts = Object.fromEntries(names.map((k) => [k, 0]));
+  const rest = [];
+  for (let i = 0; i < o.length; i++) {
+    if (mem[LO + i] === o[i]) continue;
+    if (cls[i] >= 0) counts[names[cls[i]]]++;
+    else rest.push(LO + i);
+  }
+  return { counts, rest };
+}
+

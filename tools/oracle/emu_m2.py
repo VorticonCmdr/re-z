@@ -45,6 +45,8 @@ ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70
 ap.add_argument('--swapticks', type=int, default=None, help='in-game tick model of the port (src/game/subsys/frame.js): '
                 'no ticks by instructions or polls; N ticks when the swap wait FUN_000816a4 reaches its wait (0x816dc), then '
                 'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7); the VGA swap wait 0x817e9 sets [0xfe96a] = AL + 1')
+ap.add_argument('--headsnaps', default='', help='N1,N2,...: with --entry 14741, write OUT.head_N.bin (the --lo range) '
+                'at the main-loop head after N passes (its (N+1)-th execution)')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
@@ -597,7 +599,7 @@ def hook_block(uc, addr, size, ud): blocks[addr] += 1
 if args.blocks: mu.hook_add(UC_HOOK_BLOCK, hook_block)
 def mkwatch(a):
     def h(uc, addr, size, ud):
-        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
+        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
     return h
 for x in args.watch.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mkwatch(a), None, live(a), live(a))
@@ -611,6 +613,14 @@ def mksnap(a):
     return h
 for x in args.snap.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
+head_want = set(int(x) for x in args.headsnaps.split(',') if x)
+head_hits = [0]
+def hook_headsnap(uc, addr, size, ud):
+    n = head_hits[0]; head_hits[0] += 1
+    if n in head_want:
+        head_want.discard(n)
+        open('%s.head_%d.bin' % (args.out, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
+if head_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)

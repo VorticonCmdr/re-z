@@ -106,10 +106,19 @@ export class Playfield {
   sprite(idx) {
     const g = this.g;
     if (g.m.u32(S(0x19cd68) + idx * 4) === 0xffffffff) {
-      // FUN_000438ed would load the sprite into the cache now (file I/O, a state change);
-      // the pixels drawn are those of the same SPRITES.RSC entry.
-      if (g.b(0x10d4cb) !== 0) g.unsupported(0x438fe, 'sprite load with 0x10d4cb set');
-      this.onDemand.push(idx);
+      // FUN_000438ed loads the sprite into the cache now (file I/O, a state change): done by the
+      // simulation's instances (this.loadSprite, src/game/sprites.js loadSprite); a renderer
+      // instance records it (the pixels drawn are those of the same SPRITES.RSC entry).
+      if (this.loadSprite) {
+        // the converter FUN_0003c5e1 uses the rotozoom scratch 0x1e6898 as its temporary buffer:
+        // the scratch kept here goes to memory first and is read back after the load
+        this.m.set(S(0x1e6898), this.scratch);
+        this.loadSprite(idx);
+        this.scratch.set(this.m.get(S(0x1e6898), 0x4400));
+      } else {
+        if (g.b(0x10d4cb) !== 0) g.unsupported(0x438fe, 'sprite load with 0x10d4cb set');
+        this.onDemand.push(idx);
+      }
     }
     return this.sprites.get(idx);
   }

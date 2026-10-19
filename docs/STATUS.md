@@ -91,6 +91,40 @@ The capture holds no fight between units (the order lies away from team 1).
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
+## Campaign levels (docs/evidence/levels.md)
+
+Set-up: every level equals the oracle outside classified bytes (tests/unit/levels.test.js).
+Play: strict headless passes (no input) equal to the oracle at the listed pass
+(tests/unit/levelplay.test.js), then the first untranslated path. Level end: the victory branch
+and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/unit/nextlevel.test.js).
+
+| level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
+|---|---|---|---|---|
+| 1 | desert | exact | (DOSBox replays) | 400+ |
+| 2 | desert | exact | 54 | 55: 0x79690 soldier enters a gun object |
+| 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
+| 4 | desert | exact | 307 | 308: 0x4cb2f production ring (panel) |
+| 5 | volcanic | exact | 228 | 229: 0x98b8c CPU group split |
+| 6 | volcanic | exact | 316 | 320: 0x79a7b |
+| 7 | volcanic | exact | 319 | 320: 0x79a7b |
+| 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
+| 9 | arctic | exact | 0 | 0: 0x4cb2f |
+| 10 | arctic | exact | 87 | 88: unit state 0x45 |
+| 11 | arctic | exact | 195 | 196: 0x79a7b |
+| 12 | arctic | exact | 400 | 400+ |
+| 13 | jungle | exact | 78 | 79: 0x5fb8d idle group gathering |
+| 14 | jungle | exact | 70 | 71: 0x77cc6 unit kind 0x24 |
+| 15 | jungle | exact | (not run) | 87: 0x79690 |
+| 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
+| 17 | city | exact | 232 | 233: 0x98b8c |
+| 18 | city | exact | 77 | 78: 0x5fb8d |
+| 19 | city | exact | 86 | 87: 0x5fb8d |
+| 20 | city | exact | 0 | 0: 0x77cc6 |
+
+"exact" = 0 bytes outside the classified environment bytes. The renderer does not yet draw the
+building types 0/1 and the factory in view (strict rendering stops there), so these levels run
+headless only; the defeat branch of the level end and the fort sequence's jump to it stay gated.
+
 ## Supported build
 
 `ZED.EXE` sha256 `5d614611…36979b` with CD volume `Z_280796`. All hashes are in

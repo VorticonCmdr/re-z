@@ -1,0 +1,83 @@
+// Whole passes of the campaign levels against the in-game Unicorn oracle [oracle]: from a
+// level's first main-loop head (set up from the level_load capture entry with [0xf3d63] = level,
+// tests/unit/levels.js; equal to the oracle's own set-up outside classified bytes, levels.test.js)
+// the port runs N passes strictly (src/host/session.js, no input, 4 ticks per pass at the swap
+// wait) and its whole memory (live 0x21f000..0x860000) is compared with the oracle's after the
+// same N passes (tools/oracle/emu_m2.py --ingame --swapticks 4; fixtures
+// local/captures/oracle/play/NN_pN.emu.bin, docs/evidence/levels.md "Play"). The differing bytes
+// are counted per environment class (tests/unit/levels.js INGAME_CLASSES) and asserted exactly;
+// none may differ outside them. N is the pass before the level's first untranslated path (or the
+// length of the oracle run) as listed in docs/STATUS.md.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA_ROOT } from './fixtures.js';
+import { levelSetupFromCapture, classifyIngame, INGAME_CLASSES } from './levels.js';
+import { nodeSyncFS } from './nodefs.js';
+import { Session } from '../../src/host/session.js';
+
+const NAMES = Object.keys(INGAME_CLASSES);
+
+function oraclePlay(name) {
+  const dir = path.join(DATA_ROOT, 'local/captures/oracle/play');
+  const file = path.join(dir, name);
+  if (!fs.existsSync(file) || !fs.existsSync(path.join(dir, 'meta.json'))) {
+    throw new Error(`SETUP FAILURE: missing oracle fixture ${file} (docs/evidence/levels.md, "Play")`);
+  }
+  const buf = fs.readFileSync(file);
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.runs[name]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
+  return new Uint8Array(buf);
+}
+
+export async function playLevel(level, passes, perturb) {
+  const { c, error } = await levelSetupFromCapture(level);
+  if (error) throw error;
+  const s = new Session(c.mem, { strict: true, fs: await nodeSyncFS() });
+  if (perturb) perturb(s.g);
+  for (let p = 0; p < passes; p++) {
+    s.addTicks(4);
+    s.pass();
+  }
+  return s;
+}
+
+// [level, passes, counts per class (INGAME_CLASSES order)]
+const EXPECTED = [
+  [2, 54, [20, 0, 0, 0, 7428, 254, 0, 256, 3, 14, 1, 1]],
+  [3, 215, [20, 0, 0, 0, 1316, 258, 0, 256, 3, 16, 1, 1]],
+  [4, 307, [20, 0, 0, 0, 2565, 317, 0, 256, 3, 19, 1, 1]],
+  [5, 228, [20, 0, 0, 0, 8244, 315, 0, 256, 3, 14, 1, 1]],
+  [6, 316, [20, 0, 0, 0, 2617, 258, 0, 256, 3, 17, 1, 1]],
+  [7, 319, [20, 0, 0, 0, 1384, 205, 0, 256, 3, 12, 1, 1]],
+  [8, 147, [20, 0, 0, 0, 2628, 200, 0, 256, 3, 12, 1, 1]],
+  [10, 87, [20, 0, 0, 0, 1301, 225, 0, 256, 3, 9, 1, 1]],
+  [11, 195, [20, 0, 0, 0, 1298, 251, 0, 256, 3, 10, 1, 1]],
+  [12, 400, [20, 0, 0, 0, 1313, 286, 0, 256, 3, 12, 1, 1]],
+  [13, 78, [20, 0, 0, 0, 1419, 221, 0, 256, 3, 9, 1, 1]],
+  [14, 70, [20, 0, 0, 0, 1428, 253, 0, 256, 3, 9, 1, 1]],
+  [16, 355, [20, 0, 0, 0, 2655, 255, 0, 256, 3, 18, 1, 1]],
+  [17, 232, [20, 0, 0, 0, 7459, 313, 0, 256, 3, 14, 1, 1]],
+  [18, 77, [20, 0, 0, 0, 2595, 253, 0, 256, 3, 11, 1, 1]],
+  [19, 86, [20, 0, 0, 0, 2137, 254, 0, 256, 3, 15, 1, 1]],
+];
+
+for (const [level, passes, counts] of EXPECTED) {
+  test(`level ${level}: ${passes} passes equal to the oracle outside the classified bytes`, async () => {
+    const s = await playLevel(level, passes);
+    const name = `${String(level).padStart(2, '0')}_p${passes}.emu.bin`;
+    const r = classifyIngame(s.g.m.u8a, oraclePlay(name), NAMES);
+    if (process.env.PLAY_PRINT) console.log(level, passes, JSON.stringify(NAMES.map((k) => r.counts[k])));
+    assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
+    if (counts || !process.env.PLAY_PRINT) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
+  });
+}
+
+test('negative controls: the RNG word and a unit position perturbed at the start are detected', async () => {
+  const a = await playLevel(5, 228, (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 1));
+  assert.ok(classifyIngame(a.g.m.u8a, oraclePlay('05_p228.emu.bin'), NAMES).rest.length > 0);
+  const b = await playLevel(4, 307, (g) => g.setw(0x162e54 + 0x2c, g.w(0x162e54 + 0x2c) + 1));
+  assert.ok(classifyIngame(b.g.m.u8a, oraclePlay('04_p307.emu.bin'), NAMES).rest.length > 0);
+});

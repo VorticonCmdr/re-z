@@ -12,6 +12,7 @@ import './fort.js';
 import './weapons.js';
 import './birds.js';
 import './robots.js';
+import './levelunits.js'; // states of levels 2..20 (after robots.js: its table)
 import './unitsprites.js';
 import './upkeep.js';
 import './cpuplayer.js';

@@ -131,3 +131,31 @@ DUMP; then
 `emu_m2.py --image IMAGE --start-mem DUMP --lo 21f000 --entry 1a3a5 --esp 4015ac --ingame
 --swapticks 4 --tickins 2000000 --poke fe933=2,1d5b05=1 --script "@89617#3:make:0x1c;@89617#3:brk:0x9c"
 --stop 14741 --out NN` (`--stop 13ae4` for level 20).
+
+## Play (tests/unit/levelplay.test.js)
+
+From each level's first main-loop head (set up as above; tools/dev/level_run.mjs NN 0 1 0 DUMP)
+the port runs N passes strictly (Session, no input, 4 ticks per pass at the swap wait) and its
+whole memory (live 0x21f000..0x860000) is compared with the in-game oracle after the same N
+passes (tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741 --ingame --swapticks 4
+--tickins 2000000 --stop 14741#(N+1); fixtures `local/captures/oracle/play/NN_pN.emu.bin`, sha256
+in meta.json) [oracle]. 0 differing bytes outside the classes of tests/unit/levels.js
+INGAME_CLASSES (selector fixups, retrace, mouse, Watcom stdio/heap, Miles, stack, DPMI header,
+displayed-frame pixels, ISR return address, mixer statics and the game's sample-channel bytes,
+the BIOS byte, saved ESPs); the counts are asserted per level. Negative controls: the RNG word
+(level 5) and a unit x (level 4). N is the pass before the first untranslated path in strict
+play (docs/STATUS.md). Dev tools: tools/dev/level_pass_cmp.mjs, level_bisect.mjs (with
+emu_m2 --headsnaps), unitdiff.mjs, watchwrite.mjs.
+
+Found by these comparisons:
+- the vehicle move start (0x7ad19) leaves the vehicle's driving state in BL, which the unit
+  update calls as the handler in the same pass (the port called state 2) [level 7 pass 104];
+- the sprite converter FUN_0003c5e1 (on-demand loads FUN_000438ed from the sprite cores 0x3cf67
+  and 0x466bd) uses the rotozoom scratch 0x1e6898 as its buffer [level 10 pass 33].
+
+Translated for the other levels: building handlers 0x41ded (type 1, vehicle factory, production
+completion gated), 0x403fe (type 0, repair facility; the repair step 0x40587 and the vehicle's
+dispatch 0x40629 gated), the factory 0x4106f in view, RET types; unit states 4, 9/0xa, 0x32,
+0x34..0x37 (gun and vehicle wrappers), the idle animation states 0x1a, 0x1b, 0x1c, 0x1d, 0x1f,
+0x2b, 0x2d; the vehicle gun cycle FUN_00057b2e (firing gated at 0x57c01); the tracks
+FUN_0007d56c of the other vehicle types; on-demand sprite loading in the simulation.

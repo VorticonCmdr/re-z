@@ -288,7 +288,7 @@ function zoneAt(g, ax, bx) {
 
 // FUN_0003f786: stamp a cols x rows block of terrain bytes from `esi` into map plane 1 at the
 // cell of (ax, bx) (bit 7 of the map byte is kept)
-function stampTerrain(g, ax, bx, cl, dl, esi) {
+export function stampTerrain(g, ax, bx, cl, dl, esi) {
   const m = g.m;
   if (esi !== S(0x1328f8) && esi !== S(0x132a2c) && esi !== S(0x1328e4)) bx = (bx - 0x20) & 0xffff;
   // FUN_0005f36d
