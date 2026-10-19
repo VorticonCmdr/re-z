@@ -301,7 +301,7 @@ function acknowledge(g, ebp) {
 }
 
 // FUN_00046086: EBP = mask of allowed bits, EBX = used bits -> [bit number, new used bits]
-function randomUnusedBit(g, ebp, ebx0) {
+export function randomUnusedBit(g, ebp, ebx0) {
   let ecx = -1;
   for (let b = ebp; ; ) { ecx++; b >>>= 1; if (b === 0) break; }
   const r = randAltRange(g, 0, ecx); // FUN_0006f329 (BX = 0, CX = bit count)

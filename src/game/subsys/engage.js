@@ -1,0 +1,804 @@
+// Units engaging enemy units: an enemy seen in range (FUN_0006304b), the engagement
+// FUN_00073e07 (face, approach FUN_00073457 when out of weapon range, aim FUN_0007426e, the
+// fire states), the target reaction FUN_00074020 (the attacked group turns on the attacker),
+// the call for help of computer-player groups FUN_0009b513 and the CPU target list
+// FUN_0009c181. Static addresses in comments; untranslated branches stop with g.unsupported.
+import { S } from '../memory.js';
+import { rand } from '../core.js';
+import { isLiveEnemy, recoilStart } from './vehicles.js';
+import { findTerritory, TERR_END, cpuRecord } from '../territory.js';
+import { directionTo, dropChains, leaveSlot, followPath, startMove, regroup } from './movement.js';
+import { aimSpread, createBullet } from './combat.js';
+import { nearView, playSample } from './sound.js';
+import { planRoute } from './route.js';
+import { groupAlarm } from './damage.js';
+import { selectedUnit, randomUnusedBit, stopUnit } from './orders.js';
+import { losUnitUnit } from './targeting.js';
+import { orderTarget, attack } from './cpuorders.js';
+import { speechRequest } from './speech.js';
+
+const UNITS = S(0x162e54);
+const GROUPS = S(0x1857a4);
+const CPUGRP = S(0x17e734);
+const s8 = (v) => (v << 24) >> 24;
+const s16 = (v) => (v << 16) >> 16;
+
+const unitAt = (dh) => UNITS + ((0xb8 * (dh & 0xff)) & 0xffff);
+const groupOf = (g, ebp) => GROUPS + ((0x48 * g.m.u8(ebp + 0x5d)) & 0xffff);
+const indexOf = (ebp) => {
+  const q = Math.floor(((ebp - UNITS) >>> 0) / 0xb8);
+  if (q > 0xff) throw new Error('ZED.EXE: DIV BL overflow (unit index)');
+  return q;
+};
+// 32-bit square of a 16-bit difference (IMUL AX; DX:AX joined)
+const sq16 = (a, b) => {
+  const d = s16((a - b) & 0xffff);
+  return (d * d) | 0;
+};
+
+// FUN_0006304b (tail-jumped from 0x79111, walking unit EBP, enemy DH in range)
+export function enemyInRange(g, ebp, dh) {
+  const m = g.m;
+  if (g.b(0xfe91e) === 0) {
+    if (!isLiveEnemy(g, ebp, dh)) return; // FUN_0009a349
+    if (cpuHold(g, ebp)) return; // FUN_0009c35e
+  }
+  const k = m.u8(ebp + 0x79);
+  if (k === 3 || k === 0xf || k === 0x10 || k === 0) {
+    engage(g, ebp, dh);
+    return;
+  }
+  g.unsupported(0x630a4, 'vehicle / gun sees an enemy unit (FUN_0009c181, FUN_000612c6, 0x79fe6, FUN_0007a04e)');
+}
+
+// FUN_0009c35e: CF = a computer-player group holding its territory ignores the enemy. The
+// first test reads the byte at linear 0x15 + group * 0x16 (the CPU record base 0x17e734 is
+// missing in the original): DOSBox's low memory, from the environment.
+export function cpuHold(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91e) !== 0) return false;
+  const eax = (0x16 * m.u8(ebp + 0x5d)) & 0xffff;
+  const lm = g.env.lowMemory;
+  if (!lm || typeof lm.u8 !== 'function') {
+    g.unsupported(0x9c370, `byte at linear 0x${(eax + 0x15).toString(16)} needs env.lowMemory`);
+    return false;
+  }
+  if (lm.u8(eax + 0x15) === 0) return false;
+  if (!(m.u8(S(0x17e744) + eax) & 8)) return false;
+  const t = findTerritory(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+  if (t === TERR_END) return false;
+  if (!(m.u8(t + 0x18) & 2)) return false;
+  return m.u8(g.d(0xf3f84) + 0x3d) !== 0;
+}
+
+// FUN_00073e07: unit EBP engages enemy unit DH
+export function engage(g, ebp, dh) {
+  const m = g.m;
+  if (m.u8(groupOf(g, unitAt(dh)) + 9) & 0x20) return;
+  let ebx = g.d(0xf3f84);
+  if (m.u8(ebp + 0x5c) !== 0xff) {
+    m.w8(ebp + 0x5a, 0);
+    m.w16(ebp + 0x50, 0);
+  }
+  if (m.u8(ebx + 0x3b) === 0xff && m.u8(ebp + 0x5c) === 0xff) {
+    m.w8(ebx + 0x3b, dh);
+    m.w8(ebx + 0x44, dh);
+  }
+  cpuTargetList(g, ebp, dh); // FUN_0009c181
+  faceEnemy(g, ebp, dh); // FUN_00073dcf
+  if (m.u8(ebp + 0x62) & 0x20) return;
+  if (!(m.u8(ebp + 0x62) & 0x10)) return;
+  const esi = unitAt(dh);
+  if (outOfRange(g, ebp, esi)) return; // FUN_00073fb7 (approaches)
+  m.w16(ebp + 0x32, 0);
+  m.w8(ebp + 0x3c, 3);
+  if (m.u8(ebp + 0x35) === 5) {
+    m.w8(ebp + 0x32, 3);
+    m.w8(ebp + 0x3c, 1);
+  }
+  targetReaction(g, ebp, esi); // the enemy reacts to the attacker
+  const saved = g.b(0xfe980);
+  g.setb(0xfe980, indexOf(esi));
+  targetReaction(g, esi, ebp); // and the attacker's group to the enemy
+  g.setb(0xfe980, saved);
+  const k = m.u8(ebp + 0x79);
+  if (k === 0xf) {
+    m.w8(ebp + 0x35, 0x41);
+    m.w8(ebp + 0x32, 0);
+    m.w8(ebp + 0x3c, 1);
+  } else {
+    m.w8(ebp + 0x35, 5);
+    if (s8(m.u8(ebp + 0x75)) >= 0x5c) {
+      m.w8(ebp + 0x35, 0x39);
+      m.w8(ebp + 0x32, 0);
+      m.w8(ebp + 0x3c, 1);
+    }
+    if (k === 3) {
+      m.w8(ebp + 0x35, 0x13);
+      m.w8(ebp + 0x32, 0);
+      m.w8(ebp + 0x3c, g.b(0xf3ec7));
+    } else if (k === 0x10) {
+      m.w8(ebp + 0x35, 0x47);
+      m.w16(ebp + 0x32, 0);
+      m.w8(ebp + 0x3c, 1);
+    } else if (m.u8(ebp + 0x95) !== 0) {
+      const ek = m.u8(esi + 0x79);
+      if (ek === 1 || ek === 2 || g.b(0x10d2bf) !== 0) {
+        m.w8(ebp + 0x35, 0x31);
+        m.w8(ebp + 0x32, 0);
+        m.w8(ebp + 0x3c, 5);
+      }
+    }
+  }
+  // 0x73f54
+  ebx = g.d(0xf3f84);
+  m.w8(ebx + 0x3b, dh);
+  m.w8(ebx + 0x44, dh);
+  m.w8(ebx + 0x10, 0x4b);
+  // FUN_00074250 with ESI = the enemy: a member's group is alarmed, and EBX is then that group
+  if (m.u8(esi + 0x5c) !== 0) {
+    groupAlarm(g, esi);
+    const eg = groupOf(g, esi);
+    if (m.u8(eg + 0x3b) === 0xff) {
+      m.w8(eg + 0x3e, m.u8(esi + 0x77));
+      m.w8(eg + 0x3b, g.b(0xfe980));
+      m.w8(eg + 0x44, g.b(0xfe980));
+      m.w8(eg + 0x10, 0x4b);
+    }
+  }
+  let dx;
+  if (aimRoll(g, ebp)) { // FUN_00063613 CF
+    aim(g, ebp, esi); // FUN_0007426e
+    dx = (-(dh & 0xff)) & 0xffff;
+  } else {
+    dx = 0x5500 | (dh & 0xff);
+  }
+  m.w16(ebp + 0x46, dx);
+  if (s8(m.u8(ebp + 0x5c)) < 0) {
+    const grp = g.d(0xf3f84);
+    m.w8(grp + 9, m.u8(grp + 9) & 0xfe);
+  }
+}
+
+// FUN_0009c181: a computer-player leader (+0x6f bit 4) adds enemy DH to the target list
+// 0x1fb3b0 (count [0x1fb134], 0xff terminated) unless its CPU record has +0x10 bit 4
+function cpuTargetList(g, ebp, dh) {
+  const m = g.m;
+  if (!(m.u8(ebp + 0x6f) & 0x10)) return;
+  const rec = cpuRecord(g, ebp); // FUN_0009a641
+  if (rec === 0xffffffff) return;
+  if (m.u8(rec + 0x10) & 0x10) return;
+  const list = S(0x1fb3b0);
+  const n = g.d(0x1fb134);
+  if (m.u8(list) !== 0xff && n !== 0) {
+    for (let i = 0; i < n; i++) if (m.u8(list + i) === dh) return; // REPNE SCASB
+  }
+  m.w8(list + n, dh);
+  g.setd(0x1fb134, n + 1);
+  m.w8(list + n + 1, 0xff);
+}
+
+// FUN_00073dcf: the enemy's side may call for help (FUN_0009b513 with EBP = the enemy), then
+// the unit faces the enemy
+function faceEnemy(g, ebp, dh) {
+  const m = g.m;
+  const esi = unitAt(dh);
+  callForHelp(g, ebp, esi); // XCHG EBP,ESI; FUN_0009b513 swaps back
+  m.w8(ebp + 0x39, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), m.u16(esi + 0x2c), m.u16(esi + 0x2e)));
+  // FUN_0007331c: no effect
+}
+
+// FUN_00073fb7: CF = the enemy ESI lies beyond the weapon range +0x71 * 8 (32-bit squares):
+// then [0x13aa40] = distance^2, [0x13aa3c] = range^2 - (range^2 >> 3) + 1 and the unit
+// approaches the enemy (FUN_00073457)
+function outOfRange(g, ebp, esi) {
+  const m = g.m;
+  const ecx = (sq16(m.u16(esi + 0x2c), m.u16(ebp + 0x2c)) + sq16(m.u16(esi + 0x2e), m.u16(ebp + 0x2e))) | 0;
+  const r = (m.u8(ebp + 0x71) << 3) & 0xffff;
+  const edx = (s16(r) * s16(r)) | 0;
+  if (edx >= ecx) return false;
+  g.setd(0x13aa40, ecx);
+  g.setd(0x13aa3c, (edx - (edx >>> 3) + 1) >>> 0);
+  approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e));
+  return true;
+}
+
+// FUN_00073457: move towards (ax, bx) (ESI = the enemy): leaders route there through a new
+// waypoint (FUN_0004b9a2), members walk straight (FUN_0007a04e); +0x5f = 1, +0x6f bit 7
+function approach(g, ebp, esi, ax, bx) {
+  const m = g.m;
+  if (s8(m.u8(ebp + 0x5c)) < 0 && !(m.u8(ebp + 0x67) & 0x80) && m.u8(ebp + 0x66) !== 0) return;
+  reactionDelay(g, ebp, esi); // FUN_0007b224
+  const leader = s8(m.u8(ebp + 0x5c)) < 0 && ((m.u8(ebp + 0x6f) & 0x10) || !(m.u8(ebp + 0x67) & 0x80));
+  if (leader) {
+    dropChains(g, ebp); // FUN_0007a326
+    let edi = S(0xd7adb);
+    let n = 0x12c0;
+    for (; n > 0; n--, edi += 8) if (m.u32(edi + 4) === 0xffffffff) break;
+    if (n === 0) return;
+    m.w16(edi, ax);
+    m.w16(edi + 2, bx);
+    m.w32(edi + 4, 0);
+    m.w32(ebp + 0x14, edi); // FUN_0001b130 (its duplicate check only executes a NOP)
+    planRoute(g, ebp, edi); // FUN_0004b9a2 (EBX = rec + 4, ECX = 0x13)
+    followPath(g, ebp); // FUN_0007a2d3
+    m.w8(ebp + 0x5f, 1);
+    m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x80);
+    if (m.u8(ebp + 0x79) === 1) g.unsupported(0x734e2, 'vehicle approaches an enemy (driving state)');
+    return;
+  }
+  // 0x73540
+  startMove(g, ebp, ax, bx); // FUN_0007a04e
+  let w = m.u16(ebp + 0x48) >>> 4;
+  if (w === 0) w = 1;
+  m.w16(ebp + 0x48, w);
+  m.w8(ebp + 0x5f, 1);
+  m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x80);
+  if (m.u8(ebp + 0x79) === 1) g.unsupported(0x7355e, 'vehicle approaches an enemy (driving state)');
+}
+
+// FUN_0007b224: reaction delay +0x66 (ESI = the target): 0x7f for target word 0xd80 or a
+// gun; far targets (distance^2 >= 0xc350) distance^2 / 0x1388 + 0xa (max 0x7f); else, and for
+// FUN_00073324 / inactive units, (0x7f - +0x2) >> 1 (at least 0xf)
+function reactionDelay(g, ebp, esi) {
+  const m = g.m;
+  if (m.u16(ebp + 0x50) === 0xd80) { m.w8(ebp + 0x66, 0x7f); return; }
+  const near = () => {
+    let al = s8((0x7f - m.u8(ebp + 2)) & 0xff) >> 1;
+    if (al < 0xf) al = 0xf;
+    m.w8(ebp + 0x66, al & 0xff);
+  };
+  if (fn73324(g, ebp)) { near(); return; }
+  if (!(m.u8(ebp + 0x31) & 4)) { near(); return; }
+  if (m.u8(esi + 0x79) === 2) { m.w8(ebp + 0x66, 0x7f); return; }
+  const ebx = (sq16(m.u16(esi + 0x2c), m.u16(ebp + 0x2c)) + sq16(m.u16(esi + 0x2e), m.u16(ebp + 0x2e))) | 0;
+  if (ebx < 0xc350) { near(); return; }
+  let eax = Math.floor((ebx >>> 0) / 0x1388) + 0xa;
+  if (eax > 0x7f) eax = 0x7f;
+  m.w8(ebp + 0x66, eax);
+}
+
+// FUN_00073324: CF = no active enemy target of the order (+0x50/+0x52)
+const fn73324 = (g, ebp) => orderTarget(g, ebp) === null;
+
+// FUN_00063613: CF = the aim roll fails (rand & 0x7f above the accuracy +0x2 (+ +0x2 / 4
+// without +0x67 bit 7); a sum with bit 7 set never fails)
+function aimRoll(g, ebp) {
+  const m = g.m;
+  if (!(m.u8(ebp + 0x67) & 0x80)) {
+    const a = m.u8(ebp + 2);
+    const al = ((a >> 2) + a) & 0xff;
+    if (al & 0x80) return false;
+    return al < (rand(g, 0x63630) & 0x7f);
+  }
+  return m.u8(ebp + 2) < (rand(g, 0x6363b) & 0x7f);
+}
+
+// FUN_00060098: distance byte of (cx, dx) from the unit (cells of 16 px, signed byte squares
+// in 16 bits); beyond the table (CF) AL is the low byte of the y square
+function distanceByte16(g, ebp, cx, dx) {
+  const m = g.m;
+  const sqb = (a, b) => {
+    const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
+    return (v * v) & 0xffff;
+  };
+  const bx0 = sqb(m.u16(ebp + 0x2c), cx);
+  const ay = sqb(m.u16(ebp + 0x2e), dx);
+  const bx = (bx0 + ay) & 0xffff;
+  if (s16(bx) >= 0x400) return ay & 0xff;
+  return m.u8((g.d(0xf4028) + bx) >>> 0);
+}
+
+// FUN_0007426e: aim at the enemy ESI with a spread DI (FUN_00063764), face the aim point,
+// +0x42/+0x44 = aim point, +0x46 = 0xffff. States 5 / 0x39: spread from the distance against
+// +0x4 and the accuracy; others (0x80 - accuracy) >> 2; doubled with +0x93
+function aim(g, ebp, esi) {
+  const m = g.m;
+  const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
+  let cx = m.u16(esi + 0x2c);
+  const dx = m.u16(esi + 0x2e);
+  if (m.u8(esi + 0x79) === 2) cx = (cx + 8) & 0xffff;
+  let di = 0;
+  const acc = () => {
+    let a = m.u8(ebp + 2);
+    if (!(m.u8(ebp + 0x67) & 0x80)) {
+      a = ((a >> 2) + a) & 0xff;
+      if (a & 0x80) a = 0x7f;
+    }
+    return a;
+  };
+  const st = m.u8(ebp + 0x35);
+  if (st === 5 || st === 0x39) {
+    let al = (distanceByte16(g, ebp, cx, dx) * 2) & 0xff;
+    al = (al + (al >> 2)) & 0xff;
+    if (al > m.u8(ebp + 4)) {
+      di = ((0x7f - acc()) & 0xff) >> 3;
+      if (m.u8(ebp + 0x79) === 0xf) di >>>= 2;
+    }
+  } else {
+    di = ((0x80 - acc()) & 0xffff) >> 2;
+  }
+  if (m.u8(ebp + 0x93) !== 0) di = (di << 1) & 0xffff;
+  const [tx, ty] = aimSpread(g, ebp, ax, bx, cx, dx, di);
+  m.w8(ebp + 0x39, directionTo(ax, bx, tx, ty));
+  m.w16(ebp + 0x42, tx);
+  m.w16(ebp + 0x44, ty);
+  m.w16(ebp + 0x46, 0xffff);
+}
+
+// FUN_00074020: EBP attacked ESI ([0xfe980] = the attacker's index): the leader of ESI's group
+// (unless busy, selected by the player or a vehicle) drops its chains and takes the attack
+// order +0x5a = -5 on the attacker (+0x50), +0x67 bit 7; then the call for help
+export function targetReaction(g, ebp, esi) {
+  const m = g.m;
+  const done = () => callForHelp(g, esi, ebp); // FUN_0009b513 (it swaps EBP / ESI)
+  if (esi === 0xffffffff) return;
+  if ((m.u8(esi + 0x31) & 3) === (m.u8(ebp + 0x31) & 3)) return;
+  if (m.u8(esi + 0x87) & 8) return;
+  const t = m.u8(esi + 0x30);
+  if (t === 0x24 || t === 0x26) return;
+  if (m.u8(esi + 0x79) === 2) { g.unsupported(0x741a2, 'attacked gun (FUN_00075635)'); return; }
+  if (!isLiveEnemy(g, esi, indexOf(ebp))) return; // FUN_0009a349 (EBP, ESI swapped)
+  if (m.u8(esi + 0x79) === 1) { g.unsupported(0x74194, 'attacked vehicle (FUN_00075635)'); return; }
+  const gi = m.u8(esi + 0x5d);
+  if (gi === 0xff) return;
+  const grp = GROUPS + ((gi * 0x48) & 0xffff);
+  let leader = esi;
+  if (m.u8(esi + 0x5c) !== 0xff) leader = unitAt(m.u8(grp + 0x13));
+  if (!(g.b(0xfe91e) === 0 && (m.u8(leader + 0x31) & 3) === 1)) {
+    if (m.u8(grp + 0x3d) !== 0) return;
+  }
+  if (m.u8(leader + 0x67) & 0x80) return;
+  if (g.b(0xfe91e) === 0) {
+    if (g.w(0xf3ce1) !== 0 && selectedUnit(g) === leader) return;
+  } else {
+    g.unsupported(0x7410e, 'target reaction in multiplayer');
+    return;
+  }
+  dropChains(g, leader); // FUN_0007a326
+  if (m.u8(leader + 0x79) === 2) { g.unsupported(0x74127, 'attacked gun leader (FUN_00075882)'); return; }
+  m.w8(leader + 0x5a, 0xfb);
+  m.w8(leader + 0x66, 0);
+  m.w16(leader + 0x50, g.b(0xfe980));
+  m.w8(leader + 0x67, m.u8(leader + 0x67) | 0x80);
+  if ((m.u8(leader + 0x31) & 3) === g.b(0xfe91d)) {
+    // FUN_0001bd7c: CF unless the group's byte at 0x1e01c1 is set
+    const gl = m.u8(leader + 0x5d);
+    if (gl !== 0xff && m.u8(S(0x1e01c1) + gl) !== 0) g.setb(0x11d5d3, 1);
+  }
+  leaveSlot(g, leader); // FUN_000612c6 (EDI = the leader)
+  if (!nearView(g, m.u16(leader + 0x2c), m.u16(leader + 0x2e))) {
+    const at = m.u8(ebp + 0x30);
+    if (at !== 0x24 && at !== 0x26) underAttackSpeech(g, leader); // FUN_000460cf
+  }
+  done();
+}
+
+// FUN_000460cf: "under attack" speech for the player's group of ESI out of view (once per
+// group: +0x40 = 0x44)
+function underAttackSpeech(g, esi) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const grp = groupOf(g, esi);
+  if (m.u8(grp + 0x40) !== 0) return;
+  if (m.u8(esi + 0x5d) === 0xff) return;
+  if ((m.u8(esi + 0x31) & 3) !== g.b(0xfe91d)) return;
+  const [eax, ebx] = randomUnusedBit(g, 0x1f, g.w(0x10d2b7)); // FUN_00046086
+  g.setw(0x10d2b7, ebx);
+  const phrase = m.u16(S(0x11581b) + ((eax * 2) >>> 0));
+  g.setd(0xf4174, esi);
+  speechRequest(g, 4, phrase); // FUN_00043e70
+  m.w8(groupOf(g, esi) + 0x40, 0x44);
+}
+
+// FUN_0009b513 (EBP = the attacked unit, ESI = the attacker after its XCHG): a computer-player
+// unit (+0x6f bit 4) calls the idle leaders of its team in the same territory: command 5
+// (attack) on the attacker (FUN_0009b5e0)
+function callForHelp(g, ebp, esi) {
+  const m = g.m;
+  if (g.w(0xf3f39) === 0) return;
+  if (!(m.u8(ebp + 0x6f) & 0x10)) return;
+  g.setd(0xf4154, ebp);
+  const terr = findTerritory(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+  g.setd(0xf4134, terr);
+  const team = m.u8(ebp + 0x31) & 3;
+  for (let n = 0, u = UNITS; n < 0xf0; n++, u += 0xb8) {
+    if (s8(m.u8(u + 0x5c)) >= 0) continue;
+    if (!(m.u8(u + 0x31) & 4)) continue;
+    if ((m.u8(u + 0x31) & 3) !== team) continue;
+    if (m.u8(u + 0x79) === 2) continue;
+    if (u === g.d(0xf4154)) continue;
+    if (findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)) !== g.d(0xf4134)) continue;
+    if (m.u8(u + 0x5a) !== 0) continue;
+    if (m.u8(u + 0x31) & 0x40) continue;
+    if (m.u8(u + 0x62) & 8) continue;
+    if (m.u8(u + 0x31) & 0x10) continue;
+    if (m.u8(u + 0x67) & 0x40) continue;
+    if (m.u8(u + 0x6f) & 1) continue;
+    if (m.u8(u + 0x35) === 0x12) continue;
+    if (m.u8(u + 0x30) === 0x24) continue;
+    attack(g, u, esi, 0); // FUN_0009b5e0 with EAX = 0
+  }
+}
+
+// ---- firing at units -------------------------------------------------------------------
+
+// FUN_00060256: the shot of a unit in state 5 / 0x39: the rifle sound (sample 0x1b, once per
+// pass; not with [0x1396b5]) near the view; with an accurate roll (+0x46 high byte not
+// negative) the aim point is taken again at unit +0x46 low byte (+0x46 kept); the bullet goes
+// from (x + 8, y + 8) to the aim point +0x42/+0x44 + 8 with damage +0x76; its +0xb counts up
+export function fireAtUnit(g, ebp) {
+  const m = g.m;
+  const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
+  if (g.b(0x1396b5) === 0 && g.b(0x107dc9) === 0 && nearView(g, ax, bx)) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x1b));
+    g.setb(0x107dc9, 1);
+  }
+  const w46 = m.u16(ebp + 0x46);
+  if (!(w46 & 0x8000)) {
+    aim(g, ebp, unitAt(w46 & 0xff)); // FUN_0007426e (+0x46 pushed and popped)
+    m.w16(ebp + 0x46, w46);
+  }
+  g.setd(0x138d44, 0);
+  createBullet(g, ebp, ax + 8, bx + 8, m.u16(ebp + 0x42) + 8, m.u16(ebp + 0x44) + 8, m.u8(ebp + 0x76));
+  const rec = g.d(0x138d44);
+  if (rec !== 0) m.w8(rec + 0xb, m.u8(rec + 0xb) + 1);
+}
+
+// FUN_0007444c, state 5 (aimed rifle fire): 3 passes per frame; frame 4 is the shot (held at
+// 3 while the reload +0x78 runs; reload 0x64 - +0x75, state 0x39 when it is 5 or less); after
+// frame 4 the fire continues at the group target (0x74480)
+export function stateAimedFire(g, ebp) {
+  const m = g.m;
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (c !== 0) return;
+  m.w8(ebp + 0x3c, 3);
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  if (f > 4) { fireContinue(g, ebp); return; }
+  if (f !== 4) return;
+  if (m.u8(ebp + 0x78) !== 0) {
+    m.w8(ebp + 0x32, f - 1);
+    m.w8(ebp + 0x3c, 1);
+    return;
+  }
+  fireAtUnit(g, ebp);
+  const al = (0x64 - m.u8(ebp + 0x75)) & 0xff;
+  m.w8(ebp + 0x78, al);
+  if (s8(al) > 5) return;
+  m.w8(ebp + 0x35, 0x39);
+}
+
+// FUN_0007432f, state 0x39 (rapid fire): 1 pass per frame; frame 1 is the shot, with the
+// engine-sound pan [0x11d736] / [0x11d734] near the view instead of the rifle sound
+export function stateRapidFire(g, ebp) {
+  const m = g.m;
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (c !== 0) return;
+  m.w8(ebp + 0x3c, 1);
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  if (f > 1) {
+    m.w8(ebp + 0x32, 0);
+    fireContinue(g, ebp);
+    return;
+  }
+  if (f !== 1) return;
+  if (m.u8(ebp + 0x78) !== 0) {
+    m.w8(ebp + 0x32, f - 1);
+    m.w8(ebp + 0x3c, 1);
+    return;
+  }
+  if (nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    g.setb(0x11d736, 1);
+    g.setw(0x11d734, g.w(0x13c96e));
+  }
+  g.setb(0x1396b5, 1);
+  fireAtUnit(g, ebp);
+  g.setb(0x1396b5, 0);
+  m.w8(ebp + 0x78, (0x64 - m.u8(ebp + 0x75)) & 0xff);
+}
+
+// 0x74480 / 0x7438f: after a shot: with a live enemy group target (group +0x3b, no +0x3d) the
+// unit keeps firing: a group member takes the nearest live member of the target's group
+// (FUN_000636af; none: the group's accuracy boost FUN_00075810 and stop) when in range
+// (FUN_00028938); a blocked line of sight (FUN_0006ca27) walks it to that unit
+// (FUN_000747ab); else every second miss streak walks it (FUN_0007453b) or it engages a
+// member of the target group (FUN_000747ca). Without a target: stand, members regroup.
+function fireContinue(g, ebp) {
+  const m = g.m;
+  const ebx = g.d(0xf3f84);
+  const stop = () => {
+    stopUnit(g, ebp); // FUN_000775fd
+    if (s8(m.u8(ebp + 0x5c)) > 0) regroup(g, ebp); // FUN_00077331
+  };
+  if (m.u8(ebx + 0x3b) === 0xff || m.u8(ebx + 0x3d) !== 0) { stop(); return; }
+  let esi = unitAt(m.u8(ebx + 0x3b));
+  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) { stop(); return; }
+  if (m.u8(ebp + 0x5c) !== 0) {
+    const t = nearestMember(g, ebp, groupOf(g, esi)); // FUN_000636af
+    if (t === null) {
+      accuracyBoost(g, ebp); // FUN_00075810
+      stop();
+      return;
+    }
+    esi = t;
+    if (!inWeaponRange(g, ebp, esi)) { stop(); return; } // FUN_00028938 CF
+    if (losUnitUnit(g, indexOf(esi), indexOf(ebp))) { // FUN_0006ca27 CF: blocked
+      walkToUnit(g, ebp, esi); // FUN_000747ab
+      return;
+    }
+  }
+  // 0x74509
+  if (missStreak(g, ebp, esi)) return; // FUN_0007453b
+  memberEngage(g, ebp, g.d(0xf3f84)); // FUN_000747ca
+}
+
+// FUN_000636af: the nearest live member of group ESI other than EBP (32-bit squares; the later
+// one on a tie), or null (CF)
+function nearestMember(g, ebp, grp) {
+  const m = g.m;
+  g.setd(0x1390b8, 0x7fffffff);
+  for (let i = 0; i < 0x15; i++) {
+    const al = m.u8(grp + 0x13 + i);
+    if (al === 0xff) continue;
+    const edi = unitAt(al);
+    if (edi === ebp) continue;
+    if (!(m.u8(edi + 0x31) & 4)) continue;
+    const d = (sq16(m.u16(edi + 0x2c), m.u16(ebp + 0x2c)) + sq16(m.u16(edi + 0x2e), m.u16(ebp + 0x2e))) | 0;
+    if (d > (g.d(0x1390b8) | 0)) continue;
+    g.setd(0x1390b8, d);
+    g.setd(0x1390b4, edi);
+  }
+  if (g.d(0x1390b8) === 0x7fffffff) return null;
+  return g.d(0x1390b4);
+}
+
+// FUN_00028938 (EAX = unit, EBX = target): CF clear = within the weapon range (+0x71, or the
+// stat record's +5 for units other than soldiers, * 8) between the centres (+8, or +0xc for
+// x of non-soldiers), 16-bit IMULs, unsigned compare
+export function inWeaponRange(g, ebp, esi) {
+  const m = g.m;
+  const soldier = (u) => m.u8(u + 0x79) === 0 || m.u8(u + 0x79) === 3;
+  g.setd(0x1e58a8, soldier(ebp) ? 8 : 0xc);
+  g.setd(0x1e58ac, 8);
+  g.setd(0x1e58b0, soldier(esi) ? 8 : 0xc);
+  g.setd(0x1e58b4, 8);
+  let al = m.u8(ebp + 0x71);
+  if (!soldier(ebp)) al = m.u8(m.u32(ebp + 8) + 5);
+  const r = s16((al << 3) & 0xffff);
+  const ecx = (r * r) >>> 0;
+  const part = (a, b, o1, o2) => {
+    const e = (s16((a - b) & 0xffff) + g.d(o1) - g.d(o2)) | 0;
+    const v = s16(e & 0xffff);
+    return (v * v) | 0;
+  };
+  const edx = (part(m.u16(ebp + 0x2c), m.u16(esi + 0x2c), 0x1e58a8, 0x1e58b0) +
+    part(m.u16(ebp + 0x2e), m.u16(esi + 0x2e), 0x1e58ac, 0x1e58b4)) >>> 0;
+  return ecx >= edx;
+}
+
+// FUN_00075810: the group's accuracy boost (once per +0x42 cycle, at most twice): every
+// member's +0x2 += +0x2 >> 2 (0x7f when the sum has bit 7); +0x42 = 0xaa
+function accuracyBoost(g, ebp) {
+  const m = g.m;
+  const ebx = groupOf(g, ebp);
+  if (m.u8(ebx + 0x42) !== 0) return;
+  if (m.u8(ebx + 0x43) >= 2) return;
+  m.w8(ebx + 0x43, m.u8(ebx + 0x43) + 1);
+  for (let i = 0; i < 0x15; i++) {
+    const idx = m.u8(ebx + 0x13 + i);
+    if (idx === 0xff) continue;
+    const u = unitAt(idx);
+    let al = ((m.u8(u + 2) >> 2) + m.u8(u + 2)) & 0xff;
+    if (al & 0x80) al = 0x7f;
+    m.w8(u + 2, al);
+  }
+  m.w8(ebx + 0x42, 0xaa);
+}
+
+// FUN_0007453b: CF after the second missed shot (+0x9a >= 2, reset): walk to the target
+// (FUN_000747ab), +0x9b = 6
+function missStreak(g, ebp, esi) {
+  const m = g.m;
+  if (m.u8(ebp + 0x9a) < 2) return false;
+  m.w8(ebp + 0x9a, 0);
+  walkToUnit(g, ebp, esi);
+  m.w8(ebp + 0x9b, 6);
+  return true;
+}
+
+// FUN_000747ab: walk to unit ESI: a new path of one waypoint at its position (FUN_000607b9),
+// follow it (FUN_0007a2d3), +0x89 = 4 (FUN_00079fde), +0x87 bit 3
+function walkToUnit(g, ebp, esi) {
+  const m = g.m;
+  newPathTo(g, ebp, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_000607b9
+  followPath(g, ebp);
+  m.w8(ebp + 0x89, 4);
+  m.w8(ebp + 0x87, m.u8(ebp + 0x87) | 8);
+}
+
+// FUN_000607b9 ([0x1396ad] = 1): drop the chains, the path +0x14 = a free waypoint at (ax, bx),
+// +0x31 bit 5 cleared. Returns CF (no free waypoint).
+function newPathTo(g, ebp, ax, bx) {
+  const m = g.m;
+  g.setb(0x1396ad, 1);
+  let edi = S(0xd7adb);
+  let n = 0x12c0;
+  for (; n > 0; n--, edi += 8) if (m.u32(edi + 4) === 0xffffffff) break;
+  if (n === 0) return true;
+  dropChains(g, ebp);
+  m.w16(edi, ax);
+  m.w16(edi + 2, bx);
+  m.w32(edi + 4, 0);
+  m.w32(ebp + 0x14, edi); // FUN_0001b130 (its duplicate check only executes a NOP)
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);
+  return false;
+}
+
+// FUN_000747ca (EBX = the group): the group target unit +0x3b reacts (FUN_00074020); a member
+// of a group then engages a random member of that group (rand * count >> 16, counted over the
+// listed slots; FUN_0006304b); a target outside a group (or type 0x20) is engaged itself
+// while active, else the group target is dropped
+export function memberEngage(g, ebp, ebx) {
+  const m = g.m;
+  const esi = unitAt(m.u8(ebx + 0x3b));
+  targetReaction(g, ebp, esi);
+  if (m.u8(esi + 0x30) === 0x20 || m.u8(esi + 0x5c) === 0) {
+    if (m.u8(esi + 0x31) & 4) { enemyInRange(g, ebp, m.u8(ebx + 0x3b)); return; }
+    m.w8(g.d(0xf3f84) + 0x3b, 0xff);
+    return;
+  }
+  const grp = groupOf(g, esi);
+  const r = rand(g, 0x747fb);
+  const dl = ((r * m.u8(grp + 0x12)) >>> 16) & 0xff; // MUL CX: DX
+  let dh = 0;
+  for (let i = 0; i < 0x15; i++) {
+    const al = m.u8(grp + 0x13 + i);
+    if (al === 0xff) continue;
+    if (dl === dh) { enemyInRange(g, ebp, al); return; }
+    dh = (dh + 1) & 0xff;
+  }
+}
+
+
+// ---- vehicles ----------------------------------------------------------------------------
+
+// FUN_0005885a: CF = (x + 0xc, y + 8) of unit EBP is farther from ([0xf3e93], [0xf3e95])
+// than its range * 8 (+0x71; vehicles and guns: the stat record's +5, plus 1 except for a
+// type 0x20 with a non-zero range); 16-bit IMULs, unsigned compare
+function beyondRange(g, ebp) {
+  const m = g.m;
+  const ecx = (sq16((m.u16(ebp + 0x2c) + 0xc) & 0xffff, g.w(0xf3e93)) + sq16((m.u16(ebp + 0x2e) + 8) & 0xffff, g.w(0xf3e95))) >>> 0;
+  let al = m.u8(ebp + 0x71);
+  const k = m.u8(ebp + 0x79);
+  if (k === 1 || k === 2) {
+    al = m.u8(m.u32(ebp + 8) + 5);
+    if (!(m.u8(ebp + 0x30) === 0x20 && al !== 0)) al = (al + 1) & 0xff;
+  }
+  const r = s16((al << 3) & 0xffff);
+  return ecx > ((r * r) >>> 0);
+}
+
+// FUN_00075635 (EBP = a vehicle or gun, ESI = an enemy unit): the vehicle's turret target
+// (stat record +0xe/+0x10: 0xfb2e + the enemy's group offset, or 0xef1f + its unit offset)
+// and the enemy group's target (+0x3b/+0x44 = the vehicle) are set when the enemy is in range
+// (FUN_0005885a; skipped for group order 1 with [0x1d6321]) and, for types 0x20/0x22, in
+// sight (FUN_0006ca22); then the speech out of view (FUN_000460cf), +0x62 bit 3, +0x67 bit 7
+export function vehicleTarget(g, ebp, esi) {
+  const m = g.m;
+  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) return;
+  if (m.u8(ebp + 0x30) === 0x24) return;
+  const bl = m.u8(groupOf(g, ebp) + 0x3a);
+  g.setb(0x1d6322, bl);
+  if (bl !== 0 && !(g.b(0x1d6321) !== 0 && bl === 1)) {
+    g.setw(0xf3e93, m.u16(esi + 0x2c));
+    g.setw(0xf3e95, m.u16(esi + 0x2e));
+    if (beyondRange(g, ebp)) return;
+  }
+  const k = m.u8(ebp + 0x79);
+  if (k !== 2) {
+    if (k !== 1) return;
+    const t = m.u8(ebp + 0x30);
+    if (t === 0x26 || t === 0x24) return;
+    if ((t === 0x20 || t === 0x22) && losUnitUnit(g, indexOf(esi), indexOf(ebp))) return; // FUN_0006ca22
+  }
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x75701, 'vehicle target in multiplayer'); return; }
+  // FUN_00057a18: TEST EBP,EBP (ZF clear)
+  if (m.u8(groupOf(g, ebp) + 0x3d) !== 0) return;
+  const edi = m.u32(ebp + 8);
+  const eg = groupOf(g, esi);
+  m.w8(eg + 0x3b, indexOf(ebp));
+  m.w8(eg + 0x44, indexOf(ebp));
+  if (m.u8(esi + 0x5c) !== 0) {
+    const ax = (0x48 * m.u8(esi + 0x5d)) & 0xffff;
+    if ((m.u8(ebp + 0x67) & 8) && m.u16(edi + 0xe) === 0xfb2e && m.u16(edi + 0x10) === ax) {
+      g.unsupported(0x75769, 'vehicle target unchanged: RET with EDI still pushed');
+      return;
+    }
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0xdf);
+    m.w16(edi + 0xe, 0xfb2e);
+    m.w16(edi + 0x10, ax);
+  } else {
+    m.w16(edi + 0xe, 0xef1f);
+    m.w16(edi + 0x10, (esi - UNITS) & 0xffff);
+  }
+  // 0x757ba
+  if (!(m.u8(ebp + 0x67) & 0x80) && !nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    const t = m.u8(esi + 0x30);
+    if (t !== 0x24 && t !== 0x26) underAttackSpeech(g, ebp); // FUN_000460cf (ESI = EBP)
+  }
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
+  m.w8(ebp + 0x67, m.u8(ebp + 0x67) | 0x80);
+  if ((m.u8(esi + 0x31) & 3) === g.b(0xfe91d)) {
+    const gl = m.u8(ebp + 0x5d); // FUN_0001bd7c on the vehicle
+    if (gl !== 0xff && m.u8(S(0x1e01c1) + gl) !== 0) g.setb(0x11d5d3, 1);
+  }
+  leaveSlot(g, ebp); // FUN_000612c6
+}
+
+// 0x57871 (vehicle EBP, turret scan found enemy DH in range): CPU target list, call for help,
+// the targets of both sides (FUN_00075635 both ways), the hit reaction FUN_00057a42, the
+// enemy group's alarm and target, the own group's +0x3e
+export function vehicleFire(g, ebp, dh) {
+  const m = g.m;
+  cpuTargetList(g, ebp, dh); // FUN_0009c181
+  const esi = UNITS + ((0xb8 * dh) & 0xffff);
+  callForHelp(g, ebp, esi); // XCHG EBP,ESI; FUN_0009b513
+  vehicleTarget(g, ebp, esi);
+  vehicleTarget(g, esi, ebp);
+  vehicleHit(g, ebp, esi); // FUN_00057a42
+  if (m.u8(esi + 0x5c) !== 0) { // FUN_00074250, EBX = the enemy's group
+    groupAlarm(g, esi);
+    const eg = groupOf(g, esi);
+    if (m.u8(eg + 0x3b) === 0xff) {
+      m.w8(eg + 0x3e, m.u8(esi + 0x77));
+      m.w8(eg + 0x3b, g.b(0xfe980));
+      m.w8(eg + 0x44, g.b(0xfe980));
+      m.w8(eg + 0x10, 0x4b);
+    }
+  }
+  m.w8(g.d(0xf3f84) + 0x3e, m.u8(ebp + 0x77));
+}
+
+// FUN_00057a42 (EBP = the vehicle, ESI = the target): soldiers (and types 0x22 / 0x16) are
+// hit-tested once per +0x97 cycle (0x88): the vehicle's aim roll (FUN_00063613) and the
+// target's roll with its accuracy - 0x1e decide between the miss (FUN_00057ae4: the turret
+// recoils forward) and the recoil cycle FUN_00057b13; vehicles and guns always recoil
+function vehicleHit(g, ebp, esi) {
+  const m = g.m;
+  const t = m.u8(esi + 0x30), k = m.u8(esi + 0x79);
+  const soft = t === 0x22 || t === 0x16;
+  if (!soft) {
+    if (k === 2 || k === 1) { recoilStart(g, ebp); return; }
+    if (k !== 0) { recoilForward(g, ebp); return; }
+  }
+  if (m.u8(esi + 0x97) !== 0) return;
+  m.w8(esi + 0x97, 0x88);
+  if (aimRoll(g, ebp)) { recoilForward(g, ebp); return; }
+  const a = m.u8(esi + 2);
+  let al = (a - 0x1e) & 0xff;
+  if (al & 0x80) al = 0; // SUB AL,0x1e; JNS
+  m.w8(esi + 2, al);
+  const miss = aimRoll(g, esi);
+  m.w8(esi + 2, a);
+  if (!miss) { recoilStart(g, ebp); return; }
+  recoilForward(g, ebp);
+}
+
+// FUN_00057ae4: +0x22 = 0x66; unless the turret runs forward already (+0x1a > 0) or +0x19 >= 3
+// (signed): +0x1a = 1, +0x1b = 5, the speed nibble 1 (FUN_00057aaa)
+function recoilForward(g, ebp) {
+  const m = g.m;
+  const edi = m.u32(ebp + 8);
+  m.w8(edi + 0x22, 0x66);
+  if (s8(m.u8(edi + 0x1a)) > 0) return;
+  if (s8(m.u8(edi + 0x19)) >= 3) return;
+  m.w8(edi + 0x1a, 1);
+  m.w8(edi + 0x1b, 5);
+  m.w8(edi + 4, (m.u8(edi + 4) & 0xf) | 0x10); // FUN_00057aaa: speed nibble 1
+}

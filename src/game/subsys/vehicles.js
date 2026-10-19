@@ -2,6 +2,7 @@
 // +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
+import { vehicleFire } from './engage.js';
 import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
@@ -152,7 +153,7 @@ function recoil(g, ebp) {
 
 // FUN_00057b13: start the recoil cycle (+0x1a = -1, +0x1b = 0x19) unless it runs backwards
 // already or +0x19 = 0xff
-function recoilStart(g, ebp) {
+export function recoilStart(g, ebp) {
   const m = g.m;
   const edi = m.u32(ebp + 8);
   const a = m.u8(edi + 0x1a);
@@ -274,7 +275,9 @@ function turretSweep(g, ebp) {
     groupOrderIfIdle(g, ebp);
     return;
   }
-  g.unsupported(0x57927, 'vehicle target in range: aim and fire (0x57927)');
+  // 0x57927: the turret takes the sweep facing (stat record +0x15), then 0x57871
+  m.w8(m.u32(ebp + 8) + 0x15, m.u8(ebp + 0x74));
+  vehicleFire(g, ebp, r.dh);
 }
 
 // FUN_00057466 (state 0x3a body)
@@ -368,7 +371,7 @@ function vehicleUpdate(g, ebp) {
     groupOrderIfIdle(g, ebp);
     return;
   }
-  g.unsupported(0x57871, 'vehicle target in range: aim and fire (0x57871)');
+  vehicleFire(g, ebp, r.dh); // 0x57871
 }
 
 // ---------------------------------------------------------------------------------------

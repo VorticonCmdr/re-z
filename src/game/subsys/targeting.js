@@ -198,7 +198,7 @@ function losUnitCritter(g, ui, ci) { // FUN_0006c9ad
   return traceLine(g);
 }
 
-function losUnitUnit(g, ui, ti) { // FUN_0006ca27
+export function losUnitUnit(g, ui, ti) { // FUN_0006ca27
   endpoint(g, S(0x162e54) + ((ui * 0xb8) & 0xffff), 0xf3e87);
   endpoint(g, S(0x162e54) + ((ti * 0xb8) & 0xffff), 0xf3e8d);
   return traceLine(g);

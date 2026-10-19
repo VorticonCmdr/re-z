@@ -1,0 +1,180 @@
+// Units taking damage and dying: a bullet hitting a soldier (0x5a3f4.. in FUN_0005a35a), the
+// damage routine FUN_00085344, the group alarm FUN_00074250, the death of a unit
+// FUN_000604cc / FUN_00060a52 (wreck or corpse FUN_00060c5b / FUN_000611fc, group exit).
+// Static addresses in comments; untranslated branches stop with g.unsupported.
+import { S } from '../memory.js';
+import { rand } from '../core.js';
+import { CODE_CALLBACKS } from './fxcommon.js';
+import { spawnParticles } from './particles.js';
+import { playSample, panToScreenX, nearView } from './sound.js';
+import { dropChains, leaveSlot, releaseSpot } from './movement.js';
+import { leaveGroup } from './board.js';
+
+const UNITS = S(0x162e54);
+const GROUPS = S(0x1857a4);
+
+const groupOf = (g, ebp) => GROUPS + ((0x48 * g.m.u8(ebp + 0x5d)) & 0xffff);
+
+// 0x5a3f4: the bullet `ebp` hit unit `eax` (FUN_0005a35a found it within 8 / 0x10 pixels).
+// Soldiers (+0x79 = 0) take the bullet's damage +0xa; armour (vehicles, guns: 0x5a44d) is not
+// translated. Returns CF (always set: the bullet is spent).
+export function bulletHitsUnit(g, ebp, eax) {
+  const m = g.m;
+  g.setb(0x138d9e, 1);
+  g.setd(0xf4134, eax);
+  const k = m.u8(eax + 0x79);
+  const t = m.u8(eax + 0x30);
+  if (k === 2) { g.unsupported(0x5a44d, 'bullet hits a gun (armour roll 0x5a44d)'); return true; }
+  if (t !== 0x20 && t !== 0x24 && t !== 0x26 && k === 1) {
+    g.unsupported(0x5a434, 'bullet hits a vehicle (armour roll 0x5a44d / 0x5a4b9)');
+    return true;
+  }
+  // 0x5a4b9
+  let dh = m.u8(ebp + 0xa);
+  if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) {
+    g.unsupported(0x5a4d4, 'bullet damage against armour [0xf3f49]');
+    return true;
+  }
+  const unit = eax;
+  // 0x5a4ed: the hit sound (sample 0xa) near the view
+  if (nearView(g, m.u16(unit + 0x2c), m.u16(unit + 0x2e))) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0xa));
+    panToScreenX(g, g.b(0x134471));
+  }
+  // 0x5a529: blood particles (FUN_0006c149) at the unit, 1/1/2/2 by detail (vehicles 1/2/3/4)
+  g.setw(0xf3d47, m.u16(unit + 0x2c) - 0x92);
+  g.setw(0xf3d49, m.u16(unit + 0x2e) - 0x52);
+  g.setb(0xff32f, 0x80);
+  g.setb(0xff32d, 4);
+  g.setb(0xff32e, 0);
+  g.setw(0xf3ebf, 0xfa);
+  const d = g.b(0xff36d);
+  let cx;
+  if (m.u8(g.d(0xf4134) + 0x79) === 1) cx = d === 0 ? 1 : d === 1 ? 2 : d === 2 ? 3 : 4;
+  else cx = d === 0 || d === 1 ? 1 : 2;
+  g.setd(0xf409c, S(0x6c158));
+  spawnParticles(g, cx);
+  // 0x5a5e3
+  if (!damageUnit(g, unit, dh)) return true;
+  if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) {
+    g.unsupported(0x5a602, 'destroyed vehicle (FUN_000845fe)');
+    return true;
+  }
+  unitDies(g, unit);
+  return true;
+}
+
+// 0x6c158 (init of FUN_0006c149): blood drop
+CODE_CALLBACKS.set(0x6c158, (g, { ebp }) => {
+  const m = g.m;
+  m.w8(ebp + 0x19, rand(g, 0x6c15d) & 3);
+  const r1 = rand(g, 0x6c167);
+  const bl = r1 & 0xf, bh = (r1 >> 8) & 0xf;
+  const r2 = rand(g, 0x6c174) & 0x707;
+  m.w8(ebp + 0xa, ((r2 & 0xff) + bl - 0xc) & 0xff);
+  m.w8(ebp + 0xb, ((r2 >> 8) + bh - 0xc) & 0xff);
+  m.w8(ebp + 0xc, -((rand(g, 0x6c18c) & 1) + 3) & 0xff);
+  m.w32(ebp + 0x14, S(0x6c05a));
+  m.w16(ebp + 0x12, 0x40);
+  m.w8(ebp + 0xd, 2);
+  m.w8(ebp + 0xe, 1);
+});
+
+// FUN_00085344: unit `ebp` takes DH damage. +0x62 bit 2 (hit), +0x94 = 7 (hit display);
+// units with +0x98 & 0x14 are immune. Soldiers (stat record +8 = -1) lose hit points +0x3a;
+// the group is alarmed (FUN_00074250). Returns the sign of the subtraction: true = dead
+// (the byte went below 0).
+export function damageUnit(g, ebp, dh) {
+  const m = g.m;
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 4);
+  m.w8(ebp + 0x94, 7);
+  let dead = false;
+  if (!(m.u8(ebp + 0x98) & 0x14)) {
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xfd);
+    if (g.b(0x13c96b) !== 0) {
+      g.unsupported(0x8536d, 'damage with [0x13c96b] (blast flag)');
+      return false;
+    }
+    const edi = m.u32(ebp + 8);
+    if (edi !== 0xffffffff) {
+      g.unsupported(0x85391, 'damage to a unit with a stat record (FUN_000853f5)');
+      return false;
+    }
+    const v = (m.u8(ebp + 0x3a) - dh) & 0xff;
+    m.w8(ebp + 0x3a, v);
+    dead = (v & 0x80) !== 0;
+  }
+  groupAlarm(g, ebp);
+  return dead;
+}
+
+// FUN_00074250: a member's group gets the alarm counter +0x10 = 0x4b
+export function groupAlarm(g, esi) {
+  if (g.m.u8(esi + 0x5c) === 0) return;
+  g.m.w8(groupOf(g, esi) + 0x10, 0x4b);
+}
+
+// FUN_000604cc -> FUN_00060a52 (EDI = EBP = the unit): the unit dies
+export function unitDies(g, edi) {
+  const m = g.m;
+  if (!(m.u8(edi + 0x31) & 4)) return;
+  leaveSlot(g, edi); // FUN_000612c6
+  const t = m.u8(edi + 0x30);
+  if (t === 0x20 || t === 0x3b) { g.unsupported(0x60a6f, 'death of a type 0x20 / 0x3b unit (FUN_00060c14)'); return; }
+  if (m.u8(edi + 0x87) & 0x10) {
+    const esi = S(0x1b188c) + 0x28 * m.u8(edi + 0x36);
+    if (m.u8(esi + 0x12) !== 0) m.w8(esi + 0x22, 0xff);
+  }
+  if (t === 0x24) { g.unsupported(0x60a9d, 'death of a type 0x24 unit'); return; }
+  if (m.u8(edi + 0x79) === 2) { g.unsupported(0x60b04, 'death of a gun (FUN_00060b52)'); return; }
+  wreck(g, edi); // FUN_00060c5b
+  corpse(g, edi); // FUN_000611fc
+  releaseSpot(g, edi); // FUN_00057224 with EBP = EDI
+  g.setb(0x1d5bb4, 1);
+  leaveGroup(g, edi); // FUN_00075d85
+  g.setb(0x1d5bb4, 0);
+  dropChains(g, edi); // FUN_0007a326
+}
+
+// FUN_00060c5b: the wreck of a vehicle or building unit (ESI = 0x1a4208); soldiers (+0x30 =
+// 4) only get +0x30 = 0xff
+function wreck(g, edi) {
+  g.setb(0x1396bc, 0);
+  const cl = g.m.u8(edi + 0x30);
+  if (cl === 0xff) return;
+  if (cl !== 4) { g.unsupported(0x60c7f, `wreck of unit type 0x${cl.toString(16)}`); return; }
+  g.m.w8(edi + 0x30, 0xff);
+}
+
+// FUN_000611fc: +0xaf = 0xff; an active unit leaves the team count (FUN_00078d61) and becomes
+// inactive; without [0xff334] a corpse record goes into the first free one of the 15 at
+// 0xf4740 (FUN_000612ea): sprite pair from 0x1394a4 + (rand & 0xf) * 4 (index 0x10 with
+// [0x1396ab]), team of +0x62 in the high byte of the second word, position
+function corpse(g, edi) {
+  const m = g.m;
+  m.w8(edi + 0xaf, 0xff);
+  if (!(m.u8(edi + 0x31) & 4)) return;
+  const ebx = m.u32(edi + 8);
+  if (ebx !== 0xffffffff) { g.unsupported(0x61212, 'death of a unit with a stat record (FUN_00057224, record freed)'); return; }
+  // FUN_00078d61: team counter 0xfe920 + team - 1 (0xff -> 0)
+  const c = S(0xfe920) + (m.u8(edi + 0x31) & 3);
+  let n = (m.u8(c) - 1) & 0xff;
+  if (n === 0xff) n = 0;
+  m.w8(c, n);
+  m.w8(edi + 0x31, m.u8(edi + 0x31) & 0xfb);
+  const bl = m.u8(edi + 0x62);
+  if (g.b(0xff334) !== 0) return;
+  let rec = S(0xf4740);
+  let k = 0xf;
+  for (; k > 0; k--, rec += 8) if (m.u16(rec) === 0xffff) break;
+  if (k === 0) return;
+  const i = g.b(0x1396ab) !== 0 ? 0x10 : rand(g, 0x61257) & 0xf;
+  const src = S(0x1394a4) + i * 4;
+  m.w16(rec, m.u16(src));
+  m.w16(rec + 2, m.u16(src + 2) | ((bl & 3) << 8));
+  m.w16(rec + 4, m.u16(edi + 0x2c));
+  m.w16(rec + 6, m.u16(edi + 0x2e));
+}
+
+export { UNITS };

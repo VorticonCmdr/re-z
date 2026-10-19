@@ -227,7 +227,7 @@ export function fn9aa4e(g) {
 
 // FUN_00073324 (unit `ebp` with order +0x5a = 5 / -5): the unit targeted by +0x50/+0x52;
 // returns the unit pointer, or null (CF) unless it is an active enemy with +0xa5 = 0
-function orderTarget(g, ebp) {
+export function orderTarget(g, ebp) {
   const m = g.m;
   let esi;
   if (m.u8(ebp + 0x79) === 1) {
@@ -278,7 +278,7 @@ function alreadyAttacking(g, ebp, esi) {
 }
 
 // FUN_0009b5e0: order unit `ebp` to attack unit `esi` (EAX = 1 -> [0xf4138], 0xf3e13)
-function attack(g, ebp, esi, eax) {
+export function attack(g, ebp, esi, eax) {
   const m = g.m;
   g.setd(0xf4138, eax);
   const st = m.u8(ebp + 0x79);

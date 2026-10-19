@@ -1,4 +1,6 @@
 // do_robots (FUN_0005f8ad) and the per-unit update (FUN_0005f92f) with its state handlers.
+import { randomUnusedBit } from './orders.js';
+import { speechRequest } from './speech.js';
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { calcMapPosAndSpeed } from '../units.js';
@@ -13,6 +15,7 @@ import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
 import { stateFire } from './combat.js';
+import { stateAimedFire, stateRapidFire } from './engage.js';
 import { takeGroupOrder } from './states.js';
 import { IDLE_ANIMS, stateIdleToggle, stateIdleHold } from './idle.js';
 
@@ -249,7 +252,7 @@ export function updateUnit(g, ebp) {
       const v40 = m.u8(eax + 0x40);
       if (v40 !== 0 && !(v40 & 0x80)) {
         m.w8(eax + 0x40, v40 - 1);
-        if (m.u8(eax + 0x40) === 0) g.unsupported(0x5fa0f, 'group timer 0x40 expiry (FUN_00046165)');
+        if (m.u8(eax + 0x40) === 0) groupTimer40(g, eax, ebp); // FUN_00046165 (ESI = EBP)
       }
       if (m.u8(eax + 0x3b) !== 0xff && m.u8(ebp + 0x35) !== 8 && m.u8(eax + 0x10) === 0 &&
           m.u8(ebp + 0x35) !== 5 && m.u8(ebp + 0x35) !== 0x13) {
@@ -279,6 +282,25 @@ export function updateUnit(g, ebp) {
   appendUnitSprites(g, ebp);
 }
 
+// FUN_00046165 (EAX = the group, ESI = its leader): the "under attack" timer +0x40 ran out:
+// +0x40 = 0x11; a leader with an attack order (+0x67 bit 7) speaks (FUN_00057a18 is a TEST of
+// the non-zero EBP: ZF clear) a phrase of 0x115825 by a random unused bit of 7 ([0x10d2b9]);
+// +0x40 = 0xff. Nothing while [0xf3f68] or a speech plays with [0x10cc12].
+function groupTimer40(g, eax, esi) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  m.w8(eax + 0x40, 0x11);
+  if (m.u8(esi + 0x67) & 0x80) {
+    const [bit, used] = randomUnusedBit(g, 7, g.w(0x10d2b9)); // FUN_00046086
+    g.setw(0x10d2b9, used);
+    const phrase = m.u16(S(0x115825) + ((bit * 2) >>> 0));
+    g.setd(0xf4174, esi);
+    speechRequest(g, 4, phrase); // FUN_00043e70
+  }
+  m.w8(eax + 0x40, 0xff);
+}
+
 // state handlers (table at static 0x1391f4)
 export const STATE_HANDLERS = new Map([
   [0, stateArrived], // FUN_00076e10
@@ -295,6 +317,8 @@ export const STATE_HANDLERS = new Map([
   [0x26, stateIdleHold], // FUN_00062116 (idle.js)
   [0x14, stateFire], // FUN_00075884 (combat.js)
   [0xf, stateWaitPath], // FUN_00076e64 (states.js)
+  [5, stateAimedFire], // FUN_0007444c (engage.js)
+  [0x39, stateRapidFire], // FUN_0007432f (engage.js)
 ]);
 
 register(0x5f8ad, doRobots);

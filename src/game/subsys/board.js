@@ -8,6 +8,8 @@ import { findTerritory, TERR_END } from '../territory.js';
 import { vehicleFromObject, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot } from './movement.js';
 import { teamMessage } from './flags.js';
+import { unlock } from './orders.js';
+import { becomeIdle } from './states.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -77,7 +79,7 @@ function becomeVehicle(g, ebp, esi) {
 
 // FUN_00075d85: the unit leaves its group. Translated for members of groups that keep other
 // units; returns false after a gate.
-function leaveGroup(g, ebp) {
+export function leaveGroup(g, ebp) {
   const m = g.m;
   g.setd(0x1d5b1d, GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff));
   if ((m.u8(ebp + 0x31) & 3) === g.b(0xfe91d)) {
@@ -92,23 +94,67 @@ function leaveGroup(g, ebp) {
   const ebx = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
   let al = m.u8(ebp + 0x5c);
   if (al === 0xff) al = 0;
+  const dl = m.u8(ebx + 0x13 + al); // the slot's unit index
   m.w8(ebx + 0x13 + al, 0xff);
   m.w8(ebp + 0x5c, 0);
   g.setb(0x10d65b, m.u8(ebp + 0x5d));
   m.w8(ebp + 0x5d, 0xff);
   const n = (m.u8(ebx + 0x12) - 1) & 0xff;
   m.w8(ebx + 0x12, n);
-  if (n === 0) {
-    g.unsupported(0x75e2c, 'last unit left its group (FUN_00075d85: selection, counters, CPU queue)');
+  if (n !== 0) {
+    if (al !== 0) {
+      m.w8(ebx + 9, m.u8(ebx + 9) | 0x40);
+      return true;
+    }
+    m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+    if (newLeader(g, ebp, ebx, dl)) return true; // FUN_00076143 CLC
+  }
+  g.unsupported(0x75e2c, 'last unit left its group (FUN_00075d85: selection, counters, CPU queue)');
+  return false;
+}
+
+// FUN_00076143 (EBX = the group, EBP = the leaving leader, DL = its index): the first listed
+// member (+0x14..) becomes the leader (+0x13, +0x5c = 0xff) and takes over the old leader's
+// path +0x14, order +0x5a / +0x50..+0x54 and +0x5f (FUN_00076213 moves the selection, the
+// pointed unit and the speaker); a new leader walking back (state 7) becomes idle. Returns
+// false (CF) when no member is listed (group position = the leader's, the selection dropped).
+function newLeader(g, ebp, ebx, dl) {
+  const m = g.m;
+  let k = 0;
+  while (k < 0x14 && m.u8(ebx + 0x14 + k) === 0xff) k++;
+  if (k === 0x14) {
+    m.w16(ebx + 0x28, m.u16(ebp + 0x2c));
+    m.w16(ebx + 0x2a, m.u16(ebp + 0x2e));
+    if (dl + 1 === g.w(0xf3ce1)) unlock(g); // FUN_00067945
+    dropChains(g, ebp);
     return false;
   }
-  if (al !== 0) {
-    m.w8(ebx + 9, m.u8(ebx + 9) | 0x40);
-    return true;
+  const al = m.u8(ebx + 0x14 + k);
+  m.w8(ebx + 0x14 + k, 0xff);
+  m.w8(ebx + 0x13, al);
+  // FUN_00076213
+  if (dl + 1 === g.w(0xf3ce1)) {
+    g.setw(0xf3ce1, al + 1);
+    g.setw(0xf3deb, al + 1);
   }
-  m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
-  g.unsupported(0x75e1c, 'the leader left its group: new leader (FUN_00076143)');
-  return false;
+  if (dl + 1 === g.w(0xf3de9)) g.setw(0xf3de9, al + 1);
+  if (g.d(0xf4174) === UNITS + ((0xb8 * dl) & 0xffff)) g.setd(0xf4174, UNITS + ((0xb8 * al) & 0xffff));
+  const path = m.u32(ebp + 0x14);
+  m.w32(ebp + 0x14, 0);
+  const cl = m.u8(ebp + 0x5a), ch = m.u8(ebp + 0x5f);
+  const w50 = m.u16(ebp + 0x50), w52 = m.u16(ebp + 0x52), w54 = m.u16(ebp + 0x54);
+  const nl = UNITS + ((al * 0xb8) & 0xffff);
+  dropChains(g, nl); // FUN_0007a326
+  m.w8(nl + 0x5c, 0xff);
+  m.w32(nl + 0x14, path); // FUN_0001b130 (its duplicate check only executes a NOP)
+  if (m.u8(nl + 0x79) === 2 && (cl === 5 || cl === 0xfb)) g.unsupported(0x761b9, 'new gun leader with an attack order (FUN_00075882)');
+  m.w8(nl + 0x5a, cl);
+  m.w8(nl + 0x5f, ch);
+  m.w16(nl + 0x54, w54);
+  m.w16(nl + 0x52, w52);
+  m.w16(nl + 0x50, w50);
+  if (m.u8(nl + 0x35) === 7) becomeIdle(g, nl); // FUN_00076e31
+  return true;
 }
 
 // FUN_000760f9: groups whose target unit +0x3b is this unit drop it; [0x1f2198] = the leader of
