@@ -12,6 +12,7 @@ import { findEnemyUnit } from './targeting.js';
 import { directionTo } from './movement.js';
 import { freeParticle } from './particles.js';
 import { ducksTileset1 } from './random.js';
+import { stateKind24 } from './kind24.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -281,3 +282,6 @@ function particle6bd38(g, ax, bx) {
 
 // FUN_000619a9: state 0x19, the gathering (src/game/subsys/idle.js)
 addState(0x19, stateGather);
+
+// FUN_0002515f: state 0x3b, units of kind 0x24 (src/game/subsys/kind24.js)
+addState(0x3b, stateKind24);

@@ -627,6 +627,90 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - The level start's CALL 0x43e70 receives EBX = 0x1073a6 (the radar builder's XLAT base) with BX
   = the y of the last unit FUN_0009c10d handles; it reaches [0xf41bc] when the speech state
   [0x129d8c] is set (after a level). [oracle] [reg]
+- Soldier mans a gun object (0x79690, src/game/subsys/board.js enterGun; object types 5,
+  0x15, 0x16, 0x17 at the end of a walk with +0x5b = 1): FUN_00096779 drops the queued CPU
+  order of group [0xf3f84] (the global, not the unit's group), FUN_00062fba makes the unit the
+  gun (state 0x32 / 0x33 / 0x34 or 4, +0x9d, +0x79 = 2), +0x39 = 6, FUN_0007a326, FUN_00075d85
+  with +0x5d restored from the saved AL afterwards, FUN_00076278, FUN_0009bfab, speech 0x833
+  (FUN_00046428), +0x5b = 0. [static] [oracle: level 2 pass 55 (unit 18), level 5 pass 536]
+  [reg: levelplay.test.js negative control]
+- CPU flag pickup 0x98b77 (src/game/subsys/cpuplan.js fn98a90): FUN_00075bdb(EAX = the
+  leader's group, CL = 1) splits units off the group (CMP CL,[+0x12] signed: CF when CL >= the
+  count); each takes the last member slot (FUN_000764e4, +0x27 down to +0x14), drops its chains,
+  leaves (FUN_00075d85, +0x5d restored), the first leads a new group (FUN_00076278 with
+  [0x13ad30] = 1, FUN_0009bfab; [0x1f219c] / [0x1f2194]), the others join it (FUN_00076588's
+  non-empty path, group +0x3f = 4); the EBP pushed at 0x75bfc is the leader in every iteration.
+  The split unit (the leader itself on CF) gets command 1 to the flag object ([0x1fb13c]) via
+  FUN_00046a75, then its CPU record +0x10 |= 4, +0x11 = 5, +4 = FUN_0009c1c5 of its position
+  (CF not checked: TERR_END is stored), +0x10 |= 0x18; the routine returns CF (ignored by
+  FUN_00097b88). FUN_0009a641's -1 there would write through EAX = -1: gated (0x98bd5).
+  [static] [oracle: level 5 pass 228 (the CF case), level 17 pass 233 (unit 24 into group 131)]
+  The joining path of FUN_00076588 (CL > 1) is [static] only.
+- New group leader FUN_00076143 (from FUN_00075d85 when the leader leaves a group that keeps
+  members): the first used slot +0x14.. (REPE SCASB) becomes +0x13; FUN_00076213 moves the
+  selected ([0xf3ce1] / [0xf3deb]), pointed ([0xf3de9]) and speech ([0xf4174]) references; the
+  old leader's path +0x14 goes to the new one (FUN_0001b130 after FUN_0007a326), with +0x5a,
+  +0x5f and the words +0x50 / +0x52 / +0x54; a new leader in state 7 becomes idle
+  (FUN_00076e31). No member left (0x761e1, then 0x75e2c) and a boarded new leader with order 5 /
+  0xfb (FUN_00075882) are gated. [static] [oracle: level 5 pass 536 (unit 17, group 121)]
+- FUN_000982f3 (a unit freed from +0x87 bit 2 by the flag handler, 0x7851b): unless busy
+  (FUN_00098205) it drops its chains and, as a member (+0x5c > 0 signed), walks back to its
+  formation spot (FUN_000773d5 with the group's +9 bit 0 set for the call). [static] [oracle:
+  level 17 pass 321]
+- Idle group gathering FUN_0005fb8d (starter of table 0x1395eb, src/game/subsys/idle.js): rand
+  & 3 = 0 joins a gathering instead (FUN_000629e8: walk to 10 px above a group member in state
+  0x19, 26 px for place 3; +0x5b = 1, +0x36 = -2). Else, off water (cell classes 9, 0x26, 0x27,
+  0x2a) and not a leader: a point near the leader ((x & 0xfff0) + (rand & 0x7f) - 0x40, same
+  for y), [0x139550] = FUN_0006f2ec(1, 3) * 9 | 0x40, member count FUN_0006f2ec(1, 3), first place
+  rand & 3; up to that many members in state 1 (FUN_0005fe15: random slot 0..15 of +0x13
+  without repetition, marks 0x1395ba, count [0x1395ca]) join a ring through +0x24 (the last
+  points back to the first, which gets +0x7b bit 4); each walks (FUN_0007a04e) to its place
+  (table 0x1395aa) if the 2x2 cells are class 0 / 0x16 and no object (FUN_000291d1) or unit
+  (FUN_00078dfc, [0xf404c] = 0x13b65c) is there (FUN_0005fea9); state 0x19, +0x7b = 0xf,
+  +0x7f = place, +0x84 = [0x139550], +0x5b = 1, +0x36 = -1. Any failure resets the units listed
+  at 0x139534 (state 1, +0x24 = 0x87654321). [static] [oracle: level 13 pass 79 (units 11..13),
+  levels 18 and 19 (failures)] [reg: levelplay.test.js negative control on 0x1395aa]
+- Gathering walk end 0x7951e (+0x36 = -1): +0x7d = 2, state 0x19, +0x5b = 0, +0x7b bit 3
+  cleared, +0x32 = the place's byte of table 0x1395e3 (also [0xf3e99]); with +0x24 = 0x87654321
+  the original jumps into the fatal register dump 0x646b7: gated. The join walk end 0x7955b
+  (+0x36 = -2, FUN_000629ac) is gated at 0x629dd: its MOV AX,0x14 is overwritten by the RNG
+  inside FUN_0006f2ec, so the range is BX = 0x28 and the CX the walk code left (not modelled).
+  [static] [oracle: level 13]
+- State 0x19 FUN_000619a9 (src/game/subsys/idle.js stateGather): blocked (FUN_0006149e):
+  particles FUN_00061b42 / FUN_000834bb (ECX & 0xf particles of init 0x6bdf4 through
+  FUN_0006bdd1, which clears [0xff33a] around the spawn; expiry 0x6be52 spawns smoke), the ring
+  stands (FUN_00061b73: state 1, +0x32, +0x3d, +0x3c = rand & 3, +0x7a = rand, +0x39, +0x41,
+  +0x5b, +0x36, each written over the whole ring by FUN_00061de7 / FUN_00061e26), joiners in
+  state 0x2c stand (FUN_00062ad5). Otherwise, unless ended (+0x7b bit 7, +0x24 = itself, on
+  water: 0x61afe = FUN_00061b73, FUN_000623ab (AX = 0 after FUN_00061b73), the partner's
+  FUN_000624b8 when FUN_0006f2ec(0, 4) = 4, FUN_00062ad5): first the ring check FUN_00061cc6
+  (an open ring is dissolved by FUN_00061d2c), +0x7b = 0x40 and +0x32 = 0 over the ring, the
+  frames (FUN_00061db2), +0x7b |= 0x10, +0x7d = 2; then every pass FUN_00061d72 (all in 0x19),
+  a sprite-list entry (FUN_00061bf1: image 0x9b7 + shade, table 0x1395cb offsets), +0x7d
+  countdown, the frame up to the place's byte + 5, then +0x84 & 0x3f counts down over the ring
+  and the turn passes to the partner (+0x7b bit 4, +0x7d = (rand & 0x3f) + 2). The ring walks
+  with MOV CX,4 / LOOP count with the caller's ECX high word: an exhausted count is gated.
+  [static] [oracle: level 13 passes 80..321: the blocked end, particles, sprite entries,
+  FUN_00061d72 / FUN_00061cc6 without dissolving] The end path 0x61afe, the dissolution
+  FUN_00061d2c, FUN_000623ab / FUN_000624b8 are [static] only.
+- State 0x45 FUN_000618ee (levelunits.js): with +0x7d = 0 the frame counts to 4, then a
+  particle FUN_0006bd38 (image 0xdd1, life 0x226, routine 0x6c05a) and FUN_000775fd; else the
+  frame toggles while +0x7d counts down (6: FUN_00086179 at (x + 0x10, y + 0x38), ECX = 0; 0:
+  frame 2). [static] [oracle: level 10 pass 89 (unit 25: the FUN_0006149e stop only)]
+- Unit kind 0x24 (+0x30) map position 0x77cc6 (src/game/units.js kind24) and state 0x3b
+  FUN_0002515f (src/game/subsys/kind24.js): with +0x87 bit 6 the record +0x28 is a box record
+  of 0xff3d4 (FUN_0002acb0) and the unit must stand in it; entry / stop cell classes 0x2f / 0x32
+  (box) or 0x38 / 0x3a ([0x13b621] / [0x13b620]); the stop sets the record's bit 3, +0xab,
+  +0x83 = 0 and +0x8e / +0x90 (FUN_00077f57's leaving paths clobber EAX via FUN_00046a75:
+  gated). State 0x3b: the overlay FUN_000256c0 while +0x83 runs (frame tables 0x11ded8 /
+  [0x11def4 + 4 +0xab], sprite parts in view, sample 0xc near the view), the +0x92 nibbles by
+  the secondary RNG FUN_0006f178 (three calls; the high nibble kept unshifted when the first
+  draw is < 4), FUN_00057466 in state 9, stat +0x15 = facing + 4 & 7, the +0x96 counter; the
+  trip end 0x2549b and the loading 0x252fa (FUN_00025954, FUN_0002ae01 bridge cells) are
+  gated. [static] [oracle: level 14 passes 71..167 (+0x83 = 0xff, +0x96 = 0 only)]
+- The mixer's flags dword 0x144f74 is a last-call static of the Miles mixer like 0x144f78..:
+  the port's mixer leaves 0x50 (volume scaling | signed) at level 19 pass 146 where the oracle's
+  stubbed Miles keeps the DMA-copy flags 0x10; it joins the in-game mixer class. [oracle]
 
 ## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
 
