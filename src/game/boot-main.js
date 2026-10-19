@@ -536,7 +536,7 @@ export function mainLoopHead(g) {
 // FUN_0001eae4: write OPTIONS.CFG (the same fields as the reader, except 12 bytes of 0x134c5f
 // where the reader puts them into 0x1363cf)
 const WRITE_FIELDS = OPTIONS_FIELDS.map(([a, n], i) => (i === 16 ? [0x134c5f, 0xc] : [a, n]));
-function writeOptions(g) {
+export function writeOptions(g) {
   if (g.b(0x11d954) === 0) return true;
   g.setd(0x11d948, 0xffffffff);
   selectDir(g, 0); // FUN_00011d70 -> FUN_00011cb3(0), open(O_RDWR|O_CREAT|O_TRUNC|O_BINARY)

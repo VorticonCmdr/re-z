@@ -400,7 +400,7 @@ const SMALL_FONT_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x
 
 // FUN_0005bd14: text at (EAX, EBX) with the font ECX - 0x20 (0x138dcc), stopping past
 // EAX + EDX (0x138dd0); character count 0x138de5, last position 0x138de1/0x138de3
-function smallText(d, eax, ebx, esi, ecx, edx) {
+export function smallText(d, eax, ebx, esi, ecx, edx) {
   const g = d.g;
   const m = g.m;
   g.setb(0x138de5, 0);

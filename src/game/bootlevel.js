@@ -13,10 +13,11 @@ import { Game } from './core.js';
 import { buildMemory } from './image.js';
 import { bootToMain } from './boot.js';
 import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
-import { mainInit, mainLoopHead } from './boot-main.js';
+import { mainInit, mainLoopHead, writeOptions } from './boot-main.js';
+import { levelTeardown } from './subsys/leave.js';
 import { frontEnd } from './frontend.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
-import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio } from './boot-input.js';
+import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio, newGameScript } from './boot-input.js';
 
 // [obs] the retrace calibration word FUN_000824a7 measured in DOSBox ([0xf3d8d]): 0x1c in
 // level_load, 0x10 in level_start (docs/evidence/level-init.md)
@@ -62,4 +63,32 @@ export function bootToLevel(env, levelNo = 1) {
   g.env.video.retraceCalibration = RETRACE.start;
   startLevel(g);
   return g;
+}
+
+// After the player left the level (runPass / runModalFrame returned `exit`, src/game/subsys/
+// leave.js): OPTIONS.CFG (FUN_0001eae4), [0x11598d] = the exit code, the teardown FUN_000892cf,
+// JMP 0x13ae4 (new-game loop head; the intro is skipped: [0x1e02b7] = 1), the front end with
+// `input` (default: New Game as soon as the menu is ready), then the level set-up as in
+// bootToLevel. Frame waits go to the input driver while the front end runs. Returns the
+// level number started.
+export function restartLevel(g, exit, { input = scriptedInput(newGameScript()) } = {}) {
+  if (!exit || exit.exit !== 0x13ae4) throw new Error('restartLevel: not an exit to the new-game loop head');
+  if (exit.from !== 'quit') g.unsupported(0x13ae4, `exit from ${exit.from}`);
+  const saved = { frame: g.env.frame, retrace: g.env.video.retraceCalibration };
+  g.env.frame = input.frame;
+  g.env.video.retraceCalibration = RETRACE.load;
+  try {
+    writeOptions(g); // FUN_0001eae4
+    g.setd(0x11598d, exit.code);
+    levelTeardown(g); // FUN_000892cf
+    mainLoopHead(g); // 0x13ae4
+    const r = frontEnd(g); // 0x5130d
+    if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+  } finally {
+    g.env.frame = saved.frame;
+  }
+  loadLevel(g);
+  g.env.video.retraceCalibration = RETRACE.start;
+  startLevel(g);
+  return g.b(0xf3d63);
 }

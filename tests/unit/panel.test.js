@@ -518,7 +518,7 @@ test('session: strict passes and frames through a selection and a move order (se
   const events = JSON.parse(fs.readFileSync(path.join(SCN, 'select_move', 'events.json'), 'utf8'));
   const seen = { selected: 0, marker: 0, movePointer: 0, preview: 0 };
   for (let k = 196; k < 240; k++) {
-    for (const e of events.filter((x) => x.pass === k)) s.mouse.push({ ax: e.ax, bx: e.bx, cx: e.cx, dx: e.dx });
+    for (const e of events.filter((x) => x.pass === k)) s.mouse.push({ mouse: { ax: e.ax, bx: e.bx, cx: e.cx, dx: e.dx } });
     s.addTicks(4);
     assert.equal(s.pass(), 'continue', `pass ${k}`);
     s.render();

@@ -259,7 +259,7 @@ function callHotspot(g, live, site) {
 }
 
 // FUN_00048d64: keyboard check when the pass did not run inkey (0x11566d = 0)
-function keyCheck48d64(g) {
+export function keyCheck48d64(g) {
   if (g.b(0x115e67) !== 0) g.unsupported(0x48d6d, 'print_syncs FUN_00069bf5');
   const quit = checkQuitKeys(g);
   g.setd(0x11598d, 0x15);

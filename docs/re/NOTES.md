@@ -1715,3 +1715,150 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - After swap_wait, the selection drawers' inputs are written only by input-driven paths (the
   right-click deselect 0x69a31, check_rbut's drag, the keyboard commands from 0x17a01), all
   gated in the simulation; see docs/evidence/playfield.md "Loop-head timing facts". [static]
+## Leaving a level, keyboard commands, back to the front end (src/game/subsys/leave.js, src/game/bootlevel.js restartLevel)
+
+- Keyboard: the protected-mode INT 9 handler 0x6e5c7 (src/game/input.js keyEvent) keeps the
+  last key word at obj2 0xc00f0 (scan << 8 | character from the one table 0xc00f2, no shift
+  table) and the flags 0xc00ea Alt, 0xc00eb Ctrl, 0xc00ec/0xc00ed left/right Shift, 0xc00ee
+  either Shift; a break code (or an unknown scan) sets 0xc0c3e = 0xff, the tail stores the last
+  character there (Space is taken once per press: 0x17a5a). inkey FUN_0006eb1d reads and clears
+  the word. The extended prefix 0xE0 is ignored, so arrows and the editing block arrive as their
+  keypad codes. [static]
+- The obj2 ring 0xc07ba (indices 0xc0c3a/0xc0c3c) drained by FUN_00047546 is NOT the keyboard:
+  its only writer is the IRQ handler 0x4863e of the serial link (installed by FUN_00047ef8;
+  16550 IIR [0x134e8e], data [0x134e8a]); the drain copies to the link buffer 0x134eac and is
+  skipped unless [0x13c97c] (link type from OPTIONS.CFG) < 2. src/game/pass.js keyboardDrain is
+  that serial drain (name kept). [static: tools/xref.py c07ba, 4863e]
+- Host contract: key scan codes go with the mouse events into one ordered queue
+  (`g.env.input.takeEvents()`), applied at the loop head (runPass) or at the start of a dialog
+  frame (runModalFrame); Session.keyEvent(scan); the browser maps KeyboardEvent.code to set-1
+  scan codes (src/host/keyboard.js), typematic repeats are sent as make codes. A key and its
+  release in the same host frame reach the game together: Ctrl must still be down when the tail
+  runs (FUN_0006ea2c reads the flag, not an event). [static]
+- Bottom-bar buttons (SVGA hot spot list 0xd07cc; entries 0xd0858, 0xd08bc): FUN_0004cc8a
+  (x 66..90, y 374..398) sets [0x10cbf8] = 1, the tail then runs 0x187de (control panel page,
+  as F3; gated); FUN_0004cc00, the menu button (x 482..538), sets [0x12e9f7] = 1 and
+  [0x1e02b1] = 3, the tail counts it down and at 1 jumps to 0x17eb4 = command 0xf9 (the in-game
+  menu). Neither is a level end by the game. [static]
+- Tail keyboard dispatch 0x17a01 (AL = character, AH = scan): Esc with [0x1cd2f6] -> 0x1a3a5
+  (gated); replay ([0x1a4709] >= 2) ignores keys; Up/Down (AH 0x48/0x50) FUN_0004341b/43471 step
+  through the message lines 0x1c4734 (6 x 0x49, [0x1c517b], [0x1c5177] = 0xaa) [ported; the
+  message box drawing is a renderer gate]; [0x11587b] -> FUN_0001c1e3 (gated); Space ->
+  FUN_00018de1 (select the last pointed unit [0xf3deb] via FUN_00069200; held object / deselect
+  gated); Enter (no fort sequence) drops the pointed unit and sets the fort camera
+  (FUN_00067a4c, FUN_00012d99) [ported]; Ctrl+R 0x1859f restart the level in place
+  (confirmation, 0x5637a, 0x56018; gated), Ctrl+D 0x184c7 (gated); F1..F5 control panel pages
+  0x18793/0x187ac/0x187de/0x187c5/0x187f4 (gated); A toggles 0x1d5aba (all units in the view,
+  taken by FUN_00068b00 in the next pass: gated at 0x68b0d); M -> 0x17eb4 command 0xf9; L/S
+  load/save 0x17f9e/0x1800e (gated); P (left button up) -> command 0xfa pause; Delete (AH 0x53)
+  0x1875d (gated); F toggles 0xfe96e when [0x1deb84]. [static] [reg: tests/unit/leave.test.js]
+- FUN_0006ea2c (quit keys, called by the tail at 0x1788e, inkey and FUN_00048d64): returns
+  nothing while [0xd6877], [0x10d430] or [0x10d431] (set during the dialogs) is set; needs
+  Ctrl; Ctrl+W toggles 0xfe96e/0x10d372/0x115e67; Ctrl+H only in multiplayer; Ctrl+Q sets
+  [0x10d430] and CF. [static]
+- Commands 0xf9/0xfa go through FUN_00046a75 with [0x1436c4] = 1: 0x46bd3 frees the CPU-queue
+  entry of the group of unit [0xf4048] (whatever unit that is), then FUN_00046e55 -> 0x472b1
+  (0xf9: FUN_00017f57, the in-game menu FUN_0008a832, gated) / 0x471e9 (0xfa: FUN_000180ed
+  pause) for this player ([0xf3e0f] = [0xfe91d]; other players 0x48ade/0x48aff gated); nothing
+  happens during a fort sequence ([0xf3f68] != 0). [static]
+- Ctrl+Q path 0x178a0: [0x1d5b05] = 1 (level clock stopped), [0xf3db7] = 0, FUN_00017ee0
+  (stop samples FUN_000180c4, pointer off, CALL [0xf433c], SVGA: copy the displayed page to
+  the draw page through the 1 KB buffer 0x1a4208 FUN_0003dc2c and centre the dialogs
+  [0x140f72/76] = 0xa0/0x64), then the confirmation FUN_0008b317 with [0x10d4d2] = [0x10d431] =
+  1. Confirmed (CF): [0x1d5f4c] = 0, OPTIONS.CFG written (FUN_0001eae4), [0x11598d] = 0x27,
+  FUN_000892cf, JMP 0x13ae4. Cancelled: FUN_00069ab7 (the game's hot spots), flags reset
+  (0x1791b), back at 0x17948. [static] [reg]
+- FUN_0008b317: box FUN_0008b49a (sprite 0x18c9, two text lines [0x141044]/[0x141048] with
+  FUN_0005bd14, hot spots 0x140c74: buttons 0x8ee0e cancel / 0x8edf6 confirm, 0x93de4 inside the
+  box, 0x93cc7 outside), one swap, the box again, then a loop: buttons 0x18b2/0x18b3 and
+  0x18b0/0x18b1 (pressed while the countdown 0x140f1e / 0x140f1f runs), fly_fade, inkey, three
+  iterations without a swap ([0x10d4d3] = 3), Esc -> 0x140f1e = 5, Enter -> 0x140f1f = 5,
+  check_hotspots, swap with EAX = 0 (2 ticks); confirmed when 0x140f1f has counted down to 1
+  (5 frames after the key), cancelled likewise (then the in-game menu's hot spots 0x140850 are
+  copied, as the menu shares this dialog). [static] [reg: frame counts]
+- Register facts used: CALL [0xf433c] (0x812b7) after FUN_000180c4 gets AX = the channel count
+  [0x11de82] (FUN_000229b5's loop index; EBX is preserved), so the old pointer background is
+  restored unless the pointer x equals it (gated); in FUN_000892cf AX = 0x300 (FUN_000825e4 is
+  PUSHAD/POPAD), never a pointer x. The dialog swaps' ECX: high word 0 (CX = the cursor x after
+  check_hotspots), the pause's ECX = 0x12d8 + frame (FUN_00043518 adds to ECX). [static]
+- FUN_000180ed pause (command 0xfa, key P): stop samples, pointer off, FUN_00017ee0, the sign
+  0x12d8 + ([0xf3e93] >> 2) at (0x74, 0x5a) (+0x78, +0x5a in SVGA), a loop of fly_fade,
+  FUN_00048d64 (after a 3-frame delay [0x115786]), swap with EAX = 3; P resumes (0x18223), Q
+  asks FUN_0008b317 and leaves with [0x11598d] = 0x2b. [static] [reg]
+- Dialog model: the tail is a generator; a dialog yields at each frame wait ([0xf4348] call)
+  and the host resumes it once per frame (src/game/pass.js runModalFrame: input first, then the
+  swap: present, the frame's ticks, the wait). Ticks of the dialog's other frame waits (the
+  retrace waits of FUN_000485ad) are taken at the swaps, as in the main loop [approx]. The port
+  does not draw the dialog boxes (the host shows a hint; g.dialog names the dialog).
+- Exit codes [0x11598d] before JMP 0x13ae4: 0x15 FUN_00048d64 quit keys, 0x20 inkey quit keys,
+  0x27 Ctrl+Q confirmed, 0x28 in-game menu quit, 0x29/0x2a after load/save, 0x2b pause + Q,
+  0x2c..0x31 level end (0x1a3a5), 0x18/0x19/0x79 multiplayer/link. [static]
+- FUN_000892cf (teardown): fade out (FUN_000825e4), pointer background, black DAC
+  (FUN_00082682), back to VGA (FUN_00081c84), the picture [0x1d6323] = loader.lbm
+  (FUN_00055c08), the animated corner's backgrounds (FUN_000807a4/807be), [0x1d632f] = 1, a
+  swap, the page copy, [0x115668] = 1 and the fade in (FUN_00082505); [0xff352] (2) and the word
+  [0xf4108] are restored to their entry values. While [0x115668] is set and the mode is VGA the
+  70 Hz callback runs FUN_000807d8 (video memory and VGA register reads only: src/game/timer.js).
+  [static] [oracle]
+- 0x13ae4 (= src/game/boot-main.js mainLoopHead, the boot's new-game loop head): OPTIONS.CFG
+  again, music and samples stopped, ESP reset, the sprite group flags cleared (FUN_0006a302 for
+  1..0xfa), the heap pool reset [0xf400c] = [0xf4014] (this is the level's "freeing"), the boot
+  sprite groups 0xd5940, FUN_00076631; [0x1e02b7] = 1 skips the logo and films; JMP 0x5130d
+  front end (menu sprite groups again because [0x1d633e] = 0, sound restart at 0x5622 with the
+  menu samples and tune 1). New Game: [0x138990] = 1 now, so no briefing film. Then 0x5637a,
+  0x56018 as at the first start. [static] [oracle]
+- Port: Session.pass() returns 'modal' while a dialog runs and 'exit' when the level was left;
+  Session.restart() (src/game/bootlevel.js restartLevel) runs FUN_0001eae4, FUN_000892cf,
+  mainLoopHead, the front end with the New Game click at the first menu-ready frame (the time
+  the player spends in the menu is not modelled: the menu is not drawn by the port) and the level
+  set-up; it needs the boot's environment (Session option env: DOS state with OPTIONS.CFG in the
+  write overlay, VBE answers, Miles driver loaders). RETRACE.load/start are reused for the
+  second level ([0xf3d8d] at the second start not observed). [approx]
+- Evidence so far [oracle]: tools/oracle/emu_m2.py now starts inside the game (--start-mem a run
+  dump --lo 21f000 --entry 14741 --ingame, raw make/break keys, --stop ADDR#N). From r260 loop
+  head 100 with Ctrl+Q, Enter and the New Game click it runs the original through the dialog,
+  the teardown, the front end and the level set-up to the new level's first loop head.
+  tools/dev/quit_oracle_cmp.mjs runs the port with the same input (Enter in the same dialog
+  frame: 9 dialog frames, so the page flips agree). Right after the teardown (0x13ae4) 1583
+  bytes differ, all in timer counters, the stack, Miles state, the pixel inputs (pointer
+  save-under 0xf4870, page-copy buffer 0x1a4208), the BIOS output byte 0x1e6491, the DPMI
+  header 0x855000 and a selector fixup; pages, display start, bank, pointer state and every
+  game variable agree. At the new level's first loop head 8684 bytes
+  differ, all in timer counters, the stack, Miles state (0x143c..0x144f, 0x1fe3xx, 0x404xxx,
+  0x84cxxx), the pointer save-under 0xf4870 and the page-copy buffer 0x1a45c8 (pixels: video
+  memory in the oracle, the session's frame in the port), DOS handle 0x139910, the DPMI free
+  header 0x855000, the heap sentinel 0x853ffc, the retrace word 0xf3d8d and one selector fixup
+  in the code (0x6e4dd). At the start-level call the oracle's menu samples are missing: its
+  fopen of the effects list fails (the Watcom stream list lives in DPMI block 0x19f000, outside
+  the run dumps), so that comparison is not evidence for the front end. [oracle]
+- Level end by the game (not reached in strict play yet: the fort sequence stops at step 3,
+  0x13495 fort blast damage, and team defeat 0x1a86e first): do_fort_sequence's step 0xaa
+  resets ESP and jumps to 0x1a3a5 (gate kept at 0x126d8). 0x1a3a5 [static]: [0x1d5f4c] = 0,
+  music fade (FUN_0002340e), samples stopped, pointer off, FUN_00069f5b; multiplayer
+  -> FUN_00088b36, code 0x2c, 0x13b1c. Own fort taken ([0xfe933] = [0xfe91d] + 1): defeat film
+  (FUN_0008a630, [0x1dfc81] rotates), music 4, FUN_0008967a (mission report; CF -> code 0x2e,
+  0x13ae4), else with [0x10d40e] code 0x30 -> 0x13ae4, with [0xff381] (1 in the reference
+  runs) JMP 0x55cec = New Game with the same level, else code 0x2e. Enemy fort taken: level 20
+  -> two end films, code 0x2f; else a film depending on whether the next level's planet
+  ([0xd2402 + level * 0xf0]) changes, music 3, FUN_000894d8 (results), with [0xff381]
+  [0xf3d63] + 1 and JMP 0x55cec (the next level through New Game; level init for level 2+ is
+  not verified), without it code 0x30 -> 0x13ae4. [0x1cd2f6] (demo) -> 0x1a717. [static]
+- Captures needed (leaving a level). capture_run.py cannot follow a dialog (no loop-head or step
+  stops while it waits), so this needs its own script (or a dialog mode), keyboard ACTIONS as raw
+  make/break codes (/input/sequence with key/pressed) and a log of the INT 9 deliveries
+  (execute breakpoint at 0x6e5d4: AL, pass, last step site). Reference boot (Scenes Off, New
+  Game), idle level 1 recorded as capture_run does (schedule) up to pass Q = 120:
+  1. dumps (0x21f000..0x860000 + registers) at loop heads Q-1 and Q; at loop head Q (paused
+     at 0x14741) Ctrl make 0x1d and Q make 0x10;
+  2. dump at the entry of 0x8b317; then per dialog frame, paused at the swap call (0x8b341
+     for the first, 0x8b448 for the others) and at its return (0x8b347 / 0x8b44e): [0xfe96a],
+     [0xfe96d] and the slot-2 accumulator; release Q and Ctrl (0x90, 0x9d) at the first
+     0x8b448, Enter (0x1c, then 0x9c) at the fourth (the port applies input before the swap);
+  3. dumps at the STC 0x8b47e, the entry of 0x892cf and its end (0x17916), 0x13ae4, 0x5130d,
+     the first 0x5159c; then the New Game click (68,62) as capture_boot.py does; dumps at the
+     second CALL 0x5637a (0x55e16) and at 0x56018; [0xf3d8d] at both; the new level's loop
+     heads 0..2 with their schedule and the DAC at loop head 0;
+  4. variant Esc (0x01/0x81 instead of Enter): dump at 0x8b480 (CLC path) and loop heads Q+1..Q+3;
+  5. variant pause: P (0x19/0x99) at loop head Q: dumps at 0x180ed and 0x18223 (after P again),
+     the pause frames' ticks at its swap (0x181b0) and loop heads after.
+  Check first whether capture_run.py writes events.json at all (no append to `events` was seen).

@@ -103,18 +103,39 @@ async function main() {
   let mem = null;
   let sfs = null;
   let sound;
+  let env = null;
   if (params.has('devstate')) mem = await devStartState(fs);
   else if (!params.has('viewer')) {
     const status = (t) => { const d = $('diag'); d.hidden = false; d.className = 'info'; d.textContent = t; };
-    ({ mem, sfs, sound } = await bootStartState(fs, provider, status));
+    ({ mem, sfs, sound, env } = await bootStartState(fs, provider, status));
     $('diag').hidden = true;
   }
   if (mem) {
     const demo = new URLSearchParams(location.search).has('demo');
+    const hints = {
+      quit: 'Quit the level? Enter = yes, Esc = no',
+      pause: 'Paused: P = continue, Q = quit the level',
+      dialog: 'In-game dialog',
+      keys: 'P pause, Ctrl+Q or P then Q: quit the level',
+    };
     const game = runGame($('screen'), mem, {
       strict: !demo,
       fs: sfs,
+      env,
       sound,
+      onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
+      onExit: (s, restart) => {
+        window.__z.exits = (window.__z.exits || 0) + 1;
+        $('hint').textContent = '';
+        $('menu').hidden = false;
+        $('newgame').onclick = () => {
+          $('menu').hidden = true;
+          restart();
+          window.__z.restarts = (window.__z.restarts || 0) + 1;
+          $('screen').focus();
+        };
+        $('newgame').focus();
+      },
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
         fail(`stopped after ${s.passes} passes at an untranslated original path:\n${err.message || err}`);

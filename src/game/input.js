@@ -166,9 +166,20 @@ export function keyEvent(g, al) {
   // FUN_0006e6e6: acknowledge (ports only)
 }
 
-// Apply all pending host events (called by runPass at the loop head)
+// Apply all pending host events (called by runPass at the loop head, and by runModalFrame at
+// the start of a dialog frame). takeEvents(): [{ mouse: {ax, bx, cx, dx} } | { key: scan }] in
+// the order they happened (mouse driver callback / INT 9 handler); takeMouseEvents(): mouse only.
 export function applyPendingInput(g) {
   const inp = g.env && g.env.input;
-  if (!inp || typeof inp.takeMouseEvents !== 'function') return;
+  if (!inp) return;
+  if (typeof inp.takeEvents === 'function') {
+    for (const ev of inp.takeEvents()) {
+      if (ev.mouse) mouseEvent(g, ev.mouse);
+      else if (ev.key !== undefined) keyEvent(g, ev.key);
+      else throw new Error(`input event of unknown shape: ${JSON.stringify(ev)}`);
+    }
+    return;
+  }
+  if (typeof inp.takeMouseEvents !== 'function') return;
   for (const ev of inp.takeMouseEvents()) mouseEvent(g, ev);
 }

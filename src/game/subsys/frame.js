@@ -9,8 +9,13 @@ import { presentFrame } from './present.js';
 // the pass]. Then the wait itself: until [0xfe96a] > max(1, AL) (CMP AL,[0xfe96a]; JNC), AL
 // being the caller's EAX = [0xfe96c] (loaded at 0x17641, preserved up to the call).
 export function swapWait(g) {
-  let al = g.b(0xfe96c);
-  presentFrame(g, 0); // ECX at the call [obs: 0 at 0x176b5 in p200, p400, select_move 200/205/230]
+  // ECX at the call [obs: 0 at 0x176b5 in p200, p400, select_move 200/205/230]
+  swapWaitWith(g, g.b(0xfe96c), 0);
+}
+
+// the same with the caller's AL and ECX (the dialogs call [0xf4348] themselves)
+export function swapWaitWith(g, al, ecx) {
+  presentFrame(g, ecx);
   const timing = g.env.timing;
   if (!timing || typeof timing.ticksElapsed !== 'function') {
     g.unsupported(0x816dd, 'swap_wait needs env.timing.ticksElapsed');

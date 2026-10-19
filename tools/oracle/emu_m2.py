@@ -12,8 +12,11 @@ PSP, environment, DOS blocks incl. the UniVBE driver) is taken from the full-mem
 local/captures/l1s_runA/tick0.mem (a later point of a separate reference run: approximation).
 Files: C: = game/Z, D: = the CD image (game/cd/z.BIN, read in place).
 Input script (--script, ';'-separated): T:key:SCAN (key press+release at 70 Hz tick T),
+T:make:SCAN / T:brk:SCAN (one raw scan code, no automatic release, e.g. a held Ctrl),
 T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), or @ADDR#N instead of T
 (when static ADDR executes for the N-th time).
+In-game start (e.g. a run capture's loop-head dump): --start-mem DUMP --lo 21f000 --entry 14741
+--ingame [--expect DUMP2]; the in-game environment is a model (Miles API stubs return 0).
 """
 import sys, os, json, struct, collections, argparse
 import numpy as np
@@ -38,6 +41,12 @@ ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
 ap.add_argument('--low', default=None, help='memory 0..0x2ce000 from emu_boot.py (OUT.low.bin) instead of tick0.mem')
 ap.add_argument('--clock', type=lambda x: int(x, 0), default=0xc0, help='clock() at 0x1185d (RNG seed)')
+ap.add_argument('--lo', default='2ce000', help='live address of --start-mem (e.g. 21f000 for a run dump)')
+ap.add_argument('--entry', default=None, help='start at this static EIP (e.g. 14741 for a loop-head dump) instead of main')
+ap.add_argument('--esp', default=None, help='live ESP with --entry (default [0xf4034] - 4)')
+ap.add_argument('--ingame', action='store_true', help='start state is inside the game: INT 9 handler 0x6e5c7, mouse '
+                'callback 0x11ec3 and the 70 Hz timer installed, SPRITES.RSC on DOS handle 5, the AIL driver file on 6')
+ap.add_argument('--expect', default=None, help='compare the end state with this capture-range file (same --lo)')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -46,7 +55,8 @@ def stat(a):
     if 0x21f000 <= a < 0x2ce000: return a - D1
     if 0x2ce000 <= a < 0x402000: return a - D3
     return a
-LO, HI = 0x2ce000, 0x860000
+CAP_LO, HI = 0x2ce000, 0x860000
+LO = int(args.lo, 16)
 capdir = os.path.join(DR, 'local/captures/calls/boot')
 meta = json.load(open(os.path.join(capdir, 'call0.json')))
 img = bytearray(open(args.image, 'rb').read())
@@ -95,7 +105,15 @@ mu.reg_write(UC_X86_REG_GS, 0x20)
 mu.reg_write(UC_X86_REG_FS, 0)
 mu.reg_write(UC_X86_REG_EFLAGS, r['flags'])
 start = r['eip']
-stop = live(int(args.stop, 16))
+if args.entry:
+    start = live(int(args.entry, 16))
+    f4034 = struct.unpack_from('<I', img, live(0xf4034))[0]
+    mu.reg_write(UC_X86_REG_ESP, int(args.esp, 16) if args.esp else f4034 - 4)
+    mu.reg_write(UC_X86_REG_EFLAGS, 0x202)
+# --stop ADDR or ADDR#N (stop at the N-th execution of ADDR; an --entry at ADDR counts as one)
+stop_addr, _, stop_n = args.stop.partition('#')
+stop = live(int(stop_addr, 16))
+stop_n = int(stop_n) if stop_n else 0
 
 log = []
 def L(*a):
@@ -385,7 +403,7 @@ def int31():
         W16(UC_X86_REG_EAX, 0x005a); W16(UC_X86_REG_EBX, 5); W16(UC_X86_REG_EDX, 0x0870); setcf(False); return
     raise Exception('int31 ax=%04x at %x stack %s' % (ax, stat(caller()), stackstr()))
 _lso = open(os.path.join(DR, 'local/captures/calls/level_start/call0.out.bin'), 'rb').read()
-VBE_MODEINFO = _lso[0x1e6773 + D3 - LO:][:256]
+VBE_MODEINFO = _lso[0x1e6773 + D3 - CAP_LO:][:256]
 VBE_INFO = inp[0x1e6530 + D3 - LO:][:256]
 VBE_MODE = [3]
 
@@ -574,7 +592,9 @@ def deliver():
     for ev in events:
         if ev[3] or not due(ev[0]): continue
         ev[3] = True
-        if ev[1] == 'key':
+        if ev[1] in ('make', 'brk'):  # raw scan code, no automatic release
+            sc = int(ev[2], 0); key(sc); L('SCAN %x at tick %d' % (sc, ticks[0]))
+        elif ev[1] == 'key':
             sc = int(ev[2], 0); key(sc); pending_release.append(sc)
             L('KEY %x at tick %d' % (sc, ticks[0]))
         elif ev[1] == 'mouse':
@@ -591,6 +611,22 @@ def mouse_event(ax, bx, cx, dx):
     L('MOUSE ax=%x bx=%x cx=%x dx=%x tick %d' % (ax, bx, cx, dx, ticks[0]))
     run_sub(mouse['handler'], {UC_X86_REG_EAX: ax, UC_X86_REG_EBX: bx, UC_X86_REG_ECX: cx, UC_X86_REG_EDX: dx}, far=True)
 
+stop_hits = [0]
+reached = [False]
+if stop_n:
+    def hook_stop(uc, addr, size, ud):
+        stop_hits[0] += 1
+        if stop_hits[0] >= stop_n: reached[0] = True; mu.emu_stop()
+    mu.hook_add(UC_HOOK_CODE, hook_stop, None, stop, stop)
+    stop = 0  # never reached as an address: the hook stops
+if args.ingame:
+    PM_VECTORS[9] = (0x160, live(0x6e5c7))
+    mouse['handler'] = live(0x11ec3); mouse['mask'] = 0x7f
+    timer_on[0] = True
+    cwd['D'] = '\\Z'  # [obs] after the boot (docs/re/NOTES.md, Boot)
+    handles[5] = [read_file('C:\\Z\\SPRITES.RSC'), 0, 'SPRITES.RSC']
+    handles[6] = [b'', 0, 'AIL driver file']; ail_handle[0] = 6
+
 # ---------------- run ----------------
 pc = start
 executed = 0
@@ -604,7 +640,7 @@ while True:
         L('STOP', e); break
     pc = mu.reg_read(UC_X86_REG_EIP)
     executed += args.tickins
-    if pc == stop: L('reached stop at tick', ticks[0]); break
+    if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
     if want_tick[0]: want_tick[0] = False
     tick()
     if ticks[0] % 500 == 0:
@@ -619,6 +655,8 @@ json.dump({'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'stdout': [s.dec
            'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()],
            'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},
            'blocks': {hex(stat(k)): v for k, v in blocks.items()}}, open(args.out + '.emu.json', 'w'), indent=0)
-exp = np.frombuffer(open(os.path.join(capdir, 'call0.out.bin'), 'rb').read(), dtype=np.uint8)
+if args.entry and not args.expect:
+    sys.exit(0)
+exp = np.frombuffer(open(args.expect or os.path.join(capdir, 'call0.out.bin'), 'rb').read(), dtype=np.uint8)
 a = np.frombuffer(out, dtype=np.uint8)
-L('diff bytes vs boot level_load-entry capture:', int(np.sum(a != exp)))
+L('diff bytes vs', args.expect or 'boot level_load-entry capture:', int(np.sum(a != exp)))
