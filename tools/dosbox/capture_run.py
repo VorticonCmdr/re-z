@@ -13,7 +13,7 @@ input after the menus) recorded so the port can replay it exactly:
 Breakpoint stops freeze emulated time, so recording does not change the run.
 
 Usage: [WATCH=static,...] [ACTIONS=spec.json] capture_run.py NAME N [checkpoint ...]
-  ACTIONS: {"<pass>": [["move", x, y], ["press"], ["release"], ...]} applied at that pass's
+  ACTIONS: {"<pass>": [["move", x, y], ["press"], ["release"], ["key", name, pressed], ...]} applied at that pass's
   loop head (screen pixels; as tools/dosbox/capture_scenario.py); every call of the mouse event
   callback 0x11ec3 is logged to events.json as {pass, ax, bx, cx, dx}.
   WATCH: extra execute breakpoints; every hit is logged as (pass, address, [0xfe96a], slot-2
@@ -86,6 +86,9 @@ def main():
         for a in actions.get(k, []):
             if a[0] == 'move':
                 z.mouse_to(a[1] * 4, a[2] * 4)
+            elif a[0] == 'key':  # raw make/break scan code
+                z.req('POST', '/input/sequence', {'events': [{'key': a[1], 'pressed': a[2],
+                                                             'delay_ms': 0}]})
             elif a[0] in ('press', 'release'):
                 btn = a[1] if len(a) > 1 else 'left'
                 z.req('POST', '/input/sequence', {'events': [{'type': 'mouse_button', 'button': btn,
@@ -107,6 +110,10 @@ def main():
         eip = stop['registers']['eip'] - d['obj1']
         t4 = z.mem(FE96A, 4)  # [0xfe96a] ticks, [0xfe96d] elapsed count of the last swap_wait
         acc = int.from_bytes(z.mem(ACC2, 4), 'little')  # Miles timer slot 2 (70 Hz) accumulator
+        if actions and eip == HANDLER:  # INT 33h event: AX mask, BX buttons, CX/DX position
+            r = stop['registers']
+            events.append({'pass': p, **{k[1:]: r[k] & 0xffff for k in ('eax', 'ebx', 'ecx', 'edx')}})
+            continue
         if eip in watch and eip not in sites and eip != LOOP:
             # (pass, address, 70 Hz counter, slot-2 accumulator): places ticks inside a step
             hits.append([p, hex(eip), t4[0], acc])
