@@ -5,7 +5,7 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS } from './fxcommon.js';
-import { spawnParticles, spawnDebris } from './particles.js';
+import { spawnParticles, spawnDebris, spawnSparks, spawnBurningPieces } from './particles.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { dropChains, leaveSlot, releaseSpot } from './movement.js';
 import { leaveGroup } from './board.js';
@@ -83,10 +83,7 @@ export function bulletHitsUnit(g, ebp, eax) {
   spawnParticles(g, cx);
   // 0x5a5e3
   if (!damageUnit(g, unit, dh)) return true;
-  if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) {
-    g.unsupported(0x5a602, 'destroyed vehicle (FUN_000845fe)');
-    return true;
-  }
+  if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) vehicleDestroyed(g, unit); // FUN_000845fe
   unitDies(g, unit);
   return true;
 }
@@ -220,6 +217,40 @@ export function unitKilled(g, ebp) {
   g.setd(0xf4154, ebp);
 }
 
+// FUN_000845fe (EBP = a destroyed vehicle): the explosion sound (sample 6 near the view,
+// once per pass [0x107dc8], not with [0x1c543e]), sparks (2 / 4 / 8 / 16 by detail,
+// FUN_0006aa11) and, by type, burning pieces (FUN_0006aa75; none for type 0x22)
+export function vehicleDestroyed(g, ebp) {
+  const m = g.m;
+  const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
+  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0 && g.b(0x1c543e) === 0) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 6));
+    panToScreenX(g, g.b(0x134471));
+    g.setb(0x107dc8, 1);
+  }
+  g.setw(0xf3d47, ax - 0x98);
+  g.setw(0xf3d49, bx - 0x54);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0x13c965, m.u8(ebp + 0x30));
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x22d);
+  g.setb(0xff342, 5);
+  const d = g.b(0xff36d);
+  spawnSparks(g, d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 8 : 0x10);
+  g.setw(0xf3ebf, 0x616);
+  g.setb(0xff342, 7);
+  const t = g.b(0x13c965);
+  const pieces = { 0x1e: [0x166b, 7], 0x20: [0x162f, 7], 0x24: [0x16ba, 7], 0x26: [null, 7], 0x18: [0x74d, 7], 0x19: [0x14d9, 7], 6: [null, null] };
+  if (!(t in pieces)) return; // 0x22, 0x16, 5, 0x15, 0x17 and others: none
+  const [spr, lim] = pieces[t];
+  if (spr !== null) g.setw(0xf3ebf, spr);
+  if (lim !== null) g.setb(0xff342, lim);
+  g.setb(0xff32f, 1);
+  spawnBurningPieces(g, 1); // FUN_0006aa75
+}
+
 // FUN_000604cc -> FUN_00060a52 (EDI = EBP = the unit): the unit dies
 export function unitDies(g, edi) {
   const m = g.m;
@@ -233,7 +264,7 @@ export function unitDies(g, edi) {
   }
   if (t === 0x24) { g.unsupported(0x60a9d, 'death of a type 0x24 unit'); return; }
   if (m.u8(edi + 0x79) === 2) { g.unsupported(0x60b04, 'death of a gun (FUN_00060b52)'); return; }
-  wreck(g, edi); // FUN_00060c5b
+  if (!wreck(g, edi)) return; // FUN_00060c5b
   corpse(g, edi); // FUN_000611fc
   releaseSpot(g, edi); // FUN_00057224 with EBP = EDI
   g.setb(0x1d5bb4, 1);
@@ -242,14 +273,172 @@ export function unitDies(g, edi) {
   dropChains(g, edi); // FUN_0007a326
 }
 
-// FUN_00060c5b: the wreck of a vehicle or building unit (ESI = 0x1a4208); soldiers (+0x30 =
-// 4) only get +0x30 = 0xff
+// FUN_00060c5b: the wreck of a vehicle or building unit; soldiers (+0x30 = 4) only get +0x30 =
+// 0xff. A destroyed vehicle (stat record health < 0) of type 0x22 burns (FUN_000849d5) and
+// becomes a wreck object (FUN_00060901) carrying its record's values; the record is freed
+// (FUN_000786ab places the wreck). Returns false after a gate.
+const WRECK_SUB4 = new Set([6, 0x19, 0x1e, 0x18, 0x22, 0x24, 0x26, 5, 0x15, 0x16, 0x17]);
 function wreck(g, edi) {
+  const m = g.m;
   g.setb(0x1396bc, 0);
-  const cl = g.m.u8(edi + 0x30);
-  if (cl === 0xff) return;
-  if (cl !== 4) { g.unsupported(0x60c7f, `wreck of unit type 0x${cl.toString(16)}`); return; }
-  g.m.w8(edi + 0x30, 0xff);
+  let cl = m.u8(edi + 0x30);
+  if (cl === 0xff) return true;
+  if (cl === 4) { m.w8(edi + 0x30, 0xff); return true; }
+  let ax = m.u16(edi + 0x2c), bx = m.u16(edi + 0x2e);
+  if (cl !== 0x20) {
+    ax = (ax + m.u16(S(0x13b8a0) + cl * 4)) & 0xffff;
+    bx = (bx + m.u16(S(0x13b8a2) + cl * 4)) & 0xffff;
+  }
+  if (WRECK_SUB4.has(cl) || cl === 0x20) {
+    if (cl !== 0x20) ax = (ax - 4) & 0xffff;
+    const k = m.u8(edi + 0x79);
+    if (!(g.b(0x138d9c) !== 0 && (k === 1 || k === 2)) && g.b(0xff334) !== 0) return true; // 0x61176
+    if (g.b(0x10d44c) === 0 && !(m.u16(m.u32(edi + 8) + 8) & 0x8000)) {
+      g.unsupported(0x60d23, `remains of an undamaged unit of type 0x${cl.toString(16)}`);
+      return false;
+    }
+  }
+  // 0x6100e
+  if (cl === 5) cl = 0x41;
+  if (cl === 0x15) cl = 0x3f;
+  if (cl === 0x16) cl = 0x40;
+  if (cl === 0x17) cl = 0x42;
+  if (cl === 0x22) burningWreck(g, edi, ax, bx); // FUN_000849d5
+  if (cl === 0x18) cl = 0x1b;
+  const esi = remainsObject(g, edi, ax, bx, cl); // FUN_00060901
+  if (esi === null) { m.w8(edi + 0x30, 0xff); return true; }
+  // 0x6104d: the object takes the stat record's values
+  const rec = m.u32(edi + 8);
+  g.setd(0x1c51b4, rec);
+  m.w32(edi + 8, 0xffffffff);
+  m.w8(esi + 0xe, m.u8(rec + 5));
+  m.w8(esi + 0x11, cl === 0x1f ? 0 : m.u8(rec + 6));
+  m.w8(esi + 0x10, m.u8(rec + 7));
+  m.w8(esi + 0x18, m.u8(rec + 0x20));
+  m.w8(esi + 0x19, m.u8(rec + 0x21));
+  m.w8(esi + 0x1e, m.u8(rec + 0x26));
+  m.w8(esi + 0x1d, m.u8(rec + 0x25));
+  m.w8(esi + 0x1b, m.u8(rec + 0x23));
+  m.w8(esi + 0x1c, m.u8(rec + 0x24));
+  g.setd(0x139390, esi);
+  m.w8(esi + 0x27, Math.floor(m.u16(rec + 0xa) / 0x19) & 0xff);
+  let al = Math.floor(m.u16(rec + 8) / 0x19) & 0xff;
+  if (al === 0) al = 1;
+  m.w8(esi + 0xf, al);
+  m.w16(rec, 0xffff);
+  m.w8(esi + 0x12, 0);
+  m.w8(esi + 0x21, 0);
+  m.w8(esi + 0x22, 0);
+  m.w8(esi + 0x13, 0xf);
+  m.w8(esi + 0xd, (m.u8(esi + 0xd) | 0x40) & 0xfe);
+  if (g.b(0x1396bc) === 0) {
+    if ([6, 0x19, 0x1e, 0x22, 0x26, 0x20, 0x24, 0x1b].includes(cl)) {
+      m.w8(esi + 0x13, 0);
+      m.w16(esi + 0x23, 0x120);
+      m.w8(esi + 0x25, rand(g, 0x61162) & 3);
+      if (!placeWreck(g, esi, edi)) return false; // FUN_000786ab
+    } else if ([0x41, 0x3f, 0x40, 0x42].includes(cl)) {
+      m.w8(esi + 0x13, 0);
+      m.w16(esi + 0x23, 0x120);
+      m.w8(esi + 0x25, rand(g, 0x611a4) & 3);
+    }
+  }
+  m.w8(edi + 0x30, 0xff);
+  return true;
+}
+
+// FUN_000849d5: one burning piece (sprite 0x3a, frames 7) at (ax, bx) of a type 0x22 wreck
+function burningWreck(g, ebp, ax, bx) {
+  g.setw(0xf3d47, ax - 0x98);
+  g.setw(0xf3d49, bx - 0x54);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, g.m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x3a);
+  g.setb(0xff342, 7);
+  g.setb(0xff32f, 1);
+  spawnBurningPieces(g, 1); // FUN_0006aa75
+}
+
+// FUN_00060901: a remains object of type CL at (ax, bx) (object records 0x1b188c, 200 x 0x28;
+// type record 0xd5974 + 0x19 * CL; +0xc sector, +0xd team << 1 | 0x30). Types other than
+// 5 / 0x15..0x17 first need free ground (FUN_0006096f: the 2x2 cells of (ax + 7, bx + 7) &
+// ~0xf without a flag in 0x10ceae; else sparks FUN_0004950d and none)
+function remainsObject(g, unit, ax, bx, cl) {
+  const m = g.m;
+  if (![5, 0x15, 0x16, 0x17].includes(cl)) {
+    const x = (ax + 7) & 0xfff0, y = (bx + 7) & 0xfff0;
+    const c = S(0xf6910) + (x >>> 4) + (y & 0xfff0) * 8 + 0x4000;
+    const flagged = [0, 1, 0x80, 0x81].some((o) => m.u8(S(0x10ceae) + (m.u8(c + o) & 0x7f)) !== 0);
+    if (flagged) {
+      g.setw(0xf3d47, x - 0x9a);
+      g.setw(0xf3d49, y - 0x50);
+      g.setb(0xff32f, 0);
+      g.setb(0xff32d, 0xc);
+      g.setb(0xff32e, m.u8(unit + 0x62) & 3);
+      g.setw(0xf3ebf, 0x22d);
+      g.setb(0xff342, 5);
+      spawnSparks(g, 0x40); // FUN_0004950d
+      return null;
+    }
+  }
+  // FUN_00049af3: the first free object record (+0 word negative)
+  let esi = S(0x1b188c);
+  let n = 0xc8;
+  for (; n > 0; n--, esi += 0x28) if (m.u16(esi) & 0x8000) break;
+  if (n === 0) return null;
+  m.w16(esi + 0x23, 0);
+  m.w32(esi + 8, 0xffffffff);
+  m.w16(esi, ax);
+  m.w16(esi + 2, bx);
+  m.w8(esi + 0x12, 0);
+  m.w32(esi + 4, S(0xd5974) + ((0x19 * cl) & 0xffff));
+  m.w8(esi + 0xc, (((ax & 0xffff) >> 7) + ((((bx & 0xffff) >> 7) << 4) & 0xffff)) & 0xff);
+  m.w8(esi + 0xd, (((m.u8(unit + 0x62) & 3) << 1) | 0x30) & 0xff);
+  return esi;
+}
+
+// FUN_000786ab (ESI = the wreck object, EDI = the unit): on free ground (no 0x10cb00 flag in
+// the 2x2 cells), no other unit under it and outside every region box (FUN_00078891) the wreck
+// keeps the cells (+0x14..+0x17 = their bytes, or the stat record's saved cells) and they
+// become class 0x1c; else not translated
+function placeWreck(g, esi, edi) {
+  const m = g.m;
+  g.setd(0xf40c0, edi);
+  const ax = (m.u16(esi) + 7) & 0xfff0, bx = (m.u16(esi + 2) + 7) & 0xfff0;
+  const c = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8 + 0x4000;
+  let blocked = [0, 1, 0x80, 0x81].some((o) => m.u8(S(0x10cb00) + (m.u8(c + o) & 0x7f)) !== 0);
+  for (let n = 0, u = UNITS; !blocked && n < 0xf0; n++, u += 0xb8) {
+    if (!(m.u8(u + 0x31) & 4) || m.u8(u + 0x35) === 0x12 || u === edi) continue;
+    const dx = ((m.u8(S(0x1394e8) + m.u8(u + 0x30)) << 3) + 0x10) & 0xff;
+    const s16 = (v) => (v << 16) >> 16;
+    if (s16(ax) > s16(m.u16(u + 0x2c) + dx)) continue;
+    if (s16(bx) > s16(m.u16(u + 0x2e) + dx)) continue;
+    if (s16(ax + 0x10) < m.s16(u + 0x2c)) continue;
+    if (s16(bx + 0x10) < m.s16(u + 0x2e)) continue;
+    blocked = true;
+  }
+  if (!blocked) {
+    // FUN_00078891: inside a region box (records [0xf40a8], 0x60 x 0x88, cell word +8)
+    let r = g.d(0xf40a8);
+    for (let n = 0; n < 0x60; n++, r += 0x88) {
+      const w = m.u16(r + 8);
+      const ex = ((w & 0x7f) << 4) + 8, ey = ((w >> 7) << 4) + 8;
+      if (ax > ex || bx > ey || ax < ex - 0x20 || bx < ey - 0x20) continue;
+      blocked = true;
+      break;
+    }
+  }
+  if (blocked) { g.unsupported(0x7882e, 'wreck on blocked ground (0x7882e)'); return false; }
+  m.w16(esi, ax);
+  m.w16(esi + 2, bx);
+  let rec = m.u32(g.d(0xf40c0) + 8);
+  if (rec === 0xffffffff) rec = g.d(0x1c51b4);
+  if (rec === 0xffffffff) g.setb(0x1c51b8, 1);
+  if (rec !== 0xffffffff && (m.u8(rec + 0x17) & 4)) m.w32(esi + 0x14, m.u32(rec + 0x1c));
+  else for (const [k, o] of [[0, 0], [1, 1], [2, 0x80], [3, 0x81]]) m.w8(esi + 0x14 + k, m.u8(c + o));
+  for (const o of [0, 1, 0x80, 0x81]) m.w8(c + o, (m.u8(c + o) & 0x80) | 0x1c);
+  return true;
 }
 
 // FUN_000611fc: +0xaf = 0xff; an active unit leaves the team count (FUN_00078d61) and becomes
@@ -261,7 +450,10 @@ function corpse(g, edi) {
   m.w8(edi + 0xaf, 0xff);
   if (!(m.u8(edi + 0x31) & 4)) return;
   const ebx = m.u32(edi + 8);
-  if (ebx !== 0xffffffff) { g.unsupported(0x61212, 'death of a unit with a stat record (FUN_00057224, record freed)'); return; }
+  if (ebx !== 0xffffffff) {
+    releaseSpot(g, edi); // FUN_00057224 (EBP = the unit)
+    m.w16(ebx, 0xffff); // the stat record is freed
+  }
   // FUN_00078d61: team counter 0xfe920 + team - 1 (0xff -> 0)
   const c = S(0xfe920) + (m.u8(edi + 0x31) & 3);
   let n = (m.u8(c) - 1) & 0xff;

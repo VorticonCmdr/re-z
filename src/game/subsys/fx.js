@@ -1,7 +1,7 @@
 // Short-lived visual effects that append to the per-pass sprite list (0xf4978.., pointer
 // 0xf4010; chain records 0xf55fa.., pointer 0xf401c): explosions, exhaust fumes, sand
 // spurts, missile trails; and the fort door slide.
-import { damageUnit, unitKilled } from './damage.js';
+import { damageUnit, unitKilled, unitDies, vehicleDestroyed } from './damage.js';
 import { vehicleTarget, cpuTargetList, callForHelp } from './engage.js';
 import { spawnBlood } from './particles.js';
 import { S } from '../memory.js';
@@ -267,7 +267,10 @@ function explosionBlast(g, st, ebp) {
     if (m.u8(unit + 0x79) === 1) {
       parts();
       spawnDebris(g, det === 0 ? 4 : det === 1 ? 8 : det === 2 ? 0x10 : 0x20); // FUN_0006a7f5
-      if (damageUnit(g, unit, m.u8(ebp + 5))) g.unsupported(0x844a5, 'vehicle destroyed by an explosion (FUN_000845fe)');
+      if (damageUnit(g, unit, m.u8(ebp + 5))) {
+        vehicleDestroyed(g, unit); // FUN_000845fe
+        unitDies(g, unit); // FUN_000604cc
+      }
       continue;
     }
     if (m.u8(unit + 0x35) === 0x12) continue;

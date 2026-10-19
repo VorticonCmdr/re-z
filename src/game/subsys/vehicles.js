@@ -500,8 +500,93 @@ function tracks(g, ebp) {
   // 0x7dcb3: smoke of a damaged vehicle: health +0x08 against fifths of the maximum +0x0a
   const q = Math.floor(m.u16(edi + 0xa) / 5);
   const hp = m.u16(edi + 8);
-  if (hp <= q) g.unsupported(0x7dcca, 'damaged vehicle smoke (FUN_0007e03b)');
-  else if (hp <= ((q << 1) & 0xffff)) g.unsupported(0x7dceb, 'damaged vehicle smoke (FUN_0007defa)');
-  else if (hp <= ((q * 3) & 0xffff)) g.unsupported(0x7dd12, 'damaged vehicle smoke (FUN_0007de64)');
-  else if (hp <= ((q << 2) & 0xffff)) g.unsupported(0x7dd37, 'damaged vehicle smoke (FUN_0007dd41)');
+  if (hp <= q) damageSmoke(g, ebp, 4); // FUN_0007e03b
+  else if (hp <= ((q << 1) & 0xffff)) damageSmoke(g, ebp, 3); // FUN_0007defa
+  else if (hp <= ((q * 3) & 0xffff)) damageSmoke(g, ebp, 2); // FUN_0007de64
+  else if (hp <= ((q << 2) & 0xffff)) damageSmoke(g, ebp, 1); // FUN_0007dd41
+}
+
+// The smoke and fire of a damaged vehicle by damage level (1 = FUN_0007dd41 .. 4 =
+// FUN_0007e03b): the smoke-puff table and the fire offset ([0xf3e93] / [0xf3e95]) by type;
+// level 4: a fire mark (FUN_0007d696, chance 1/16; level 3: 1/8), then 1/4 a rising puff
+// (FUN_0007e2d9 / FUN_0007e312 front or back), then 3/4 (level 3: 1/4) a falling puff
+// (FUN_0007e268 / FUN_0007e2a0);
+// levels 1 and 2 (chance 1/4): one puff (FUN_0007e1fd / FUN_0007e232). The back variants are
+// skipped for type 0x22. Random stream 2 (FUN_0006f178).
+const SMOKE = new Map([[0x26, [0x13c4c0, 8, 8]], [0x24, [0x13c400, 0xa, 0xa]], [0x22, [0x13c340, 8, 8]],
+  [0x18, [0x13c1c0, 0xa, 0xa]], [0x20, [0x13c280, 0xa, 0xa]], [0x1e, [0x13c040, 7, 0xc]]]);
+function damageSmoke(g, ebp, level) {
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
+  if (level <= 2 && (randAlt(g) & 3) !== 0) return;
+  let [esi, fx, fy] = SMOKE.get(t) ?? [0x13bf2c, 0xc, 0xc];
+  if (t === 0x19) [esi, fx, fy] = [level === 4 ? 0x13c040 : 0x13c100, 0xc, 0xc];
+  if (t === 8) [esi, fx, fy] = [0x13bf2c, 0xc, 0xc];
+  esi = S(esi);
+  if (level === 2) {
+    // FUN_0007de64 sets no offsets
+    if (randAlt(g) & 1) puff(g, ebp, esi, 0, false, false); // FUN_0007e1fd
+    else if (t !== 0x22) puff(g, ebp, esi, 2, false, false); // FUN_0007e232
+    return;
+  }
+  // levels 3 / 4 set (0xc, 0xc) first; level 1 only for the listed types
+  if (level >= 3 || SMOKE.has(t) || t === 0x19) {
+    g.setw(0xf3e93, fx);
+    g.setw(0xf3e95, fy);
+  }
+  if (level === 1) {
+    if (randAlt(g) & 1) puff(g, ebp, esi, 0, false, false);
+    else if (t !== 0x22) puff(g, ebp, esi, 2, false, false);
+    return;
+  }
+  if ((randAlt(g) & (level === 4 ? 0xf : 7)) === 0) fireMark(g, ebp, esi); // FUN_0007d696
+  if (level === 4 && (randAlt(g) & 3) === 0) {
+    if (randAlt(g) & 1) puff(g, ebp, esi, 0, true, false); // FUN_0007e2d9
+    else if (t !== 0x22) puff(g, ebp, esi, 2, true, false); // FUN_0007e312
+  }
+  if (level === 4 ? (randAlt(g) & 3) !== 0 : (randAlt(g) & 3) === 0) {
+    if (randAlt(g) & 1) puff(g, ebp, esi, 0, false, true); // FUN_0007e268
+    else if (t !== 0x22) puff(g, ebp, esi, 2, false, true); // FUN_0007e2a0
+  }
+}
+
+// FUN_0007d795: none of the unit cell's 2x2 cells is of plane-1 class 0x1e / 0x14 / 0x15 /
+// 0x3c / 0x3d (FUN_0007d7d0)
+function smokeGround(g, ebp) {
+  const m = g.m;
+  const c = mapCell(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+  return [0, 1, 0x80, 0x81].every((o) => ![0x1e, 0x14, 0x15, 0x3c, 0x3d].includes(m.u8(c + o + 0x4000) & 0x7f));
+}
+
+// FUN_0007e1fd / 0x7e232 / 0x7e268 / 0x7e2a0 / 0x7e2d9 / 0x7e312: a smoke puff (20 records of 6
+// bytes at 0x17a9e0, FUN_0007e523) at the unit + the facing's offset pair (k = 0 / 2) of the
+// table; `rising` puffs have flag 0x80 in the facing byte, `neg` ones a negated y
+function puff(g, ebp, esi, k, rising, neg) {
+  const m = g.m;
+  if (!smokeGround(g, ebp)) return;
+  let edi = S(0x17a9e0);
+  let n = 0x14;
+  for (; n > 0; n--, edi += 6) if (m.u16(edi) === 0xffff) break;
+  if (n === 0) return;
+  const f = m.u8(ebp + 0x39);
+  const s8 = (v) => (v << 24) >> 24;
+  m.w16(edi, m.u16(ebp + 0x2c) + s8(m.u8(esi + f * 4 + k)));
+  let y = (m.u16(ebp + 0x2e) + s8(m.u8(esi + f * 4 + k + 1))) & 0xffff;
+  if (neg) y = (-y) & 0xffff;
+  m.w16(edi + 2, y);
+  m.w8(edi + 4, 0);
+  m.w8(edi + 5, rising ? f | 0x80 : f);
+}
+
+// FUN_0007d696: a fire mark (track record, FUN_0007d85c): sprite 0x80 | (0 or 2) (random stream
+// 2), at the unit + ([0xf3e93], [0xf3e95]), +4 = 0x7c
+function fireMark(g, ebp, esi) {
+  const m = g.m;
+  const rec = freeTrack(g);
+  if (!rec) return;
+  const al = ((((randAlt(g) & 3) | 1) - 1) | 0x80) & 0xff;
+  m.w8(rec + 5, al);
+  m.w16(rec, m.u16(ebp + 0x2c) + g.w(0xf3e93));
+  m.w16(rec + 2, m.u16(ebp + 0x2e) + g.w(0xf3e95));
+  m.w8(rec + 4, 0x7c);
 }
