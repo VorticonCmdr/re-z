@@ -2386,3 +2386,45 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   session's DOS model starts with them (g.env.saves.overlay). [host]
 - Gates: a failed write (0x8e3f3: delete, FUN_0008badc), a game saved in the other video mode
   (FUN_0008a7d0 0x8a7e1), the front end's Load Game (level_load with [0x13898e]: 0x88ee1, 0x143ab).
+
+## F-keys, panel and bottom-bar buttons, radar tooltip and rings, clipped pointer save-under (src/game/subsys/fkeys.js, buttons.js, panel.js, present.js)
+
+- F1..F5 (0x18793 F1, 0x187ac F2, 0x187de F3, 0x187c5 F4, 0x187f4 F5): each key steps through
+  a list built (when its flag 0x11d5cf / d1 / d2 / d0 / d3 is set) from the player's units of a
+  kind (+0x5c < 0 and +0x79: F1 0/3/0xf/0x10, F2 1, F4 2), his buildings (F3: not type 8, type 0
+  only with +0x22, not neutral, +0x1c != 0) or the leaders of armed groups (F5, one per group
+  via 0x1e01c1), sorted by the squared distance from [0x11d6f7] / [0x11d6fb] (two IMUL AX
+  products added; bubble passes, JL keeps the order). The next entry is selected (FUN_00069200)
+  or, for F3, the building centred (FUN_000686d4, target - (0x40, 0x20)) and its panel opened
+  (FUN_00025c29). Shift: nothing. FUN_0001bede restarts the 170-pass "near" timer.
+  [oracle fk1: F1, F1, F3, F5, F2, F4: frames at loop heads 3..14 equal, memory at 14 equal
+  outside the timing classes]
+- Hot spots (SVGA table 0xd07cc): radar click FUN_0006735b (the view target [0xf3ce3] /
+  [0xf3ce5] from the pointer: (pos - origin - half) * map extent / radar extent by MUL / DIV
+  word, minus (0x70 + 0xa0, -0x20 + 0x5c) in SVGA, multiples of 4 unless [0xf3d3f]); radar mode
+  toggles 0x4ce9f / 4cec0 / 4cee1 ([0x12e9f4..f6]; the other radar renderers stay gated);
+  0x4ce77 (as F5 with the recorder call, when [0x10cbf5]); bottom-bar kind buttons 0x4ccce
+  (F1), 0x4cd49 (F2), 0x4cd10 (F4), 0x4cc8a (F3 through the tail: [0x10cbf8] = 1 -> 0x187de),
+  enabled by [0xfe940 / fe938 / fe93c / fe944 + team]; the menu button 0x4cc00 ([0x1e02b1] = 3:
+  the menu opens when the tail's countdown reaches 1); the portrait FUN_00018fca (the group
+  leader of the shown unit); edge hovers 0x6771b / 677a7 / 67830 / 678bc (scroll speed
+  [0xf3db5] / [0xf3db3] by [0xf3d45] up to [0xf3d43], once per pass). Multiplayer buttons and the
+  message-line edit ([0x11587b], 0x4cd87) are gated. [oracle fk2, mb1: frames equal; memory
+  equal outside the classes]
+- Radar tooltip FUN_00035513 -> FUN_00035b51 (when [0x12e9f5] = 1 and the pointer is in the
+  radar): the cell's unit kind from the bitmap [0x129f24] (two glyphs from the language's pair
+  table [0x129f45 + lang * 4]) or building from [0x129f28] (one glyph by [0x129ff9 + lang * 4],
+  type 4 / 0xfe / other), glyph n = [0x129f20] + [[0x129f20] + 8n + 4], raw 8 x 10 (SVGA) / 4 x 5
+  bytes with 0 transparent, written into the radar image 10 / 5 rows above the pointer, kept
+  inside the radar's right edge. [oracle fk2 loop heads 3, 4]
+- Production rings FUN_0004cb0c (own type-8 buildings, [0xf3f68] = 0): radius r = a + (a - b) /
+  2 of the radar scale tables at the production rate * 0x50 (FUN_00041c81, at most 0x7ff); the
+  ring counter +0x33 grows by 1 per pass while [0xfe91b] and restarts at 2 after r + 1; drawn
+  (2 <= counter <= r) by the midpoint circle FUN_0008039e through FUN_0008048e / FUN_0005f783:
+  each of the eight octant points (in the original's order, diagonal points twice) remaps the
+  radar pixel under it through the table [0xd2374 + 7 * 4]. [oracle: level 4 strict to pass 358,
+  0 bytes outside the classes (was stopped at 307)]
+- Pointer save-under clipped (FUN_0005b4d4 with the pointer at the bottom / right edge): only
+  the visible part is copied, to its place in the 16 x 16 buffer; the rest keeps the bytes of
+  swap_wait's first save at (0, 0) of the new draw page, now taken from the host's last frame
+  [approx, environment class "pixels" 0xf4870..0xf4970]; a top clip sets the row to 0.

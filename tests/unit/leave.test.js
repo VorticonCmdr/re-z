@@ -162,8 +162,10 @@ test('keyboard commands in the tail: Up/Down mark the message lines, A selects t
   s.addTicks(s.ticksPerPass());
   assert.equal(s.pass(), 'continue'); // not rendered: the message box drawing is not translated
   assert.equal(g.d(0x1c5177), 0xaa);
-  keys(s, 0x3b, 0xbb); // F1: control panel pages are not translated
-  assert.throws(() => step(s), /0x18793/);
+  keys(s, 0x3b, 0xbb); // F1 (src/game/subsys/fkeys.js; frames checked in tests/unit/fkeys.test.js)
+  s.addTicks(s.ticksPerPass());
+  assert.equal(s.pass(), 'continue');
+  assert.notEqual(g.d(0x11d700), 0, 'the F1 list was built');
   const t = await session(5);
   const a0 = t.s.g.b(0x1d5aba);
   keys(t.s, A, A | 0x80);

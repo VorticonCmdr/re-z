@@ -116,7 +116,7 @@ export function selectBuilding(g, ebp) {
 }
 
 // FUN_00025c29: panel state for building EBP; forts and factories start the item's speech
-function openPanel(g, ebp) {
+export function openPanel(g, ebp) {
   const m = g.m;
   g.setb(0x11ed9a, m.u8(ebp + 7));
   g.setb(0x11ee01, 0);

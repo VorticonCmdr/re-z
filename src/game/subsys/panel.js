@@ -424,7 +424,58 @@ function radarHover(g) {
   if (ebx < 0) return;
   if ((g.d(0x12a970) | 0) <= eax) return;
   if ((g.d(0x12a974) | 0) <= ebx) return;
-  g.unsupported(0x35572, 'radar hover tooltip (FUN_00035b51)');
+  // 0x35572: the radar cell's unit kind (bitmap [0x129f24], 0..15: two glyphs from the
+  // language's pair table 0x129f45) or building (bitmap [0x129f28]: one glyph, 4 / 0xfe / other
+  // from the table 0x129ff9); glyph n = [0x129f20] + [[0x129f20] + n * 8 + 4]
+  const m = g.m;
+  const esiCell = (Math.imul(ebx, g.d(0x12a970)) + eax) >>> 0;
+  const lang = g.b(0x10d44b);
+  const glyph = (n) => (g.d(0x129f20) + m.u32(g.d(0x129f20) + n * 8 + 4)) >>> 0;
+  let dl = m.u8(g.d(0x129f24) + esiCell);
+  let esi, edx, ebp;
+  if (dl === 0xff) {
+    dl = m.u8(g.d(0x129f28) + esiCell);
+    if (dl === 0xff) return;
+    let p = g.d(0x129ff9 + lang * 4);
+    if (dl !== 4) { p++; if (dl === 0xfe) p++; }
+    esi = glyph(m.u8(p));
+    ebp = svga(g) ? 8 : 4;
+    edx = 0;
+  } else {
+    ebp = svga(g) ? 0x10 : 8;
+    const k = (dl & 0xf) * 2;
+    const t = g.d(0x129f45 + lang * 4);
+    esi = glyph(m.u8(t + k));
+    edx = glyph(m.u8(t + k + 1));
+  }
+  let y = (ebx - (svga(g) ? 0xa : 5)) | 0;
+  if (y < 0) y = 0;
+  let x = eax;
+  let ecx = (g.d(0x12a970) - ebp - x) | 0;
+  if (ecx < 0) x = (x - -ecx) | 0; // NEG ECX; SUB EAX,ECX
+  radarTooltip(g, x >>> 0, y >>> 0, esi, edx);
+}
+
+// FUN_00035b51: one glyph ESI (EDX = 0) or two side by side (EDX) into the radar image at
+// (EAX, EBX): 4 x 5 bytes each in VGA, 8 x 10 in SVGA; byte 0 is transparent
+function radarTooltip(g, eax, ebx, esi, edx) {
+  const m = g.m;
+  const w = svga(g) ? 8 : 4;
+  const rows = svga(g) ? 10 : 5;
+  let edi = (g.d(0x12a95c) + g.d(0x12a964) + Math.imul(ebx, g.d(0x12a954)) + eax) >>> 0;
+  for (let r = 0; r < rows; r++) {
+    for (let i = 0; i < w; i++) {
+      const a = m.u8(esi + i);
+      if (a !== 0) m.w8(edi + i, a);
+      if (edx !== 0) {
+        const b = m.u8(edx + i);
+        if (b !== 0) m.w8(edi + w + i, b);
+      }
+    }
+    edi = (edi + g.d(0x12a954)) >>> 0;
+    esi = (esi + w) >>> 0;
+    if (edx !== 0) edx = (edx + w) >>> 0;
+  }
 }
 
 // exported for tests (radar lines vs a loop-head panel buffer)

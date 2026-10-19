@@ -22,6 +22,8 @@ import { fortCamera } from './fort.js';
 import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
 import { nameField, saveDialog, loadDialog } from './savegame.js';
+import { fKey } from './fkeys.js';
+import { closePanel } from './building.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
 import { gameMenu as gameMenuDialog } from './gamemenu.js';
@@ -551,8 +553,8 @@ function* keyCommand(g, ax) {
     }
     return otherKeys(g, al);
   }
-  const fkeys = { 0x3b: 0x18793, 0x3c: 0x187ac, 0x3d: 0x187de, 0x3e: 0x187c5, 0x3f: 0x187f4 };
-  if (fkeys[ah] !== undefined) { g.unsupported(fkeys[ah], `F${ah - 0x3a}: control panel page`); return 'continue'; }
+  // F1..F5: 0x18793, 0x187ac, 0x187de, 0x187c5, 0x187f4 (src/game/subsys/fkeys.js)
+  if (ah >= 0x3b && ah <= 0x3f) { fKey(g, ah - 0x3a, closePanel); return 'continue'; }
   if (g.b(0x11587b) !== 0) return 'continue';
   if (g.d(0xf3f68) === 0) {
     if (al === 0x61 || al === 0x41) { g.setb(0x1d5aba, g.b(0x1d5aba) ^ 1); return 'continue'; }
@@ -578,9 +580,9 @@ function otherKeys(g, al) {
   return 'continue';
 }
 
-// 0x187de: control panel page 3 (the bottom-bar button FUN_0004cc8a) - not translated
+// 0x187de: the bottom bar's button FUN_0004cc8a ([0x10cbf8] = 1): as F3, the next building
 function* panelF3(g) {
-  g.unsupported(0x187de, 'control panel page F3 (FUN_0001bede, FUN_0001bbb7)');
+  fKey(g, 3, closePanel);
   yield* [];
   return 'continue';
 }

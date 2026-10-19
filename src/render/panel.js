@@ -58,17 +58,7 @@ export function panelGates(g) {
     // src/game/subsys/panel.js productionRings)
     // radar renderers other than the compose 0x33c05 (0x33669, 0x34681, 0x33bcd)
     radarRenderer: () => ((((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff) !== 1,
-    // FUN_00035513 -> 0x35b51: the radar tooltip under the pointer
-    radarTooltip: () => {
-      if (g.b(0x12e9f5) !== 1) return false;
-      let eax = (g.w(0xf3cdb) - 0x21e) | 0;
-      if (eax < 0) return false;
-      eax = (eax - g.d(0x12a968)) | 0;
-      if (eax < 0) return false;
-      const ebx = (g.w(0xf3cdd) - g.d(0x12a96c)) | 0;
-      if (ebx < 0) return false;
-      return eax < (g.d(0x12a970) | 0) && ebx < (g.d(0x12a974) | 0);
-    },
+    // (FUN_00035513's radar tooltip is drawn into the radar buffer by the simulation)
     // (FUN_0002e85a's selection panels of every kind are composed into the panel buffers by the
     // simulation: src/game/subsys/panel.js selectionKindPanel)
   };
