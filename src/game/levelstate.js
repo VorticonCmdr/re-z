@@ -5,6 +5,7 @@
 import { S } from './memory.js';
 import { rand } from './core.js';
 import { OPS_4F023, COPY_9076C, COPY_8FDE2 } from './levelstate-tables.js';
+import { timePoint } from './timepoint.js';
 
 const w16 = (v) => v & 0xffff;
 const s16 = (v) => (v << 16) >> 16;
@@ -670,6 +671,7 @@ export function fn2cebe(g, eax, ebx) {
   }
   g.setd(0x129d94, eax);
   g.setd(0x129d98, 0);
+  timePoint(g, 0x2cee9); // the tick counter is read: a recorded environment's ticks before it
   g.setw(0x129dac, g.d(0xf3f13));
   if (eax !== 4) return;
   const edi = 0x10cef1 + ebx * 4;

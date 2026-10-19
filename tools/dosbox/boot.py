@@ -34,8 +34,8 @@ def frame():
 def prepare():
     """Fresh working copy, mounts and CPU settings; leaves the DOS prompt at C:\\Z."""
     fresh_copy()
-    z.req('POST', '/drive/mount', {'drive': 'C', 'path': os.path.join(ROOT, 'local/dosrun'), 'readonly': False})
-    z.req('POST', '/drive/mount', {'drive': 'X', 'path': os.path.join(ROOT, 'game'), 'readonly': True})
+    z.req('POST', '/drive/mount', {'drive': 'C', 'path': os.path.realpath(os.path.join(ROOT, 'local/dosrun')), 'readonly': False})
+    z.req('POST', '/drive/mount', {'drive': 'X', 'path': os.path.realpath(os.path.join(ROOT, 'game')), 'readonly': True})
     z.type_text('imgmount d x:\\cd\\z.cue -t iso\n')
     # normal core: execute breakpoints are not honoured mid-block by the dynamic core
     z.type_text('config -set cpu core normal\n')

@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (pathfinder; fight700 strict replay through all 698 passes)._
+_Last updated: 2026-10-19 (pathfinder and fight700 replay; leaving a level verified against DOSBox)._
 
 ## Working route in the browser
 
@@ -44,6 +44,11 @@ audio output and two DMA-clock variables; this includes the Miles timer interrup
 port both reach the unported fire path 0x7a95f in pass 451); its 45 checkpoints equal the
 original except classified bytes: two clock copies from 70 Hz ticks inside step 0x170a2 and
 three loop heads with a sample the DMA clock (host time) finished earlier in the original.
+`tests/unit/quitreplay.test.js`: leaving the level, from DOSBox captures with every stop of
+the original logged (tools/dosbox/capture_quit.py): Ctrl+Q, the confirmation, Enter, the
+teardown, the front end, New Game, the level set-up and the new level's first passes (13 dumps),
+and the Esc and pause variants (6 dumps each), replayed strictly; every dump equal outside the
+classified bytes (counts asserted), plus negative controls.
 `tests/unit/replay500b.test.js`: run r500b (accumulator and HSAMPLE states at every step)
 replays strictly through all 500 passes; all 50 checkpoints equal the original except three
 panel-clock bytes of in-step ticks (DMA clock from the recorded sample states, PIT interrupts
@@ -74,7 +79,7 @@ The capture holds no fight between units (the order lies away from team 1).
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
-| leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | ported (strict session and browser runs; byte-exact check waits for a capture); in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/leave.test.js, [oracle] chain from r260 loop head 100 (docs/re/NOTES.md "Leaving a level") |
+| leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build
@@ -128,10 +133,13 @@ Details: `docs/re/NOTES.md`.
   button (control panel pages), Delete, A (all units in the view, next pass), Space with a
   selection, Ctrl+R, Ctrl+D, L/S (load/save), M and the bottom-bar menu button (in-game menu
   0x8a832). P, Ctrl+Q, Enter, Esc, F and Space without a selection work.
-- Leaving a level: the dialog boxes and the menu are not drawn (hint and New Game button);
-  the time spent in the menu is not modelled (New Game at the first menu-ready frame); the
-  dialogs' retrace-wait ticks are taken at their swaps; the pixel inputs of the pointer
-  save-under and the page copy come from the last rendered frame (which shows the pointer).
+- Leaving a level (host session only; the DOSBox replays are exact): the dialog boxes and the
+  menu are not drawn (hint and New Game button); the time spent in the menu is not modelled
+  (New Game at the first menu-ready frame); the ticks of a dialog frame are taken at its swap
+  (in the pause this loses the page copy's ticks to the level clock, 2 in pause120); the pixel
+  inputs of the pointer save-under and the page copy come from the last rendered frame; the MIDI
+  driver's heap image (withMdiImage) is not passed, so the front end's restart leaves the old
+  sequence bytes where the original has the driver file (no game code reads them).
 
 - The terrain comparison counts exact cells. The remaining cells contain unported sprites
   and overlays.
@@ -147,10 +155,9 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 ## Open follow-ups (from merged work)
 
-- Leaving a level: a DOSBox capture of the quit path is wanted for byte-exact tests (idle level
-  1 run with Ctrl+Q at a loop head, the dialog frames' tick schedule, dumps at 0x8b317,
-  0x892cf entry/exit, 0x13ae4, 0x5130d, the start-level call and the new level's first loop
-  heads; an Esc variant and a pause variant): docs/re/NOTES.md "Leaving a level".
+- Leaving a level: captures not made yet: Ctrl+Q from the pause (exit code 0x2b), quitting
+  while a sample plays, the in-game menu (gated). tools/dosbox/capture_quit.py takes a variant
+  name; the replay harness (tests/unit/quitreplay.js) handles any capture it writes.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.

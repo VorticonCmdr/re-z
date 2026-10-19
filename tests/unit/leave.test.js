@@ -1,9 +1,10 @@
 // Leaving a level by the player and starting a new one (src/game/subsys/leave.js, the pass
 // tail's keyboard commands, src/game/bootlevel.js restartLevel, src/host/session.js): from the
 // ported boot, keys as the INT 9 handler stores them, strict mode throughout. The dialogs and the
-// level teardown are translated; their byte-exact check needs the DOSBox capture listed in
-// docs/re/NOTES.md ("Leaving a level"); here: the control flow, the state the paths set and
-// reset, and that the new level's init ran again (unit start positions equal the first start).
+// level teardown are translated; their byte-exact check against DOSBox is
+// tests/unit/quitreplay.test.js; here: the host session's control flow, the state the paths
+// set and reset, and that the new level's init ran again (unit start positions equal the first
+// start).
 import '../../src/game/level.js'; // module order: see src/game/bootlevel.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

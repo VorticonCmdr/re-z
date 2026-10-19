@@ -36,6 +36,7 @@ import {
   setSequenceVolume, setXmidiMasterVolume, registerTriggerCallback, output as mdiOutputRaw,
 } from './xmidi.js';
 import { copyBuild, clearBuild, apiLock, apiUnlock } from './miles.js';
+import { ailDelay, timerStop, timePoint } from './timepoint.js';
 
 const NEST = 0x1fc5e4; // API nesting counter, +1/-1 around every call (net zero)
 const DEBUG_LOG = 0x1fc5d4; // AIL debug trace file (off in the reference setup)
@@ -202,8 +203,15 @@ function env(g, name, args) {
 }
 
 // One AIL_* call through its wrapper (e.g. 0xa0e8d): nesting counter, debug trace gate, call.
+// API entries whose effect on what the PIT interrupts do (start or stop a sample or sequence)
+// makes them time points (src/game/timepoint.js): their wrapper addresses, passed by every call
+// through the wrapper (the game's and the library's own, e.g. src/game/xmidi.js wrapped)
+export const TIMED_ENTRIES = { AIL_start_sample: 0xa1355, AIL_end_sample: 0xa149c, AIL_start_sequence: 0xa2c08,
+  AIL_stop_sequence: 0xa2c75, AIL_end_sequence: 0xa2d4f };
+
 export function ail(g, name, ...args) {
   if (g.d(DEBUG_LOG) !== 0) g.unsupported(DEBUG_LOG, `AIL debug trace log (${name})`);
+  if (TIMED_ENTRIES[name]) timePoint(g, TIMED_ENTRIES[name]);
   g.setd(NEST, g.d(NEST) + 1);
   const f = LIB[name];
   const r = f ? f(g, ...args) : env(g, name, args);
@@ -508,6 +516,10 @@ function installDriver(g, kind, out) {
   for (let i = 0; i < 16; i++) {
     if (g.d(DRIVERS + i * 4) === 0) { g.setd(DRIVERS + i * 4, r.descriptor); break; }
   }
+  // the loader read the driver file into a C heap block, copied it to DOS memory and freed the
+  // block; the library's next allocations reuse it (the MIDI sequence records), so the file's
+  // bytes stay where nothing writes them (environment: r.image = { addr, data }, optional)
+  if (r.image) driverImage(g, r.image);
   if (kind === 'dig') {
     if (out !== S(0x1e4888)) g.unsupported(0xaec50, 'DIG driver handle outside 0x1e4888');
     installDigDriver(g, r.facts || REFERENCE_DIG, null); // the structure the loader built
@@ -559,6 +571,30 @@ function installDriver(g, kind, out) {
   return 0;
 }
 
+// the driver file's bytes where the loader read them
+function driverImage(g, { addr, data }) {
+  g.m.set(addr, data);
+}
+
+// The links the driver installs wrote into the driver structures and descriptors (the DPMI block
+// 0x19f000.., outside memory images taken from 0x21f000 such as the DOSBox run captures):
+// each driver's service timer handle (+0xc: the timer slot whose callback is its service) and
+// each descriptor's shutdown callback (+0x24, +0x28) and descriptor timer (+0x20), as
+// installDriver leaves them. For replays that start from such an image.
+export function restoreDriverLinks(g, drivers) {
+  const m = g.m;
+  for (const [kind, service, shutdown] of [['dig', 0xadd10, DIG_SHUTDOWN], ['mdi', 0xb0cc0, MDI_SHUTDOWN]]) {
+    const { driver, descriptor } = drivers[kind];
+    let t = 0xffffffff;
+    for (let o = 0; o < 0x3c; o += 4) if (g.d(T_CB + o) === S(service) && g.d(T_ST + o) !== 0) t = o;
+    if (t === 0xffffffff) { g.unsupported(service, `no running timer for the ${kind} service`); return; }
+    m.w32(driver + 0xc, t);
+    m.w32(descriptor + 0x20, 0xffffffff);
+    m.w32(descriptor + 0x24, S(shutdown));
+    m.w32(descriptor + 0x28, driver);
+  }
+}
+
 // FUN_000ad3db: uninstall one driver (descriptor `desc`)
 function uninstallDriver(g, desc) {
   const m = g.m;
@@ -568,6 +604,10 @@ function uninstallDriver(g, desc) {
   else if (cb !== 0) g.unsupported(0xad3ec, `driver shutdown callback 0x${cb.toString(16)}`);
   if (m.u32(desc + 0x20) !== 0xffffffff) ail(g, 'AIL_release_timer_handle', m.u32(desc + 0x20));
   env(g, 'uninstallDriver', [desc]); // driver function 0x306, INT 66h vector, DOS memory
+  // the library frees the driver's heap blocks: what the run-time's free writes into them
+  // (environment, optional: audio.uninstallWrites(desc) -> [[addr, dword], ...])
+  const a = g.env.audio;
+  if (a && typeof a.uninstallWrites === 'function') for (const [addr, v] of a.uninstallWrites(desc)) g.m.w32(addr, v);
   for (let i = 0; i < 16; i++) if (g.d(DRIVERS + i * 4) === desc) g.setd(DRIVERS + i * 4, 0);
 }
 
@@ -665,6 +705,9 @@ Object.assign(LIB, {
     return 0;
   },
   AIL_release_timer_handle: (g, t) => { // 0xa092e -> 0xacb8d
+    // the game's 70 Hz callback stops ticking here: a recorded environment delivers the ticks
+    // the original took before (src/game/timepoint.js timerStop)
+    if (t >>> 0 !== 0xffffffff && g.d(T_ST + t) === 2 && g.d(0x1440cc + t) === S(0x6e84c)) timerStop(g);
     if (t >>> 0 !== 0xffffffff) g.setd(T_ST + t, 0);
     return 0;
   },
@@ -674,7 +717,7 @@ Object.assign(LIB, {
   },
   AIL_interrupt_divisor: (g) => g.d(DIVISOR), // 0xa06b2 -> 0xacd22
   AIL_delay: (g, n) => { // 0x9ffa7 -> 0xacad5: n vertical retraces (port 0x3da), one frame each
-    for (let i = 0; i < (n >>> 0); i++) if (g.env.frame) g.env.frame(g);
+    ailDelay(g, n);
     return 0;
   },
   // streamed sample (the films' sound): double buffer +0x8/+0x10/+0x18/+0x20 per buffer,

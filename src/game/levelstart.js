@@ -4,6 +4,7 @@
 import { S } from './memory.js';
 import { EXT as X } from './level-ext.js';
 import { loadMap, fortPositions, levelCallback } from './level.js';
+import { timePoint } from './timepoint.js';
 
 // FUN_00056018 .. 0x14741
 export function startLevel(g) {
@@ -45,6 +46,7 @@ export function startLevel(g) {
 function levelStartTail(g) {
   X.fn3b2bc(g);
   g.setb(0x6719f, 0); // a byte in the code object (self-modifying code)
+  timePoint(g, 0x13e0b); // the tick counter is reset: a recorded environment's ticks before it
   g.setd(0xf3f13, 0);
   g.setd(0x1f2484, 0);
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x13e26, 'multiplayer level start'); return; }
@@ -186,6 +188,7 @@ function levelStartTail(g) {
   g.setd(0x11d76f, 0);
   g.setd(0x10cbfe, 0);
   g.setd(0x10cc02, 0);
+  timePoint(g, 0x14360); // a tick counter is reset: a recorded environment's ticks before it
   g.setd(0x10cbfa, 0);
   g.setd(0x10cc27, 0);
   g.setd(0x10cc30, 0);

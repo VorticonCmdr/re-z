@@ -18,13 +18,20 @@ CODE_SEL = 0x160
 
 def req(method, path, body=None, raw=False, timeout=30):
     data = None if body is None else json.dumps(body).encode()
-    r = urllib.request.Request(BASE + path, data=data, method=method,
-                               headers={'content-type': 'application/json'})
-    try:
-        with urllib.request.urlopen(r, timeout=timeout) as f:
-            b = f.read()
-    except urllib.error.HTTPError as e:
-        raise RuntimeError('%s %s -> %d %s' % (method, path, e.code, e.read()[:400].decode('latin1')))
+    for attempt in range(40):
+        r = urllib.request.Request(BASE + path, data=data, method=method,
+                                   headers={'content-type': 'application/json'})
+        try:
+            with urllib.request.urlopen(r, timeout=timeout) as f:
+                b = f.read()
+            break
+        except urllib.error.HTTPError as e:
+            msg = e.read()[:400].decode('latin1')
+            # 503 not_pumping: the emulation thread was briefly busy; the server marks it retryable
+            if e.code == 503 and '"retryable": true' in msg and attempt < 39:
+                time.sleep(0.25)
+                continue
+            raise RuntimeError('%s %s -> %d %s' % (method, path, e.code, msg))
     return b if raw else json.loads(b or b'{}')
 
 

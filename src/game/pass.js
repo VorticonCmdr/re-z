@@ -8,6 +8,7 @@ import { S } from './memory.js';
 import { randAlt } from './core.js';
 import { gameTick, pitInterruptsWithoutTick } from './miles.js';
 import { applyPendingInput } from './input.js';
+import { timePoint } from './timepoint.js';
 
 // [site, fn (negative = indirect through that pointer variable), marker, namePtr, drain]
 export const STEPS = [
@@ -358,6 +359,7 @@ function* tail(g) {
     if (quit) {
       if (!TAIL.quitKeys) g.unsupported(0x178a0, 'quit/abort level from keyboard');
       else {
+        timePoint(g, 0x178a0);
         const r = yield* TAIL.quitKeys(g); // 0x178a0: null = back at 0x17948
         if (r) return r;
       }
