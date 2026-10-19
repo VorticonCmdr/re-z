@@ -4,17 +4,18 @@ _Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
-- `npm run dev`, then open the page: **game mode** runs the ported simulation from level 1's
-  first main-loop head in strict mode (dev only: the start state is the DOSBox capture
-  `local/captures/calls/level_start/call0.out.bin`, served by the dev server, until the boot
-  path is ported). It stops with a diagnostic at the first untranslated original path
-  (currently in pass 0: the control panel's portrait clear, being ported).
-- `?demo`: the same, non-strict. Untranslated paths are skipped and listed under the screen;
-  the state may then diverge from the original. Runs at the original pace (>= 4 ticks of
-  70 Hz per pass); mouse input reaches the game through the INT 33h contract.
-- `?viewer`: the terrain viewer (static build without the dev state also falls back to it).
-- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
-  No sound output yet (the Miles calls are answered by the reference provider).
+- Open the page (`npm run dev`, or a static build with the folder picker): the port reads the
+  user's original files (about 23 MB preloaded: the HD install and the CD's Z/ tree), runs the
+  ported boot (DOS/4GW + C runtime start, main, films skipped with the original's Esc presses,
+  menu, New Game: `bootToLevel`), the level load and start, and then the main loop in
+  **strict mode** at the original pace (>= 4 ticks of 70 Hz per pass). Mouse input reaches the
+  game through the INT 33h contract (select a squad, order a move). An untranslated original
+  path stops the game with a diagnostic under the screen.
+- `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
+- `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
+- `?viewer`: the terrain viewer.
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet. No
+  sound output yet (the Miles mixer and XMIDI sequencer run, their audio output is not played).
 
 ## Whole-pass reproduction (strongest check)
 
