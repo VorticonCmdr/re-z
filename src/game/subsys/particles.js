@@ -147,6 +147,17 @@ function sparkInit(g, ebp) {
   m.w16(ebp + 0x12, 0xc8);
 }
 
+// FUN_0006aa11: CX sparks (init 0x6aa34), also while particles are switched off ([0xff33a]
+// is cleared around the spawn)
+export function spawnSparks(g, cx) {
+  const saved = g.b(0xff33a);
+  g.setb(0xff33a, 0);
+  g.setd(0xf409c, S(0x6aa34));
+  spawnParticles(g, cx);
+  g.setb(0xff33a, saved);
+}
+CODE_CALLBACKS.set(0x6aa34, (g, { ebp }) => sparkInit(g, ebp));
+
 // FUN_0006b2b7: burning debris (init 0x6b2c6, expiry 0x6b2fa)
 export function spawnBurning(g, cx) {
   g.setd(0xf409c, S(0x6b2c6));

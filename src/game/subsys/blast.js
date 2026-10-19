@@ -6,7 +6,7 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
-import { spawnDebris, spawnSmoke } from './particles.js';
+import { spawnDebris, spawnSmoke, spawnSparks } from './particles.js';
 import { crittersInBlast, unitsInBox } from './fx.js';
 import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
@@ -257,6 +257,29 @@ function craterTile(g, edi, rows) {
   return false;
 }
 
+// FUN_0004443a: sparks over the cell ESI (plane 1): position (x * 16 - 0xa0, y * 16 - 0x5c)
+// in 0x1330b0/0x1330b4 (dwords), 2/4/8/16 sparks by detail [0xff36d], each with the sprite
+// [0x13308a] or (rand negative) [0x13308c]
+function craterSparks(g, esi) {
+  const off = (esi - S(PLANE1)) | 0;
+  const x = (((off & 0x7f) << 4) - 0xa0) | 0;
+  const y = (((off & ~0x7f) >>> 3) - 0x5c) | 0;
+  g.setd(0x1330b0, x >>> 0);
+  g.setd(0x1330b4, y >>> 0);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32e, 0);
+  g.setb(0xff32d, 4);
+  g.setb(0xff342, 7);
+  const d = g.b(0xff36d);
+  const n = d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 8 : 0x10;
+  for (let i = 0; i < n; i++) {
+    g.setw(0xf3ebf, rand(g, 0x444c1) & 0x8000 ? g.w(0x13308c) : g.w(0x13308a));
+    g.setw(0xf3d47, x);
+    g.setw(0xf3d49, y);
+    spawnSparks(g, 1);
+  }
+}
+
 // FUN_00083deb: a crater on the grass cell EDI (plane 1): the crater class of the tile (table
 // 0x107625 by plane-0 tile, +0xf0 with bit 7) chooses one of 8 crater tiles (0..2; rand & 7);
 // FUN_00083f23 then joins four neighbouring crater tiles
@@ -269,11 +292,44 @@ function crater(g, edi) {
   if (!craterTile(g, edi, 4) && (edi | 0) > (S(PLANE1) | 0) && (edi | 0) <= (S(0xfe910) | 0)) {
     const al = m.u8(S(0x107625) + idx());
     if (al !== 0xff && al <= 2) {
-      g.unsupported(0x83e40, 'crater tile written into the map (FUN_0004443a)');
-      return;
+      // 0x83e40: one of the 8 tiles of the class, then the cell class 0x16 ([0xf3e93])
+      const t = m.u16(S(0x10782a) + (al << 4) + (rand(g, 0x83e4c) & 7) * 2);
+      m.w8(edi - 0x4000, t & 0xff);
+      m.w8(edi, (m.u8(edi) & 0x7f) | (t >> 8));
+      m.w8(edi, (m.u8(edi) & 0x80) | g.b(0xf3e93));
+      craterSparks(g, edi); // FUN_0004443a
     }
   }
-  // FUN_00083f23
-  if (craterTile(g, edi, 3)) g.unsupported(0x83f32, 'crater next to craters (FUN_00083f23 / FUN_0008404c)');
-  void dl;
+  joinCraters(g, edi, dl); // FUN_00083f23
+}
+
+// FUN_00083f23: a crater tile at EDI ([0xf3e99] = DL) with crater tiles at the three other
+// cells of one of its 2x2 squares (tested in the order right/up, down/right, down/left,
+// left/up) becomes a big crater: FUN_0008404c on the square's top-left cell
+function joinCraters(g, e, dl) {
+  if (!craterTile(g, e, 3)) return;
+  g.setb(0xf3e99, dl);
+  const ok = (a) => craterTile(g, a, 3) && g.b(0xf3e99) === dl;
+  const squares = [[[e + 1, e + 1 - 0x80, e - 0x80], e - 0x80], [[e + 0x80, e + 0x81, e + 1], e],
+    [[e + 0x80, e + 0x7f, e - 1], e - 1], [[e - 1, e - 0x80, e - 0x81], e - 0x81]];
+  for (const [cells, tl] of squares) {
+    if (cells.every(ok)) { bigCrater(g, tl); return; }
+  }
+}
+
+// FUN_0008404c: big crater (class [0xf3e99] != 2): 4 tiles from 0x10785a + class * 16 +
+// (rand & 1) * 8 into the 2x2 cells at EDI (plane-1 class bits | 0x16), each followed by
+// sparks over EDI itself (FUN_0004443a with ESI = EDI)
+function bigCrater(g, edi) {
+  const m = g.m;
+  const dl = g.b(0xf3e99);
+  if (dl === 2) return;
+  let esi = S(0x10785a) + (dl << 4) + (rand(g, 0x84067) & 1) * 8;
+  for (const o of [0, 1, 0x80, 0x81]) {
+    const t = m.u16(esi);
+    esi += 2;
+    m.w8(edi + o - 0x4000, t & 0xff);
+    m.w8(edi + o, (m.u8(edi + o) & 0x7f) | ((t >> 8) | 0x16));
+    craterSparks(g, edi);
+  }
 }

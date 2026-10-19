@@ -1101,3 +1101,25 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   > 2) through draw.js Draw, then frame +0x19 + 1 wrapping after +0x1a (signed) unless +0x10;
   sprite 0xfa particles advance +0x19 & 3. All skipped draws with [[0xf4158] + 0xc00ea].
   [oracle: pass 472, incl. the sprite core locals 0x3cf46.. and the bank]
+- Target scans (src/game/subsys/targeting.js; units 0x778d4, objects 0x77781, critters
+  0x77ad6): the distance code after the cone test (0x7793d / 0x777cf / 0x77b3d: AND
+  EAX,0xffff; SAR AX,3; IMUL AL) squares the AX the cone code left, not the raw dx: the
+  cones A and B (NEG CX / |AX|) measure |dx| and D (NEG AX) -dx; SAR rounds negative values
+  down, so e.g. dx = -9 gives 1 instead of 4. Fixed (the port measured the raw dx). [oracle:
+  do_robots pass 403 of the headless run, an object scan whose candidates had negative dx:
+  the port ran four extra line-of-sight checks]
+- Craters (FUN_00083deb, src/game/subsys/blast.js): a grass cell whose class table entry
+  (0x107625) is 0..2 gets one of the 8 tiles 0x10782a + class * 16 + (rand & 7) * 2 (plane 0
+  = low byte, plane-1 bit 7 = high byte, plane-1 class 0x16) and sparks (FUN_0004443a:
+  position (x * 16 - 0xa0, y * 16 - 0x5c) in the dwords 0x1330b0/0x1330b4, 2/4/8/16 sparks
+  FUN_0006aa11 by detail, sprite [0x13308a] or [0x13308c] by the sign of rand). FUN_00083f23:
+  with crater tiles on the three other cells of a 2x2 square (order right/up, down/right,
+  down/left, left/up) FUN_0008404c lays a big crater (class [0xf3e99] != 2: 4 tiles 0x10785a
+  + class * 16 + (rand & 1) * 8, plane-1 class bits | 0x16) with sparks at the top-left cell
+  each time (quirk: FUN_0004443a gets ESI = EDI for all four). [oracle: do_pixel_fx pass 537
+  (crater written) and the same state with crater tiles put around the cell (big crater):
+  byte-exact]
+- Oracle sweep (scratch tooling, not a test): do_robots, do_bullets, do_pixel_fx,
+  do_animals and do_explosions of every pass 388..700 of the headless run, each on the port's
+  state before the call, byte-exact apart from 0x1e6491 (INT 10h AH model of the oracle)
+  with the state-0x3a handler stubbed on both sides.
