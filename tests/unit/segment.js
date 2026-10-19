@@ -34,7 +34,9 @@ export const MILES_ISR_RANGES = [[S(0x14414c), S(0x14420c)], [S(0x144f74), S(0x1
 //   - the timer interrupt's own stack 0x144b00..0x144c74 and its saved SS:ESP
 //     0x144c74..0x144c7c: what the interrupt pushes depends on the interrupted instruction,
 //   - the mixer's build buffer 0x402038..0x404038 ([dig+0x50], 0x2000 bytes): mixed audio,
-//     read only by the copy into the DMA buffer (FUN_000bd3eb); zero at rest.
+//     read only by the copy into the DMA buffer (FUN_000bd3eb). The port mixes it bit-exactly
+//     (tests/unit/mixer.test.js), but which mix it holds at a stop depends on the DMA clock
+//     (host time in the captures), so stop-to-stop comparisons exclude it.
 // [static: the only code that addresses them is the timer ISR 0xac376 (SS:ESP = 0x144c74) and
 // the mixer through [dig+0x50]; tools/xref.py lists no other reference to 0x144b00..0x144c7c]
 export const AUDIO_OUTPUT_RANGES = [[S(0x144b00), S(0x144c7c)], [0x402038, 0x404038]];

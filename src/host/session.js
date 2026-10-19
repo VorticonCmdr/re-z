@@ -6,7 +6,8 @@
 //     sequencer and its trigger callback, all ported),
 //   - INT 33h mouse driver events (driver coordinates, as the original's callback sees them),
 //   - the Miles environment calls (src/game/ail.js: XMIDI API calls, the .DIG driver, the
-//     sound card's DMA clock, MIDI output), recorded, no sound output yet,
+//     sound card's DMA clock), recorded; their audio outputs (DMA halves, MIDI) go to an
+//     optional SoundOutput (src/host/sound.js), which only observes,
 //   - optionally a synchronous file layer (SyncFS) for files the game loads during play,
 //   - VGA DAC uploads (palette output) and the screen pixels under the pointer.
 import { Game } from '../game/core.js';
@@ -26,7 +27,7 @@ export class Session {
   // strict = false is the demo mode: untranslated original paths are skipped and recorded in
   // g.recoveries (as are Miles calls, answered with 0); the state may then diverge from the
   // original
-  constructor(mem, { strict = true, fs = null } = {}) {
+  constructor(mem, { strict = true, fs = null, sound = null } = {}) {
     this.g = new Game(mem, { strict });
     this.fb = new Framebuffer();
     this.dac = new Uint8Array(768);
@@ -47,7 +48,7 @@ export class Session {
         },
       },
       input: { takeMouseEvents: () => session.mouse.splice(0) },
-      audio: recording(referenceAudio(), session.audioCalls),
+      audio: recording(sound ? sound.provider(referenceAudio()) : referenceAudio(), session.audioCalls),
       fs,
       lowMemory: dosboxLowMemory(),
       video: {
@@ -109,9 +110,9 @@ export class Session {
   }
 }
 
-// wrap an audio provider so every call is recorded (for a later sound output), except the
-// DMA clock's 200 Hz queries
-const UNRECORDED = new Set(['pitInterrupt', 'dmaHalf']);
+// wrap an audio provider so every Miles environment call is recorded, except the
+// DMA clock's 200 Hz queries and the audio output streams
+const UNRECORDED = new Set(['pitInterrupt', 'dmaHalf', 'dmaPosition', 'dmaWrite', 'midiMessage', 'midiSysex']);
 function recording(provider, log) {
   const out = {};
   for (const [k, f] of Object.entries(provider)) {

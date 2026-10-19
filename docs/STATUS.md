@@ -14,8 +14,11 @@ _Last updated: 2026-10-18 (session 1, later)._
 - `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
 - `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
 - `?viewer`: the terrain viewer.
-- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet. No
-  sound output yet (the Miles mixer and XMIDI sequencer run, their audio output is not played).
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
+- Sound ("Enable sound" button): the digital samples play, mixed bit-exactly as the original's
+  Miles mixer writes its build buffer (tests/unit/mixer.test.js), through Web Audio at the
+  reference DMA clock (src/host/sound.js, output only). Music: see docs/re/NOTES.md "Sound
+  output".
 
 ## Whole-pass reproduction (strongest check)
 

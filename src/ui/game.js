@@ -7,6 +7,8 @@ import { bootToLevel } from '../game/bootlevel.js';
 import { SyncFS } from '../assets/syncfs.js';
 import { Session, TICK_MS } from '../host/session.js';
 import { Presenter } from '../render/present.js';
+import { SoundOutput } from '../host/sound.js';
+import { AudioPlayer } from './audio.js';
 
 // The ported boot (program start, films skipped, menu, New Game, level load and start) from
 // the user's files: returns the memory at level 1's first main-loop head and the file layer.
@@ -32,7 +34,11 @@ export async function devStartState(fs) {
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
 export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = null } = {}) {
-  const session = new Session(mem, { strict, fs });
+  // sound: rendered from the simulation's audio outputs once the player is enabled (a user
+  // gesture); until then the output renders nothing
+  const sound = new SoundOutput();
+  const audio = new AudioPlayer(sound);
+  const session = new Session(mem, { strict, fs, sound });
   session.dacFromFadeState();
   const presenter = new Presenter(canvas, session.render());
   presenter.present();
@@ -74,6 +80,7 @@ export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = nu
         ticks -= n;
         session.addTicks(n);
         session.pass();
+        audio.pump();
         session.render();
         presenter.present();
         if (onStatus) onStatus(session);
@@ -86,5 +93,5 @@ export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = nu
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  return { session, stop: () => { stopped = true; } };
+  return { session, sound, audio, stop: () => { stopped = true; } };
 }

@@ -21,16 +21,16 @@
 //     values the game uses (RETURNS) are environment inputs (referenceAudio() gives the
 //     reference run's values).
 //   - The services the Miles timer interrupt runs (src/game/miles.js): the sample mixer
-//     0xadd10 (positions, loop counts, done status) and the XMIDI sequencer 0xb0cc0
-//     (src/game/xmidi.js, HSEQUENCE records, trigger callbacks) are ported. Environment: the
-//     sound card's DMA clock (which half of the DMA buffer is playing, audio.dmaHalf(), advanced
-//     by audio.pitInterrupt(us)), the driver structures' facts (installDigDriver), and the
-//     audio output (the mixed buffer, audio.midiMessage / audio.midiSysex). A host mixer can
-//     read the HSAMPLE records (status +4 = 4 playing, address +8, length +0x10, position
-//     +0x18, rate +0x3c, volume +0x40, pan +0x44, loop count +0x30).
+//     0xadd10 (positions, loop counts, done status, and the mixed PCM in the build buffer,
+//     bit-exact) and the XMIDI sequencer 0xb0cc0 (src/game/xmidi.js, HSEQUENCE records,
+//     trigger callbacks) are ported. Environment: the sound card's DMA clock (which half of the
+//     DMA buffer is playing, audio.dmaHalf(), advanced by audio.pitInterrupt(us)), the driver
+//     structures' facts (installDigDriver), and the audio output: the DMA halves the copy
+//     FUN_000bd3eb fills (audio.dmaWrite(half, bytes), optional) and the MIDI stream
+//     (audio.midiMessage / audio.midiSysex); src/host/sound.js renders them.
 import { S } from './memory.js';
 import { branchIndex } from './xmidi.js';
-import { copyBuild } from './miles.js';
+import { copyBuild, clearBuild } from './miles.js';
 
 const NEST = 0x1fc5e4; // API nesting counter, +1/-1 around every call (net zero)
 const DEBUG_LOG = 0x1fc5d4; // AIL debug trace file (off in the reference setup)
@@ -58,6 +58,10 @@ const HS_SIZE = 0x894;
 //       output frames per mix [obs: p000, 0x4b7 source bytes per mix at step 0x12ddc].
 //     lastHalf (+0x38): the half last mixed; the service leaves it in [0x1fe370] too, so it is
 //       taken from there (game memory) unless given.
+//     halfFrames (+0x48) 0x400: the frame count of the copy into a DMA half (FUN_000bd3eb, ECX);
+//       read only by that copy (audio output). Not observed [?]: taken as the frames of one
+//       build buffer, 0x2000 bytes / 8 (stereo dword accumulators), which the mixer fills per
+//       half [obs: 1024 source bytes per mix at step 0x10000, p400 / seg_205 positions].
 //   sequenceHandle 0x404040 [obs: 0x1e0fc4 in level_load/level_start], mdiDriverType 2 [obs:
 //   sequence prefix 'C'].
 //   dmaHalfUs: the time the sound card takes to play one half of the DMA buffer, 1024 frames at
@@ -67,7 +71,7 @@ const HS_SIZE = 0x894;
 //     constrain it].
 export const REFERENCE_DIG = {
   format: 2, sampleBase: 0x84c038, sampleCount: 16, dmaActive: 0, masterVolume: 0x28, rate: 11025, flags: 0,
-  buildBase: 0x402038, buildSize: 0x2000, lastHalf: null,
+  buildBase: 0x402038, buildSize: 0x2000, lastHalf: null, halfFrames: 0x400,
 };
 // HMDIDRIVER [0x1e4890] = 0x19f430 facts (src/game/xmidi.js): the 8 sequence records from
 // 0x404040 carry the driver pointer at +0, the next one does not [obs: r260 start]; the XMIDI
@@ -85,6 +89,7 @@ export function installDigDriver(g, dig = REFERENCE_DIG, mdi = REFERENCE_MDI) {
   m.w32(d + 0x18, dig.format);
   m.w32(d + 0x1c, dig.flags ?? REFERENCE_DIG.flags);
   m.w32(d + 0x38, dig.lastHalf ?? g.d(0x1fe370));
+  m.w32(d + 0x48, dig.halfFrames ?? REFERENCE_DIG.halfFrames);
   m.w32(d + 0x4c, dig.buildSize ?? REFERENCE_DIG.buildSize);
   m.w32(d + 0x50, dig.buildBase ?? REFERENCE_DIG.buildBase);
   m.w32(d + 0x54, dig.dmaActive);
@@ -140,6 +145,9 @@ export function dmaClock(halfUs) {
       if (!running) start();
       return half;
     },
+    // where the card is in the DMA buffer (for an audio output that follows this clock; read
+    // only, never game input): running, the half playing, microseconds into it
+    position: () => ({ running, half, us, halfUs }),
   };
 }
 
@@ -155,6 +163,7 @@ export function referenceAudio(p = AIL_REFERENCE) {
     },
     pitInterrupt: (us) => dma.pitInterrupt(us),
     dmaHalf: () => dma.dmaHalf(),
+    dmaPosition: () => dma.position(), // output side only (src/host/sound.js)
     midiMessage: zero, // channel message to the .MDI driver (status, d1, d2)
     midiSysex: zero, // System Exclusive message (live address, length)
     AIL_allocate_sequence_handle: () => p.sequenceHandle, // 0xa29bd (mdi)
@@ -443,7 +452,9 @@ function digShutdown(g, dig) {
   if (m.u32(dig + 0x54) !== 0) {
     ail(g, 'callDriver', 0x402, { cx: 0, dx: 0 }); // stop the DMA
     m.w32(dig + 0x54, 0);
-    copyBuild(g, dig); // FUN_000bd47e / FUN_000bd3eb(dig, 0), (dig, 1): build buffer and DMA halves (audio), mixer flags
+    clearBuild(g, dig); // FUN_000bd47e
+    copyBuild(g, dig, 0); // FUN_000bd3eb(dig, 0), (dig, 1): silence into both DMA halves (output)
+    copyBuild(g, dig, 1);
     ail(g, 'AIL_delay', 10);
   }
   ail(g, 'AIL_release_timer_handle', m.u32(dig + 0xc));
@@ -500,7 +511,9 @@ function installDriver(g, kind, out) {
     ail(g, 'AIL_start_timer', t);
     m.w32(r.descriptor + 0x24, S(DIG_SHUTDOWN));
     m.w32(r.descriptor + 0x28, drv);
-    copyBuild(g, drv); // FUN_000bd3eb(dig, 0) and (dig, 1): the mixer flags; the copy is audio
+    clearBuild(g, drv); // FUN_000bd47e
+    copyBuild(g, drv, 0); // FUN_000bd3eb(dig, 0) and (dig, 1): silence into both DMA halves
+    copyBuild(g, drv, 1);
   } else {
     m.w32(r.descriptor + 0x24, S(MDI_SHUTDOWN));
     m.w32(r.descriptor + 0x28, drv);

@@ -31,8 +31,11 @@ async function toLevelCall(over = {}) {
 }
 const levelCallDiff = (c) => diffMasked(c.mem, c.out, bootMask(LO, c.out.length, null, BOOT_LEVEL_EXCLUSIONS), LO);
 
-// exact counts of capture bytes hidden per exclusion class at the start-level call
-const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 10, stack: 669, heap: 20617, timer: 49, eob: 3, ail: 178, ailheap: 37 };
+// exact counts of capture bytes hidden per exclusion class at the start-level call. heap: the
+// Miles build buffer 0x402038..0x404038 (inside the heap block, reused after the UniVBE image)
+// is now zero as in the capture: the DIG install clears it (FUN_000bd47e) and the mixes write
+// it (src/game/miles.js); before the mixer PCM port it held 6323 stale bytes (20617 -> 14294).
+const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 10, stack: 669, heap: 14294, timer: 49, eob: 3, ail: 178, ailheap: 37 };
 
 test('boot main entry -> start-level call (0x55e16): byte-exact outside the documented exclusions', async () => {
   const { c, g } = await toLevelCall();

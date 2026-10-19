@@ -77,6 +77,22 @@ try {
   const diagOnly = !gz.err || (gz.stoppedAt && /unsupported original code path at 0x[0-9a-f]+/.test(gz.stoppedAt.message));
   check('game mode runs or stops with a diagnostic', gz.mode === 'game' && diagOnly && gerrors.length === 0,
     gz.stoppedAt ? `stopped after ${gz.stoppedAt.pass} passes: ${gz.stoppedAt.message}` : `${gz.passes} passes, running`);
+
+  // Sound: the button (a user gesture) enables the player; headless Chromium may have no audio
+  // device, so a context that cannot start is accepted, but then nothing may break. With a
+  // context, the output renders frames at its rate and the mixer's DMA halves arrive.
+  if (!gz.stoppedAt) {
+    await game.click('#sound');
+    await game.waitForTimeout(2500);
+    const snd = await game.evaluate(() => {
+      const g = window.__z.game;
+      return { enabled: g.audio.enabled, mode: g.audio.mode, rate: g.sound.rate, stats: { ...g.sound.stats },
+        label: document.getElementById('sound').textContent, passes: window.__z.passes, stoppedAt: window.__z.stoppedAt || null };
+    });
+    const ok = gerrors.length === 0 && (!snd.enabled || (snd.rate > 0 && snd.stats.frames > 0));
+    check('sound button enables the audio output without disturbing the game', ok,
+      `${snd.enabled ? `${snd.mode} at ${snd.rate} Hz, ${snd.stats.frames} frames, ${snd.stats.dmaWrites} DMA halves, ${snd.stats.midiMessages} MIDI messages` : `not enabled (${snd.label})`}; ${snd.passes} passes${snd.stoppedAt ? ', stopped: ' + snd.stoppedAt.message : ''}`);
+  }
 } catch (e) {
   check('browser run', false, String(e));
 } finally {

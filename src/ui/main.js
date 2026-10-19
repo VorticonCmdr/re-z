@@ -66,6 +66,34 @@ function showRecoveries(s) {
     [...counts].sort((a, b) => b[1] - a[1]).map(([r, c]) => `${String(c).padStart(5)}x ${r}`).join('\n');
 }
 
+// Sound: the browser allows audio only after a user gesture. First click enables it, later
+// clicks toggle mute (the game's own volumes are part of the PCM).
+function soundButton(audio) {
+  const b = $('sound');
+  $('controls').hidden = false;
+  b.addEventListener('click', async () => {
+    if (!audio.enabled) {
+      b.disabled = true;
+      try {
+        const ok = await audio.enable();
+        b.textContent = ok ? 'Mute' : 'No audio support';
+        b.setAttribute('aria-pressed', ok ? 'true' : 'false');
+        b.disabled = !ok;
+      } catch (err) {
+        b.textContent = 'Audio failed (retry)';
+        b.disabled = false;
+        console.warn(err);
+      }
+      $('screen').focus();
+      return;
+    }
+    audio.setMuted(!audio.userMuted);
+    b.textContent = audio.userMuted ? 'Unmute' : 'Mute';
+    b.setAttribute('aria-pressed', audio.userMuted ? 'false' : 'true');
+    $('screen').focus();
+  });
+}
+
 async function main() {
   const provider = await getProvider();
   const fs = await new GameFS(provider).init();
@@ -95,6 +123,7 @@ async function main() {
       },
     });
     window.__z = { fs, game, mode: demo ? 'demo' : 'game', passes: 0, ready: true };
+    soundButton(game.audio);
     $('screen').focus();
     return;
   }

@@ -1287,3 +1287,54 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   and SAMPLES=1 gives the tick count at both reads and the HSAMPLE states per stop; the port
   would then need an env.timing hook at those two reads (ticks due before the read), since
   step boundaries alone cannot place them.
+
+## Sound output: mixer PCM, DMA copy, host playback (src/game/miles.js, src/host/sound.js, src/ui/audio.js)
+
+- DIG service 0xadd10 per mix: FUN_000bd47e clears the build buffer ([dig+0x4c] bytes from
+  [dig+0x50]: REP STOSB of n & 3, REP STOSD of n >> 2), the mixer FUN_000bd1d0 adds every
+  playing HSAMPLE, then FUN_000bd3eb(dig, [0x1fe370] ^ 1) (XOR SI,1: the half the card plays
+  next) copies it into the DMA half. The DIG install (0xaeb5e) and shutdown (0xae4ec, only with
+  the DMA running) clear it and copy silence into both halves. [static]
+- Mixer routines (table 0xbb5a4, index = mixer flags; entered with ESI = [0x144f78], EDI =
+  build position, EDX = HSAMPLE + 0x48, EAX = EBX = 0, ECX = 0x80000000): loop CMP ESI,
+  [0x144f7c] / JNC; AL = [ESI]; advance (INC ESI, or ADD ECX,[0x144f88] / ADC ESI,[0x144f8c]);
+  add to the dword accumulators; EDI += 4 (mono out) / 8 (stereo out); CMP EDI,[0x144f84] / JC.
+  The byte is read before the advance. Flag 0x40: [EDX + AL*4] into [EDI], [EDX + AL*4 + 0x400]
+  into [EDI+4] (the sample's scale tables +0x48 / +0x448). Without 0x40 (sample volume 0x7f,
+  master 0x7f, pan 0x40): MOVSX AX with AH = byte (XOR 0x8000 unless flag 0x10 signed), into
+  both channels. Read and ported: 0x00 0xbc3e2, 0x01 0xbc403, 0x10 0xbc53e, 0x11 0xbc55a, 0x20
+  0xbc65a, 0x21 0xbc686, 0x30 0xbc820, 0x31 0xbc847, 0x40 0xbc9a6, 0x41 0xbc9c2, 0x60 0xbcd40,
+  0x61 0xbcd67; table entries 0x50..0x57 and 0x70..0x77 are 0 (signed 8-bit data with scaling
+  goes through the tables, flag 0x10 is not set then). Stereo and 16-bit sources stay gated.
+  [static]
+- Copy routines (table 0xbb3a4, index = [dig+0x1c] & 0xf | 0x10 stereo out | 0x20 16-bit out |
+  0x40 more than one sample mixed | 8 with driver flag 0x20; ECX = [dig+0x48] frames, ESI = the
+  build buffer, EDI = [dig+0x2c + half*4]): 8-bit output byte = bits 8..15 of (acc ^ 0x8000);
+  with 0x40 the accumulator is clamped to -0x8000..0x7fff first (0xbbab7 mono, 0xbbb0c stereo);
+  without (0xbb7a4 mono, 0xbb7c1 stereo) it is not, so one sample never clips. Stereo stores
+  the word (right << 8 | left). The DMA buffer is the driver's (DOS memory), so the bytes are
+  output (audio.dmaWrite). [dig+0x48] = 0x400 assumed (frames per build buffer) [?]. [static]
+- Verification [reg: tests/unit/mixer.test.js]: every mix between two segment stops of p000 (7),
+  p001 (6), p400 (14) and select_move seg_205 (8) reproduced by one DIG service call on the
+  earlier stop: build buffer (0x2000 bytes), all 16 HSAMPLE records, mixer statics
+  0x144f74..0x144f93 and service variables 0x1fe364..0x1fe37b byte-exact at the later stop.
+  Covers routine 0x61 (13000 Hz, volume 10, pan 64, three loops, loop restarts inside a mix,
+  end with status 2), 0x41 at pan 0 (silent right channel) and at volume 0x7f pan 64, and the
+  empty mixes after a sample. Negative controls: stale accumulators present (clear needed), a
+  changed table entry, swapped tables, position + 1, rate 13001, output rate 11000, mono output
+  format. Every captured mix has one sample ([0x1fe378] = 1), so accumulation of several
+  samples and the clamping copies are [static] only. Capture wanted: two samples at once (e.g.
+  an ambient sample plus speech: select_move-like order while random_atmosphere plays), the
+  build buffer at a stop right after such a mix.
+- Boot: at the start-level call the build buffer is zero in the capture; the port now clears it
+  at the DIG install as the original does (before: 6323 stale UniVBE-image bytes in the heap
+  exclusion class, tests/unit/bootlevel.test.js HIDDEN_LEVEL_CALL heap 20617 -> 14294). [reg]
+- Host output (src/host/sound.js, not game code): the sound card plays the DMA buffer at the
+  reference DMA clock's position (audio.dmaPosition: half and microseconds into it; 1024 frames
+  per 92.88 ms half = 11025 Hz), silent while stopped; rendered per PIT interval in simulated
+  time at the AudioContext rate, zero-order hold [approx: output stage, no DAC filter]. The
+  provider wraps referenceAudio and only observes: a 130-pass r260 replay with it is identical
+  to one without over the whole memory [reg: replay.test.js]. Browser: AudioContext on the
+  "Enable sound" click, AudioWorklet (ScriptProcessor fallback) with a 150 ms prebuffer and a
+  600 ms cap, mute toggle and mute while the tab is hidden; no host volume (the game's volumes
+  are in the PCM). [reg: tests/browser/run.mjs, headless Chromium renders at 48000 Hz]
