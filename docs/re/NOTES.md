@@ -1889,8 +1889,13 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   ticks; the 70 Hz timer's release (AIL_release_timer_handle) takes the ticks before it.
   AIL_start_sequence's status store 0xb2381: when the next stop's sequence head counts one
   service period less than the MIDI timer ran in the gap, the first period came before the store
-  (quit120 between stops 1564 and 1565, the level music) [obs: sq +0x34]. Every cursor move
-  checks [0xfe96a] and [0xf3f13] against the stop (no difference in any run).
+  (quit120 between stops 1564 and 1565, the level music) [obs: sq +0x34]. That rule and the
+  API-lock rule are steered by the next stop's recorded state (like tests/unit/replay.js
+  recordedDmaClock), not predicted: where they fired is asserted (lock: before stops 779 and
+  1952; status store: stop 1564). Every cursor move checks [0xfe96a] and [0xf3f13] against the
+  stop (no difference in any run). The recorded sequence head differs from the port's at one
+  intermediate stop: quit120 stop 1585 in level_start, record +0x38 0x7b in the port, 0x7c in
+  the original; equal again at the next stops and at every dump [?: not explained].
 - Result [reg: tests/unit/quitreplay.test.js]: quit120 (Ctrl+Q at loop head 120, Enter at the
   fourth dialog swap, New Game) runs strictly through the 10 dialog frames, the teardown, the
   front end, the level set-up and the new level's passes 0..1; esc120 and pause120 to loop head
@@ -1903,7 +1908,9 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   unmodelled Watcom stdio (heap blocks 0x407880..0x40a000 holding fread buffers of COPTIONS.XMI,
   SFX.LST, JFX.LST, CLICK5R.RAW [obs], and the library's heap pointers 0x143cba..0x143cd5) and
   the mixer's last-call statics 0x144f78..0x144f93 at 0x55e16..new0 (which click sample the last
-  mix handled: the DMA clock, host time in the captures). No translation error was found in
+  mix handled: the DMA clock, host time in the captures). The VGA DAC at the new level's loop
+  head 0 (both upload paths of the port) equals the DAC read from DOSBox (black: the fade-in
+  starts later). No translation error was found in
   leave.js, the dialogs, the teardown, the front end or the level set-up. What the capture
   changed in the port: RETRACE.teardown (0x34, was RETRACE.load 0x1c); the environment facts
   of the front end's sound restart (src/game/boot-input.js withMdiImage: the MIDI driver loader

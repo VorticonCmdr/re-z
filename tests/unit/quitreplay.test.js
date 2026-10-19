@@ -24,6 +24,13 @@ const run = (cap) => {
   if (!runs.has(cap.name)) runs.set(cap.name, replayCapture(cap));
   return runs.get(cap.name);
 };
+const rules = (t) => ({
+  lockedPits: t.lockedPits.map((x) => [x.stop, parseInt(x.site, 16), x.n]),
+  seqStarts: t.seqStarts.map((x) => [x.stop, x.pits]),
+  resets: t.resets.map((x) => [x.stop, x.site, x.ticks]),
+  timerStops: t.timerStops.map((x) => [x.stop, x.ticks]),
+  inner: t.inner.map((x) => [x.stop, x.site, x.ticks]),
+});
 const keys = (cap) => cap.stops.filter((s) => s.site === KEYIRQ).map((s) => s.extra.al);
 const exact = (r) => Object.fromEntries(r.compares.map((c) => [c.tag, c.count]));
 const hidden = (r) => Object.fromEntries(r.compares.map((c) => [c.tag, c.hidden]));
@@ -59,6 +66,23 @@ test('quit120: Ctrl+Q, Enter, New Game replayed strictly; every dump equal outsi
   assert.deepEqual(exact(r), zero(tags));
   assert.deepEqual(hidden(r), HIDDEN_QUIT);
   assert.equal(r.level, 1);
+  // the VGA DAC at the new level's loop head 0 (both upload paths): black, the level's fade-in
+  // starts later
+  assert.equal(r.compares.find((c) => c.tag === 'new0').dac, 0);
+  // where the replay's data-driven rules placed interrupts and ticks (tests/unit/quitreplay.js)
+  assert.deepEqual(rules(r.timing), {
+    // PIT interrupts inside an API lock: before the menu tune's restart and the level music
+    lockedPits: [[778, 0xa2c08, 1], [1951, 0xa2c08, 1]],
+    // the level music's AIL_start_sequence: one PIT interrupt before its status store
+    seqStarts: [[1564, 1]],
+    // ticks before the counter resets 0x513c6 (front end) and 0x13e0b (level start)
+    resets: [[632, 0x513c6, 2], [1566, 0x13e0b, 0]],
+    timerStops: [[633, 0], [1097, 0]],
+    inner: [[109, 0x36b1f, 0], [245, 0x36b1f, 0], [2113, 0xa1355, 0], [2135, 0x36b1f, 0], [2273, 0x36b1f, 0]],
+  });
+  // an unexplained intermediate difference of the level music's sequence record (+0x38, one
+  // lower in the port) at stop 1585 in level_start; no later stop and no dump shows it [?]
+  assert.deepEqual(r.timing.seqDiff, { stop: 1585, site: '82475', offset: 0x38, port: 0x7b, orig: 0x7c });
 });
 
 test('esc120: Ctrl+Q, Esc: the game goes on; every dump equal outside the classes', async () => {
@@ -71,6 +95,9 @@ test('esc120: Ctrl+Q, Esc: the game goes on; every dump equal outside the classe
   const tags = ['lh120', '8b317', '8b480', 'lh121', 'lh122', 'lh123'];
   assert.deepEqual(exact(r), zero(tags));
   assert.deepEqual(hidden(r), HIDDEN_ESC);
+  assert.deepEqual(rules(r.timing), { lockedPits: [], seqStarts: [], resets: [], timerStops: [],
+    inner: [[109, 0x36b1f, 0], [245, 0x36b1f, 0], [469, 0x36b1f, 0], [603, 0x36b1f, 0]] });
+  assert.equal(r.timing.seqDiff, null);
 });
 
 test('pause120: P pauses, P continues; every dump equal outside the classes', async () => {
@@ -83,6 +110,9 @@ test('pause120: P pauses, P continues; every dump equal outside the classes', as
   const tags = ['lh120', '180ed', '18223', 'lh121', 'lh122', 'lh123'];
   assert.deepEqual(exact(r), zero(tags));
   assert.deepEqual(hidden(r), HIDDEN_PAUSE);
+  assert.deepEqual(rules(r.timing), { lockedPits: [], seqStarts: [], resets: [], timerStops: [],
+    inner: [[109, 0x36b1f, 0], [244, 0x36b1f, 0], [439, 0x36b1f, 0], [573, 0x36b1f, 0]] });
+  assert.equal(r.timing.seqDiff, null);
 });
 
 // The ticks of the page copy before the pause stops the level clock (0x1811f): taken after it

@@ -19,4 +19,4 @@ for (const c of res.compares) {
 console.log('result', res.result, 'dialog frames', res.frames, 'timing errors', res.timing.errors.length, 'first sequence difference', JSON.stringify(res.timing.seqDiff));
 for (const e of res.timing.errors.slice(0, 20)) console.log('  ', JSON.stringify(e));
 if (res.stop) console.log('STOPPED', res.stop);
-for (const c of res.compares) console.log(c.tag, JSON.stringify(c.hidden));
+for (const c of res.compares) console.log(c.tag, JSON.stringify(c.hidden), c.dac === undefined ? "" : `dac ${c.dac}`);

@@ -487,6 +487,7 @@ export async function replayGame(cap, { startTag, startHead = 0, onPoint, frameP
   mem.set(cap.lo, cap.dump(startTag));
   const g = new Game(mem, { strict: true });
   const timing = recordedTiming(cap, g, { onPoint, startHead, retraceTicks, skipPoints, lockedPending });
+  const dac = new Uint8Array(768);
   const env = bootEnvironment({ fs: await nodeSyncFS(), dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} } });
   delete env.frame;
   const audio = recordedDmaClock(g, () => timing.target());
@@ -498,8 +499,12 @@ export async function replayGame(cap, { startTag, startHead = 0, onPoint, frameP
     input: { takeEvents: () => timing.takeEvents() },
     audio: { ...env.audio, ...audio },
     lowMemory: dosboxLowMemory(),
-    video: { ...env.video, setDac() {}, framePixels: framePixels || ((x, y, w, h) => new Uint8Array(w * h)) },
+    // the DAC the port uploads (6-bit components), compared with the capture's DAC reads
+    // (both paths: the fader's per-entry uploads and the block writes of FUN_0008269d, dac)
+    video: { ...env.video, dac, setDac: (i, r, gg, b) => { dac[i * 3] = r; dac[i * 3 + 1] = gg; dac[i * 3 + 2] = b; },
+      framePixels: framePixels || ((x, y, w, h) => new Uint8Array(w * h)) },
   };
+  g.dac = dac;
   installDigDriver(g);
   // the install's links in the DPMI block (not in the capture range): service timer handles,
   // descriptor shutdown callbacks
@@ -544,6 +549,14 @@ export async function replayCapture(cap, { exclusions = replayExclusions(), clas
       hidden[c] = (hidden[c] || 0) + n;
     }
     const d = diffRuns(g.m.u8a, want, cap.lo, m2);
+    const dacFile = path.join(cap.dir, `dac_${tag}.bin`);
+    if (fs.existsSync(dacFile)) {
+      const want = new Uint8Array(fs.readFileSync(dacFile));
+      if (want.length !== 768) throw new Error(`SETUP FAILURE: ${dacFile} is not 768 bytes`);
+      let n = 0;
+      for (let k = 0; k < 768; k++) if (g.dac[k] !== want[k]) n++;
+      d.dac = n;
+    }
     compares.push({ tag, stop: i, site, hidden, ...d });
     log(`dump ${tag}: ${d.count}`);
   };
