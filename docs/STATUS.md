@@ -121,9 +121,13 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 19 | city | exact | 86 | 87: 0x5fb8d |
 | 20 | city | exact | 0 | 0: 0x77cc6 |
 
-"exact" = 0 bytes outside the classified environment bytes. The renderer does not yet draw the
-building types 0/1 and the factory in view (strict rendering stops there), so these levels run
-headless only; the defeat branch of the level end and the fort sequence's jump to it stay gated.
+"exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
+starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
+reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
+are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
+simulation; before the first pass they are not drawn [approx]). Gated: the defeat branch of the
+level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
+completion, the repair step, vehicle gun fire.
 
 ## Supported build
 
@@ -155,7 +159,7 @@ Details: `docs/re/NOTES.md`.
 | Command | Level | What it checks |
 |---|---|---|
 | `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes, the front end (first menu = menu.png pixel for pixel, every menu button with host input, film frames = oracle hashes, the VGA model changes no game memory) |
-| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
+| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: Replay Level starts level 12 and runs strictly; boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
 ## Verified scenarios

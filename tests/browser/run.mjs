@@ -7,6 +7,7 @@ import { vga6ToRgba } from '../../src/formats/palette.js';
 import { readPng } from '../unit/png.js';
 import { DATA_ROOT } from '../unit/fixtures.js';
 import path from 'node:path';
+import fs from 'node:fs';
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -291,6 +292,59 @@ try {
         `paused at pass ${paused.passes}, quit dialog at ${quitDlg.passes}, left after ${left.passes} passes; level ${restarted.level}, pass counter ${restarted.counter}`);
     } catch (e) {
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)', false, String(e.message || e));
+    }
+  }
+  // Replay Level of a non-first level (12, arctic): the player has reached levels 1..12 (their
+  // OPTIONS.CFG, environment: the reached-level flags [0x115737 + level] = 0 read at boot by
+  // FUN_0001efea; the first byte is the version '2'), served for this page only. Replay Level on
+  // the drawn menu (menu pixel (60, 92)), eleven cursor-down keys, Enter: the level is set up from
+  // the original files and runs strictly with the renderer.
+  {
+    const rp = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const rerrors = [];
+    rp.on('pageerror', (e) => rerrors.push(String(e)));
+    const opts = new Uint8Array(fs.readFileSync(path.join(DATA_ROOT, 'game/Z/OPTIONS.CFG')));
+    for (let lv = 1; lv <= 12; lv++) opts[1 + lv] = 0;
+    await rp.route('**/__game/Z/OPTIONS.CFG', (route) => route.fulfill({ status: 200, body: Buffer.from(opts) }));
+    const rs = () => rp.evaluate(() => {
+      const z = window.__z;
+      const s = z.game && z.game.session;
+      return { mode: z.mode, menu: !!z.menuReady, err: window.__zError || null, stoppedAt: z.stoppedAt || null,
+        level: s ? s.g.m.u8(0xf3d63 + 0x1fe000) : null, counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0 };
+    });
+    const rwait = async (pred, what, timeout = 120000, escape = false) => {
+      const t0 = Date.now();
+      for (;;) {
+        const s = await rs();
+        if (s.err || s.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${s.err || s.stoppedAt.message}`);
+        if (pred(s)) return s;
+        if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(s)}`);
+        if (escape) await rp.keyboard.press('Escape');
+        await rp.waitForTimeout(escape ? 150 : 50);
+      }
+    };
+    try {
+      await rp.goto('http://localhost:5199/', { waitUntil: 'load' });
+      await rp.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+      await rp.click('#startbtn');
+      await rp.focus('#screen');
+      await rwait((s) => s.menu, 'the main menu', 120000, true);
+      const rbox = await rp.locator('#screen').boundingBox();
+      await rp.mouse.move(rbox.x + 120.5 * rbox.width / 640, rbox.y + 184.5 * rbox.height / 400);
+      await rp.waitForTimeout(200);
+      await rp.mouse.down();
+      await rp.waitForTimeout(150);
+      await rp.mouse.up();
+      await rp.waitForTimeout(1500); // the list dialog opens
+      for (let i = 0; i < 11; i++) { await rp.keyboard.press('ArrowDown'); await rp.waitForTimeout(250); }
+      await rp.keyboard.press('Enter');
+      const started = await rwait((s) => s.mode === 'game', 'the replayed level');
+      const ran = await rwait((s) => s.counter >= 60, '60 passes of the replayed level', 120000);
+      check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)',
+        started.level === 12 && ran.level === 12 && !ran.stoppedAt && rerrors.length === 0,
+        `level ${ran.level}, pass counter ${ran.counter}${rerrors.length ? ', ' + rerrors.join(' | ') : ''}`);
+    } catch (e) {
+      check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)', false, String(e.message || e));
     }
   }
 } catch (e) {

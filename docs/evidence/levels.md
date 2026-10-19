@@ -159,3 +159,14 @@ dispatch 0x40629 gated), the factory 0x4106f in view, RET types; unit states 4, 
 0x34..0x37 (gun and vehicle wrappers), the idle animation states 0x1a, 0x1b, 0x1c, 0x1d, 0x1f,
 0x2b, 0x2d; the vehicle gun cycle FUN_00057b2e (firing gated at 0x57c01); the tracks
 FUN_0007d56c of the other vehicle types; on-demand sprite loading in the simulation.
+
+## Rendering of the other levels' buildings
+
+The handlers 0x41ded, 0x403fe and 0x4106f mix drawing with state updates after the draw. The
+simulation's draw (src/game/subsys/draw.js, exact against the oracle) records their sprite and
+colour calls per building and pass (g.buildingDraws); the renderer (src/render/playfield.js
+drawBuildings) replays them in place of a state-based translation, so the counters are those of
+the draw. Before the first pass nothing is recorded and these buildings are not drawn [approx].
+Frames of the other planets have not been compared with an oracle framebuffer (the oracle has no
+SVGA framebuffer model); capture wanted: a DOSBox screenshot + DAC at a loop head of level 12
+(and one per planet) with the unit table dump, for a pixel comparison like level 1's.

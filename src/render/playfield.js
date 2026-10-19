@@ -550,6 +550,16 @@ export class Playfield {
       const t = m.u8(a + 4);
       if (t === 0xff) continue;
       const handler = this.buildingHandler(a);
+      // handlers whose drawing the simulation recorded in this pass (src/game/subsys/draw.js
+      // drawBuildings: g.buildingDraws): replayed as drawn, with the counters as they were
+      if (this.buildingDraws && (handler === 0x41ded || handler === 0x403fe || handler === 0x4106f)) {
+        for (const e of this.buildingDraws.get(i) || []) {
+          if (e[0] === 1) this.setColour(e[1]);
+          else this.blit(fb, e[1], e[2], e[3]);
+        }
+        if (g.b(0xff376) !== 0) g.unsupported(0x3f4e4, 'building debug bars');
+        continue;
+      }
       switch (handler) {
         case 0x40c02: this.building40c02(fb, a); break;
         case 0x4106f: this.building4106f(fb, a); break;

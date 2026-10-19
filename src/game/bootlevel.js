@@ -77,10 +77,10 @@ function levelSetup(g) {
 // The boot as frames: { g, frames } where `frames` runs DOS/4GW start-up, main, the front end
 // (yielding per frame) and the level set-up, and returns the level number started ('quit' when
 // the player quit to DOS in the menu). env.zedExe:
-// the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: the level the menu path
-// must start (only level 1, the New Game level, is reachable with the reference menu input;
-// other levels need the level-select input, not translated).
-export function startBoot(env, levelNo = 1) {
+// the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: when given, the level the
+// menu path must start (a check for scripted input); without it any level the player starts
+// (New Game, Replay Level) is set up.
+export function startBoot(env, levelNo = null) {
   const e = bootEnvironment(env);
   const { mem } = buildMemory(e.zedExe);
   writeFreeMemory(mem, e.boot);
@@ -88,7 +88,7 @@ export function startBoot(env, levelNo = 1) {
   function* frames() {
     bootToMain(g);
     if ((yield* mainToLevelCallFrames(g)) === 'quit') return 'quit';
-    if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
+    if (levelNo !== null && g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
     levelSetup(g);
     return g.b(0xf3d63);
   }
@@ -96,7 +96,7 @@ export function startBoot(env, levelNo = 1) {
 }
 
 // Returns the Game at the main-loop head of level `levelNo`.
-export function bootToLevel(env, levelNo = 1) {
+export function bootToLevel(env, levelNo = 1) { // levelNo: checked (scripted input)
   const { g, frames } = startBoot(env, levelNo);
   drive(frames);
   return g;

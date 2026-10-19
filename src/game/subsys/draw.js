@@ -45,6 +45,7 @@ export class Draw {
       this.g.unsupported(ptr, `video driver entry -> 0x${t.toString(16)}`);
       return;
     }
+    if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
     this.pf.blit(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
@@ -129,6 +130,7 @@ export class Draw {
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
+    if (this.log) this.log.push([1, slot]);
     this.pf.setColour(slot);
   }
   done() {
@@ -1721,15 +1723,20 @@ function building413ca(g, d, ebp) {
   factoryProduction(g, d, ebp, 0x4a, 0x4a, 0x4151e, true);
 }
 
+export const REPLAYED = new Set([0x41ded, 0x403fe, 0x4106f]);
 export function drawBuildings(g) {
   const m = g.m;
   countArmedUnits(g);
   for (let t = 0; t < 4; t++) g.setb(0x133001 + t, regionShare(g, t));
   resetBuildingLists(g);
   const d = new Draw(g);
+  // the draw calls of the handlers the renderer replays (src/render/playfield.js drawBuildings):
+  // building index -> [[0, AX, BX, CX] sprite | [1, slot] colour], in the order drawn this pass
+  g.buildingDraws = new Map();
   for (let i = 0; i < 0x23; i++) {
     const ebp = S(0x17c0d8) + i * 0x50;
     if (m.u8(ebp + 4) === 0xff) continue;
+    d.log = null;
     if (m.u16(ebp + 0x1c) === 0 && m.u32(ebp + 0x45) !== 0xffffffff) {
       const rate = repairRate(g);
       if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) g.unsupported(0x3f153, 'rebuild effect FUN_00025682');
@@ -1758,6 +1765,7 @@ export function drawBuildings(g) {
     const c = (m.u16(ebp + 0x34) - 1) & 0xffff;
     m.w16(ebp + 0x34, c & 0x8000 ? 0 : c);
     const h = (m.u32(S(0xd6120) + ((m.u8(ebp + 4) * 0x4a) & 0xffff) + 0x3a) - S(0x10000) + 0x10000) >>> 0;
+    if (REPLAYED.has(h)) { d.log = []; g.buildingDraws.set(i, d.log); }
     switch (h) {
       case 0x40c02: building40c02(g, d, ebp); break;
       case 0x413ca: building413ca(g, d, ebp); break;
