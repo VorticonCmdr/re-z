@@ -294,6 +294,96 @@ try {
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)', false, String(e.message || e));
     }
   }
+  // The in-game menu, Game Control and a saved game with real input, in a fresh browser context
+  // (empty IndexedDB): M opens the menu (drawn on the canvas), Game Control opens and Esc returns
+  // to the menu, Save Game + Enter writes SAVE0.Z (kept in IndexedDB); after a reload the slot
+  // is listed and L, Enter, Enter loads it; the game runs on strictly.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+    const sp = await ctx.newPage();
+    const serrors = [];
+    sp.on('pageerror', (e) => serrors.push(String(e)));
+    const name = 'in-game menu: Game Control, Save Game (IndexedDB), reload, L loads it (strict)';
+    const ss = () => sp.evaluate(() => {
+      const z = window.__z;
+      const s = z.game && z.game.session;
+      const u8 = (a) => (s ? s.g.m.u8(a + 0x1fe000) : null);
+      return { mode: z.mode, passes: s ? s.passes : 0, dialog: s && s.inDialog ? s.g.dialog : null,
+        slot0: u8(0x140eca),
+        stoppedAt: z.stoppedAt || null, err: window.__zError || null };
+    });
+    const swait = async (pred, what, timeout = 30000) => {
+      const t0 = Date.now();
+      for (;;) {
+        const st = await ss();
+        if (st.stoppedAt || st.err) throw new Error(`stopped while waiting for ${what}: ${(st.stoppedAt && st.stoppedAt.message) || st.err}`);
+        if (pred(st)) return st;
+        if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+        await sp.waitForTimeout(50);
+      }
+    };
+    const click = async (x, y) => {
+      const b = await sp.locator('#screen').boundingBox();
+      await sp.mouse.move(b.x + (x + 0.5) * b.width / 640, b.y + (y + 0.5) * b.height / 400);
+      await sp.waitForTimeout(150);
+      await sp.mouse.down();
+      await sp.waitForTimeout(150);
+      await sp.mouse.up();
+    };
+    const canvasSum = () => sp.evaluate(() => {
+      const c = document.getElementById('screen');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) >>> 0;
+      return h;
+    });
+    const stored = () => sp.evaluate(() => new Promise((resolve) => {
+      const r = indexedDB.open('z1996-files', 1);
+      r.onsuccess = () => {
+        const q = r.result.transaction('files', 'readonly').objectStore('files').get('C:SAVE0.Z');
+        q.onsuccess = () => resolve(q.result ? q.result.byteLength : 0);
+        q.onerror = () => resolve(-1);
+      };
+      r.onerror = () => resolve(-1);
+    }));
+    try {
+      await bootToGame(sp);
+      await sp.focus('#screen');
+      const before = await canvasSum();
+      await sp.keyboard.press('KeyM');
+      await swait((st) => st.dialog === 'menu', 'the in-game menu');
+      await sp.waitForTimeout(500);
+      const menuDrawn = (await canvasSum()) !== before;
+      await click(285, 215); // Game Control
+      await sp.waitForTimeout(1200);
+      const gcDrawn = await canvasSum();
+      await sp.keyboard.press('Escape');
+      await sp.waitForTimeout(800);
+      const backInMenu = await ss();
+      await click(285, 184); // Save Game
+      await sp.waitForTimeout(1200);
+      await sp.keyboard.press('Enter');
+      const saved = await swait((st) => st.dialog === null && st.mode === 'game', 'the game after saving');
+      await sp.waitForTimeout(500); // the IndexedDB write
+      const savedBytes = await stored();
+      await sp.reload({ waitUntil: 'load' });
+      await bootToGame(sp);
+      await sp.focus('#screen');
+      await sp.keyboard.press('KeyL');
+      const loadDlg = await swait((st) => st.dialog === 'load', 'the load dialog');
+      await sp.waitForTimeout(800);
+      await sp.keyboard.press('Enter');
+      await sp.waitForTimeout(800);
+      await sp.keyboard.press('Enter');
+      const loaded = await swait((st) => st.dialog === null && st.passes > loadDlg.passes + 20, '20 passes after the load', 60000);
+      check(name, serrors.length === 0 && menuDrawn && gcDrawn !== before && backInMenu.dialog === 'menu' &&
+        saved.mode === 'game' && savedBytes === 576590 && loadDlg.slot0 !== 0xff && !loaded.stoppedAt,
+        `menu drawn ${menuDrawn}, back in the menu ${backInMenu.dialog}, SAVE0.Z ${savedBytes} bytes, slot 0 level ${loadDlg.slot0}, ${loaded.passes} passes after the load${serrors.length ? ', ' + serrors.join(' | ') : ''}`);
+    } catch (e) {
+      check(name, false, String(e.message || e));
+    }
+    await ctx.close();
+  }
   // Replay Level of a non-first level (12, arctic): the player has reached levels 1..12 (their
   // OPTIONS.CFG, environment: the reached-level flags [0x115737 + level] = 0 read at boot by
   // FUN_0001efea; the first byte is the version '2'), served for this page only. Replay Level on

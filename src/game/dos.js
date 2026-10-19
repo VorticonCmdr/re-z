@@ -26,7 +26,7 @@ export const DOSBOX_REFERENCE = {
 // File system as the original sees it: C:\Z = HD install directory, D:\ = CD.
 // fs: SyncFS (hd/cd maps of upper-case relative paths).
 export class Dos {
-  constructor(fs, profile = DOSBOX_REFERENCE) {
+  constructor(fs, profile = DOSBOX_REFERENCE, saves = null) {
     this.fs = fs;
     this.p = profile;
     this.cwd = { ...profile.cwd };
@@ -50,8 +50,10 @@ export class Dos {
     for (const k of fs.cd.keys()) addDirs('D:', k, '');
     this.log = [];
     this.overlay = new Map(); // files written by the game (dirKey -> bytes)
-    // files the host kept from earlier sessions (saved games, OPTIONS.CFG; src/ui/saves.js)
-    if (profile.overlay) for (const [k, v] of profile.overlay) this.overlay.set(k, v);
+    // files the host kept from earlier sessions (saved games, OPTIONS.CFG; src/ui/saves.js):
+    // { overlay: Map key -> bytes, persist(key, bytes) } (g.env.saves)
+    this.saves = saves;
+    if (saves && saves.overlay) for (const [k, v] of saves.overlay) this.overlay.set(k, v);
   }
 
   // absolute 'X:' + upper-case path parts joined by '/', relative to the drive root; for C:
@@ -152,9 +154,9 @@ export class Dos {
     return f.pos;
   }
   length(h) { const d = this.file(h).data; return d.partialLength ?? d.length; }
-  close(h) { // INT 21h/3Eh; a written file goes to the host's store (profile.persist)
+  close(h) { // INT 21h/3Eh; a written file goes to the host's store (saves.persist)
     const f = this.handles.get(h);
-    if (f && f.writable && this.p.persist) this.p.persist(f.key, f.data);
+    if (f && f.writable && this.saves && this.saves.persist) this.saves.persist(f.key, f.data);
     this.handles.delete(h);
   }
 
@@ -171,7 +173,7 @@ export class Dos {
 
 // the Dos instance of a game context (created on first use from g.env.fs / g.env.dos)
 export function dos(g) {
-  if (!g.env.dosState) g.env.dosState = new Dos(g.env.fs, g.env.dos || DOSBOX_REFERENCE);
+  if (!g.env.dosState) g.env.dosState = new Dos(g.env.fs, g.env.dos || DOSBOX_REFERENCE, g.env.saves || null);
   return g.env.dosState;
 }
 

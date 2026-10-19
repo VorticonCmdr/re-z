@@ -2,7 +2,6 @@
 // presents the playfield. Strict: an untranslated original path stops the loop with a
 // diagnostic (nothing is approximated silently).
 import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
-import { DOSBOX_REFERENCE } from '../game/dos.js';
 import { buildMemory } from '../game/image.js';
 import { startBoot } from '../game/bootlevel.js';
 import { Vga } from '../game/vga.js';
@@ -166,8 +165,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
   const input = new HostInput();
   const vga = new Vga();
   // saves (src/ui/saves.js): the files kept in the browser and the store for written ones
-  const dosProfile = saves ? { dos: { ...DOSBOX_REFERENCE, overlay: saves.overlay, persist: saves.persist } } : {};
-  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input, ...dosProfile,
+  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input, saves,
     mouse: { int33: input.int33 }, strict });
   const fb = new Framebuffer();
   const presenter = new Presenter(canvas, fb);

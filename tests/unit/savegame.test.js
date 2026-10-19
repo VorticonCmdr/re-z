@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { dumpPath, sessionAtDump, runScript, sha } from './ingame.js';
-import { dos, DOSBOX_REFERENCE } from '../../src/game/dos.js';
+import { dos } from '../../src/game/dos.js';
 
 const SAVE = 'L2:make:0x32;F3:brk:0xb2;F5:mouse:1,0,1140,736;F6:mouse:2,1,1140,736;F7:mouse:4,0,1140,736;F11:make:0x1c;F12:brk:0x9c';
 const LOAD = 'L2:make:0x32;F3:brk:0xb2;F5:mouse:1,0,1140,672;F6:mouse:2,1,1140,672;F7:mouse:4,0,1140,672;F12:make:0x1c;F13:brk:0x9c;F16:make:0x1c;F17:brk:0x9c';
@@ -100,8 +100,7 @@ test('L key: the load dialog from the keyboard loads the saved game', async () =
 test('DOS model: files kept by the host start in the overlay; a written file is handed back at its close', async () => {
   const kept = new Map([['C:SAVE3.Z', Uint8Array.of(1, 2, 3)]]);
   const got = [];
-  const dosProfile = { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' }, overlay: kept, persist: (k, b) => got.push([k, b.length]) };
-  const s = await sessionAtDump(dumpPath('r260', 100), { envOpts: { dos: dosProfile } });
+  const s = await sessionAtDump(dumpPath('r260', 100), { envOpts: { saves: { overlay: kept, persist: (k, b) => got.push([k, b.length]) } } });
   assert.deepEqual([...dos(s.g).overlay.get('C:SAVE3.Z')], [1, 2, 3]);
   runScript(s, SAVE, 4, { maxFrames: 30 });
   assert.deepEqual(got.filter(([k]) => k === 'C:SAVE0.Z'), [['C:SAVE0.Z', 576590]]);

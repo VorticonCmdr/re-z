@@ -2341,3 +2341,48 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   closes the menu; Esc / Cancel restores and returns to the menu. [oracle sc1: music volume 14,
   effects 3, music off, Ok; memory equal outside the timing classes and the Miles handles]
 - Hint stand-ins removed from src/ui: the dialogs are drawn; the status line only lists keys.
+
+## Saved games: writer, reader, save / load dialogs, L / S keys (src/game/subsys/savegame.js)
+
+- Format (FUN_0001c5f8 writes, FUN_0001d1a1 reads): a fixed sequence of memory blocks, no
+  header beyond them: [0x11da68] (1 byte; written by the reader only, so the level byte of the
+  last loaded game, 0 otherwise), the 0x28-byte name, [0xf3d63] (2), 8 bytes at 0x13dcf (the
+  reader puts them into 0x11d98c), 0xf3cdb..0xf3d85, 0xf3f4c..0xf3f84, 0xfe917..0xfe958, [0xff352]
+  (4; the reader into 0x1c543a), then ~75 tables (units 0x162e54, groups 0x1857a4, buildings
+  0x17c0d8, the map cell lists 0xd7adb, effects 0x149714, the blocks [0xf40a8] (0x2630) and
+  [0xf40a0] (0x9c40), ...): 576590 bytes for r260 at loop head 100. The slot list reads the first
+  byte, the name and the next byte (FUN_0001de7b: [0x11da6b], 0x28, [0x11da6c]).
+- Pointers: before writing a table its pointer fields are made relative (data pointers minus
+  [0xf3f98] unless 0 / -1; code pointers minus a fixed-up routine address 0x85ad4, 0x2bdb4,
+  0x6a73a; the groups' +0 / +4 minus [0xf3f94], a negative +0 marked (v - 0x189b24) | 0x80000000)
+  and absolute again afterwards; the reader only adds. The restore of a marked group record adds
+  [0xf3f94] to +4 also when it was 0: after a save such records hold 0x40b000 there.
+  [oracle sv1: the memory after the save shows the same bytes at 0x1858c4]
+- The port writes through the DOS model's overlay (src/game/dos.js): SAVE0.Z equal byte for byte
+  to the oracle's (--files-out) from the menu (sv1) and from the S key (sk1). [oracle]
+- Save dialog FUN_0008e206 (frame title 0x18ce): the slot list FUN_0008e46c (4 rows of 10 from
+  [0x140edf], "n. Lnn: name" with FUN_0005ba91 characters, the chosen row [0x140ede] marked
+  0x18c7, scroll bar 0x18b7, arrows with 10-frame counters), the name field FUN_0008e1af, typing
+  FUN_0008ea19 (A-Z with Shift, digits . , space; Backspace; Enter ends), the cursor FUN_0008eb06
+  (8 of 16 frames); Up / Down move the choice; Enter / Ok: a used slot asks FUN_0008e72d
+  (overwrite, box 0x18c9 with "<0x14104c> nn" and "Lnn: name ?"); "Empty Slot" as the name
+  saves [0x1410ec] ("Untitled", the language's). The music is stopped around the write and
+  restarted. The first two frames of the dialog loop draw without a wait. [oracle sv1 frames]
+- Load dialog FUN_0008dbeb (title 0x18cd): the first used slot (FUN_00092ff0), Up / Down to the
+  next used slot (FUN_0008f418 / FUN_0008f484), Enter / Ok asks FUN_0008df19 (box with
+  "<0x141040> nn"), then 0x8ddf7: music off, fade, VGA (FUN_00081c84; its pointer restore with
+  AX = 0x300), FUN_000892cf with [0x1d633c] = 1 (the loading picture, the palette at once:
+  0x893e6), the reader, sound restart, SVGA again (FUN_00081dbe), the HUD / radar / palette
+  set-up. [oracle ld1: list and confirmation frames equal; at loop head 5 the units, groups,
+  buildings, effects and map tables equal; differing only the tick-count class (the fades pass
+  fewer ticks in the port), the sample records (the oracle stubs Miles) and the VGA register
+  bytes; [0xff352] = 2 afterwards in both]
+- [approx] the first frame after a load: the original shows the page FUN_00081dbe left (VRAM
+  cleared by the mode set), the host the rendered pass.
+- L / S keys (0x17f9e / 0x1800e): the dialogs straight from the main loop; quit from them
+  leaves the level with [0x11598d] = 0x29 / 0x2a; otherwise JMP 0x14741. [oracle sk1]
+- Browser: the files the game writes (saved games, OPTIONS.CFG) are handed to the host at their
+  close (g.env.saves.persist) and kept in IndexedDB 'z1996-files' (src/ui/saves.js); the next
+  session's DOS model starts with them (g.env.saves.overlay). [host]
+- Gates: a failed write (0x8e3f3: delete, FUN_0008badc), a game saved in the other video mode
+  (FUN_0008a7d0 0x8a7e1), the front end's Load Game (level_load with [0x13898e]: 0x88ee1, 0x143ab).
