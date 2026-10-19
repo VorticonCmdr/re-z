@@ -29,6 +29,10 @@ of idle level 1 from the run's own pass-0 loop head, recorded tick schedule) str
 compares all 31 checkpoint loop heads byte for byte, excluding only the stack in use, the
 audio output and two DMA-clock variables; this includes the Miles timer interrupt's work
 (sample positions/done status, XMIDI sequencer, trigger callback). ~1.3 s.
+`tests/unit/replay500.test.js`: run r500 replays strictly to pass 449 (the original and the
+port both reach the unported fire path 0x7a95f in pass 451); its 45 checkpoints equal the
+original except classified bytes: two clock copies from 70 Hz ticks inside step 0x170a2 and
+three loop heads with a sample the DMA clock finished earlier in the original.
 
 ## Ported game code (verified headlessly)
 

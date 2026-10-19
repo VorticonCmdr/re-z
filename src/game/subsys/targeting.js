@@ -8,17 +8,20 @@ const s16 = (v) => (v << 16) >> 16;
 const neg16 = (v) => s16(-v);
 const abs16 = (v) => (v < 0 ? neg16(v) : v); // NEG keeps -32768
 
-// Cone tests (AX = dx, CX = dy, signed 16-bit). Returns true when the candidate passes.
+// Cone tests (AX = dx, CX = dy, signed 16-bit). Each returns the AX the distance code at
+// 0x7793d / 0x777cf / 0x77b3d goes on with (the variants NEG / take |AX| in place, and the
+// distance squares (AX SAR 3) low byte, so the modified AX matters: SAR rounds toward minus
+// infinity), or null when the candidate fails.
 // Variant letters follow the order of the code at 0x7799a.. / 0x77829.. / 0x77b9b..
 const CONES = {
-  A: (ax, cx) => !(abs16(ax) > neg16(cx)),
-  B: (ax, cx) => !(abs16(ax) > cx),
-  C: (ax, cx) => !(ax < abs16(cx)),
-  D: (ax, cx) => !(neg16(ax) < abs16(cx)),
-  F: (ax, cx) => ax >= 0 && cx < 0,
-  G: (ax, cx) => ax >= 0 && cx >= 0,
-  E: (ax, cx) => ax < 0 && cx < 0,
-  H: (ax, cx) => ax < 0 && cx >= 0,
+  A: (ax, cx) => { const a = abs16(ax); return a > neg16(cx) ? null : a; }, // NEG CX; |AX|; CMP; JG
+  B: (ax, cx) => { const a = abs16(ax); return a > cx ? null : a; }, // |AX|; CMP AX,CX; JG
+  C: (ax, cx) => (ax < abs16(cx) ? null : ax), // |CX|; CMP AX,CX; JL
+  D: (ax, cx) => { const a = neg16(ax); return a < abs16(cx) ? null : a; }, // NEG AX; |CX|; JL
+  F: (ax, cx) => (ax >= 0 && cx < 0 ? ax : null),
+  G: (ax, cx) => (ax >= 0 && cx >= 0 ? ax : null),
+  E: (ax, cx) => (ax < 0 && cx < 0 ? ax : null),
+  H: (ax, cx) => (ax < 0 && cx >= 0 ? ax : null),
 };
 // direction (0..7) -> variant, identical for the three tables (0xf4578, 0xf4598, 0xf45b8)
 const DIR_CONE = ['A', 'F', 'C', 'G', 'B', 'H', 'D', 'E'];
@@ -35,7 +38,7 @@ function coneFromPointer(g, ptr) {
     if (i >= 0) return CONES[VARIANT_ORDER[i]];
   }
   g.unsupported(st, 'unknown cone test pointer');
-  return () => false;
+  return () => null;
 }
 
 // Gather candidate indices from the 9 sectors of direction table entry ESI (0xf4558[dir])
@@ -83,8 +86,9 @@ function scan(g, ebp, rec, skip, pos, los) {
     const [x, y] = pos(edi);
     const ax = s16(x - m.u16(ebp + 0x2c));
     const cx = s16(y - m.u16(ebp + 0x2e));
-    if (!cone(ax, cx)) continue;
-    const al = distance(g, ax, cx);
+    const dx = cone(ax, cx);
+    if (dx === null) continue;
+    const al = distance(g, dx, cx);
     if (al > dl) continue;
     if (los(idx)) continue;
     dl = al;

@@ -1192,3 +1192,42 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   HSAMPLE status/position (live 0x84c03c + i*0x894, +0x14); (2) a run with DOSBox sound
   output disabled / non-adaptive mixer to test whether the DMA then follows emulated time
   (would turn the nominal DMA clock into a checked model).
+
+## Run r500: target-scan distance, in-step ticks (src/game/subsys/targeting.js, tests/unit/replay500.test.js)
+
+- Target scans (units 0x778d4, objects 0x77781, critters 0x77ad6): the cone tests reached
+  through [0xf40ac] modify AX in place before jumping to the distance code (0x7793d / 0x777cf /
+  0x77b3d): the variants at 0x7799a / 0x779af (and 0x77829 / 0x7783e, 0x77b9b / 0x77bb0) take
+  |AX|, the one at 0x779d9 (0x77868, 0x77bda) negates AX; the others leave it. The distance
+  squares the low byte of AX SAR 3 (rounding toward minus infinity) with the modified AX, while
+  dy is reloaded from the records. So a candidate a few pixels to the left gets a smaller
+  distance under the |AX| cones (e.g. dx = -4, dy = -8: (0)^2 + (-1)^2 = 1 -> sqrt table 1, the
+  raw dx would give 2). The port used the unmodified dx. [static] [oracle: do_robots (whole
+  step) under Unicorn on the port's state of r500 passes 186..189: pass 188 differed only in the
+  LOS scratch 0xf3e93/0xf3e9f/0xf3ea9/0xf3eab of the last trace (FUN_0006c9ad, unit 0x10 /
+  critter 0x13), exact after the fix] [reg: tests/unit/replay500.test.js, incl. a synthetic
+  findCritter case and its control]
+- With that fix r500 replays strictly to pass 449 and stops in pass 451 at the order-0xc fire path
+  0x7a95f, the pass in which the original executed it (watch.json); unit 10's boarding of object 11
+  by loop head 250 (divergence 3 of the earlier replay) was a consequence of the same scan
+  difference. The rest of targeting.js was audited against the listing (gathers 0x776d3 /
+  0x77728 / 0x77a7d, skip filters, LOS FUN_0006c935 / 0006c9ad / 0006ca27, FUN_0006cdcc,
+  FUN_0005f36d, line set-up 0x6caef and the three steppers): no further difference. [static]
+- Remaining r500 checkpoint differences (all classified, exact counts in the test) [reg]:
+  - S(0x129dac) (speech clock, FUN_0002cebe copies [0xf3f13] at 0x2cee9) from pass 6, and
+    S(0x10cbfe) at loop heads 250 / 370 (FUN_00036b19 copies [0x10cbfa] at 0x36b1f), one lower in
+    the port: in passes 6, 249 and 369 a 70 Hz tick fires inside step 0x170a2 (FUN_00036b19,
+    panel update; the speech start is reached from it) before those reads. The run records the
+    counter only at the CALL sites, so the tick appears at 0x17114 and the port takes it after
+    the step. Moving those ticks before the step makes both bytes exact; in passes 99 and 349 a
+    tick also fell inside the step but after the read at 0x36b1f (moving them breaks loop heads
+    100 / 350). So the position inside a step varies and is not derivable from the schedule; the
+    slot-2 accumulator (recorded by newer runs) gives the PIT phase at the step start, not the
+    instruction where the tick lands. [obs: r500 schedule; reg]
+  - Loop heads 20, 270, 360: a sample still playing in the port (HSAMPLE status 4, position
+    +0x14, mixer statics [0x144f74] / [0x144f78]) that the original had finished: the DMA clock
+    (host time in the captures, see "Miles timer interrupt" above). [obs]
+- Capture wanted for the in-step ticks: capture_run with the counter [0xfe96a] and the slot-2
+  accumulator also recorded at WATCH hits (today only (pass, address) is logged), run with
+  WATCH=36b1f,2cee9; the port would then need an env.timing hook at those two reads (ticks due
+  before the read) instead of only at step boundaries.
