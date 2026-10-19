@@ -78,6 +78,11 @@ function devStates() {
 export default defineConfig({
   base: './',
   plugins: [gameFiles(), devStates()],
-  server: { port: 5173 },
-  build: { outDir: 'dist', emptyOutDir: true },
+  // the original files, Ghidra, the local captures (GBs) and the agent worktrees (full repo copies
+  // with symlinks into local/) are not sources: watching them kept the dev server busy
+  server: { port: 5173, watch: { ignored: ['**/game/**', '**/ghidra/**', '**/local/**', '**/.claude/**', '**/dist/**'] } },
+  build: {
+    outDir: 'dist', emptyOutDir: true,
+    rollupOptions: { input: { game: path.resolve('index.html'), assets: path.resolve('assets.html') } },
+  },
 });
