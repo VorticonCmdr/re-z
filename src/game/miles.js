@@ -105,6 +105,22 @@ export function pitInterruptsWithoutTick(g, n) {
   for (let i = 0; i < n; i++) if (pitInterrupt(g) > 0) g.unsupported(0xac376, 'PIT interrupt count includes a 70 Hz tick');
 }
 
+// Game code reached through a sample callback pointer (the films' end-of-buffer callback
+// FUN_00022c51, src/game/sound.js) registers here.
+// (a var: sound.js registers while this module may still be evaluating, import cycle)
+var sampleCallbacks; // eslint-disable-line no-var
+export function registerSampleCallback(staticAddr, fn) {
+  (sampleCallbacks ||= new Map()).set(staticAddr, fn);
+}
+function sampleCallback(g, ptr, h, where) {
+  const f = sampleCallbacks && sampleCallbacks.get(ptr - 0x20f000);
+  if (!f) {
+    g.unsupported(where, `sample callback 0x${(ptr - 0x20f000).toString(16)} not ported`);
+    return;
+  }
+  f(g, h);
+}
+
 // --- digital sample service ---------------------------------------------------------------
 // HDIGDRIVER fields (environment facts installed by src/game/ail.js installDigDriver; the
 // structure lies in a DPMI block no capture covers): +0x14 output rate, +0x18 format,
@@ -170,7 +186,7 @@ function callDriver(g, fn, regs) {
 
 // FUN_000bd3eb (part): the mixer flags of the copy into the DMA half; the copy itself
 // (table 0xbb3a4) is audio output.
-function copyBuild(g, dig) {
+export function copyBuild(g, dig) {
   const m = g.m;
   let f = m.u32(dig + 0x1c) & 0xf;
   const fmt = m.u32(dig + 0x18);
@@ -255,7 +271,7 @@ function mixSample(g, h) {
     }
     m.w32(h + buf * 4 + 0x18, esi - start);
     if (esi < send) return; // build buffer full
-    if (m.u32(h + 0x84c) !== 0) g.unsupported(0xbd34d, 'sample end-of-buffer callback');
+    if (m.u32(h + 0x84c) !== 0) sampleCallback(g, m.u32(h + 0x84c), h, 0xbd3dd); // end of buffer
     const loops = m.u32(h + 0x30);
     if (loops === 1) {
       const other = buf ^ 1;

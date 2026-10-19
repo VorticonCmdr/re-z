@@ -10,9 +10,11 @@
 import { S } from './memory.js';
 import { ail } from './ail.js';
 import { registerSequenceCallback } from './xmidi.js';
+import { registerSampleCallback } from './miles.js';
 import { cstr } from './crt.js';
 import { selectDir } from './files.js';
 import { fopen, fclose, fseek, ftell, fread, fgets, sscanf } from './stdio.js';
+import { dos } from './dos.js';
 
 const SEQ = 0x1e0fbc;
 const SMP = 0x1e101c;
@@ -30,6 +32,7 @@ function frame(g) {
     return;
   }
   if (g.env.waitRetrace) g.env.waitRetrace();
+  if (g.env.frame) g.env.frame(g);
 }
 
 // --- allocator ---------------------------------------------------------------------------
@@ -47,7 +50,7 @@ function freeSpace(g) {
 }
 
 // FUN_00021d6d: first fit; returns the live address or 0
-function alloc(g, size) {
+export function alloc(g, size) {
   size |= 0;
   if (g.d(0x11de68) === 0 || size === 0) return 0;
   let n = 0;
@@ -74,7 +77,7 @@ function alloc(g, size) {
 }
 
 // FUN_00021f13 (via FUN_000220f7, which skips 0)
-function free(g, p) {
+export function free(g, p) {
   if (p === 0) return;
   let i = 0;
   while (i < NBLK && g.d(blk(i)) !== p) i++;
@@ -143,7 +146,7 @@ export function releaseSample(g, i) {
 }
 
 // FUN_0002223e
-function releaseSamples(g) {
+export function releaseSamples(g) {
   if (g.d(0x11de54) === 0) return;
   for (let i = 0; i < 0xfa; i++) releaseSample(g, i);
 }
@@ -301,7 +304,7 @@ export function fn229b5(g) {
 }
 
 // FUN_00022c1c
-function digitalVolume(g, v) {
+export function digitalVolume(g, v) {
   if (g.d(0x11de54) !== 0) ail(g, 'AIL_set_digital_master_volume', g.d(0x1e4888), v);
 }
 
@@ -317,7 +320,7 @@ export function stopSequence(g, i) {
 }
 
 // FUN_000232ed
-function stopSequences(g) {
+export function stopSequences(g) {
   for (let i = 0; i < 8; i++) stopSequence(g, i);
 }
 
@@ -332,7 +335,7 @@ function releaseSequence(g, i) {
 }
 
 // FUN_0002302f
-function releaseSequences(g) {
+export function releaseSequences(g) {
   for (let i = 0; i < 8; i++) releaseSequence(g, i);
 }
 
@@ -493,4 +496,159 @@ function initSequence(g) {
   loadSequence(g, 0, S(0x1c4c6d));
   startSequence(g, 0);
   for (let i = 0; i < 0x3c; i++) frame(g);
+}
+
+// --- start-up and shutdown ---------------------------------------------------------------
+
+// FUN_00021c3b: empty the block table
+function clearBlocks(g) {
+  for (let i = 0; i < NBLK; i++) { g.setd(blk(i), 0); g.setd(blk(i) + 4, 0); }
+}
+
+// FUN_00021c8e: the module's memory region
+export function setRegion(g, addr, size) {
+  g.setd(0x11de68, addr);
+  g.setd(0x11de6c, size);
+  clearBlocks(g);
+}
+
+// DOS file kept open by the installed AIL drivers (environment: audio.heldDosFile)
+function holdDriverFile(g, on) {
+  if (!(g.env.audio && g.env.audio.heldDosFile)) return;
+  const d = dos(g);
+  if (on && g.env.ailHandle === undefined) g.env.ailHandle = d.hold('AIL driver file');
+  if (!on && g.env.ailHandle !== undefined) { d.close(g.env.ailHandle); g.env.ailHandle = undefined; }
+}
+
+// FUN_0002345d: start the sound system: rate `eax`, timer frequency `edx`, timer callback
+// `ebx` (live address, 0 = none). 0, or -3 (no region), -6 / -7 (driver install failed).
+export function soundStartup(g, eax, edx, ebx) {
+  if (g.d(0x11de68) === 0) return -3;
+  freeSpace(g); // result unused
+  g.setw(0x11de80, eax);
+  selectDir(g, 0); // FUN_000113e0
+  // FUN_0002211f: channel table
+  for (let i = 0; i < 0xc0; i++) g.setb(CHN + i, 0);
+  for (let i = 0; i < 0x10; i++) { g.setd(CHN + i * 0xc, 0); g.setd(CHN + i * 0xc + 4, 0); }
+  for (let i = 0; i < 8; i++) g.setd(seq(i), 0); // FUN_0002217c
+  ail(g, 'AIL_startup');
+  g.setd(0x11de58, 1);
+  ail(g, 'AIL_set_preference', 1, (eax << 16) >> 16);
+  ail(g, 'AIL_set_preference', 7, 1);
+  const ds = ail(g, 'AIL_install_DIG_INI', S(0x1e4888));
+  holdDriverFile(g, true);
+  if (ds === 0) { g.setd(0x11de54, 1); g.setb(0x115e5b, 1); }
+  else if (ds === 1) { g.setd(0x11de54, 0); g.setb(0x115e5b, 0); }
+  else { ail(g, 'AIL_shutdown'); g.setd(0x11de58, 0); return -6; }
+  const ms = ail(g, 'AIL_install_MDI_INI', S(0x1e4890));
+  if (ms === 0) { g.setd(0x11de5c, 1); g.setb(0x115e5c, 1); }
+  else if (ms === 1) { g.setd(0x11de5c, 0); g.setb(0x115e5c, 0); }
+  else { ail(g, 'AIL_shutdown'); g.setd(0x11de58, 0); return -7; }
+  if (ebx !== 0) {
+    g.setd(0x1e488c, ail(g, 'AIL_register_timer', ebx));
+    ail(g, 'AIL_set_timer_frequency', g.d(0x1e488c), (edx << 16) >> 16);
+    ail(g, 'AIL_start_timer', g.d(0x1e488c));
+    g.setd(0x11de60, 1);
+    g.setd(0x1e4894, ail(g, 'AIL_interrupt_divisor'));
+  }
+  return 0;
+}
+
+// FUN_000235ef: stop the sound system
+export function soundShutdown(g) {
+  stopSequences(g);
+  fn229b5(g);
+  if (g.d(0x11de60) !== 0) {
+    ail(g, 'AIL_release_timer_handle', g.d(0x1e488c));
+    g.setd(0x11de60, 0);
+  }
+  if (g.d(0x11de58) === 1) { ail(g, 'AIL_shutdown'); holdDriverFile(g, false); }
+  releaseSequences(g);
+  releaseSamples(g);
+  clearBlocks(g);
+}
+
+export const digitalVolumeOf = (g, v) => digitalVolume(g, v);
+
+// --- streamed sample (cutscene audio) ------------------------------------------------------
+
+// FUN_00022ccb: rate `eax`, stereo `edx`; returns the buffer size 0x4000 (0 without digital sound)
+export function streamSetup(g, eax, edx) {
+  if (g.d(0x11de54) === 0) return 0;
+  streamStop(g);
+  g.setd(0x1e4884, eax);
+  g.setd(0x1e486c, edx);
+  g.setd(0x1e4870, 0);
+  return 0x4000;
+}
+
+// FUN_00022ebc: true when AIL has a free buffer (index in [0x1e4870])
+function streamReady(g) {
+  if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return true;
+  if (g.d(0x1e4870) !== 0xffffffff) return true;
+  const b = ail(g, 'AIL_sample_buffer_ready', g.d(0x11de86));
+  g.setd(0x1e4870, b);
+  return (b | 0) !== -1;
+}
+
+// FUN_00022d21: start streaming the ring `eax` .. `edx` (EOB callback 0x22c51)
+export function streamStart(g, eax, edx) {
+  if (g.d(0x11de54) === 0 || eax === 0 || edx === 0) return;
+  const s = ail(g, 'AIL_allocate_sample_handle', g.d(0x1e4888));
+  g.setd(0x11de86, s);
+  if (s === 0) { g.unsupported(0x22d6c, 'no AIL sample handle (fatal error FUN_0002364c)'); return; }
+  ail(g, 'AIL_init_sample', s);
+  ail(g, 'AIL_set_sample_type', s, g.d(0x1e486c) === 0 ? 0 : 2, 0);
+  ail(g, 'AIL_set_sample_playback_rate', s, g.d(0x1e4884));
+  ail(g, 'AIL_set_sample_pan', s, 0x40);
+  ail(g, 'AIL_set_sample_volume', s, 0x7f);
+  ail(g, 'AIL_register_EOB_callback', s, S(0x22c51));
+  g.setd(0x1e4874, eax);
+  g.setd(0x1e4878, eax);
+  g.setd(0x1e487c, edx);
+  g.setd(0x1e4870, 0xffffffff);
+  for (let n = 0; !streamReady(g); n++) {
+    if (n === 4) { g.unsupported(0x22df5, 'no free stream buffer at the start'); return; }
+  }
+  ail(g, 'AIL_load_sample_buffer', s, g.d(0x1e4870), g.d(0x1e4878), 0x4000);
+  g.setd(0x1e4880, 0);
+  g.setd(0x1e4878, (g.d(0x1e4878) + 0x4000) >>> 0);
+}
+
+// FUN_00022c51: the end-of-buffer callback of the streamed sample (run by the Miles mixer at
+// interrupt time): queue the next 0x4000 bytes of the ring into the other buffer
+function streamEob(g) {
+  g.setd(0x11de8a, g.d(0x11de8a) + 1);
+  ail(g, 'AIL_load_sample_buffer', g.d(0x11de86), g.d(0x1e4870), g.d(0x1e4878), 0x4000);
+  g.setd(0x1e4880, (g.d(0x1e4880) + 0x4000) >>> 0);
+  g.setd(0x1e4878, (g.d(0x1e4878) + 0x4000) >>> 0);
+  if (g.d(0x1e4878) === g.d(0x1e487c)) g.setd(0x1e4878, g.d(0x1e4874));
+  g.setd(0x1e4870, (1 - g.d(0x1e4870)) >>> 0);
+}
+registerSampleCallback(0x22c51, streamEob);
+
+// FUN_00022f7b: play position of the stream (bytes queued before the playing buffer + the
+// position in it)
+export function streamPosition(g) {
+  return (ail(g, 'AIL_sample_position', g.d(0x11de86)) + g.d(0x1e4880)) | 0;
+}
+
+// FUN_00022e61: stop and release the streamed sample
+export function streamStop(g) {
+  if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return;
+  ail(g, 'AIL_register_EOB_callback', g.d(0x11de86), 0);
+  ail(g, 'AIL_release_sample_handle', g.d(0x11de86));
+  g.setd(0x11de86, 0);
+  g.setd(0x1e4870, 0xffffffff);
+}
+
+// FUN_00022a8c: number of sample channels (0..16)
+export function setChannels(g, eax) {
+  if (g.d(0x11de54) === 0) return 0;
+  fn229b5(g);
+  eax |= 0;
+  if (eax < 0) eax = 0;
+  if (eax > 0x10) eax = 0x10;
+  g.setd(0x11de82, eax);
+  return eax;
 }

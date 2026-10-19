@@ -30,6 +30,7 @@
 //     +0x18, rate +0x3c, volume +0x40, pan +0x44, loop count +0x30).
 import { S } from './memory.js';
 import { branchIndex } from './xmidi.js';
+import { copyBuild } from './miles.js';
 
 const NEST = 0x1fc5e4; // API nesting counter, +1/-1 around every call (net zero)
 const DEBUG_LOG = 0x1fc5d4; // AIL debug trace file (off in the reference setup)
@@ -396,3 +397,281 @@ const LIB = {
     return 0;
   },
 };
+
+// --- timer service API (0xac35c..0xacd2e) and start-up/shutdown (0xad4ef, 0xad601): the
+// library's own memory (timer table 0x1440cc.., PIT period 0x14425a, divisor 0x144256, the
+// preferences 0x1fe2b4, the driver list 0x1fe158) is ported; the hardware (PIT ports, the
+// INT 8 vector, DPMI page locks) and the driver loaders are environment.
+
+const T_CB = 0x1440cc;
+const T_ST = 0x14410c;
+const T_ACC = 0x14414c;
+const T_PER = 0x14418c;
+const T_PEND = 0x1441cc;
+const T_DATA = 0x14420c;
+const PIT_US = 0x14425a;
+const DIVISOR = 0x144256;
+const PREFS = 0x1fe2b4;
+const DRIVERS = 0x1fe158; // 16 installed driver descriptors
+const fill16 = (g, a, v) => { for (let i = 0; i < 16; i++) g.setd(a + i * 4, v); };
+
+// FUN_000ac4cc / FUN_000ac49c: PIT divisor for a period in microseconds (0 = 65536 for the
+// BIOS rate 0xd68d and above); the port writes are hardware
+function pitProgram(g, us) {
+  const d = us >>> 0 >= 0xd68d ? 0 : Math.floor((us * 10000) / 0x20bc);
+  g.setd(DIVISOR, d);
+}
+
+// FUN_000ac4ff: the PIT runs at the shortest period of the timers in use
+function retime(g) {
+  let min = 0xffffffff;
+  for (let o = 0; o < 0x40; o += 4) {
+    if (g.d(T_ST + o) !== 0 && g.d(T_PER + o) < min) min = g.d(T_PER + o);
+  }
+  if (min === g.d(PIT_US)) return;
+  g.setd(PIT_US, min);
+  pitProgram(g, min);
+  fill16(g, T_ACC, 0);
+}
+
+const DIG_SHUTDOWN = 0xae4c0;
+const MDI_SHUTDOWN = 0xb1550;
+
+// FUN_000ae4c0: the digital driver's shutdown callback (argument: HDIGDRIVER)
+function digShutdown(g, dig) {
+  const m = g.m;
+  if (m.u32(dig + 0x54) !== 0) {
+    ail(g, 'callDriver', 0x402, { cx: 0, dx: 0 }); // stop the DMA
+    m.w32(dig + 0x54, 0);
+    copyBuild(g, dig); // FUN_000bd47e / FUN_000bd3eb(dig, 0), (dig, 1): build buffer and DMA halves (audio), mixer flags
+    ail(g, 'AIL_delay', 10);
+  }
+  ail(g, 'AIL_release_timer_handle', m.u32(dig + 0xc));
+}
+
+// FUN_000b1550: the MIDI driver's shutdown callback (argument: HMDIDRIVER)
+function mdiShutdown(g, mdi) {
+  const m = g.m;
+  for (let i = 0; i < m.s32(mdi + 0x1c); i++) ail(g, 'AIL_end_sequence', (m.u32(mdi + 0x18) + i * 0x718) >>> 0);
+  ail(g, 'AIL_release_timer_handle', m.u32(mdi + 0xc));
+}
+
+// the library side of AIL_install_DIG_INI / AIL_install_MDI_INI (FUN_000aec50 -> driver file
+// loader 0xa0d33.., FUN_000b1d20 ..): the loader (environment: audio.installDriver) reads the
+// driver file, initialises the card and builds the driver structures; it returns the status
+// (0 installed, 1 no device, else error), the driver structure and its descriptor (the
+// descriptor goes into the driver list 0x1fe158 [obs: boot call0.out, DIG then MDI]). The
+// library then (0xaea4c.. / 0xb1a45..) frees the sample records, registers the driver's service
+// timer, points the descriptor's shutdown callback at itself and starts the timer.
+function installDriver(g, kind, out) {
+  const a = g.env.audio;
+  if (!a || typeof a.installDriver !== 'function') {
+    g.unsupported('env.audio', 'driver loader audio.installDriver missing');
+    return 2;
+  }
+  const r = a.installDriver(kind);
+  if (!r || typeof r !== 'object') { g.unsupported('env.audio', 'installDriver returned no result'); return 2; }
+  if (r.status !== 0) return r.status >>> 0;
+  const m = g.m;
+  const drv = r.driver >>> 0;
+  m.w32(out, drv);
+  m.w32(r.descriptor + 0x20, r.descriptorTimer ?? 0xffffffff); // loader-built descriptor field
+  for (let i = 0; i < 16; i++) {
+    if (g.d(DRIVERS + i * 4) === 0) { g.setd(DRIVERS + i * 4, r.descriptor); break; }
+  }
+  if (kind === 'dig') {
+    if (out !== S(0x1e4888)) g.unsupported(0xaec50, 'DIG driver handle outside 0x1e4888');
+    installDigDriver(g, r.facts || REFERENCE_DIG, null); // the structure the loader built
+    for (let i = 0; i < m.s32(drv + 0x60); i++) {
+      const h = (m.u32(drv + 0x5c) + i * HS_SIZE) >>> 0;
+      m.w32(h + 4, 1);
+      m.w32(h, drv);
+    }
+  } else {
+    if (out !== S(0x1e4890)) g.unsupported(0xb1d20, 'MDI driver handle outside 0x1e4890');
+    installMdiDriver(g, r.facts || REFERENCE_MDI);
+  }
+  const t = ail(g, 'AIL_register_timer', S(kind === 'dig' ? 0xadd10 : 0xb0cc0));
+  m.w32(drv + 0xc, t);
+  if (t === 0xffffffff) { g.unsupported(0xaea88, 'no free Miles timer for the driver service'); return 2; }
+  ail(g, 'AIL_set_timer_user', t, drv);
+  if (kind === 'dig') {
+    ail(g, 'AIL_set_timer_frequency', t, g.d(PREFS)); // DIG_SERVICE_RATE
+    ail(g, 'AIL_start_timer', t);
+    m.w32(r.descriptor + 0x24, S(DIG_SHUTDOWN));
+    m.w32(r.descriptor + 0x28, drv);
+    copyBuild(g, drv); // FUN_000bd3eb(dig, 0) and (dig, 1): the mixer flags; the copy is audio
+  } else {
+    m.w32(r.descriptor + 0x24, S(MDI_SHUTDOWN));
+    m.w32(r.descriptor + 0x28, drv);
+    // the 16 channels' controller resets go to the driver (environment); AIL_delay(3) after
+    // channels 0, 4, 8 and 12
+    for (let ch = 0; ch < 16; ch += 4) ail(g, 'AIL_delay', 3);
+    ail(g, 'AIL_set_timer_frequency', t, g.d(PREFS + 0x2c)); // MDI_SERVICE_RATE
+    ail(g, 'AIL_start_timer', t);
+  }
+  return 0;
+}
+
+// FUN_000ad3db: uninstall one driver (descriptor `desc`)
+function uninstallDriver(g, desc) {
+  const m = g.m;
+  const cb = m.u32(desc + 0x24);
+  if (cb === S(DIG_SHUTDOWN)) digShutdown(g, m.u32(desc + 0x28));
+  else if (cb === S(MDI_SHUTDOWN)) mdiShutdown(g, m.u32(desc + 0x28));
+  else if (cb !== 0) g.unsupported(0xad3ec, `driver shutdown callback 0x${cb.toString(16)}`);
+  if (m.u32(desc + 0x20) !== 0xffffffff) ail(g, 'AIL_release_timer_handle', m.u32(desc + 0x20));
+  env(g, 'uninstallDriver', [desc]); // driver function 0x306, INT 66h vector, DOS memory
+  for (let i = 0; i < 16; i++) if (g.d(DRIVERS + i * 4) === desc) g.setd(DRIVERS + i * 4, 0);
+}
+
+// AIL_startup defaults (FUN_000ad4ef), preference number -> value
+const DEFAULT_PREFS = [0xc8, 1, 0x8000, 0x64, 0x10, 0x64, 0x28f, 0, 0, 1, 0, 0x78, 8, 0x7f, 1, 0, 2, 1, 1];
+
+// FUN_0009f909 AIL_startup (without the AIL_DEBUG trace set-up)
+function startup(g) {
+  if (g.d(0x143c18) === 0) g.setd(0x143c18, 1); // FUN_0009f74f: lock the API data once
+  g.setd(0x1fc5d4, 0);
+  g.setd(0x1fc5d8, 0);
+  const envStrings = (g.env.boot && g.env.boot.envStrings) || [];
+  if (envStrings.some((s) => s.toUpperCase().startsWith('AIL_DEBUG='))) {
+    g.unsupported(0x9f93c, 'AIL_startup with AIL_DEBUG set (trace file)');
+    return 0;
+  }
+  // FUN_000ad4ef
+  if (g.d(0x144c80) === 0) g.setd(0x144c80, 1); // FUN_000acd53: lock the library data once
+  DEFAULT_PREFS.forEach((v, n) => ail(g, 'AIL_set_preference', n, v));
+  fill16(g, DRIVERS, 0);
+  g.setb(0x1fe198, 0); // last error text
+  // FUN_000ac564: the timer service
+  g.setw(0x144266, (g.env.boot && g.env.boot.dataSelector) ?? 0x168); // DS for the ISR
+  g.setd(0x14425e, 0);
+  g.setd(0x144262, 0);
+  g.setd(PIT_US, 0xffffffff);
+  g.setd(0x144268, 0xffffffff);
+  for (const a of [T_ST, T_ACC, T_PER, T_PEND]) fill16(g, a, 0);
+  // the old INT 8 vectors (DOS/4GW: real mode via INT 31h/0200h, protected mode via INT 21h/35h)
+  const v = g.env.boot || {};
+  const pm = v.pmVectors && v.pmVectors[8];
+  const rm = v.rmVectors && v.rmVectors[8];
+  if (!pm || !rm) { g.unsupported('env.boot', 'INT 8 vectors for the Miles timer'); return 0; }
+  g.setd(0x14424c, pm[1]);
+  g.setw(0x144250, pm[0]);
+  g.setd(0x144252, ((rm[0] << 16) | rm[1]) >>> 0);
+  env(g, 'setTimerVector', []); // INT 21h/25h: INT 8 -> 0xac376
+  g.setd(T_ST + 0x3c, 2); // slot 15: the BIOS clock chain
+  ail(g, 'AIL_set_timer_period', 0x3c, 0xd68d);
+  return 0;
+}
+
+// FUN_000ad601 AIL_shutdown
+function shutdown(g) {
+  for (let i = 15; i >= 0; i--) {
+    const d = g.d(DRIVERS + i * 4);
+    if (d !== 0) ail(g, 'AIL_uninstall_driver', d);
+  }
+  ail(g, 'AIL_release_all_timers');
+  pitProgram(g, 0); // FUN_000ac652: PIT back to the BIOS rate, old INT 8 vector
+  env(g, 'restoreTimerVector', []);
+  return 0;
+}
+
+Object.assign(LIB, {
+  AIL_startup: startup, // 0x9f909
+  AIL_shutdown: shutdown, // 0x9fa85 -> 0xad601
+  AIL_set_preference: (g, n, v) => { // 0x9fb18 -> 0xad194
+    const a = PREFS + (n | 0) * 4;
+    const old = g.d(a);
+    g.setd(a, v);
+    return old;
+  },
+  AIL_install_DIG_INI: (g, out) => installDriver(g, 'dig', out), // 0xa0c42 -> 0xaec50
+  AIL_install_MDI_INI: (g, out) => installDriver(g, 'mdi', out), // 0xa277e -> 0xb1d20
+  AIL_uninstall_driver: uninstallDriver, // 0xa0bd5 -> 0xad3db
+  AIL_register_timer: (g, cb) => { // 0xa0372 -> 0xacb1e: returns the slot offset (slot * 4)
+    for (let o = 0; o < 0x3c; o += 4) {
+      if (g.d(T_ST + o) === 0) {
+        g.setd(T_ST + o, 1);
+        g.setd(T_CB + o, cb);
+        return o;
+      }
+    }
+    return 0xffffffff;
+  },
+  AIL_set_timer_user: (g, t, v) => { // 0xa045d -> 0xacb65
+    if (t >>> 0 === 0xffffffff) return 0;
+    const old = g.d(T_DATA + t);
+    g.setd(T_DATA + t, v);
+    return old;
+  },
+  AIL_set_timer_period: (g, t, us) => { // 0xa0550 -> 0xacc80
+    g.setd(T_PER + t, us);
+    g.setd(T_ACC + t, 0);
+    retime(g);
+    return 0;
+  },
+  AIL_set_timer_frequency: (g, t, hz) => { // 0xa05c6 -> 0xaccb0
+    ail(g, 'AIL_set_timer_period', t, Math.floor(1000000 / (hz >>> 0)));
+    return 0;
+  },
+  AIL_start_timer: (g, t) => { // 0xa0790 -> 0xacbd8
+    if (t >>> 0 !== 0xffffffff && g.d(T_ST + t) === 1) g.setd(T_ST + t, 2);
+    return 0;
+  },
+  AIL_release_timer_handle: (g, t) => { // 0xa092e -> 0xacb8d
+    if (t >>> 0 !== 0xffffffff) g.setd(T_ST + t, 0);
+    return 0;
+  },
+  AIL_release_all_timers: (g) => { // 0xa099b -> 0xacbb4
+    for (let o = 0x38; o >= 0; o -= 4) ail(g, 'AIL_release_timer_handle', o);
+    return 0;
+  },
+  AIL_interrupt_divisor: (g) => g.d(DIVISOR), // 0xa06b2 -> 0xacd22
+  AIL_delay: (g, n) => { // 0x9ffa7 -> 0xacad5: n vertical retraces (port 0x3da), one frame each
+    for (let i = 0; i < (n >>> 0); i++) if (g.env.frame) g.env.frame(g);
+    return 0;
+  },
+  // streamed sample (the films' sound): double buffer +0x8/+0x10/+0x18/+0x20 per buffer,
+  // +0x28 the buffer playing, +0x2c the last buffer handed out, +0x84c the end-of-buffer callback
+  AIL_register_EOB_callback: (g, h, cb) => { // 0xa2263 -> 0xaf130
+    if (h === 0) return 0;
+    const old = g.m.u32(h + 0x84c);
+    g.m.w32(h + 0x84c, cb);
+    return old;
+  },
+  AIL_sample_position: (g, h) => (h === 0 ? 0 : g.m.u32(h + g.m.u32(h + 0x28) * 4 + 0x18)), // 0xa2091 -> 0xaef50
+  AIL_load_sample_buffer: (g, h, buf, addr, len) => { // 0xa1f8c -> 0xaf2b0
+    if (h === 0) return 0;
+    const m = g.m;
+    const b = h + (buf >>> 0) * 4;
+    m.w32(b + 0x18, 0);
+    m.w32(b + 0x20, len === 0 ? 1 : 0);
+    m.w32(b + 0x10, len);
+    m.w32(b + 0x8, addr);
+    if (len === 0 || m.u32(h + 4) === 4) return 0;
+    m.w32(h + 4, 4);
+    const dig = m.u32(h);
+    if (m.u32(dig + 0x54) !== 0) return 0;
+    ail(g, 'callDriver', 0x401, { cx: m.u16(dig + 0x14), dx: m.u16(dig + 0x18) });
+    m.w32(dig + 0x54, 1);
+    return 0;
+  },
+  AIL_sample_buffer_ready: (g, h) => { // 0xa1ea7 -> 0xaf340
+    if (h === 0) return 0xffffffff;
+    const m = g.m;
+    const last = m.u32(h + 0x2c);
+    if (last === 0xfffffffe) { // first call after init: buffer 0
+      m.w32(h + 0x24, 0);
+      m.w32(h + 0x2c, 0xffffffff);
+      return 0;
+    }
+    if (last === 0xffffffff) { // second call: buffer 1
+      m.w32(h + 0x2c, m.u32(h + 0x28));
+      return 1;
+    }
+    const cur = m.u32(h + 0x28);
+    if (last === cur) return 0xffffffff;
+    m.w32(h + 0x2c, cur);
+    return (cur ^ 1) >>> 0;
+  },
+});

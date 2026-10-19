@@ -576,6 +576,57 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
+## Boot: main to the start-level call (src/game/boot-main.js, jv.js, frontend.js; docs/evidence/boot.md)
+
+- Front end entry 0x5130d (JMP from the new-game loop head): ESP reset to [0xf4034], gamma
+  table, save-slot flags of the 10 slots (FUN_0008f8cd -> 0x140eca/0x140ed4), menu sprite groups
+  0x115e4d (FUN_00069f2a, only while [0x1d633e] = 0), sound restart at rate 0x5622 with the menu
+  sample list and tune 1, two randAlt draws into 0x1dfc81/0x1dfc85, then the menu screen
+  FUN_00055edf. [static] [reg]
+- Menu loop 0x5159c, one pass per frame: buttons FUN_0005408f, options panel FUN_00050ddb,
+  hot spots FUN_00069ae3 over table 0x13825c (11 entries: New Game 35,58..100,69 left 0x54307;
+  Scenes Off 261,110..276,120 left 0x51225; ...), inkey, fly_fade, swap [0xf4348](3). A button
+  state 2 in 0x136395/96/97/98/9c leaves the loop; [0xff312] (0xff = off) is the demo time-out.
+  [static] [reg]
+- After a key the loop compares AL with 0x2e (quick start), but AL is EAX of `MOV EAX,3;
+  CALL [0xf4348]`: the VGA swap wait FUN_00081712 keeps EAX (PUSHAD/POPAD), so in the menus'
+  VGA mode the branch never starts the game; only [0x1a4709] = 0 remains. [static]
+- FUN_0005665f draws menu text from AX,BX: font [0x13d789] (0 or 0x54), special characters
+  through the compare chains FUN_0005cb88/FUN_0005d2d7 (generated into src/game/boot-tables.js
+  by tools/gen_boot_tables.py), advance from the width table 0x10cc84 only while AL (x, signed
+  byte) < 0x7f. The last x stays in 0x10cdb6 (game-visible). [static] [reg]
+- New Game FUN_00055cec: 60 retrace waits, fade the music, sound restart at 0x2b11, SVGA
+  switch FUN_00081dbe (or VGA FUN_00081c84), FUN_00049358(2), the briefing film only with
+  Scenes on and level 1, then 0xfe948/0xfe950 = 0x03020100, CALL 0x5637a. [static] [reg]
+- The click samples (0x2b/0x2c, 0x39/0x3a, panned 0 and 0xff) are released again by the sound
+  shutdown of New Game: the channel table 0x1e47ac is zero at the start-level call. [obs]
+- FUN_00022c51 is the Miles end-of-buffer callback of the film sound: it counts loads in
+  0x11de8a, loads the next 0x4000 bytes of the ring into buffer [0x1e4870] and toggles it. The
+  mixer FUN_000bd1d0 calls [HSAMPLE+0x84c] when a buffer has played (0xbd3dd). [obs: 0x11de8a
+  = 9 in the boot capture] FUN_00022f7b (stream position) adds 0x1e4880 to AIL_sample_position
+  (FUN_000aef50: +0x18 of the buffer playing). [static] [reg]
+- Miles start-up and drivers: AIL_startup (no AIL_DEBUG variable) sets 19 default preferences
+  (FUN_000ad4ef), clears the driver list 0x1fe158 and starts the timer service FUN_000ac564
+  (tables cleared except the user data 0x14420c, slot 15 = BIOS chain at 0xd68d us, old INT 8
+  vectors at 0x14424c). AIL_install_DIG_INI then registers the DIG service 0xadd10 at
+  1e6 / pref 0 = 5000 us (slot 0), AIL_install_MDI_INI the XMIDI service 0xb0cc0 at 1e6 / pref 11
+  = 8333 us (slot 1), the game its callback 0x6e84c at 70 Hz (slot 2 = handle 8); the PIT runs
+  at the shortest period, divisor 5000 * 10000 / 0x20bc = 0x174e. AIL_register_timer returns
+  the slot offset (slot * 4). AIL_delay(n) waits n vertical retraces (port 0x3da bit 3). The
+  DIG shutdown callback 0xae4c0 stops a running DMA and waits AIL_delay(10). [static] [obs:
+  boot call0.out timer table] [reg]
+- The JV buffers in the sound region depend only on how many frames were read: with the E_intro
+  key read in frame 85 ([0x1e0f98] = 0x55 in the capture) the region 0x40a000..0x84c000 equals
+  the capture byte for byte. Two oracle runs with another key timing (frame 23) agree with each
+  other, so the region is not run-to-run noise. [obs] [reg]
+- DOSBox's mouse: a host position of 68*8 arrives as driver x 0x224 (+4), y exact. [obs]
+- 0x854ffc = 0xffffffff at the start-level call: the end sentinel of the Watcom heap segment at
+  live 0x84c000 (0x9000 bytes, grown for Miles); zero at the main entry. [obs]
+- After the boot the current directory of D: is \z (last FUN_00011cb3 switch), not D:\ as the
+  level comparisons' DOS profile assumes; no level code depends on it (the chain matches). [reg]
+- Module graph caveat: screen.js imports level.js, and level-ext.js reads screen.js exports at
+  evaluation. A module graph entered through screen.js (or screen-vesa.js) fails with a TDZ
+  error; entries import level.js first (bootlevel.js does). [static]
 ## First passes of level 1: route-graph router, face switch, fort-factory item choice
 
 - multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]

@@ -45,6 +45,12 @@ export class IsoFiles {
   read(p) {
     return this.iso.read(p);
   }
+  readPrefix(p, len) {
+    return this.iso.readPrefix(p, len);
+  }
+  size(p) {
+    return this.iso.size(p);
+  }
   keys() {
     return this.iso.list();
   }
