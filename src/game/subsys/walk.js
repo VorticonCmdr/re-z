@@ -612,7 +612,7 @@ function lineBlocked(g, ebp, cx, dx) {
 // FUN_00063190: CF = the blocked unit takes an order 0xc at the blocking cell (+-8 px of RNG
 // jitter), issued at once through FUN_00046a75. Taken by leaders (+0x5c bit 7) and by every
 // unit while [0x135210] is set.
-function playerUnitBlocked(g, ebp) {
+export function playerUnitBlocked(g, ebp) {
   const m = g.m;
   g.setb(0x1d5f49, 0);
   if (g.b(0x135210) === 0 && !(m.u8(ebp + 0x5c) & 0x80)) return false;
@@ -683,27 +683,29 @@ function groupMember95(g, ebp) {
   return null;
 }
 
-// FUN_0004b57b: the unit's current target point (CX, DX); cf = none. The +0x31 bit 3 path
-// (FUN_000495af), the +0x31 bit 4 path (0x4b64b) and FUN_00073324 are gated.
+// FUN_0004b57b: the unit's current target point (CX, DX; ECX/EDX upper halves 0) and EDI
+// (-1, or the path node +0x14 on the node path, 0 there without a node); cf = none. The
+// +0x31 bit 3 path (FUN_000495af), the +0x31 bit 4 path (0x4b64b) and FUN_00073324 are
+// gated. EAX/EBX (member path) are not returned: no caller reads them.
 export function unitTarget(g, ebp) {
   const m = g.m;
-  const none = { cf: true, cx: 0, dx: 0 };
+  const none = { cf: true, cx: 0, dx: 0, edi: 0xffffffff };
   const node = () => { // 0x4b5d8: the path node +0x14
     const edi = m.u32(ebp + 0x14);
-    if (edi === 0) return none;
-    return { cf: false, cx: m.u16(edi), dx: m.u16(edi + 2) };
+    if (edi === 0) return { cf: true, cx: 0, dx: 0, edi: 0 };
+    return { cf: false, cx: m.u16(edi), dx: m.u16(edi + 2), edi };
   };
   if (m.u8(ebp + 0x31) & 8) { g.unsupported(0x4b5f0, 'unit target: +0x31 bit 3 (FUN_000495af)'); return none; }
   if (m.u8(ebp + 0x87) & 0xc) return node();
   if (s8(m.u8(ebp + 0x5c)) > 0) { // a member: its leader's position
     const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     const ld = S(0x162e54) + ((0xb8 * m.u8(grp + 0x13)) & 0xffff);
-    return { cf: false, cx: m.u16(ld + 0x2c), dx: m.u16(ld + 0x2e) };
+    return { cf: false, cx: m.u16(ld + 0x2c), dx: m.u16(ld + 0x2e), edi: 0xffffffff, eax: ld, ebx: (0x48 * m.u8(ebp + 0x5d)) & 0xffff };
   }
   if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x4b64b, 'unit target: +0x31 bit 4'); return none; }
   if (!(m.u8(ebp + 0x62) & 8)) return node();
   if ((m.u8(ebp + 0x98) & 0x80) && m.u32(ebp + 0x14) !== 0) return node();
-  if (m.u16(ebp + 0x50) === 0xd80) return { cf: false, cx: m.u16(ebp + 0x52), dx: m.u16(ebp + 0x54) };
+  if (m.u16(ebp + 0x50) === 0xd80) return { cf: false, cx: m.u16(ebp + 0x52), dx: m.u16(ebp + 0x54), edi: 0xffffffff };
   if (m.u32(ebp + 0x14) !== 0) return node();
   g.unsupported(0x4b636, 'unit target: FUN_00073324');
   return none;
@@ -1128,7 +1130,7 @@ export function walkEnded(g, ebp) {
 // ---------------------------------------------------------------------------------------
 // FUN_0007a269: one stepper call for state 7; the walk frame +0x32 and counter +0x3c are
 // kept as they were before the step
-function walkStep(g, ebp) {
+export function walkStep(g, ebp) {
   const m = g.m;
   if (m.u8(ebp + 0x67) & 8) return;
   g.setw(0xf3dbb, m.u16(ebp + 0x2c));

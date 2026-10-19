@@ -346,7 +346,7 @@ function smoothRoute(g) {
 
 // FUN_00027b7c: summed FUN_00027bce cost of the segments of a point list (x, y words; a word
 // 0xffff ends it), total also in [0x1e5880]
-function pathCost(g, esi) {
+export function pathCost(g, esi) {
   const m = g.m;
   g.setd(0x1e5880, 0);
   for (;;) {
