@@ -328,13 +328,73 @@ heap pointers equal the original's.
   regression test: other subsystems of the pass are not run]
 - Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9; since ported, see
   "Driving vehicles" below), FUN_00063190
-  beyond its member exit (0x631aa: leaders / [0x135210]), leader boarding (0x79185),
+  beyond its member exit (0x631aa: ported since, see "Pathfinder" below), leader boarding (0x79185),
   order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3 order checks, 0x793f8
   inside a vehicle / parked / +0x34 / +0x62 bit 5, entering a vehicle or building at the end
   of the walk (0x795d0, +0x5b 1/3), +0x36 = 0xffff / 0xfffe (0x7951e / 0x7955b), enemy units
   in range (0x6304b, 0x9a349, 0x747ca), a pending order after the walk back (0x7765c). The
   blocked step, the boarding end and object types 0x15e/0x15f are ported, see "Blocked
   steps, boarding end, flags and crates" below.
+
+## Pathfinder (FUN_0004b426 coroutine, FUN_00063190; src/game/subsys/pathfind.js)
+
+- FUN_00063190 (blocked leader, or any unit while [0x135210] = 1): kinds 0/0xf/0x10 need
+  +0x5c <= 0 and, without +0x95, a group member with +0x95 (FUN_00073a58: the member's +0x95
+  moves to the leader, [0x1d5f49] = 1); states 0x22/0x24/0x26 and 0x20 (unless +0x8b = 3)
+  return CLC; the blocking cell ([0xf40d8], else [0xf40dc]) must have a non-zero byte in
+  0x107320 (class 0x11 excluded with [0x1d5f49]); for most units the cell (x - 8) must lie
+  within 64 px of the target point (FUN_0004b57b, its CF ignored: 0, 0 without one). Then
+  [0xf4048] = unit, order 0xc at the cell centre + (rand & 0xf) - 8 on y (first draw, ret
+  0x63314) and x (ret 0x63322), issued at once (FUN_00046a75 with [0x1436c4] = [0x134e88] =
+  1); STC. [static] [reg: replayfight.test.js, pass 255 and 269 = watch.json 0x631aa hits]
+- FUN_0004b426 (step 0x15817) is a coroutine: [0xf3fbc] = live resume address (-1 idle),
+  [0xf3f90] = the routed unit (the idle branch takes the next unit with +0x31 bit 6, round
+  robin, resume 0x4a150, [0xff338] = 0x7f). The wrapper writes the unit's height table +0x18
+  / +0x19 = 0xff, +0x18 + team = 0, +0x1c = 0xff (0 for kinds 1/3 outside states 0x20/0x22/
+  0x24/0x26), copies the word +0x18 of the table into [+0x1c]+0x18 for the call (restored
+  after), loads EAX..EBP from 0x1351f4..0x13520f, CALLs [0xf3fbc] and stores the registers
+  back: every yield leaves the body's registers in memory (incidental values included), so the
+  port tracks x86 registers with partial-register semantics. [static] [reg: loop heads 258
+  (0x4a18d), 268 (idle), 278 (0x4a286) of fight700 byte-exact incl. 0x1351f4..]
+- Body (soldiers): 0x4a150 start cell [0x134f5c] = +0x10 (robots alternate +0xae, FUN_0004a310)
+  and the scratch plane [0xf3f8c] (0x4000 bytes) cleared in three passes (FUN_0004b555, 0x800
+  bytes each); the four trace records 0x135060 + k * 0x64 = 0xff (FUN_0004b569). 0x4a1a7
+  (robots: 0x4a388, gated): FUN_0004b699 marks the straight line to the target point with 0xff
+  in the scratch plane (walker FUN_0004b870 / steppers 0x4b94a, 0x4b92b in 16-px steps; the
+  walker globals 0xf3e49..0xf3e4f, [0xf3fcc], [0xf3dc1] are not restored), plus the cells
+  across it; [0xff30b] = 2 / [0xff30c] = [0xff30d] = [0xff338] suppress marks at the start and
+  after blocked cells (table byte 0xff, class 0x1e free); table byte +0x42 = 0 while marking
+  for +0xb1 bit 0. Then four wall-follow searches, up (-0x80, FUN_0004a4bd), down (0x80,
+  0x4a5fd), right (1, 0x4abde), left (-1, 0x4ac36): the first cell is the free side of the
+  blocking cell (+0x56 x / +0x58 y, FUN_0004ab70, FUN_0004a65d / 0x4a6ef), then FUN_0004ac8e
+  follows the wall, 0x28 steps per pass, at most 0x13 passes ([0xff329] = 0x14) and a budget
+  [0xf3e79] = 0x4b per pass; scratch cells get the step count AH (XCHG), and a step onto a
+  0xff cell (the line) ends the search with the trace count negated. FUN_0004b1e1 appends a
+  cell (back onto the last cell: AH - 1; onto the one before: drop, AH - 2; 0x30 cells: shorten
+  first). [static] [reg: fight700 loop heads 268, 278]
+- FUN_0004a7f1: the finished trace with the fewest steps (later on a tie); FUN_0004aaf5 adds
+  the target cell when its 8 neighbours (offsets 0x134f60) are free; FUN_0004b256 drops a cell
+  whenever the spare unit 0x16dad4 (FUN_0004b2eb: the routed unit's tables, group, facing and
+  team, state 2 / robots 9) walks straight from the next cell to the previous one through the
+  real walk code (FUN_0007868f, 0x7a04e, 0x7a269 until state 0 / 0xf), 5 budget each;
+  FUN_0004bb2b compares the trace's terrain cost (FUN_00027b7c) with the route planner's
+  (FUN_0004b9a2 on 0x139394 with [0x135211] = 1, [0x10cbe3] = 1) when it exceeds 0x1e. The
+  trace becomes the secondary chain +0xc (order pool from 0xe10db, +0x31 bit 5, +0x98 &= 0x7d,
+  +0x66 = 0x64, leader: group +8 = 0xff) or the route the path +0x14 (0x4a932). Without a
+  trace: one retry with [0xff338] = 1 (0x4a130), then FUN_0004c55d (state 0xf: FUN_00063190
+  with [0x135210] = 1), FUN_0004aa31, the cell-alignment waypoint (0x4a97c / 0x4a9c5), else
+  FUN_0004a2ba. fight700 runs two soldier searches that both succeed (9 spare-unit walks,
+  no route used); the retry, FUN_0004c55d, FUN_0004aa31, the alignment waypoint and 0x4a932
+  are translated [static] only; FUN_0004a2ba (the registers 0x7a326 / 0x775fd leave are
+  stored) and the robot body 0x4a388..0x4a4bc are gated.
+- State 0xf (FUN_00076e64, waiting for a path): +0x32 = [0xfe92e] >> 2; with +0x31 bit 6
+  clear the unit follows the path (FUN_0007a2d3; +0x62 bit 3: state 8) or becomes idle
+  (FUN_00076e31). [static] [reg: fight700 passes 256..]
+- fight700 has no fight between units: the order (screen (450, 360), scroll (0xd0, 0x39c), map
+  about (658, 1284)) lies south of the squad, far from team 1; the shots (0x7a95f at 341,
+  483, 611, 637; shooters 5/3, 13/14) hit critters. Unit damage (0x852b8 / 0x85086), death and
+  state 0x42 remain unobserved. [obs: dumps] A capture for them must order the squad next to
+  the team-1 squad of unit 16 at **map** (450, 360), e.g. after scrolling the view there.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 

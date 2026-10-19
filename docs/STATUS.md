@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (leaving a level and starting a new one)._
+_Last updated: 2026-10-19 (pathfinder; fight700 strict replay through all 698 passes)._
 
 ## Working route in the browser
 
@@ -49,6 +49,13 @@ replays strictly through all 500 passes; all 50 checkpoints equal the original e
 panel-clock bytes of in-step ticks (DMA clock from the recorded sample states, PIT interrupts
 inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
 
+`tests/unit/replayfight.test.js`: run fight700_fixed (select unit 0's squad, order a move; the
+leader is blocked, FUN_00063190 orders it around the obstacle and the pathfinder coroutine
+routes it in two searches; the squads shoot critters) replays strictly through all 698
+passes; all 70 checkpoints equal the original except the panel clock S(0x10cbfe) one tick
+late at loop heads 80, 170, 199, 308, 428 (a 70 Hz tick inside step 0x170a2, as for r500b).
+The capture holds no fight between units (the order lies away from team 1).
+
 ## Ported game code (verified headlessly)
 
 | area | original | status | evidence |
@@ -65,6 +72,7 @@ inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
+| pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | ported (strict session and browser runs; byte-exact check waits for a capture); in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/leave.test.js, [oracle] chain from r260 loop head 100 (docs/re/NOTES.md "Leaving a level") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
@@ -156,6 +164,9 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and
   particles are modelled, docs/re/NOTES.md "Combat orders").
+- Unit combat capture wanted: as fight700 but with the squad ordered next to the team-1 squad of
+  unit 16 at map (450, 360) (scroll there first), dumps every 10 passes and watches at 0x852b8,
+  0x85086, 0x74020, 0x5a3f4, 0x7aad8 (state 0x42): docs/re/NOTES.md "Pathfinder" (last item).
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.
