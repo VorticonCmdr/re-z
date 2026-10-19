@@ -21,6 +21,8 @@
 // indirect values [16], +0x554 notes queued, +0x558 note channels [32], +0x5d8 note keys,
 // +0x658 note times.
 
+import { S } from './memory.js';
+
 const SEQ_SIZE = 0x718;
 const callbacks = new Map(); // static address -> fn(g, ...args)
 
@@ -30,7 +32,7 @@ export function registerSequenceCallback(staticAddr, fn) {
   callbacks.set(staticAddr, fn);
 }
 
-function callback(g, ptr, where, ...args) {
+export function callback(g, ptr, where, ...args) {
   const f = callbacks.get(ptr - 0x20f000);
   if (!f) {
     g.unsupported(where, `XMIDI callback 0x${(ptr - 0x20f000).toString(16)} not ported`);
@@ -39,7 +41,7 @@ function callback(g, ptr, where, ...args) {
   return f(g, ...args);
 }
 
-function output(g, name, ...args) {
+export function output(g, name, ...args) {
   const a = g.env.audio;
   if (!a || typeof a[name] !== 'function') g.unsupported('env.audio', `XMIDI output needs audio.${name}`);
   else a[name](...args);
@@ -76,7 +78,7 @@ export function mdiService(g, mdi) {
   g.setd(0x1fe388, m.u32(mdi + 0x18));
   while (g.d(0x1fe394) !== 0) {
     const seq = g.d(0x1fe388);
-    if (m.u32(seq + 4) === 4) sequencePeriod(g, seq);
+    if (m.u32(seq + 4) === 4 && sequencePeriod(g, seq)) return; // note queue overflow (0xb1220)
     g.setd(0x1fe394, g.d(0x1fe394) - 1);
     g.setd(0x1fe388, g.d(0x1fe388) + SEQ_SIZE);
   }
@@ -96,7 +98,7 @@ function sequencePeriod(g, seq) {
     if (m.s32(seq + 0x554) > 0) noteTimers(g, seq);
     const c = (m.s32(seq + 0x30) - 1) | 0;
     m.w32(seq + 0x30, c);
-    if (!(c > 0)) events(g, seq);
+    if (!(c > 0) && events(g, seq)) return true;
     if (g.d(0x1fe3a4) !== 0) continue;
     // beat count (0xb12b1)
     m.w32(seq + 0x6c, m.s32(seq + 0x6c) + m.s32(seq + 0x68));
@@ -196,9 +198,12 @@ function events(g, seq) {
     let i = 0;
     while (i < 0x20 && m.s32(seq + i * 4 + 0x558) !== -1) i++;
     g.setd(0x1fe38c, i);
-    if (i === 0x20) {
-      g.unsupported(0xb11ea, 'XMIDI note queue full (AIL_stop_sequence)');
-      return;
+    if (i === 0x20) { // 0xb11ea: queue overflow, the sequence is stopped, the service ends
+      errorText(g, 0x148d04, 30); // "Internal note queue overflow\n"
+      wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
+      g.setd(0x144d90, 0);
+      m.w32(seq + 4, 2);
+      return true;
     }
     m.w32(seq + 0x554, m.u32(seq + 0x554) + 1);
     m.w32(seq + i * 4 + 0x558, g.d(0x1fe384));
@@ -222,8 +227,12 @@ function meta(g, seq, ptr) {
     const lc = m.u32(seq + 0x2c);
     if (lc !== 0) {
       m.w32(seq + 0x2c, lc - 1);
-      if (lc - 1 === 0) {
-        g.unsupported(0xb0f05, 'XMIDI end of sequence (AIL_stop_sequence)');
+      if (lc - 1 === 0) { // 0xb0f05: the last loop has ended
+        m.w32(seq + 0x2c, 1);
+        wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
+        m.w32(seq + 4, 2);
+        if (m.u32(seq + 0x28) !== 0) callback(g, m.u32(seq + 0x28), 0xb0f2b, seq);
+        m.w32(seq + 0x14, m.u32(seq + 0x14) + g.d(0x1fe3a8));
         return;
       }
     }
@@ -260,7 +269,7 @@ function meta(g, seq, ptr) {
 }
 
 // 0xb0c80: send every logged channel volume again (during a volume ramp)
-function refreshVolume(g, seq) {
+export function refreshVolume(g, seq) {
   const m = g.m;
   for (let ch = 0; ch < 16; ch++) {
     const v = m.u32(seq + 0x394 + ch * 4);
@@ -287,7 +296,7 @@ function logControl(m, log, status, d1, d2) {
 
 // 0xb0350: one channel message of a sequence (status, d1, d2; `fromSequence` = the
 // fifth argument, 1 for messages read from the event stream)
-function channelMessage(g, seq, status, d1, d2, fromSequence) {
+export function channelMessage(g, seq, status, d1, d2, fromSequence) {
   const m = g.m;
   const mdi = m.u32(seq);
   const ch = status & 0xf;
@@ -402,4 +411,280 @@ export function branchIndex(g, seq, marker) {
   m.w32(seq + 0x14, m.u32(seq + 0x10) + 8 + m.u32(rbrn + 0xa + i * 6 + 2));
   if (g.d(0x1fe2f0) === 0) for (let k = 0; k < 4; k++) m.w32(seq + 0x84 + k * 4, 0xffffffff);
   return 0;
+}
+
+// --- XMIDI sequence API (0xb1ed0..0xb2a85), reached through the AIL_* wrappers of
+// src/game/ail.js (LIB). Error texts go to the AIL error string 0x1fe198 as in the library.
+
+// a call of another AIL function through its wrapper (API nesting counter +1/-1, debug
+// trace off), e.g. AIL_stop_sequence 0xa2c75 from AIL_start_sequence
+function wrapped(g, name, f) {
+  if (g.d(0x1fc5d4) !== 0) g.unsupported(0x1fc5d4, `AIL debug trace log (${name})`);
+  g.setd(0x1fc5e4, g.d(0x1fc5e4) + 1);
+  const r = f();
+  g.setd(0x1fc5e4, g.d(0x1fc5e4) - 1);
+  return r;
+}
+const errorText = (g, src, n) => g.m.copy(S(0x1fe198), S(src), n);
+const bswap = (v) => (((v & 0xff) << 24) | ((v & 0xff00) << 8) | ((v >>> 8) & 0xff00) | (v >>> 24)) >>> 0; // FUN_000afe80
+
+// FUN_0009f5f5 strncmp(a, s, n) against a string in the data object (static address)
+function strncmp(m, a, sStatic, n) {
+  const s = S(sStatic);
+  for (let i = 0; i < n; i++) {
+    const c = m.u8(a + i);
+    const d = m.u8(s + i);
+    if (c !== d) return c - d;
+    if (c === 0) return 0;
+  }
+  return 0;
+}
+const FORM = 0x148cec;
+const CAT = 0x148cf4;
+const XMID = 0x148cfc;
+
+// FUN_000b0ba0: reset the playback state of a sequence
+function resetSequence(g, seq) {
+  const m = g.m;
+  for (let i = 0; i < 16; i++) m.w32(seq + 0x94 + i * 4, i); // channel map
+  m.fill(seq + 0xd4, 0x480, 0xff); // controller log and indirect values (memset -1)
+  for (let i = 0; i < 4; i++) m.w32(seq + 0x84 + i * 4, 0xffffffff); // FOR counts
+  for (let i = 0; i < 0x20; i++) m.w32(seq + 0x558 + i * 4, 0xffffffff); // queued notes
+  m.w32(seq + 0x554, 0);
+  m.w32(seq + 0x30, 0);
+  m.w32(seq + 0x5c, 0);
+  m.w32(seq + 0x60, 0xffffffff);
+  m.w32(seq + 0x6c, 0);
+  m.w32(seq + 0x68, 0);
+  m.w32(seq + 0x64, 4);
+  m.w32(seq + 0x70, 0x7a1200);
+  m.w32(seq + 0x34, 0);
+}
+
+// FUN_000afec0: the FORM XMID of sequence `n` in an XMIDI file (FORM XDIR, then CAT XMID of
+// FORM XMID; a lone FORM XMID for n = 0), or 0
+function findSequence(g, data, n) {
+  const m = g.m;
+  let p = data;
+  let len = 0;
+  for (;;) {
+    p = (p + len) >>> 0;
+    if (strncmp(m, p, FORM, 4) !== 0 && strncmp(m, p, CAT, 4) !== 0) return 0;
+    len = (bswap(m.u32(p + 4)) + 8) >>> 0;
+    if (strncmp(m, p + 8, XMID, 4) === 0) break;
+  }
+  if (strncmp(m, p, FORM, 4) === 0) return n === 0 ? p : 0;
+  const end = (p + len) >>> 0;
+  for (let q = p + 0xc; q < end; q = (q + bswap(m.u32(q + 4)) + 8) >>> 0) {
+    if (strncmp(m, q + 8, XMID, 4) === 0 && --n === -1) return q;
+  }
+  return 0;
+}
+
+// FUN_000b1ed0 AIL_allocate_sequence_handle (the lock pair 0x9fc12 / 0x9fc17 around it is
+// net zero)
+export function allocateSequence(g, mdi) {
+  const m = g.m;
+  let i = 0;
+  const n = m.s32(mdi + 0x1c);
+  for (let p = m.u32(mdi + 0x18); i < n && m.u32(p + 4) !== 1; p += SEQ_SIZE) i++;
+  if (i === m.s32(mdi + 0x1c)) {
+    errorText(g, 0x148e6c, 25); // "Out of sequence handles\n"
+    return 0;
+  }
+  const seq = (m.u32(mdi + 0x18) + Math.imul(i, SEQ_SIZE)) >>> 0;
+  m.w32(seq + 4, 2);
+  resetSequence(g, seq);
+  m.w32(seq + 0x28, 0);
+  return seq;
+}
+
+// FUN_000b1f50 AIL_release_sequence_handle
+export function releaseSequence(g, seq) {
+  if (seq === 0) return 0;
+  wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
+  g.m.w32(seq + 4, 1);
+  return 0;
+}
+
+// FUN_000b1f70 AIL_init_sequence(seq, data, track): 1, 0 (invalid sequence) or -1 (timbres)
+export function initSequence(g, seq, data, track) {
+  const m = g.m;
+  if (seq === 0) return 0;
+  m.w32(seq + 4, 2);
+  const form = findSequence(g, data, track);
+  if (form === 0) {
+    errorText(g, 0x148e88, 24); // "Invalid XMIDI sequence\n"
+    return 0;
+  }
+  const end = (form + bswap(m.u32(form + 4)) + 8) >>> 0;
+  m.w32(seq + 8, 0);
+  m.w32(seq + 0xc, 0);
+  m.w32(seq + 0x10, 0);
+  for (let p = form + 0xc; p < end; p = (p + bswap(m.u32(p + 4)) + 8) >>> 0) {
+    if (strncmp(m, p, 0x148ea0, 4) === 0) m.w32(seq + 8, p); // TIMB
+    if (strncmp(m, p, 0x148ea8, 4) === 0) m.w32(seq + 0xc, p); // RBRN
+    if (strncmp(m, p, 0x148eb0, 4) === 0) m.w32(seq + 0x10, p); // EVNT
+  }
+  if (m.u32(seq + 0x10) === 0) {
+    errorText(g, 0x148e88, 24);
+    return 0;
+  }
+  for (const o of [0x18, 0x1c, 0x20, 0x24, 0x28]) m.w32(seq + o, 0);
+  m.w32(seq + 0x2c, 1);
+  resetSequence(g, seq);
+  m.w32(seq + 0x44, 0);
+  m.w32(seq + 0x40, 0);
+  m.w32(seq + 0x48, 0x64);
+  m.w32(seq + 0x4c, 0x64);
+  m.w32(seq + 0x54, 0);
+  m.w32(seq + 0x50, 0);
+  m.w32(seq + 0x58, 0);
+  m.w32(seq + 0x14, m.u32(seq + 0x10) + 8);
+  m.w32(seq + 0x38, g.d(0x1fe2e8)); // default sequence volume (preference)
+  m.w32(seq + 0x3c, g.d(0x1fe2e8));
+  const timb = m.u32(seq + 8);
+  if (timb === 0) return 1;
+  // the TIMB chunk (patch, bank pairs) into 0x1fe3b0, at most 0x200 bytes
+  let n = (bswap(m.u32(timb + 4)) + 8) >>> 0;
+  if (n > 0x200) n = 0x200;
+  m.copy(S(0x1fe3b0), timb, n);
+  const mdi = m.u32(seq);
+  if (m.u32(mdi + 0x1a4) !== 0) g.unsupported(0xb21ac, 'XMIDI timbre status callback [mdi+0x1a4]');
+  if (g.w(0x1fe3b8) === 0) return 1;
+  if (g.d(0x14425e) !== 0) { // inside the timer interrupt
+    errorText(g, 0x148eb8, 19); // "No timbres loaded\n"
+    return 0xffffffff;
+  }
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) + 1);
+  if (m.s32(mdi + 0x1a8) > 0) g.unsupported(0xb229a, 'MDI message buffer count set');
+  // the list (0x200 bytes from 0x1fe3b0) goes into the driver's buffer [mdi+8]+0x100 (DOS
+  // memory) and the driver installs those timbres (function 0x503); its answer: AX = status
+  // word (0 = a timbre could not be installed), BX = bank << 8 | patch of that timbre
+  const a = g.env.audio;
+  let r = null;
+  if (!a || typeof a.mdiDriver !== 'function') g.unsupported('env.audio', 'MDI driver function 0x503 (install timbres)');
+  else r = a.mdiDriver(0x503, m.get(S(0x1fe3b0), 0x200).slice());
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) - 1);
+  const status = r && typeof r === 'object' ? r.status : r;
+  if (typeof status !== 'number') {
+    g.unsupported('env.audio', 'MDI driver function 0x503 returned no status');
+    return 1;
+  }
+  if ((status & 0xffff) !== 0) return 1;
+  // sprintf(0x1fe198, "Driver could not install timbre bank %u, patch %u\n", bank, patch)
+  const w = (r && r.timbre) || 0;
+  const txt = `Driver could not install timbre bank ${((w << 16) >> 24) >>> 0}, patch ${w & 0xff}\n`;
+  for (let i = 0; i < txt.length; i++) m.w8(S(0x1fe198) + i, txt.charCodeAt(i));
+  m.w8(S(0x1fe198) + txt.length, 0);
+  return 0xffffffff;
+}
+
+// FUN_000b2360 AIL_start_sequence
+export function startSequence(g, seq) {
+  const m = g.m;
+  if (seq === 0 || m.u32(seq + 4) === 1) return 0;
+  wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
+  resetSequence(g, seq);
+  m.w32(seq + 4, 4);
+  m.w32(seq + 0x14, m.u32(seq + 0x10) + 8);
+  return 0;
+}
+
+// FUN_000b07e0: release every queued note now
+function flushNotes(g, seq) {
+  const m = g.m;
+  let n = 0;
+  for (let i = 0; i < 0x20; i++) {
+    const a = seq + i * 4;
+    const v = m.u32(a + 0x558);
+    if (v === 0xffffffff) continue;
+    n++;
+    channelMessage(g, seq, ((v & ~0xff) | ((v | 0x80) & 0xff)) >>> 0, m.u32(a + 0x5d8), 0, 0);
+    m.w32(a + 0x558, 0xffffffff);
+  }
+  m.w32(seq + 0x554, 0);
+  if (m.s32(m.u32(seq) + 0x1a8) > 0) g.unsupported(0xb0851, 'MDI message buffer count set');
+  if (n !== 0 && g.d(0x14425e) === 0) {
+    wrapped(g, 'AIL_delay', () => { // AIL_delay(3): three vertical retraces
+      for (let i = 0; i < 3; i++) if (g.env.frame) g.env.frame(g);
+    });
+  }
+}
+
+// FUN_000b23a0 AIL_stop_sequence: status 8, queued notes off, then per channel sustain off,
+// channel protection cleared, controller 0x70 off, a locked channel released
+export function stopSequence(g, seq) {
+  const m = g.m;
+  if (seq === 0 || m.u32(seq + 4) !== 4) return 0;
+  m.w32(seq + 4, 8);
+  flushNotes(g, seq);
+  const mdi = m.u32(seq);
+  for (let ch = 0; ch < 16; ch++) {
+    const o = seq + ch * 4;
+    const phys = m.u32(o + 0x94);
+    if (m.s32(o + 0x454) >= 0x40) output(g, 'midiMessage', (phys | 0xb0) >>> 0, 0x40, 0); // FUN_000afc70
+    if (m.s32(o + 0x1d4) >= 0x40) m.w32(mdi + phys * 4 + 0x20, 0);
+    if (m.s32(o + 0x254) >= 0x40) output(g, 'midiMessage', (phys | 0xb0) >>> 0, 0x70, 0);
+    if (m.s32(o + 0x194) >= 0x40) g.unsupported(0xb243b, 'AIL_release_channel (locked channel at stop)');
+  }
+  return 0;
+}
+
+// FUN_000b2500 AIL_end_sequence
+export function endSequence(g, seq) {
+  const m = g.m;
+  if (seq === 0) return 0;
+  const st = m.u32(seq + 4);
+  if (st === 1 || st === 2) return 0;
+  wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
+  m.w32(seq + 4, 2);
+  if (m.u32(seq + 0x28) !== 0) callback(g, m.u32(seq + 0x28), 0xb252e, seq);
+  return 0;
+}
+
+// FUN_000b25c0 AIL_set_sequence_volume(seq, volume, ms)
+export function setSequenceVolume(g, seq, vol, ms) {
+  const m = g.m;
+  if (seq === 0) return 0;
+  const mdi = m.u32(seq);
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) + 1);
+  m.w32(seq + 0x3c, vol);
+  if (m.u32(seq + 0x38) === m.u32(seq + 0x3c)) {
+    m.w32(mdi + 0x14, m.u32(mdi + 0x14) - 1);
+    return 0;
+  }
+  if (ms === 0) m.w32(seq + 0x38, m.u32(seq + 0x3c));
+  else {
+    const us = Math.imul(ms | 0, 1000); // ms + 124 ms, times 8
+    const d = Math.abs((m.s32(seq + 0x38) - m.s32(seq + 0x3c)) | 0);
+    m.w32(seq + 0x40, 0);
+    m.w32(seq + 0x44, Math.trunc(us / d));
+  }
+  refreshVolume(g, seq);
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) - 1);
+  return 0;
+}
+
+// FUN_000b2690 AIL_set_XMIDI_master_volume(mdi, volume): the controller-7 values of every
+// playing sequence are sent again, scaled by it (FUN_000b0350)
+export function setXmidiMasterVolume(g, mdi, vol) {
+  const m = g.m;
+  if (vol >>> 0 === m.u32(mdi + 0x1b0)) return 0;
+  m.w32(mdi + 0x1b0, vol);
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) + 1);
+  let p = m.u32(mdi + 0x18);
+  for (let n = m.u32(mdi + 0x1c); n !== 0; n = (n - 1) >>> 0, p += SEQ_SIZE) {
+    if (m.u32(p + 4) === 4) refreshVolume(g, p);
+  }
+  m.w32(mdi + 0x14, m.u32(mdi + 0x14) - 1);
+  return 0;
+}
+
+// FUN_000b2a70 AIL_register_trigger_callback: returns the previous callback
+export function registerTriggerCallback(g, seq, cb) {
+  if (seq === 0) return 0;
+  const old = g.m.u32(seq + 0x20);
+  g.m.w32(seq + 0x20, cb);
+  return old;
 }

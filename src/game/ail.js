@@ -16,10 +16,12 @@
 //     them from memory like the original does; AIL_set_digital_master_volume writes +0x68.
 //   - The runtime-loaded .DIG driver (real-mode code reached through INT 66h, FUN_000ac9fb) is
 //     environment: `g.env.audio.callDriver(fn, regs)`; its own memory is driver state.
-//   - The XMIDI/MDI API functions (sequences) are not ported, except AIL_branch_index
-//     (src/game/xmidi.js): they are forwarded to `g.env.audio.<AIL name>(...args)`, and the
-//     values the game uses (RETURNS) are environment inputs (referenceAudio() gives the
-//     reference run's values).
+//   - The XMIDI sequence API (allocate/release/init/start/stop/end, sequence and master
+//     volume, trigger callback, branch index) is library code and ported (src/game/xmidi.js);
+//     the .MDI driver's answer to the timbre install (function 0x503) is environment
+//     (audio.mdiDriver). Other AIL calls without a port are forwarded to
+//     `g.env.audio.<AIL name>(...args)`; the values the game uses (RETURNS) are environment
+//     inputs (referenceAudio() gives the reference run's values).
 //   - The services the Miles timer interrupt runs (src/game/miles.js): the sample mixer
 //     0xadd10 (positions, loop counts, done status, and the mixed PCM in the build buffer,
 //     bit-exact) and the XMIDI sequencer 0xb0cc0 (src/game/xmidi.js, HSEQUENCE records,
@@ -29,7 +31,10 @@
 //     FUN_000bd3eb fills (audio.dmaWrite(half, bytes), optional) and the MIDI stream
 //     (audio.midiMessage / audio.midiSysex); src/host/sound.js renders them.
 import { S } from './memory.js';
-import { branchIndex } from './xmidi.js';
+import {
+  branchIndex, allocateSequence, releaseSequence, initSequence, startSequence, stopSequence, endSequence,
+  setSequenceVolume, setXmidiMasterVolume, registerTriggerCallback,
+} from './xmidi.js';
 import { copyBuild, clearBuild } from './miles.js';
 
 const NEST = 0x1fc5e4; // API nesting counter, +1/-1 around every call (net zero)
@@ -62,8 +67,8 @@ const HS_SIZE = 0x894;
 //       read only by that copy (audio output). Not observed [?]: taken as the frames of one
 //       build buffer, 0x2000 bytes / 8 (stereo dword accumulators), which the mixer fills per
 //       half [obs: 1024 source bytes per mix at step 0x10000, p400 / seg_205 positions].
-//   sequenceHandle 0x404040 [obs: 0x1e0fc4 in level_load/level_start], mdiDriverType 2 [obs:
-//   sequence prefix 'C'].
+//   mdiDriverType 2 [obs: sequence prefix 'C']. (The sequence handle 0x404040 [obs: 0x1e0fc4
+//   in level_load/level_start] is now the ported allocation's first free record.)
 //   dmaHalfUs: the time the sound card takes to play one half of the DMA buffer, 1024 frames at
 //     11025 Hz [approx: the card's real rate (SB Pro time constant) is not known; in the
 //     breakpoint-driven DOSBox captures the DMA advances with host time, far faster than
@@ -76,7 +81,8 @@ export const REFERENCE_DIG = {
 // HMDIDRIVER [0x1e4890] = 0x19f430 facts (src/game/xmidi.js): the 8 sequence records from
 // 0x404040 carry the driver pointer at +0, the next one does not [obs: r260 start]; the XMIDI
 // service period 8333 us (+0x10, used by volume/tempo ramps) = the period of its Miles timer
-// [obs: timer slot 1]; no channel locks, no event trap; master volume +0x1b0 (output only) [?].
+// [obs: timer slot 1]; no channel locks, no event trap; master volume +0x1b0 = 0x7f (the
+// install's value, 0xb1a02; scales the controller-7 output).
 export const REFERENCE_MDI = { sequenceBase: 0x404040, sequenceCount: 8, serviceUs: 8333, masterVolume: 0x7f };
 export const AIL_REFERENCE = { sequenceHandle: 0x404040, mdiDriverType: 2, dmaHalfUs: 92880 };
 
@@ -166,21 +172,17 @@ export function referenceAudio(p = AIL_REFERENCE) {
     dmaPosition: () => dma.position(), // output side only (src/host/sound.js)
     midiMessage: zero, // channel message to the .MDI driver (status, d1, d2)
     midiSysex: zero, // System Exclusive message (live address, length)
-    AIL_allocate_sequence_handle: () => p.sequenceHandle, // 0xa29bd (mdi)
-    AIL_release_sequence_handle: zero, // 0xa2aa2 (seq)
-    AIL_init_sequence: zero, // 0xa2b0f (seq, data, track) -> status, unused
-    AIL_start_sequence: zero, // 0xa2c08 (seq)
-    AIL_stop_sequence: zero, // 0xa2c75 (seq)
-    AIL_end_sequence: zero, // 0xa2d4f (seq)
-    AIL_set_sequence_volume: zero, // 0xa2e3e (seq, volume, ms)
-    AIL_set_XMIDI_master_volume: zero, // 0xa32ca (mdi, volume)
+    // .MDI driver function 0x503 (install the timbres of a sequence's TIMB list, read by the
+    // driver from its GTL file SAMPLE.AD / SAMPLE.OPL): AX = 1, all installed (the driver
+    // returns 0 only when the GTL file did not open; the install has both files) [?: answer
+    // not observed in a capture]
+    mdiDriver: (fn) => (fn === 0x503 ? { status: 1, timbre: 0 } : 0),
     AIL_MDI_driver_type: () => p.mdiDriverType, // 0xa351e (mdi)
-    AIL_register_trigger_callback: zero, // 0xa3e9c (seq, callback live address)
   };
 }
 
 // environment calls whose result the game uses
-const RETURNS = new Set(['AIL_allocate_sequence_handle', 'AIL_MDI_driver_type']);
+const RETURNS = new Set(['AIL_MDI_driver_type']);
 
 function env(g, name, args) {
   const a = g.env.audio;
@@ -396,6 +398,15 @@ const LIB = {
   AIL_start_sample: startSample, // 0xa1355 -> 0xaefc0
   AIL_end_sample: endSample, // 0xa149c -> 0xaf0c0
   AIL_branch_index: branchIndex, // 0xa3d39 -> 0xb29c0
+  AIL_allocate_sequence_handle: allocateSequence, // 0xa29bd -> 0xb1ed0
+  AIL_release_sequence_handle: releaseSequence, // 0xa2aa2 -> 0xb1f50
+  AIL_init_sequence: initSequence, // 0xa2b0f -> 0xb1f70
+  AIL_start_sequence: startSequence, // 0xa2c08 -> 0xb2360
+  AIL_stop_sequence: stopSequence, // 0xa2c75 -> 0xb23a0
+  AIL_end_sequence: endSequence, // 0xa2d4f -> 0xb2500
+  AIL_set_sequence_volume: setSequenceVolume, // 0xa2e3e -> 0xb25c0
+  AIL_set_XMIDI_master_volume: setXmidiMasterVolume, // 0xa32ca -> 0xb2690
+  AIL_register_trigger_callback: registerTriggerCallback, // 0xa3e9c -> 0xb2a70
   AIL_set_digital_master_volume: (g, dig, v) => { // 0xa1b5a -> 0xaf1b0
     const m = g.m;
     m.w32(dig + 0x68, v);
@@ -501,6 +512,12 @@ function installDriver(g, kind, out) {
   } else {
     if (out !== S(0x1e4890)) g.unsupported(0xb1d20, 'MDI driver handle outside 0x1e4890');
     installMdiDriver(g, r.facts || REFERENCE_MDI);
+    // 0xb19a3: the sequence records are free (status 1) and point at the driver
+    for (let i = 0; i < m.s32(drv + 0x1c); i++) {
+      const s = (m.u32(drv + 0x18) + i * 0x718) >>> 0;
+      m.w32(s + 4, 1);
+      m.w32(s, drv);
+    }
   }
   const t = ail(g, 'AIL_register_timer', S(kind === 'dig' ? 0xadd10 : 0xb0cc0));
   m.w32(drv + 0xc, t);

@@ -1338,3 +1338,42 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   "Enable sound" click, AudioWorklet (ScriptProcessor fallback) with a 150 ms prebuffer and a
   600 ms cap, mute toggle and mute while the tab is hidden; no host volume (the game's volumes
   are in the PCM). [reg: tests/browser/run.mjs, headless Chromium renders at 48000 Hz]
+- XMIDI sequence API, now ported (src/game/xmidi.js; wrappers 0xa29bd.. in src/game/ail.js
+  LIB) [static]: AIL_allocate_sequence_handle 0xb1ed0 (first record with status 1 of the
+  [mdi+0x1c] records from [mdi+0x18]; status 2, reset 0xb0ba0, end callback 0; none: "Out of
+  sequence handles\n"); release 0xb1f50 (stop through the wrapper, status 1); AIL_init_sequence
+  0xb1f70 (status 2; FUN_000afec0 finds FORM XMID n in FORM XDIR + CAT XMID with strncmp
+  0x9f5f5; chunk pointers TIMB +8, RBRN +0xc, EVNT +0x10; no EVNT or no sequence: "Invalid XMIDI
+  sequence\n" and 0; callbacks 0, loop count 1, reset, volume = target = [0x1fe2e8], tempo 100,
+  event pointer EVNT + 8; the TIMB chunk (at most 0x200 bytes) copied to 0x1fe3b0; with a
+  timbre callback [mdi+0x1a4] (0 after the install, 0xb19dd) it would filter the list; a
+  non-empty list goes to the driver's buffer and function 0x503 installs the timbres; status 0
+  from the driver formats "Driver could not install timbre bank %u, patch %u\n" and returns -1);
+  AIL_start_sequence 0xb2360 (stop, reset, status 4, pointer EVNT + 8); AIL_stop_sequence
+  0xb23a0 (status 4 only: status 8, FUN_000b07e0 releases the queued notes through 0xb0350 and
+  waits AIL_delay(3) when it released any outside the interrupt, then per channel with a
+  logged value >= 0x40: sustain off, protection [mdi+0x20+ch*4] = 0, controller 0x70 off,
+  AIL_release_channel for a lock (gated)); AIL_end_sequence 0xb2500 (stop, status 2, end
+  callback); AIL_set_sequence_volume 0xb25c0 (target, ramp period ms * 1000 / |delta|, or at
+  once, then the controller-7 values again via 0xb0c80); AIL_set_XMIDI_master_volume 0xb2690
+  ([mdi+0x1b0], controller-7 refresh of every playing sequence); AIL_register_trigger_callback
+  0xb2a70. The MDI install marks the 8 records free with the driver pointer (0xb19a3). The XMIDI
+  service's end of the last loop (0xb0f05: loop count back to 1, stop, status 2, end callback)
+  and the note queue overflow (0xb11ea: "Internal note queue overflow\n", stop, status 2, the
+  service returns at once) are ported too.
+- Verification: after level_load + level_start from the level_load entry capture the 8
+  HSEQUENCE records equal the level_start exit except the playback progress of record 0
+  (pointer, countdown, interval counter 116, beat state, controller log, note queue) that the
+  original's timer interrupt had advanced; status 4, chunk pointers, trigger callback 0x2314e,
+  volume/tempo state and channel map are exact [reg: level.test.js, with a negative control on
+  the default volume preference]. The boot comparisons hide fewer bytes (start-level call: ail
+  178 -> 150, heap 14294 -> 14248; chain: ail 186 -> 142, heap 13567 -> 12256) [reg]. With the
+  API ported, a booted session plays the level music: 140 MIDI channel messages in the first 451
+  strict passes of level 1 (before the known stop at the fire path 0x7a95f). The level loads
+  two sequences, each with a TIMB list (driver function 0x503 twice).
+- .MDI driver function 0x503 (SBPRO2.MDI 0x3f54) [static: 16-bit disassembly of the install's
+  driver file]: for each (patch, bank) of the list it looks the timbre up in the GTL file the
+  library named (function 0x501 opens the name at driver offset 0x2f0: SAMPLE.AD or
+  SAMPLE.OPL, identical files in the install), reads 0x200 bytes at its offset and installs it
+  (0x2f15); status 0 only when the file is not open. The environment answers status 1 [?: not
+  observed].

@@ -35,7 +35,13 @@ const levelCallDiff = (c) => diffMasked(c.mem, c.out, bootMask(LO, c.out.length,
 // Miles build buffer 0x402038..0x404038 (inside the heap block, reused after the UniVBE image)
 // is now zero as in the capture: the DIG install clears it (FUN_000bd47e) and the mixes write
 // it (src/game/miles.js); before the mixer PCM port it held 6323 stale bytes (20617 -> 14294).
-const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 10, stack: 669, heap: 14294, timer: 49, eob: 3, ail: 178, ailheap: 37 };
+// With the XMIDI sequence API ported (src/game/xmidi.js) the HSEQUENCE records 0x404040.. (heap
+// block) and the TIMB copy 0x1fe3b0.. (ail class) are written as in the original: heap 14294 ->
+// 14248, ail 178 -> 150; what remains there is the playback progress of the front-end sequence
+// (timer driven). timer 49 -> 46: 0x1fe370 and two HSAMPLE positions now equal, while the 70 Hz
+// counter 0xfe96a and the blink toggle 0x1d5a2c differ (the ported AIL_stop_sequence waits
+// AIL_delay(3) when notes are queued, which depends on that progress).
+const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 10, stack: 669, heap: 14248, timer: 46, eob: 3, ail: 150, ailheap: 37 };
 
 test('boot main entry -> start-level call (0x55e16): byte-exact outside the documented exclusions', async () => {
   const { c, g } = await toLevelCall();
@@ -80,8 +86,10 @@ test('boot negative controls: RNG seed, click position and film key timing are c
 
 // level_start exit: the start-level classes plus those of the level comparisons (chain); the
 // counts are of the boot classes (the univbe, crt, stack and heap differences of the main entry
-// are still there at the level's start)
-const HIDDEN_CHAIN = { univbe: 248, crt: 163, stack: 2170, heap: 13567, timer: 52, eob: 3, ail: 186, ailheap: 37 };
+// are still there at the level's start). The ported sequence API (see above) lowered heap
+// 13567 -> 12256, timer 52 -> 46 and ail 186 -> 142 (HSEQUENCE / TIMB copy written by the port;
+// the level's HSEQUENCE record is checked field by field in tests/unit/level.test.js).
+const HIDDEN_CHAIN = { univbe: 248, crt: 163, stack: 2170, heap: 12256, timer: 46, eob: 3, ail: 142, ailheap: 37 };
 
 // bytes hidden only by the level comparisons' chain ranges (live start address -> count): the
 // level_start capture comes from another DOSBox run with its own film key timing and clock
