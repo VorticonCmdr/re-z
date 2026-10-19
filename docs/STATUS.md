@@ -73,8 +73,8 @@ The capture holds no fight between units (the order lies away from team 1).
 0's squad, scroll with a radar click, order a move next to the team-1 squad of unit 16):
 run combat2400 replays strictly through its 700 passes (selection, radar scroll, order, walk;
 two in-step ticks at counter reads the capture had no stop for, classified: exact when moved);
-run combat880 (recorded from game pass 880) replays strictly with no classified byte through
-the fight: rifle and machine-gun fire, grenades, hits, three deaths and the jeep destroyed.
+run combat880 (600 passes recorded from game pass 880) replays strictly, all 60 checkpoints
+equal with no classified byte, through the fight: rifle and machine-gun fire, grenades, hits, three deaths and the jeep destroyed.
 
 ## Ported game code (verified headlessly)
 

@@ -2161,8 +2161,9 @@ Evidence: run captures of docs/evidence/scenarios/combat.json (tools/dosbox/capt
 watch list of the scenario): **combat2400** (passes 0..700 of one run: selection, radar scroll,
 order, walk; a host crash cut it at 780, the index holds the 700 flushed passes) and
 **combat880** (another run, recorded from the loop head of game pass 880 with START=880: the
-first 880 passes ran with only the loop-head breakpoint). Both replay strictly
-(replaycombat.test.js); the fight happens in combat880.
+first 880 passes ran with only the loop-head breakpoint; 600 recorded passes, 60 dumps). Both
+replay strictly (replaycombat.test.js); the fight happens in combat880, whose 60 checkpoints
+all equal the original with no classified byte.
 
 - Scrolling: the playfield edge hot spots (0x6771b / 0x677a7 / 0x67830 / 0x678bc: pointer at
   the screen edge, speed 0xf3db3 / 0xf3db5, acceleration [0xf3d45], max [0xf3d43]) or a click

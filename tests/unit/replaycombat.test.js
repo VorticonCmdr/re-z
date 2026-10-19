@@ -117,11 +117,12 @@ const B = loadRun('combat880');
 const unit = (i) => UNIT0 + i * 0xb8;
 const dead = (r, b, i) => !(u8(r, b, unit(i) + 0x31) & 4);
 
-test('combat880: strict replay equals the original at every checkpoint (no classified bytes)', async () => {
+test('combat880: strict replay of 600 passes equals the original at all 60 checkpoints (no classified bytes)', async () => {
   assert.equal(B.index.start_pass, 880);
+  assert.equal(B.schedule.length, 600);
   const { results, stopped } = await replayRun(B);
   assert.equal(stopped, false, JSON.stringify(results.find((r) => r.stop)));
-  assert.ok(results.length >= 20);
+  assert.equal(results.length, 60);
   for (const r of results) assert.equal(r.count, 0, `loop head ${r.checkpoint}: ${JSON.stringify(r.first)}`);
 });
 
