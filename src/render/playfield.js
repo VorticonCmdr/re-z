@@ -1,6 +1,8 @@
 // In-game playfield renderer: the 544x368 viewport drawn by one pass of the original's main
 // loop (ZED.EXE 0x14741..0x17d93), rendered from the game state in the port's Memory (live
 // DOS/4GW layout) into an indexed Framebuffer. All addresses are static LE addresses.
+// render() produces the whole displayed 640x400 frame: the viewport, then the control panel
+// and bottom bar (src/render/panel.js), then the mouse pointer.
 //
 // The original draws straight into banked SVGA memory (bank switch 0x37bb1, rows straddling
 // a 64 KB bank use the per-row table 0x131af1). That is a hardware artefact: the pixels are
@@ -22,6 +24,7 @@
 // so rendering never writes to the game memory. See docs/evidence/playfield.md.
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
+import { Panels } from './panel.js';
 
 export const VIEW_W = 544;
 export const VIEW_H = 368;
@@ -66,6 +69,8 @@ export class Playfield {
     // remapped team-colour pixels (source 0x10..0x1f) and silhouette draws made before the
     // first colour selection of the render. Zero means the seed did not affect the frame.
     this.inherited = { remapPixels: 0, silhouettes: 0 };
+    // the control panel and bottom bar (src/render/panel.js), transferred before swap_wait
+    this.panels = new Panels(this.g);
   }
 
   // ---- draw state (globals of the original) ----
@@ -1158,7 +1163,7 @@ export class Playfield {
     // main-loop order (0x14741..): do_scr, draw_markers, draw_building_shad, do_tracks,
     // background_animation (no drawing), draw_bridges, draw_forts, 0x4d639, draw_buildings,
     // draw_squashed_robots, show_current_order, ... simulation ..., draw_objects, ...,
-    // do_sprite_list, post-list drawers, swap_wait (pointer)
+    // do_sprite_list, post-list drawers, the panel copy, swap_wait (pointer)
     run('terrain', this.drawTerrain);
     run('markers', this.drawMarkers);
     run('buildingShadows', this.drawBuildingShadows);
@@ -1177,6 +1182,9 @@ export class Playfield {
     run('confCursor', this.drawConfCursor);
     run('madeGuns', this.drawMadeGunsList);
     this.checkGates(['buildingBox', 'hardware', 'chat', 'messageBox', 'network', 'recorder']);
+    // panel step 0x170a2 (FUN_00036b19 -> panel copy 0x2e5df), after every viewport drawer and
+    // before swap_wait, so the pointer is drawn over the panels
+    run('panels', () => this.panels.render(fb));
     run('cursor', this.drawCursor);
     return fb;
   }

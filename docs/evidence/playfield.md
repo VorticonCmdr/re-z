@@ -1,11 +1,12 @@
-# Playfield rendering (544×368 viewport)
+# Playfield rendering (544×368 viewport) and the full screen
 
 `src/render/playfield.js` draws the viewport the way one pass of the main loop
 (0x14741..0x17d93) draws it, reading the game state from the port's `Memory` (live
 DOS/4GW layout). `src/render/loophead.js` turns a main-loop-head snapshot into the state
 the draw routines saw (see "Loop-head adapter"). All addresses are static.
 
-Test: `tests/unit/playfield.test.js`.
+Test: `tests/unit/playfield.test.js`. The control panel and bottom bar around the viewport
+are in the section "Panels" at the end (`src/render/panel.js`, `tests/unit/panel.test.js`).
 
 ## Result
 
@@ -173,3 +174,125 @@ Main-loop-head ticks (`capture_ticks.py`, consecutive pairs k, k+1) of:
    squashed robots, rotozoom at other angles/zooms);
 4. a production completing on screen (fort clock "0:00", +0x34 = 0x44);
 5. the view scrolled by a non-multiple of 16 in x, and a type-4 building in view.
+
+## Panels: control panel and bottom bar (`src/render/panel.js`)
+
+`Playfield.render` now produces the whole displayed 640x400 frame: the viewport, then the
+panel transfers of the panel step 0x170a2, then the pointer (swap_wait). Test:
+`tests/unit/panel.test.js`.
+
+### Result
+
+| capture | mismatching pixels | region | notes |
+|---|---|---|---|
+| l1s_runA/B 3..5, l1s_runC 60/61/200/201/400/401 | **0** each | full 640x400 | strict, loop-head adapter |
+| idle_long (47 loop heads 85..685 without 477..480), idle_202 202..254 (53), idle_259 (12), select_move 196 | **0** each | full 640x400 | strict; 7 of them carry the viewport's fort-clock ambiguity (0x41594, asserted) and are still exact |
+| idle_long 477..480 | not counted | | a particle burst: do_pixel_fx is gated (asserted) |
+| select_move 199, 200, 202, 205, 207, 210, 220, 240, 260 (a squad selected from 201, move order 205) | **0** each | outside the viewport | strict panels alone; the viewport stops at untranslated drawers (pointedName at 199/200; currentOrder, lock, commandSelect, selectedName at 202/205; targetAcquired 207..220) |
+| select_move 201, 206 | excluded | | stale captures: the .rgb is byte-identical to the frame of loop head 200 / 205 (asserted) although the state changed |
+
+Level: routine comparison with captured inputs (state from DOSBox). The captured range is
+copied up to 0x880000: the panel buffers are heap blocks (main panel 0x79ed9c, lower panel
+0x7d4138 in level 1), outside the viewport test's 0x2ce000..0x480000.
+
+Negative controls (asserted, l1s_runC 400): main panel skipped > 20000, lower panel skipped
+> 10000, both > 30000, no bank step between rows > 1000, main panel shifted 1 px > 0, the
+state of loop head 200 against the frame of 400 > 50 (outside the viewport), the session
+render path (`Session.render`) exact. Pointer order (synthetic, pointer moved to (600, 240)
+over the panel): the pointer pixels differ from the pointer-less render only inside its 16x16
+box and the panel underneath is exact, i.e. the pointer is drawn over the panel.
+
+### What draws outside the viewport
+
+- Only the two panel transfers of FUN_0002e5df (end of FUN_00036b19): FUN_0002e6d6 (main panel
+  strip EBX of ECX rows: source [0x129f10] + [0x11fa80 + 4 EBX], 0x60 bytes per row,
+  destination row table 0x131cd1 + 0x220 with the carry into the bank 0x131371 + [0x131365],
+  row step CMP DI,0 / ADD DI,0x220 / JAE then bank + 1) and FUN_0002e746 (lower panel
+  [0x129f14], 0x20 rows of 0x220 bytes from row [0x12ea0e] = [0xf412c] - 0x20, stride 0x60).
+  Decoded from the raw bytes (the listing collapses the 24 / 136 MOVSD). [static] [reg]
+- restore_barbit [0xf435c] (site 0x166de), restore_all_bar [0xf4368] (0x16746) and [0xf436c]
+  (0x17032) are the SVGA RET stub 0x69ae2. [static, obs] (gate `panel:barRestore`)
+- Every clip-window writer (0xf4104/0xf4108) reachable from the loop body was listed
+  (direct-call reachability): the pointer routines (0x80f5c, 0x812b7), the multiplayer chat and
+  message box (0x43280, 0x4366e/0x43755: viewport gates network/chat/messageBox), the
+  production rings 0x4cf6c (gate `panel:productionRings`, draws straight to the screen over
+  the radar), the building panel 0x26a1d (gate buildingBox), the command select dots 0x7f8c8
+  (shrinks the clip), and paths only reached through the menu/keyboard handlers after
+  swap_wait (0x81c84, 0x81dbe, 0x5130d/0x55edf, 0x6f3d3), which the simulation gates. The
+  show_*/print_* steps draw nothing outside the viewport in SVGA (show_speed, show_resource
+  and print_syncs format or are VGA-only; show_attack_ratio and draw_edit_bar are RET;
+  print_lock, print_conf_cursor, print_made_guns_list and the name drawers draw in the
+  viewport). [static]
+
+### Decision: render from the loop-head buffers
+
+The original copies only dirty strips, so the screen keeps older copies. Two ways to get the
+displayed panel: (a) model both SVGA pages and let the simulation write the copied pixels at
+draw time, or (b) derive the displayed page from the loop-head buffers. (a) cannot be checked
+against the loop-head captures (they hold no video memory, so a session started from a
+capture would start with empty pages), and the browser starts from a loop head as well. (b)
+is exact whenever every buffer write lies in a strip copied in the same pass and nothing
+writes the buffers after the copy: a strip's flag is set to 3 with each write and shifted once
+per copy, so the changed strip reaches both pages (this pass and the next). Then the displayed
+page holds, in the panel area, exactly what the full copy (flag 0x12e9ee: strip 0,
+[0xf412c] rows) and the lower-panel copy transfer from the loop-head buffers; that is what
+`Panels.render` executes (the original's own transfer code, with its bank arithmetic).
+
+Evidence for the proviso:
+- Original, segmented passes p000, p001, p200, p400, select_move 200/205/230: the buffers do
+  not change before or after the panel step, and every row changed by the step lies in a strip
+  that the step copies (copied = flag bit 0 before the step, or flag 1 after it). Covers the
+  level-start full copy (p000), the selection panel and portrait (select_move 200), the lower
+  panel. [reg]
+- Original, 118 consecutive loop-head pairs (select_move, idle_long, idle_202, idle_259,
+  l1s_runA/C): every changed buffer row lies in a strip copied in that pass (clock strip
+  redraws every 17 passes, radar, face). [reg]
+- Static writer -> strip coverage (SVGA offsets from 0x2d70e, rows of 0x60 bytes): speed button
+  0x246 (rows 6..25) -> 0x12e9eb strip 6 (6..29); clock digits 0x19a/0x1b2/0x1ca (rows 4..19)
+  -> strip 6, whose rows 4..5 are only ever written with the colour 0x5a (glyph rows 0..1 of all
+  ten digit images are colour 0, replaced by BL = [0x12e9fd] = 0x5a for all three fields) and
+  are transferred by the level-start full copy; radar buttons 0x6246.. (262..281) -> 0x12e9ec
+  strip 0x106 (262..285); portrait 0x2dc0 (122..135) -> 0x12e9ea strip 0x7a; selection panel
+  0x3600 (144..221), 0x5580 (228..241), image 6 0x45da, number 0x46b8 -> 0x12e9e7 strip 0x90
+  (144..243); selection bar 0x4e00 (208..221) -> 0x12e9e9 strip 0xd0; scope 0xfc2 (42..115) ->
+  0x12e9ed strip 0x2a (set every pass); radar compose, blink, markers, view rectangle, outline
+  and line list at [0x12a964] (rows 297..382 in level 1, outline 296..383) -> strip 0x120
+  (288..391, copied every pass); lower panel (team buttons, wide button, gun digits and bars)
+  -> 0x12e9e6, always the whole lower panel. [static]
+- After the panel step, only the panel init 0x2d70e (behind keyboard commands, gated in the
+  simulation) and the second face call of FUN_00036b19 can write the buffers (direct-call
+  reachability from 0x170a7..0x17d93 without the back edge). Both are reported by the
+  loop-head adapter: 0x12e9ee or 0x12e9e6 = 3 at a loop head (both are shifted on every copy;
+  the strip flags legitimately stay 3 after full-copy passes, e.g. loop heads 1 and 2), and
+  [0x11eab4] != 0 with the speech state of face block 0 (0x129dd5 at a loop head) != 0: the
+  face drawer then writes low-res scope rows at +0x3f1 after the copy (0x36c28..0x36c47).
+
+Pointer: the save-under restore (0x812b7) erases the old pointer on the page it was drawn on
+([0x1d59ca]), so the panel area of a page never keeps a stale pointer. [static]
+
+### Gates (`panelGates`, strict: `g.unsupported('panel:<name>')`)
+
+| gate | routine | condition |
+|---|---|---|
+| lowRes | low-res panel copy 0x2dc69 | [0xff352] = 0 |
+| chipset | bank switch 0x37bb1 | [0x1e6896] != 0x1b |
+| multiplayer | lower panel from [0x129f18] (0x2e75f) | [0xfe91e] != 0 |
+| barRestore | restore_barbit / restore_all_bar / [0xf436c] | not the RET stub 0x69ae2 |
+| productionRings | 0x4cb0c -> 0x4cf6c (straight to the screen) | [0xf3f68] = 0 and an own type-8 building |
+| radarRenderer | 0x33669 / 0x34681 / 0x33bcd | radar mode other than the compose 0x33c05 |
+| radarTooltip | 0x35513 -> 0x35b51 | hover mode with the pointer over the radar |
+| selectionKind | 0x2e85a selection panels | [0xf3d6b] not 0 or 4 |
+
+All closed in every capture used (asserted). A row of a transfer running past the 64 KB
+window or the page also stops strict rendering (none does: with 640-byte lines a 96-byte main
+row never straddles a 64 KB bank and no 544-byte lower row from 368 does; the start rows whose
+ADD DI,0x220 carries are 102, 204 and 307, none of them a strip start). [static]
+
+### Captures needed (panels)
+1. select_move loop heads 201 and 206 again (their frames were stale), and a loop-head pair
+   right after a mouse press with the frame grabbed after the next vertical retrace.
+2. A move-order preview on the radar inside a segmented pass (the simulation gates the radar
+   line list FUN_000350d1; loop head 205 shows one drawn in pass 204).
+3. Radar hover mode with the pointer over the radar (tooltip 0x35b51), other radar modes, a
+   multi-unit / building selection panel (kinds other than 0 and 4), an own radar building
+   (production rings), the building panel open while a speech plays.

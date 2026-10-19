@@ -99,7 +99,8 @@ export class Session {
     return r;
   }
 
-  // the frame drawn during the last pass (playfield viewport, pointer)
+  // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and
+  // bottom bar, pointer; src/render/playfield.js, panel.js)
   render() {
     const sprites = new MemorySprites(this.g);
     const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites);

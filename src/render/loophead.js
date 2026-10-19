@@ -234,5 +234,25 @@ export function drawStateFromLoopHead(mem, sprites) {
   // the loop-head list is then not the one drawn.
   if (g.d(0x11eab4) !== 0) amb(0x270e6, S(0xf4978), 'sprite list reused by the building panel');
 
+  // Panels (src/render/panel.js): the displayed panel area equals the loop-head buffers only if
+  // nothing wrote them after the panel copy 0x2e5df of the last pass. Detectable violations:
+  // - the copy shifts the full-copy flag 0x12e9ee and (single player) the lower-panel flag
+  //   0x12e9e6 on every call, on both of its paths, and both are only ever set to 3, so 3
+  //   at the loop head was set after the copy: the panel init
+  //   0x2d70e (keyboard commands after swap_wait), which also reloads the buffers. The strip
+  //   flags 0x12e9e7..ed stay 3 legitimately after a full-copy pass (not shifted on that path);
+  // - with the building panel open and the second speech block busy, FUN_00036b19 calls the
+  //   face drawer again after the copy (0x36c28..0x36c47), with face state block 0 selected
+  //   (0x2cc10) and [0xff352] = 0: speech states 1/2 write low-res scope rows into the main
+  //   panel at +0x3f1, which no copy of that pass transfers. Its state dword is 0x129d94 of
+  //   block 0, i.e. 0x129dd5 while block 1 is selected (as at every loop head, 0x2cbf7).
+  for (const a of [0x12e9e6, 0x12e9ee]) {
+    if (g.b(a) > 1) amb(0x2e5df, S(a), `panel copy flag ${g.b(a)} at the loop head (set after the copy)`);
+  }
+  {
+    const st0 = g.d(0x129d8c) === 1 ? 0x129dd5 : 0x129d94;
+    if (g.d(0x11eab4) !== 0 && g.d(st0) !== 0) amb(0x36c31, S(st0), 'face drawn into the main panel after the copy');
+  }
+
   return { mem: copy, ambiguous };
 }

@@ -250,7 +250,7 @@ function explosionBlast(g, st, ebp) {
 }
 
 // FUN_00087143: critters within 0x18 of (AX, BX) die; AX/BX follow each killed critter
-function crittersInBlast(g, ax, bx) {
+export function crittersInBlast(g, ax, bx) {
   const m = g.m;
   let esi = S(0x182f54);
   for (let n = 0x64; n > 0; n--, esi += 0x40) {

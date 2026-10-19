@@ -4,6 +4,7 @@
 // ends to the road network (map plane-1 classes 7, 0x33, 0x17) and chains one waypoint per
 // region on the way, built from the unit's end. Static addresses in comments.
 import { S, D_CODE } from '../memory.js';
+import { setupLine as setupLine6c, lineStep as lineStep6c } from './targeting.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const isRoad = (c) => c === 7 || c === 0x33 || c === 0x17;
@@ -258,11 +259,49 @@ function viaRegions(g, esi, dh, dl) {
   }
 }
 
-// FUN_0004bde7: with more than 5 links, drop the first and last intermediate points when
-// there is a free line (FUN_0006c89c)
+// FUN_0004bde7: with more than 5 links (signed byte [0xff34f]) the second point of the chain
+// list 0x134f90 and the second-to-last one ([0xf40e8] - 0x10 ..) are dropped when the line
+// between their neighbours runs on road cells only (FUN_0006c89c); a dropped record is
+// freed (x/y and next = -1)
 function shortcut(g) {
+  const m = g.m;
   if (g.sb(0xff34f) <= 5) return;
-  g.unsupported(0x4bdf4, 'route shortcut FUN_0006c89c');
+  const tryDrop = (esi) => {
+    let edi = m.u32(esi);
+    g.setw(0xf3e87, m.u16(edi));
+    g.setw(0xf3e89, m.u16(edi + 2));
+    g.setw(0xf3e8b, 0);
+    edi = m.u32(esi + 8);
+    g.setw(0xf3e8d, m.u16(edi));
+    g.setw(0xf3e8f, m.u16(edi + 2));
+    g.setw(0xf3e91, 0);
+    if (!roadLine(g)) return;
+    m.w32(m.u32(esi) + 4, m.u32(esi + 8));
+    edi = m.u32(esi + 4);
+    m.w32(edi, 0xffffffff);
+    m.w32(edi + 4, 0xffffffff);
+    g.setb(0xff34f, g.b(0xff34f) - 1);
+  };
+  tryDrop(S(0x134f90));
+  tryDrop((g.d(0xf40e8) - 0x10) >>> 0);
+}
+
+// FUN_0006c89c: true (CLC) when every cell stepped by the 3D line (FUN_0006caef set-up, cells
+// of plane 1 at ((y << 7) + x) & 0xffff) up to the end is a road (classes 7, 0x33, 0x17)
+function roadLine(g) {
+  const [ax, bx, cx] = setupLine6c(g);
+  g.setw(0xf3e93, ax);
+  g.setw(0xf3e95, bx);
+  g.setw(0xf3e97, cx);
+  const n = g.w(0xf3e9f);
+  if (n === 0) { g.unsupported(0x6c8fb, 'road line of length 0 (LOOP with ECX = 0)'); return false; }
+  for (let c = n; c > 0; c--) {
+    lineStep6c(g);
+    const cell = S(0xfa910) + (((g.w(0xf3e89) << 7) + g.w(0xf3e87)) & 0xffff);
+    const k = g.m.u8(cell) & 0x7f;
+    if (k !== 7 && k !== 0x33 && k !== 0x17) return false;
+  }
+  return true;
 }
 
 // FUN_0004bc51: compare the cost of the planned route (unit position, then every waypoint)

@@ -227,7 +227,9 @@ heap pointers equal the original's.
 - do_missile_trails reads the caller's EBP+0x18 for trails with bit 0 of +7. [static]
 - Draw calls in these subsystems (particles, trails, bullets, shwing parts) go straight to
   the screen; their draw-time state lives in game memory (bank 0x1e6652 of FUN_00037bb1,
-  remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Not modelled yet. [static]
+  remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Modelled since for the bullet 2x2 dot
+  and the particle plots/sprites (see "Combat orders" below); trails, the rotated bullet
+  and shwing parts are still gated. [static]
 - Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
   +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
   chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
@@ -460,7 +462,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   7/0x33/0x17, FUN_0004bec2 with 8 rays and FUN_0004c3ab centring). Both ends in the same region
   of [0xf40a8] (0x88-byte records) means no route (the select_move case: region 12). [reg:
   seg_205 do_robots] The region chain (FUN_0004bd1d/0004bd84) is translated but not exercised by
-  a capture [static]; 0x4bde7 shortcut (> 5 links) and 0x4bc51 smoothing are gated.
+  a capture [static]; the 0x4bde7 shortcut (> 5 links) and the 0x4bc51 smoothing are
+  translated since (see "Combat orders" and "Idle level 1 up to pass 177").
 - States started by selection/orders: 0x2a FUN_0006151b (turn one step per pass to +0x86, then
   state +0x85 = 0x25), 0x25 FUN_000620eb (acknowledge frames on even passes, then
   FUN_000775fd), 0 FUN_00076e10 (stand up; with +0x31 bit 6 state 0xf). [reg: seg_200, seg_205,
@@ -1049,7 +1052,8 @@ stops at pass 259 at 0x79185. [obs]
     critter's position issued at once ([0x1436c4] = [0x134e88] = 1: FUN_00046a75 -> 0x46bd3,
     release the group's CPU queue entry, FUN_00046e55; 0x1d5abb stays 0), then +0x98 bit 3.
     Order handler 0xc FUN_0007ab06: type-4 units (all level-1 squads) go to 0x7a95f (members
-    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a): gated;
+    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a; translated
+    since, see "Combat orders");
     others set +0x67 bit 5 and FUN_0007b3b5 clears the order.
   - Move order with nothing to follow (0x7acfe): FUN_00079145 (now returns CF; STC with +0x87
     bit 4), on CLC FUN_0007b3b5; +0x5a stays positive.
@@ -1058,6 +1062,156 @@ stops at pass 259 at 0x79185. [obs]
   the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
   at pass 259 is not verified. [obs: port run]
 
+## Combat orders: group fire 0x7a95f, rifle state 0x14, bullets (src/game/subsys/unitorders.js, combat.js)
+
+Evidence kinds: [oracle] = tools/oracle/emu_call.py running the original main-loop subsystem
+(do_robots 0x5f8ad from site 0x15634, do_bullets 0x59f76 from 0x15e3f, ...) on the port's
+memory right before that call in a headless non-strict level-1 run (range 0x19f000..0x860000,
+so the DIG block 0x19f1b8 and the code object are inputs; the sample library runs for real,
+the driver call 0x9fe91 is stubbed), compared byte for byte with the port's result.
+
+- Unit update dispatch: 0x5fa5f loads BL = +0x35 before the order step FUN_0007a5c4 and
+  0x5fa73 calls the state handler [EBX*4 + 0x1391f4] afterwards. The order handlers POP EBX
+  (the state loaded before the step) except the move start (0x7ad0b: BL = 2, or the vehicle
+  state) and 0x7a95f/0x7a834/0x7a86d/0x7a8a6 (MOV BL,[EBP+0x35]: the state the group order
+  just set). `orderStep` returns that value. [static] [reg: existing do_robots cases]
+- Order 0xc for type-4 units (0x7a95f): +0x5a = 0, each group slot (+0x13.., leader first)
+  runs FUN_0007a9f7 until [0x13b9d0] is set. FUN_0007a9f7 skips inactive units and states
+  0x17 0x2e 0x19..0x1f 0x22 0x26 0x29, stores the target in +0x68/+0x6a, faces it
+  (FUN_00059cd8) and, when the group's +0x95 sum (FUN_00078d2a) is non-zero, runs
+  FUN_0007aacb (state 0x42 with own +0x95, the loop stops; without, the old facing returns);
+  else state 0x14, frame 3, +0x3c = 1 (+0x5c odd: 2). +0x98 bit 3 (FUN_00068f92's critter
+  order) clears itself and forces the 0x14 path ([0x1396e5] = 1). +0x79 = 3 / 0xf / 0x10
+  (other loops 0x7a8df / 0x7a780 / 0x7a6cc) are gated. [static] [oracle: pass 391 of the
+  headless run, units 3/4 -> state 0x14, unit 5 (state 0x26) skipped]
+- State 0x14 FUN_00075884: +0x3c - 1, at 0: +0x3c = 3, frame +0x32 + 1; > 4: stand
+  (FUN_000775fd); = 4: with +0x78 != 0 back to 3 (wait), else the shot (FUN_00075910; +0x79
+  0xf / 0x10 use 0x75980 / 0x75abe, gated) and +0x78 = 0x64 - +0x75 (reload, counted down by
+  the unit update). [oracle: pass 392 shots of units 3 and 4]
+- FUN_00075910: near the view (FUN_00082d00) and [0x107dc9] = 0: sample 0x1b, pan, [0x107dc9]
+  = 1; aim spread FUN_00063764 (distance byte FUN_000600ce > 6: two RNG calls, offset =
+  table [0xf4038] words * (rand / (0xffff / DI)) >> 10; soldiers pass DI = 1, so the offset is
+  0 unless rand = 0xffff); bullet FUN_0005a611 from (x+2, y+2) with +0x76 as +0xc.
+- FUN_0005a611: STC for a zero-length shot or ESI = 0; FUN_0005a66c (unit at the target by
+  FUN_00078dfc with box table 0x139673; another team's unit -> [0xfe980] = shooter index,
+  FUN_00074020 target reaction: gated); FUN_0005a6e5: [0xf3e93] = (+0x62 & 3) << 4 | team,
+  first free record (FUN_0005a6b1), +0/+6 x, +2/+8 y, +0xa = +0x63, +0xb = +0x71, +0xc,
+  +0xd = [0xfe980] (the do_robots loop counter = shooter), +4, Bresenham set-up (+0xe sign,
+  +0xf kind 0/2/4/6, +0x10/+0x12 major, +0x14 major/2, +0x16 minor); [0x138d9d] set (angle
+  via FUN_00012131) is gated; +5 = table 0x10714b[class of the cell [+0x10]] + 1. [oracle:
+  pass 392 bullet records byte-exact]
+- Bullet plot (0x5a1cd, CALL [0xf4378] = SVGA 0x3d646): a 2x2 dot through FUN_0003d5d9;
+  only the bank switch (0x1e6652, 0x1e649c, 0x1e6494) is game memory. [oracle: do_bullets
+  passes 393..397 byte-exact; residue 0x1e6491 = AH of the INT 10h REGS, 1 in DOSBox, 0 in
+  the oracle's BIOS model]
+- The original fires the same way: idle_long dumps 477/579/682 hold two freed bullet
+  records (x = 0xffff, other fields kept) with shooters 3 and 4, origins (0x192, 0x462) and
+  (0x18c, 0x44a), +0xa/+0xb/+0xc = 5/0xf/0xf, height 1 — the port's bullets of pass 392
+  except the target. Dumps 421..424 hold none, so the original's shot lies between loop heads
+  424 and 477 (the port's at 392: the runs differ after pass 177). [obs]
+- Group move complete (0x7b44e, in FUN_0007b3b5): a leader at the group target (+0x2c/+0x2e
+  + 8 = group +0x2c/+0x2e with group order 1) clears +0xb1 bit 0, sets the order word
+  (FUN_00069da3: 0xabb, or 0xacb with +0xb1 bit 0, into +0xa3 of the leader and its listed
+  members) and clears group +0x3a. [oracle: do_robots pass 477 of the headless run, byte-exact
+  with the state-0x3a handler stubbed on both sides]
+- Route shortcut FUN_0004bde7 (more than 5 links, signed byte [0xff34f]): for the chain list
+  0x134f90 (record pointers, end [0xf40e8]) entries 0..2 and then end-0x10..end-8, the line
+  between the outer two (FUN_0006c89c: FUN_0006caef 3D line set-up in cells, [0xf3e9f] steps
+  of [0xf4070], every cell ((y << 7) + x) & 0xffff of plane 1 a road class 7 / 0x33 / 0x17)
+  drops the middle record: outer.next = third, middle x/y and next = -1, [0xff34f] - 1. A
+  zero-length line would LOOP 2^32 times (gated). [oracle: do_robots pass 1074 of the
+  pre-combat headless run (6 links, both lines blocked) and the same state with plane-1
+  cells x = 49, y = 32..54 made road (second record dropped): byte-exact]
+- Oracle method: with the state-0x3a handler (another agent's gate) stubbed by RET in the
+  oracle (--stub 25124) the do_robots comparisons above have no residue; without it the
+  residue is written under 0x25130 (writers 0x7d62b, 0x7d689, 0x82d27, 0x6f1ad), checked
+  with --watch.
+- A shot critter (FUN_00087143 / FUN_00085fce, already ported) leaves burning debris
+  (FUN_0006b2b7); its expiry 0x6b2fa runs the blast FUN_00085003 with DL = 0xa ([0x13c967] =
+  1), then on water a splash explosion (FUN_00082e0c with DL = 0), else 4..7 debris
+  particles (rand & 3 + 4); the particle is freed. (src/game/subsys/blast.js)
+- FUN_00085003: [0x13c968] = DL, explosion with [0x13c940] = 1, critters within 0x18 of
+  (x - 0xa, y - 5) die, units in (x - 0xa .. + 0x40, y - 5 .. + 0x2e) (FUN_0006381d) are
+  damaged (0x85086 vehicle / 0x852b8 soldier: gated), [0x13c96a] = [0x13c96b] = 0.
+- FUN_00082e0c (explosion, translated where level 1 reached it): returns outside the map
+  (CMP AX,-0x20; JS and [0xf3d17]/[0xf3d19] <= x/y, signed); [0xf3e99] = DL, [0xf3e97] = 0;
+  sample from the 8-entry ring 0x13c970 ([0x13c96d]) when near the view and [0x107dc8],
+  [0x13c96c], [0x13c964] are clear and sound is on ([0x107dc8] = 1); objects at four corners
+  (FUN_000838df: FUN_000291d1 probes, [0xf4134] = record or table end; hit gated), live
+  building (FUN_0003f7cb, [0x13ad0c] = 1 around FUN_00028e6e; hit gated), forts
+  (FUN_0008363d: team-0 box [0xf3d1b] - 0x10 .. + 0xc0 and the 0xa0 square of the fort of the
+  other team than EBP+0x1e; hits gated), trees (FUN_00028aa3: 50 records at 0x184854, d^2 <=
+  0x40; hit gated); smoke (FUN_0006bf68/0x6bf93 when DL != 0: 12 / 6 / 3 + rand & 7 puffs by
+  detail [0xff36d]); the ground (cell (x + 0xc, y + 0x20) and its four neighbours: bridge,
+  tree/rock, road gated; grass -> FUN_00083deb crater: 16 crater tiles in 0x10782a, class
+  table 0x107625; writing a crater tile (FUN_0004443a) and joining craters (FUN_00083f23)
+  gated); [0x13c940] = 0 (explosion record 0x83207..) gated. EBP is the caller's record:
+  for the debris expiry the particle, so FUN_0008363d reads the particle's +0x1e. [oracle:
+  do_pixel_fx pass 472 of the headless run (blast of the critter's debris: critter 8 dies,
+  new burning debris, smoke, 7 debris, grass cell without crater) byte-exact]
+- Particle draws in do_pixel_fx (src/game/subsys/particles.js), state effects: pixel
+  drivers [0xf4324] = FUN_0003d5d9, [0xf4328] = 0x3d646 (2x2), [0xf4384] = FUN_000801c0
+  (shaded 2x2: tileset colours [0x105e32 + [0x1078bc] * 4] + DL * 4 into 0x13c6fb..0x13c6fd)
+  change only the SVGA bank; sprite particles: colour slot +0x1b & 3, sprite or rotozoom
+  (+0x18 bit 3 at detail > 1; zoom [0xd052c] = -(+4) >> 3, angle +0x1e += +0x20 at detail
+  > 2) through draw.js Draw, then frame +0x19 + 1 wrapping after +0x1a (signed) unless +0x10;
+  sprite 0xfa particles advance +0x19 & 3. All skipped draws with [[0xf4158] + 0xc00ea].
+  [oracle: pass 472, incl. the sprite core locals 0x3cf46.. and the bank]
+- Target scans (src/game/subsys/targeting.js; units 0x778d4, objects 0x77781, critters
+  0x77ad6): the distance code after the cone test (0x7793d / 0x777cf / 0x77b3d: AND
+  EAX,0xffff; SAR AX,3; IMUL AL) squares the AX the cone code left, not the raw dx: the
+  cones A and B (NEG CX / |AX|) measure |dx| and D (NEG AX) -dx; SAR rounds negative values
+  down, so e.g. dx = -9 gives 1 instead of 4. Fixed (the port measured the raw dx; the same
+  fix landed independently on main as 7cf27ac, whose targeting.js was kept at the merge). [oracle:
+  do_robots pass 403 of the headless run, an object scan whose candidates had negative dx:
+  the port ran four extra line-of-sight checks]
+- Explosion with [0x13c940] = 0 (the debris splash on water, 0x6b2fa): 0x83207 ([0x13c966] =
+  0, [0x13c942] set and EBP +0x21 bit 6: shell at a building, gated) -> 0x832a4: a record of
+  do_explosions (FUN_000827ec, first free of 50) at (x, y), size DL, spared team / attacker
+  EBP +0x1e & 3 / +0x20 (0xff 0xff with [0x13c967]); the class of the last probed ground
+  cell [0x13c954] (quirk: after a full probe that is the cell below) decides: water (0x1d 0x2a
+  9 0x27 0x26 0x28) flag 1 and splash drops (FUN_0006ba7e twice with sprites [0x133072] and
+  [0x133080], FUN_0006bc4e with 0xdd1 when the level's byte 0xd2402 is 0; 2/4/6/8 drops by
+  detail; drops expire into a colour-9 smoke puff), else flags 0 (4 and frame 0xb for
+  [0xf3e97] = 0x2a; [0x13c96b] sets +6 = [0x134f58]). [oracle: do_pixel_fx pass 690 of the
+  headless run (splash) byte-exact; the non-water record path is static only]
+- Craters (FUN_00083deb, src/game/subsys/blast.js): a grass cell whose class table entry
+  (0x107625) is 0..2 gets one of the 8 tiles 0x10782a + class * 16 + (rand & 7) * 2 (plane 0
+  = low byte, plane-1 bit 7 = high byte, plane-1 class 0x16) and sparks (FUN_0004443a:
+  position (x * 16 - 0xa0, y * 16 - 0x5c) in the dwords 0x1330b0/0x1330b4, 2/4/8/16 sparks
+  FUN_0006aa11 by detail, sprite [0x13308a] or [0x13308c] by the sign of rand). FUN_00083f23:
+  with crater tiles on the three other cells of a 2x2 square (order right/up, down/right,
+  down/left, left/up) FUN_0008404c lays a big crater (class [0xf3e99] != 2: 4 tiles 0x10785a
+  + class * 16 + (rand & 1) * 8, plane-1 class bits | 0x16) with sparks at the top-left cell
+  each time (quirk: FUN_0004443a gets ESI = EDI for all four). [oracle: do_pixel_fx pass 537
+  (crater written) and the same state with crater tiles put around the cell (big crater):
+  byte-exact]
+- Oracle sweep (scratch tooling, not a test): do_robots, do_bullets, do_pixel_fx,
+  do_animals and do_explosions of every pass 388..1100 of the headless run, each on the port's
+  state before the call, byte-exact apart from 0x1e6491 (INT 10h AH model of the oracle)
+  with the state-0x3a handler stubbed on both sides (and, from pass 724, unit 11 +0x5a left
+  by the vehicle move-start gate 0x7ad19).
+- Run r500 (DOSBox, idle level 1, 500 passes; tests/unit/replay500.test.js): the original
+  takes 0x7a95f in pass 451 (watch.json), units 3 and 4 shoot (freed bullet records 0 / 1 with
+  shooters 3 / 4 at loop heads 460..500), the critter dies (burning debris and smoke,
+  particles at 460). The strict replay of the merged tree runs through pass 500 and every game
+  byte of the loop heads 460..500 equals the original; the remaining bytes are the speech
+  clock, the panel clock at 470 (an in-step tick as at 250 / 370) and sound channel choice
+  (the rifle shot, sample 0x1b, still playing in the port while in the original the critter's
+  death samples 7 / 0x73 took both channels: DMA clock). [reg: replay500.test.js, exact
+  counts, bullet-table control] This is the DOSBox evidence for 0x7a95f, state 0x14,
+  FUN_00075910, FUN_0005a611, the bullet flight and plot, the critter kill and the
+  burning-debris particle draws; the debris expiry (0x6b2fa) and the later paths fall after
+  pass 500 and stay [oracle].
+- Captures wanted for regression tests of this section (none of the existing captures holds
+  a shot): (1) idle level 1 as idle_long, execute breakpoints (core=normal, selector 0x160,
+  live = static + 0x20f000) at 0x7a95f, 0x75910, 0x87233 (bullet kills a critter), 0x6b2fa,
+  0x85003, 0x83e40 (crater written), 0x7b44e and 0x4bdf4; record [0xf3f78] at each first hit
+  and segment those passes (sites 0x15634 do_robots, 0x15e3f do_bullets, 0x15de1
+  do_pixel_fx, 0x15b34 do_animals) with loop-head dumps before and after; (2) a deliberate
+  fight: select unit 0's squad and order it next to the team-1 squad of unit 16 (about
+  (450, 360)), dumps every pass for ~200 passes, segmented first hits of 0x74020, 0x5a3f4,
+  0x852b8 and state 0x42 (0x7aad8).
 ## Trajectory replay (run capture r260, tools/dosbox/capture_run.py + tools/dev/replay_run.mjs)
 
 - Separate DOSBox runs of the same idle scenario diverge (RNG state differs by pass 202
@@ -1445,3 +1599,41 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   sequence; 25.7 s of level 1 render in 0.7 s of CPU in Node (chip included). The level-1
   track is an F#1 (46 Hz) bass pulse with percussion (claves) at this point. [reg: browser test
   counts the driver traffic]
+
+## Panels on the screen (src/render/panel.js; details: docs/evidence/playfield.md, "Panels")
+
+- The screen outside the 544 x 368 viewport is written only by the panel copy FUN_0002e5df (end
+  of the panel step FUN_00036b19) and by the mouse pointer (swap_wait). FUN_0002e6d6 copies main
+  panel strip EBX of ECX rows: source [0x129f10] + [0x11fa80 + 4 EBX] (the table is EBX * 0x60),
+  destination window offset [0x131cd1 + 4 EBX] + 0x220 (x = 544), bank [0x131371 + EBX] +
+  [0x131365] + carry, then per row 24 MOVSD, CMP DI,0 / ADD DI,0x220 / JAE, else bank + 1 (EDI
+  is 32-bit: a row running past the window would write outside video memory).
+  FUN_0002e746: lower panel [0x129f14] (multiplayer with chat: [0x129f18], always), 0x20 rows of
+  136 MOVSD from row [0x12ea0e] = [0xf412c] - 0x20 (set by the panel init 0x2d70e), stride 0x60.
+  The listing collapses the MOVSD runs; read from the raw bytes. [static] [reg: full-frame 0 px]
+- Strips (EBX, rows, flag): full 0/[0xf412c] (0x12e9ee, exclusive: no other main strip and no
+  shift of the strip flags on that path), face/scope 0x2a/0x4a (0x12e9ed, set every pass by
+  0x2cd6f), radar 0x120/[0x129eb6] (every pass), radar buttons 0x106/0x18 (0x12e9ec), clock and
+  speed button 6/0x18 (0x12e9eb), portrait 0x7a/0xe (0x12e9ea), selection panel 0x90/0x64
+  (0x12e9e7, also consumes 0x12e9e9) or the selection bar 0xd0/0xe (0x12e9e9); lower panel
+  0x12e9e6. Flags are set to 3 and shifted once per copy: a changed strip is copied in two
+  consecutive passes, i.e. onto both pages. [static] [reg: segmented passes and 118 loop-head
+  pairs, tests/unit/panel.test.js]
+- The panel init 0x2d70e (level start 0x13f75/0x143ca; 0x81d13, 0x81e67, 0x8deba, 0x93d60 from
+  menu/keyboard handlers) resets the item caches to -1, sets all copy flags to 3 (0x12e9e8 to 1),
+  the layout offsets (SVGA: clock 0x19a/0x1b2/0x1ca, portrait 0x2dc0, selection 0x3600/0x5580,
+  radar 0x6c06 with 0x56 x 0x68, rewritten by FUN_00035244 (also called from 0x2d70e, writes
+  [0x12a964] at 0x35428): 0x6f71 = row 297 x 17, 64 x 86 in
+  level 1), reloads the panel graphics file and points [0x129f10] at its image 0 (the main
+  panel buffer is image 0 of that file itself). [static] [obs: level 1 loop heads]
+- After the copy FUN_00036b19 selects face block 0 (0x2cc10) and, while [0x11eab4] != 0 and
+  that block's speech state != 0, runs the face drawer again with [0xff352] = 0 (0x36c28..):
+  speech states 1/2 then write low-res scope rows into the main panel buffer at +0x3f1 (rows 10..
+  of the SVGA layout), which no copy of that pass transfers. [static]
+- The radar line list 0xf41ec (x, y map pairs, negative x ends; filled by 0x5eefa from
+  draw_cursor_type, i.e. the move pointer's path preview) is drawn by FUN_000350d1 into the
+  radar only: Bresenham lines 0x34f8f between radar points (tables 0x12a982/0x12c986) and five
+  clipped dots 0x35059 in colour [0x12a978 + player] + 4 at the last point. Loop head 205 of
+  select_move has one (drawn in pass 204); the simulation still gates it. [static] [obs]
+- DOSBox frame grabs can be stale: select_move loop heads 201 and 206 (the passes of a mouse
+  press/release) show the frame of the previous loop head byte for byte. [obs]

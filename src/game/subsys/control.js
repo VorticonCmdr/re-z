@@ -59,7 +59,7 @@ function selectBank(g, b) {
 
 // FUN_0003d5d9: put pixel (bank of the row table entry + carry of the 16-bit x add); the
 // pixel itself goes to the video window
-function putPixel(g, x, y) {
+export function putPixel(g, x, y) {
   const m = g.m;
   const eax = (x + g.d(0x131349)) | 0;
   const ebx = (y + g.d(0x13134d)) | 0;
