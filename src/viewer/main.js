@@ -1,12 +1,14 @@
 import { httpProvider, fileProvider } from '../assets/providers.js';
 import { buildCatalog, categories, readableSize, assetImage, toRgba } from './catalog.js';
-import { jvInfo, inspectXmi, xmiEvents, waveFile } from './formats.js';
+import { JvClip } from './jv.js';
+import { VideoPlayer } from './video-player.js';
+import { inspectXmi, xmiEvents, waveFile } from './formats.js';
 
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 72, visual = new Set(['sprites', 'images', 'tiles', 'maps', 'palettes']);
 const descriptions = { sprites: 'Every character, machine, and tiny detail.', images: 'Loading screens, landscapes, and original artwork.', tiles: 'The building blocks of five worlds.', maps: 'See the whole battlefield, one tile at a time.', palettes: 'Entire worlds, in just 256 colours.', sounds: 'Voices, machinery, and the sounds of the battlefield.', music: 'Explore the original XMIDI soundtrack.', video: 'A look inside the original cutscene files.', files: 'The data behind the game.' };
 let catalog, filtered = [], selected, currentImage, selectedBytes, page = 0, kind = 'sprites', onlySaved = false;
-let generation = 0, thumbGeneration = 0, loading = false, mediaUrl, musicWorker;
+let generation = 0, thumbGeneration = 0, loading = false, mediaUrl, musicWorker, videoPlayer;
 const initial = new URLSearchParams(location.hash.slice(1));
 if (categories.some(c => c[0] === initial.get('kind'))) kind = initial.get('kind');
 let saved;
@@ -25,6 +27,8 @@ function canvasFrom(image, target = document.createElement('canvas')) {
   return target;
 }
 function resetMedia() {
+  videoPlayer?.dispose(); videoPlayer = null; $('video-controls').hidden = true;
+  $('export-image').textContent = 'Export PNG ↓';
   $('audio').pause(); $('audio').removeAttribute('src'); $('audio').load(); $('audio').hidden = true; $('export-audio').hidden = true;
   if (mediaUrl) URL.revokeObjectURL(mediaUrl); mediaUrl = null;
   musicWorker?.terminate(); musicWorker = null;
@@ -149,10 +153,37 @@ async function selectAsset(a) {
       if (a.kind === 'tiles') rows.push(['Tile size', '16 × 16 px']);
       resizePreview();
     } else if (a.kind === 'video') {
-      const b = await (a.prefix ? a.prefix(104) : a.read()); if (token !== generation) return;
-      const info = jvInfo(b); rows.push(['Dimensions', `${info.width} × ${info.height} px`], ['Frames', info.frames.toLocaleString()], ['Frame time', `${info.frameMs} ms`], ['Audio rate', `${info.audioRate.toLocaleString()} Hz`]);
-      $('preview-message').textContent = '▷\nVideo preview not yet available';
-      $('asset-note').textContent = 'JV container metadata is readable. Frame decoding is still in development. Download the original to inspect it externally.';
+      const bytes = await a.read(); if (token !== generation) return;
+      const clip = new JvClip(bytes), info = clip.info;
+      rows.push(['Dimensions', `${info.width} × ${info.height} px`], ['Frames', info.frames.toLocaleString()], ['Duration', `${clip.duration.toFixed(1)} s`], ['Audio', clip.audioBytes ? `${info.audioRate.toLocaleString()} Hz · ${clip.channels === 1 ? 'mono' : 'stereo'}` : 'Silent']);
+      $('preview').hidden = false; $('preview-message').hidden = true;
+      $('image-controls').hidden = false; $('video-controls').hidden = false;
+      $('export-image').hidden = false; $('export-image').textContent = 'Export frame ↓';
+      $('asset-note').textContent = 'Original frames and audio. Drag the timeline to inspect a moment; expand the preview for a larger view.';
+      $('video-seek').max = String(clip.duration); $('video-seek').step = String(info.frameMs / 1000);
+      videoPlayer = new VideoPlayer(clip, {
+        onFrame: image => {
+          if (token !== generation) return;
+          currentImage = image; canvasFrom(image, $('preview')); resizePreview();
+          if ($('lightbox').open) {
+            const canvas = $('lightbox-body').querySelector('canvas');
+            if (canvas) canvasFrom(image, canvas);
+          }
+        },
+        onState: ({ time, duration, frame, playing, muted }) => {
+          if (token !== generation) return;
+          const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+          $('video-time').textContent = `${clock(time)} / ${clock(duration)}`;
+          $('video-seek').value = String(time);
+          $('video-seek').setAttribute('aria-valuetext', `${clock(time)} of ${clock(duration)}`);
+          $('video-play').textContent = playing ? 'Pause Ⅱ' : time >= duration - .01 ? 'Replay ↻' : 'Play ▷';
+          $('video-play').setAttribute('aria-label', playing ? 'Pause video' : 'Play video');
+          $('video-mute').textContent = muted ? 'Unmute' : 'Mute';
+          $('video-mute').setAttribute('aria-pressed', String(muted));
+          $('video-frame').textContent = `Frame ${frame + 1} / ${info.frames} · ${(1000 / info.frameMs).toFixed(1)} fps`;
+        },
+        onError: error => { if (token === generation) $('asset-note').textContent = `Video playback error: ${error.message}`; },
+      });
     } else {
       const bytes = await a.read(); if (token !== generation) return; selectedBytes = bytes; rows[2][1] = readableSize(bytes.length);
       if (a.kind === 'sounds') {
@@ -265,14 +296,26 @@ $('save').onclick = () => {
 for (const id of ['palette', 'team']) $(id).onchange = () => { renderGrid(); if (selected?.kind === 'sprites') selectAsset(selected); };
 $('zoom').onchange = resizePreview; new ResizeObserver(resizePreview).observe($('stage'));
 $('background').onclick = () => $('stage').classList.toggle('light');
-$('expand').onclick = () => { if (!currentImage) return; $('lightbox-title').textContent = selected.name; $('lightbox-body').replaceChildren(canvasFrom(currentImage)); $('lightbox').showModal(); };
+$('expand').onclick = () => {
+  if (!currentImage) return;
+  $('lightbox-title').textContent = selected.name;
+  $('lightbox-body').replaceChildren(canvasFrom(currentImage));
+  $('lightbox').classList.toggle('has-video', !!videoPlayer);
+  if (videoPlayer) $('lightbox').append($('video-controls'));
+  $('lightbox').showModal();
+};
+$('lightbox').onclose = () => {
+  $('palette-controls').before($('video-controls'));
+  $('lightbox').classList.remove('has-video');
+};
 $('close-lightbox').onclick = () => $('lightbox').close();
 function closeInspector() {
+  videoPlayer?.pause();
   document.querySelector('.inspector').classList.remove('mobile-open');
   [...$('grid').children].find(c => c.dataset.id === selected?.id)?.focus();
 }
 $('close-inspector').onclick = closeInspector;
-$('export-image').onclick = () => { if (currentImage) { const name = selected.name.replace(/\.[^.]+$/, '') + '.png'; $('preview').toBlob(blob => { if (blob) download(blob, name); }, 'image/png'); } };
+$('export-image').onclick = () => { if (currentImage) { const name = selected.name.replace(/\.[^.]+$/, '') + (videoPlayer ? `-frame-${videoPlayer.clip.frame + 1}` : '') + '.png'; $('preview').toBlob(blob => { if (blob) download(blob, name); }, 'image/png'); } };
 $('export-audio').onclick = () => { if (mediaUrl && selected) { const link = document.createElement('a'); link.href = mediaUrl; link.download = selected.name.replace(/\.[^.]+$/, '') + '.wav'; link.click(); } };
 $('download').onclick = async () => {
   const a = selected; if (!a) return; $('download').disabled = true;
@@ -282,6 +325,9 @@ $('download').onclick = async () => {
 };
 for (const id of ['rate', 'encoding']) $(id).onchange = () => { rawAudio(); if (selectedBytes) drawWave(selectedBytes); };
 $('prepare-music').onclick = renderMusic;
+$('video-play').onclick = () => videoPlayer?.toggle();
+$('video-seek').oninput = () => videoPlayer?.seek(+$('video-seek').value);
+$('video-mute').onclick = () => videoPlayer?.mute();
 document.addEventListener('keydown', e => {
   if ($('lightbox').open || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA', 'AUDIO'].includes(document.activeElement.tagName)) return;
   if (e.key === 'Escape' && innerWidth <= 590) { closeInspector(); return; }
