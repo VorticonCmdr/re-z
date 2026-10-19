@@ -122,7 +122,7 @@ function pitGap(g, recorded) {
 // stop; inside a step, for interrupts in the API lock, the stop after it). Between stops only
 // timer callbacks run, none of which reads sample state, so mixing at the first interrupts of
 // a gap equals mixing anywhere in it.
-function recordedDmaClock(g, targetOf) {
+export function recordedDmaClock(g, targetOf) {
   const base = referenceAudio();
   let half = g.d(0x1fe370) & 1;
   return {

@@ -20,6 +20,7 @@ import './subsys/misc2.js'; // registers fly_fade 0x82629
 import { inkey, fn1c454 } from './boot-main.js';
 import { SPECIAL_5CB88, SPECIAL_5CB88_BASE, SPECIAL_5D2D7, SPECIAL_5D2D7_BASE } from './boot-tables.js';
 import * as jv from './jv.js';
+import { timePoint } from './timepoint.js';
 
 const sprite = (g, eax, ebx, ecx) => screen.callPtr(g, 0xf42ec, eax, ebx, ecx); // CALL [0xf42ec]
 
@@ -252,6 +253,7 @@ function detailFromSpeed(g) {
 // --- 0x5130d ---------------------------------------------------------------------------------
 
 export function frontEnd(g) {
+  timePoint(g, 0x5130d);
   screen.fn93df3(g);
   sys.gammaTable(g, g.d(0x115eaa));
   g.setb(0x115668, 0);
@@ -284,6 +286,7 @@ export function frontEnd(g) {
   g.setb(0xff312, 0xff);
   g.setw(0xf3f60, g.w(0xf3f60) & 0xfffc);
   g.setb(0xf3d41, 0);
+  timePoint(g, 0x513c6); // the tick counter is reset: a recorded environment's ticks before it
   g.setd(0xf3f13, 0);
   g.setw(0xf3d5f, 0);
   g.setw(0xf3d61, 0);
@@ -333,11 +336,13 @@ function menuLoop(g) {
   const hot = IMPL.get(0x69ae3);
   const fade = IMPL.get(0x82629);
   for (;;) {
+    timePoint(g, 0x5159c);
     g.setb(0x1dccdd, 0);
     drawButtons(g);
     drawOptions(g);
     if (g.sb(0x13639b) < 2) g.setb(0x13639b, 0);
     if (g.sb(0x13639b) < 2) {
+      timePoint(g, 0x515c6); // a recorded environment: the mouse events before the hot spot check
       hot(g);
       buttonsIdle(g);
       g.setb(0x1dccdc, 0xff);

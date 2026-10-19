@@ -22,17 +22,21 @@ import { fortCamera } from './fort.js';
 import { selectUnit } from './orders.js';
 import { swapWaitWith } from './frame.js';
 import { pointerSaveUnder } from './present.js';
+import { timePoint } from '../timepoint.js';
 
 const obj2 = (g, off) => (g.d(0xf4158) + S(off)) >>> 0; // [EDI + obj2 immediate]: the DOS-memory copy
 const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
 
-// CALL [0xf4348] with EAX = al from a dialog: the frame boundary (the host's input and ticks of
-// the next frame), then SVGA swap_wait (present, the ticks, the wait)
-function* swap(g, al, ecx) {
+// CALL [0xf4348] with EAX = al from a dialog at `call` (returning to `ret`): the frame boundary
+// (the host's input and ticks of the next frame), then SVGA swap_wait (present, the ticks, the
+// wait); the call and return sites are time points (src/game/timepoint.js)
+function* swap(g, al, ecx, call, ret) {
   const t = g.d(0xf4348) - 0x20f000;
   if (t !== 0x816a4) g.unsupported(0xf4348, `dialog frame wait -> 0x${t.toString(16)}`);
   yield al;
+  timePoint(g, call);
   swapWaitWith(g, al, ecx);
+  timePoint(g, ret);
 }
 
 // CALL [0xf42ec] (the sprite core) with AX, BX, CX
@@ -156,12 +160,13 @@ function* confirmQuit(g) {
   }
 }
 function* confirmQuitLoop(g) {
+  timePoint(g, 0x8b317);
   g.setb(0x140f1f, 0);
   g.setb(0x140f1e, 0);
   g.setb(0x10d4d3, 3);
   if (g.b(0x10d4d2) === 0) g.unsupported(0x8b335, 'quit dialog title FUN_0008e1af');
   dialogBox(g);
-  yield* swap(g, 0, 0x1272 - 0x20); // ECX: FUN_0005bd14's font register (high word 0)
+  yield* swap(g, 0, 0x1272 - 0x20, 0x8b341, 0x8b347); // ECX: FUN_0005bd14's font register (high word 0)
   if (g.b(0x10d4d2) === 0) g.unsupported(0x8b350, 'quit dialog title FUN_0008e1af');
   dialogBox(g);
   for (;;) {
@@ -189,9 +194,10 @@ function* confirmQuitLoop(g) {
     checkHotspots(g);
     // ECX: check_hotspots leaves CX = the cursor x; the high word is FUN_0005bd14's / the
     // button draws' (0)
-    yield* swap(g, 0, g.w(0xf3cdb));
-    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) return true;
+    yield* swap(g, 0, g.w(0xf3cdb), 0x8b448, 0x8b44e);
+    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) { timePoint(g, 0x8b47e); return true; }
     if (g.b(0x140f1e) === 0 || (g.b(0x140f1e) & 0xe) !== 0) continue;
+    timePoint(g, 0x8b480);
     hotspots(g, 0x140850);
     g.setb(0x140f1f, 0);
     g.setb(0x140f1e, 0);
@@ -212,6 +218,7 @@ const checkHotspots = (g) => IMPL.get(0x69ae3)(g);
 
 // 0x1791b / 0x18223: back to the game after a dialog
 function resumeGame(g, pause) {
+  timePoint(g, pause ? 0x18223 : 0x1791b);
   if (g.b(0xfe91e) !== 0) g.unsupported(0x48eac, 'multiplayer FUN_00048ea5');
   if (pause) g.setb(0xfe974, 1);
   g.setb(0x11566d, 0);
@@ -219,6 +226,7 @@ function resumeGame(g, pause) {
   fn69ab7(g);
   g.setb(0x10d431, 0);
   if (pause) {
+    timePoint(g, 0x18249); // the level clock runs again
     g.setb(0x1d5b05, 0);
     g.setb(0xd6877, 0);
     g.setb(0x10d430, 0);
@@ -273,6 +281,7 @@ function* pause(g) {
   }
 }
 function* pauseLoop(g) {
+  timePoint(g, 0x180ed);
   g.setb(0x115786, 3);
   stopSounds(g);
   g.setb(0xfe974, 0);
@@ -280,6 +289,7 @@ function* pauseLoop(g) {
   pointerRestoreAfterStop(g);
   g.setb(0xfe976, 0);
   dialogScreen(g);
+  timePoint(g, 0x1811f); // the level clock stops: the ticks of the page copy before it
   g.setb(0x1d5b05, 1);
   const pos = () => (g.b(0xff352) !== 0 ? [0x74 + 0x78, 0x5a + 0x5a] : [0x74, 0x5a]);
   pauseSign(g, ...pos(), 0);
@@ -291,7 +301,7 @@ function* pauseLoop(g) {
     else keyCheck48d64(g);
     g.setw(0xf3e93, (g.w(0xf3e93) + 1) & 7);
     pauseSign(g, ...pos(), g.w(0xf3e93) >> 2);
-    yield* swap(g, 3, (g.w(0xf3e93) >> 2) + 0x12d8); // ECX after FUN_00043518's ADD
+    yield* swap(g, 3, (g.w(0xf3e93) >> 2) + 0x12d8, 0x181b0, 0x181b6); // ECX after FUN_00043518's ADD
     if (g.b(0x115786) !== 0) continue;
     g.setb(0x10d431, 1);
     const k = inkey(g);

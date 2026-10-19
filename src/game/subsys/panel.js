@@ -6,6 +6,7 @@
 // page). Static addresses in comments; buffer pointers are live.
 import { S } from '../memory.js';
 import { register } from '../pass.js';
+import { timePoint } from '../timepoint.js';
 import { speechStart } from './speech.js';
 
 const svga = (g) => g.b(0xff352) !== 0;
@@ -1091,6 +1092,7 @@ function selectionBar(g, ebx, ecx, edx) {
 // FUN_00036b19
 export function panelUpdate(g) {
   let eax = g.d(0x10cc02);
+  timePoint(g, 0x36b1f); // a recorded environment: the ticks of this step before the read
   let ecx = g.d(0x10cbfa); // 70 Hz counter (timer input)
   const edx = ecx;
   ecx = (ecx - g.d(0x10cbfe)) >>> 0;

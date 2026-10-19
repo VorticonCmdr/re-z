@@ -15,6 +15,7 @@ import { fn35678, fn356a1, fn3581c, fn368b8, fn3f612, VIDEO_TARGETS as PANEL_TAR
 import * as vesa from './screen-vesa.js';
 import { pointerSprite } from './pointer.js';
 import { setVideoDispatch } from './timer.js';
+import { timePoint } from './timepoint.js';
 
 export { fn2d70e, fn35678, fn356a1, fn3581c, fn368b8, fn3f612 };
 export const fn1abf0 = (g) => vesa.fn1abf0(g);
@@ -541,6 +542,7 @@ function fn81712(g, eax = 0) {
   const al = (eax & 0xff) || 1;
   g.setb(0x1d62f9, 1);
   g.setb(0x1d62f9, 0);
+  timePoint(g, 0x817f1); // a recorded environment: the ticks up to the end of the wait
   if (g.env.frame) { // frame-driven environment: the 70 Hz ISR runs at the frame waits
     for (let n = 0; al >= g.b(0xfe96a); n++) {
       if (n === 1000) { g.unsupported(0x817e9, 'swap wait: the timer does not advance'); return; }
@@ -848,6 +850,7 @@ export function fn81d66(g) {
 export function fn81c84(g) {
   if (g.b(0x115e6a) === 0) return;
   if (g.b(0xff352) === 0) return;
+  timePoint(g, 0x81c9b); // the level clock stops: a recorded environment's ticks before it
   g.setb(0x1d5b05, 1);
   if (g.b(0xf3e93) === 0) fn825e4(g, 0x300);
   g.setb(0xfe974, 0);
@@ -870,6 +873,7 @@ export function fn81c84(g) {
     fn368b8(g);
     fn69ab7(g);
     fn81d66(g);
+    timePoint(g, 0x81d36); // the level clock runs again
     g.setb(0x1d5b05, 0);
     fn8259c(g, S(0x1b3af0), 0x100);
   }

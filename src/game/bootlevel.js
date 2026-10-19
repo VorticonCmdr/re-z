@@ -18,10 +18,13 @@ import { levelTeardown } from './subsys/leave.js';
 import { frontEnd } from './frontend.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
 import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio, newGameScript } from './boot-input.js';
+import { timePoint } from './timepoint.js';
 
 // [obs] the retrace calibration word FUN_000824a7 measured in DOSBox ([0xf3d8d]): 0x1c in
-// level_load, 0x10 in level_start (docs/evidence/level-init.md)
-export const RETRACE = { load: 0x1c, start: 0x10 };
+// level_load, 0x10 in level_start (docs/evidence/level-init.md); 0x34 when the level teardown
+// switches back to VGA (FUN_00081c84; quit captures quit120 and an earlier run, kept through the
+// front end)
+export const RETRACE = { load: 0x1c, start: 0x10, teardown: 0x34 };
 
 // The environment of the reference run; `env` overrides any part. Required: env.fs (SyncFS).
 export function bootEnvironment(env = {}) {
@@ -76,19 +79,24 @@ export function restartLevel(g, exit, { input = scriptedInput(newGameScript()) }
   if (exit.from !== 'quit') g.unsupported(0x13ae4, `exit from ${exit.from}`);
   const saved = { frame: g.env.frame, retrace: g.env.video.retraceCalibration };
   g.env.frame = input.frame;
-  g.env.video.retraceCalibration = RETRACE.load;
+  g.env.video.retraceCalibration = RETRACE.teardown;
   try {
     writeOptions(g); // FUN_0001eae4
     g.setd(0x11598d, exit.code);
+    timePoint(g, 0x892cf);
     levelTeardown(g); // FUN_000892cf
+    timePoint(g, exit.code === 0x2b ? 0x18214 : 0x17916); // JMP 0x13ae4 after the teardown
+    timePoint(g, 0x13ae4);
     mainLoopHead(g); // 0x13ae4
     const r = frontEnd(g); // 0x5130d
     if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
   } finally {
     g.env.frame = saved.frame;
   }
+  timePoint(g, 0x55e16);
   loadLevel(g);
   g.env.video.retraceCalibration = RETRACE.start;
+  timePoint(g, 0x56018);
   startLevel(g);
   return g.b(0xf3d63);
 }

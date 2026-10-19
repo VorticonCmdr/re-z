@@ -112,12 +112,32 @@ function tickRunning(g) {
 //   heldDosFile: the installed drivers keep one DOS file open (handle 6 from the first start-up
 //     on [obs: the loaders after it get 7]).
 export const BOOT_DRIVERS = { dig: { driver: 0x19f1b8, descriptor: 0x19f188 }, mdi: { driver: 0x19f430, descriptor: 0x19f248 } };
+// The MIDI driver's loader reads the file the DRIVER line of MDI.INI names (SBPRO2.MDI in the
+// reference install) into the C heap at 0x404040 [obs: quit120 at 0x55e16 after the front end's
+// re-install: 16485 of the file's bytes from +8 there, the others are the sequence records'
+// +0/+4 the library writes; in the level dumps the bytes no sequence field overwrites are still
+// the file's]. The driver files are not part of the preloaded game files (src/assets/syncfs.js),
+// so the host passes the bytes: bootAudio(p, withMdiImage(bytes)).
+// The same heap block holds the MIDI sequence records; the uninstall frees it and the Watcom
+// run-time's free writes its free-list links (the list head 0x402028, twice) over the first
+// record's +0 / +4 [obs: quit120 stop 642, AIL_end_sequence after AIL_shutdown: the record
+// reads 0x402028 0x402028, so the end takes its stop path (two AIL_stop_sequence calls follow,
+// return addresses 0xb251c and 0xb1f5f)].
+export const MDI_IMAGE_ADDR = 0x404040;
+export function withMdiImage(data, drivers = BOOT_DRIVERS) {
+  return { ...drivers, mdi: { ...drivers.mdi, image: { addr: MDI_IMAGE_ADDR, data },
+    freed: [[MDI_IMAGE_ADDR, 0x402028], [MDI_IMAGE_ADDR + 4, 0x402028]] } };
+}
 export function bootAudio(p = AIL_REFERENCE, drivers = BOOT_DRIVERS) {
   const zero = () => 0;
   return {
     ...referenceAudio(p),
     installDriver: (kind) => ({ status: 0, ...drivers[kind] }),
     uninstallDriver: zero,
+    uninstallWrites: (desc) => {
+      for (const k of ['dig', 'mdi']) if (drivers[k].descriptor === desc && drivers[k].freed) return drivers[k].freed;
+      return [];
+    },
     setTimerVector: zero,
     restoreTimerVector: zero,
     heldDosFile: true,

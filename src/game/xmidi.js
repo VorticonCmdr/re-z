@@ -23,6 +23,7 @@
 
 import { S } from './memory.js';
 import { apiLock, apiUnlock } from './miles.js';
+import { ailDelay, timePoint } from './timepoint.js';
 
 const SEQ_SIZE = 0x718;
 // static address -> fn(g, ...args); a var: sound.js registers while this module may still be
@@ -423,6 +424,7 @@ export function branchIndex(g, seq, marker) {
 // trace off), e.g. AIL_stop_sequence 0xa2c75 from AIL_start_sequence
 function wrapped(g, name, f) {
   if (g.d(0x1fc5d4) !== 0) g.unsupported(0x1fc5d4, `AIL debug trace log (${name})`);
+  if (name === 'AIL_stop_sequence') timePoint(g, 0xa2c75); // ail.js TIMED_ENTRIES
   g.setd(0x1fc5e4, g.d(0x1fc5e4) + 1);
   const r = f();
   g.setd(0x1fc5e4, g.d(0x1fc5e4) - 1);
@@ -591,6 +593,7 @@ export function startSequence(g, seq) {
   if (seq === 0 || m.u32(seq + 4) === 1) return 0;
   wrapped(g, 'AIL_stop_sequence', () => stopSequence(g, seq));
   resetSequence(g, seq);
+  timePoint(g, 0xb2381, seq); // a PIT interrupt before the status store does not reach the sequence
   m.w32(seq + 4, 4);
   m.w32(seq + 0x14, m.u32(seq + 0x10) + 8);
   return 0;
@@ -612,7 +615,7 @@ function flushNotes(g, seq) {
   if (m.s32(m.u32(seq) + 0x1a8) > 0) g.unsupported(0xb0851, 'MDI message buffer count set');
   if (n !== 0 && g.d(0x14425e) === 0) {
     wrapped(g, 'AIL_delay', () => { // AIL_delay(3): three vertical retraces
-      for (let i = 0; i < 3; i++) if (g.env.frame) g.env.frame(g);
+      ailDelay(g, 3);
     });
   }
 }

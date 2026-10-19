@@ -1787,9 +1787,16 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   asks FUN_0008b317 and leaves with [0x11598d] = 0x2b. [static] [reg]
 - Dialog model: the tail is a generator; a dialog yields at each frame wait ([0xf4348] call)
   and the host resumes it once per frame (src/game/pass.js runModalFrame: input first, then the
-  swap: present, the frame's ticks, the wait). Ticks of the dialog's other frame waits (the
-  retrace waits of FUN_000485ad) are taken at the swaps, as in the main loop [approx]. The port
-  does not draw the dialog boxes (the host shows a hint; g.dialog names the dialog).
+  swap: present, the frame's ticks, the wait). The host session takes all ticks of a dialog
+  frame at its swap [approx, host]; the DOSBox replays place every tick where the original took
+  it (time points, below). The capture shows what that approximation moves: FUN_00017ee0's six
+  retrace waits take 5 ticks and its page copy 2 more before the first dialog swap (quit120);
+  in the quit path the level clock is already stopped (0x178a5), so nothing reads them, but the
+  pause stops the clock only after FUN_00017ee0 (0x1811f): ticks taken at the swap are lost to
+  the level clock [obs: pause120, 2 ticks; reg: negative control in
+  tests/unit/quitreplay.test.js]. Each dialog frame waits 2 ticks (AL = 0), each pause frame 4
+  (AL = 3) [obs]. The port does not draw the dialog boxes (the host shows a hint; g.dialog names
+  the dialog).
 - Exit codes [0x11598d] before JMP 0x13ae4: 0x15 FUN_00048d64 quit keys, 0x20 inkey quit keys,
   0x27 Ctrl+Q confirmed, 0x28 in-game menu quit, 0x29/0x2a after load/save, 0x2b pause + Q,
   0x2c..0x31 level end (0x1a3a5), 0x18/0x19/0x79 multiplayer/link. [static]
@@ -1810,10 +1817,13 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - Port: Session.pass() returns 'modal' while a dialog runs and 'exit' when the level was left;
   Session.restart() (src/game/bootlevel.js restartLevel) runs FUN_0001eae4, FUN_000892cf,
   mainLoopHead, the front end with the New Game click at the first menu-ready frame (the time
-  the player spends in the menu is not modelled: the menu is not drawn by the port) and the level
+  the player spends in the menu is not modelled by the host: the menu is not drawn [approx,
+  host]; the replay below clicks as the capture did, at the first ready menu pass) and the level
   set-up; it needs the boot's environment (Session option env: DOS state with OPTIONS.CFG in the
-  write overlay, VBE answers, Miles driver loaders). RETRACE.load/start are reused for the
-  second level ([0xf3d8d] at the second start not observed). [approx]
+  write overlay, VBE answers, Miles driver loaders). The retrace calibration [0xf3d8d] the
+  teardown's switch to VGA measures is 0x34 [obs: quit120 and two earlier runs; it stays through
+  the front end and level_load], the level start's 0x10 as at the first start [obs: quit120
+  new0]: RETRACE.teardown / RETRACE.start.
 - Evidence so far [oracle]: tools/oracle/emu_m2.py now starts inside the game (--start-mem a run
   dump --lo 21f000 --entry 14741 --ingame, raw make/break keys, --stop ADDR#N). From r260 loop
   head 100 with Ctrl+Q, Enter and the New Game click it runs the original through the dialog,
@@ -1843,22 +1853,70 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   ([0xd2402 + level * 0xf0]) changes, music 3, FUN_000894d8 (results), with [0xff381]
   [0xf3d63] + 1 and JMP 0x55cec (the next level through New Game; level init for level 2+ is
   not verified), without it code 0x30 -> 0x13ae4. [0x1cd2f6] (demo) -> 0x1a717. [static]
-- Captures needed (leaving a level). capture_run.py cannot follow a dialog (no loop-head or step
-  stops while it waits), so this needs its own script (or a dialog mode), keyboard ACTIONS as raw
-  make/break codes (/input/sequence with key/pressed) and a log of the INT 9 deliveries
-  (execute breakpoint at 0x6e5d4: AL, pass, last step site). Reference boot (Scenes Off, New
-  Game), idle level 1 recorded as capture_run does (schedule) up to pass Q = 120:
-  1. dumps (0x21f000..0x860000 + registers) at loop heads Q-1 and Q; at loop head Q (paused
-     at 0x14741) Ctrl make 0x1d and Q make 0x10;
-  2. dump at the entry of 0x8b317; then per dialog frame, paused at the swap call (0x8b341
-     for the first, 0x8b448 for the others) and at its return (0x8b347 / 0x8b44e): [0xfe96a],
-     [0xfe96d] and the slot-2 accumulator; release Q and Ctrl (0x90, 0x9d) at the first
-     0x8b448, Enter (0x1c, then 0x9c) at the fourth (the port applies input before the swap);
-  3. dumps at the STC 0x8b47e, the entry of 0x892cf and its end (0x17916), 0x13ae4, 0x5130d,
-     the first 0x5159c; then the New Game click (68,62) as capture_boot.py does; dumps at the
-     second CALL 0x5637a (0x55e16) and at 0x56018; [0xf3d8d] at both; the new level's loop
-     heads 0..2 with their schedule and the DAC at loop head 0;
-  4. variant Esc (0x01/0x81 instead of Enter): dump at 0x8b480 (CLC path) and loop heads Q+1..Q+3;
-  5. variant pause: P (0x19/0x99) at loop head Q: dumps at 0x180ed and 0x18223 (after P again),
-     the pause frames' ticks at its swap (0x181b0) and loop heads after.
-  Check first whether capture_run.py writes events.json at all (no append to `events` was seen).
+- DOSBox capture of the way out (tools/dosbox/capture_quit.py; local/captures/quit/quit120,
+  esc120, pause120; tests/unit/quitreplay.test.js, tests/unit/quitreplay.js). Idle level 1 run
+  freely to loop head 119; from there every stop is logged in order: the main-loop call sites,
+  the dialog / pause / teardown / front-end / level-start sites, the frame waits (retrace waits'
+  RETs, the swap waits after their loop, AIL_delay's RET), the INT 9 handler after IN AL,0x60
+  (0x6e5d4: AL, pass, last site) and the INT 33h callback (0x11ec3), each with [0xfe96a],
+  [0xfe96d], the slot-2 accumulator, [0xf3f13], the playing HSAMPLEs, the whole Miles timer table
+  (status, accumulators, periods, due counts, PIT period) and the head of sequence record
+  0x404040; dumps at loop heads 119/120, 0x8b317, the STC 0x8b47e (CLC 0x8b480 for Esc),
+  0x892cf, 0x17916, 0x13ae4, 0x5130d, the first 0x5159c, 0x55e16, 0x56018 and the new level's
+  loop heads 0..2 (pause: 0x180ed, 0x18223, loop heads 121..123). Keys go in while paused
+  (/input/sequence {key, pressed}); the INT 9 log shows KBD_leftctrl, KBD_q, KBD_enter, KBD_esc,
+  KBD_p arriving as 1d 10 / 90 9d / 1c 9c (01 81, 19 99), those of pass 120 at its loop head
+  before any step [obs]. The New Game click: a move (+1 mickey after the warp: CX 0x220) at the
+  first ready menu pass (fade done, menu hot spots, pointer on), the press at the next pass;
+  the press alone starts the game (the menu leaves its loop after that pass's swap), the release
+  arrives during level_load [obs]. Breakpoint stops freeze emulated time; with ~200 breakpoints
+  the heavy debugger runs the loaders slowly, so the script waits up to 20 minutes per stop and
+  removes the main-loop breakpoints between 0x892cf and 0x56018.
+- The replay (tests/unit/quitreplay.js): the run's loop head 119 as the start, planned passes
+  as tests/unit/replay.js (tick schedule, INT 9 deliveries at the loop head), then from the leave
+  path's first time point (0x178a0 Ctrl+Q, 0x180ed pause) a cursor over the stops: every time
+  point the translated code passes (src/game/timepoint.js: dialog swap calls and returns, exits,
+  0x892cf, 0x17916, 0x13ae4, 0x5130d, the menu loop 0x5159c and its check_hotspots call 0x515c6,
+  0x55e16, 0x56018, FUN_00081c84's level-clock stop/restart 0x81c9b/0x81d36, the pause's
+  0x1811f/0x18249, the AIL wrapper entries of start/end sample and start/stop/end sequence), each
+  retrace wait, swap wait and AIL_delay moves the cursor to the original's next stop there:
+  the ticks between (recorded counters minus the port's), the logged key and mouse interrupts in
+  order, then the PIT interrupts that make every running Miles timer's accumulator equal to the
+  recorded one; when the stop shows timer callbacks still due, the last of them fell inside an
+  AIL API lock between the stops (quit120 stop 779, inside the front end's sequence restart)
+  [obs]. Where the code resets or reads a tick counter without a recorded stop (0x513c6,
+  0x13e0b, 0x14360, 0x2cee9 / 0x36b1f inside steps) the counters at the next stop place the
+  ticks; the 70 Hz timer's release (AIL_release_timer_handle) takes the ticks before it.
+  AIL_start_sequence's status store 0xb2381: when the next stop's sequence head counts one
+  service period less than the MIDI timer ran in the gap, the first period came before the store
+  (quit120 between stops 1564 and 1565, the level music) [obs: sq +0x34]. Every cursor move
+  checks [0xfe96a] and [0xf3f13] against the stop (no difference in any run).
+- Result [reg: tests/unit/quitreplay.test.js]: quit120 (Ctrl+Q at loop head 120, Enter at the
+  fourth dialog swap, New Game) runs strictly through the 10 dialog frames, the teardown, the
+  front end, the level set-up and the new level's passes 0..1; esc120 and pause120 to loop head
+  123. Every dump (13 + 6 + 6) equals the original byte for byte over 0x21f000..0x860000 except
+  the replay exclusions (stack in use, audio output, DMA-clock words) and these classes, whose
+  hidden bytes are asserted per dump: the pointer save-under (256, pixels from video memory),
+  the page-copy piece 0x1a4208 (1 KB of video memory pixels; the game reuses its first bytes
+  later), the VGA register bytes 0xfe96f..0xfe975 (hardware state the VGA pointer redraw and the
+  loading-picture tick read), the run-time stack 0x3fd64a.. (deeper frames at 0x56018), the
+  unmodelled Watcom stdio (heap blocks 0x407880..0x40a000 holding fread buffers of COPTIONS.XMI,
+  SFX.LST, JFX.LST, CLICK5R.RAW [obs], and the library's heap pointers 0x143cba..0x143cd5) and
+  the mixer's last-call statics 0x144f78..0x144f93 at 0x55e16..new0 (which click sample the last
+  mix handled: the DMA clock, host time in the captures). No translation error was found in
+  leave.js, the dialogs, the teardown, the front end or the level set-up. What the capture
+  changed in the port: RETRACE.teardown (0x34, was RETRACE.load 0x1c); the environment facts
+  of the front end's sound restart (src/game/boot-input.js withMdiImage: the MIDI driver loader
+  reads SBPRO2.MDI into the heap block of the sequence records at 0x404040, and the uninstall's
+  free writes the run-time's free-list links 0x402028 over the first record's +0/+4, so the
+  later AIL_end_sequence takes its stop path [obs: stops 642..644, return addresses 0xb251c,
+  0xb1f5f]; optional, the host does not pass the file); src/game/ail.js restoreDriverLinks for
+  memory images without the DPMI block (service timer handles, descriptor shutdown callbacks)
+  and the held driver handle 6 in the replay's DOS model; time points (no effect without a
+  recorded environment).
+- Still approximate on this path: in the host session the dialog/teardown/front-end ticks
+  (taken at swaps / frames, the menu not shown, New Game at the first ready frame) and the
+  pixel inputs (pointer save-under and page copy from the last rendered frame); the tick
+  placement inside steps 0x170a2 / speech start outside the replays (as tests/unit/replay500).
+  Not covered by the capture: Ctrl+Q from the pause (code 0x2b), quit with a playing sample at
+  the dialog, the in-game menu.
