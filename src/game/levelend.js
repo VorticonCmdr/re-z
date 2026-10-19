@@ -16,9 +16,9 @@ import * as jv from './jv.js';
 import { dos } from './dos.js';
 import { selectDir, fileExists, openFile, readWhole, closeSprites, freeTemp } from './files.js';
 import { applyPendingInput } from './input.js';
-import { inkey } from './pass.js';
 import { writeOptions } from './boot-main.js';
-import { keyCheck48d64 } from './subsys/control.js';
+import { keyCheck48d64, registerHotspot } from './subsys/control.js';
+import { IMPL, inkey } from './pass.js';
 import { digits69cfe } from './subsys/draw.js';
 import { pointerSaveUnder } from './subsys/present.js';
 
@@ -45,10 +45,7 @@ export function* levelEndFrames(g) {
   g.setb(0xfe976, 0);
   screen.fn69f5b(g);
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x1a3ec, 'multiplayer level end (FUN_00088b36)'); return null; }
-  if (((g.b(0xfe91d) + 1) & 0xff) === g.b(0xfe933)) {
-    g.unsupported(0x1a432, 'level lost: defeat film and mission report (FUN_0008967a)');
-    return null;
-  }
+  if (((g.b(0xfe91d) + 1) & 0xff) === g.b(0xfe933)) return yield* defeatFrames(g);
   // 0x1a4f7: the enemy fort taken
   yield* screen.fn825e4Frames(g, 0x300);
   g.setd(0x1d6300, 0xffffffff);
@@ -80,6 +77,30 @@ export function* levelEndFrames(g) {
   if (planet(g, g.b(0xf3d63)) === bl) yield* jv.playCutsceneFrames(g, (g.b(0xf3d63) - 1) & 3, bl, 2);
   else yield* jv.playCutsceneFrames(g, 1, bl, 3);
   return { next: true }; // JMP 0x55cec
+}
+
+// 0x1a432: the own fort taken. The defeat film (FUN_0008a630 with EAX = [0x1dfc81] + 1 & 3, the
+// planet, ECX 0), music 4, the mission report FUN_0008967a: retry (CLC) -> with [0xff381] JMP
+// 0x55cec = New Game with the same level ([0xf3d63] unchanged); quit (STC) or no [0xff381] -> code
+// 0x2e, [0x10d40e] -> code 0x30, JMP 0x13ae4.
+function* defeatFrames(g) {
+  yield* screen.fn825e4Frames(g, 0x300);
+  const time = g.d(0xd6a5c);
+  g.setd(0xf4138, time);
+  // FUN_00089abe's minutes (AND EAX,3) are pushed and overwritten before use
+  const bl = planet(g, g.b(0xf3d63));
+  const eax = (g.d(0x1dfc81) + 1) & 3;
+  g.setd(0x1d6300, time);
+  g.setd(0x1dfc81, eax);
+  yield* jv.playCutsceneFrames(g, eax, bl, 0);
+  if (g.b(0x1cd2f6) !== 0) { g.unsupported(0x1a717, 'demo level end'); return null; }
+  snd.startMusic(g, 4); // FUN_000457cf
+  snd.stopMusic(g); // FUN_0004587a
+  const quit = yield* reportFrames(g); // FUN_0008967a
+  if (quit) return exitTo(g, 0x2e);
+  if (g.b(0x10d40e) !== 0) return exitTo(g, 0x30);
+  if (g.b(0xff381) !== 0) return { next: true, retry: true }; // JMP 0x55cec
+  return exitTo(g, 0x2e);
 }
 
 // MOV [0x11598d],code; JMP 0x13ae4 (the new-game loop head, without the teardown 0x892cf)
@@ -157,6 +178,161 @@ export function* resultsFrames(g) {
   g.setb(0xff352, saved);
 }
 
+// ---- the mission report FUN_0008967a (single player) -------------------------------------------
+// The defeat's screen: the planet's report picture (FUN_00088d23), the title [0x141120], the lines
+// [0x141118] and numbers 0x119042, the level time, the two buttons (sprites 0x1941/0x1942 at x 2 /
+// 0x7a and 0x1945/0x1946 at 0xa0 / 0x118, y 0xa3; hot spots 0x13d7b3 with the button widths of
+// the language [0x10d44b]), then a loop with a frame swap: R or the right button retries (CLC), Q
+// or the left button gives up (STC). Returns true for STC.
+function* reportFrames(g) {
+  const saved = g.b(0xff352);
+  g.setw(0xf4104, 0x140);
+  g.setw(0xf4108, 0xc8);
+  screen.fn56359(g);
+  g.setb(0xf3e93, 0);
+  screen.fn81c84(g);
+  g.setw(0xf4104, 0x140);
+  g.setw(0xf4108, 0xc8);
+  g.setb(0xfe974, 0);
+  screen.fn485ad(g, 3);
+  pointerHidden(g, 0x896c9);
+  g.setb(0xfe976, 0);
+  screen.fn82682(g);
+  const lang = g.b(0x10d44b);
+  g.setw(0x13d7b3, 2);
+  g.setw(0x13d7b7, (g.w(0x1da464 + lang * 2) + 2) & 0xffff);
+  g.setw(0x13d7c7, (0xa0 + g.w(0x1da470 + lang * 2)) & 0xffff);
+  hotspotList(g, 0x13d7b3); // FUN_00069ad5
+  picture88d23(g);
+  // REP STOSB as in FUN_000894d8: the low byte of 0xf0 * level, not the level name
+  g.m.fill(S(0x13d772), 0x14, (0xf0 * g.b(0xf3d63)) & 0xff);
+  const esi = g.d(0x141120);
+  const w = screen.fn89f60(g, esi);
+  screen.fn89c6e(g, (0xa0 - ((w & 0xffff) >>> 1)) & 0xffff, 4, esi);
+  lines89b62(g, 0x141118); // FUN_00089add
+  numbers89ba1(g, 0x119042); // FUN_00089b1d
+  clockText89a2f(g, 0xe0, 0x46, g.d(0xd6a5c));
+  const buttons = g.b(0xfe91e) === 0 && g.b(0x10d40e) === 0;
+  if (buttons) {
+    screen.callPtr(g, 0xf42ec, 2, 0xa3, 0x1941);
+    screen.callPtr(g, 0xf42ec, 0x7a, 0xa3, 0x1942);
+    screen.callPtr(g, 0xf42ec, 0xa0, 0xa3, 0x1945);
+    screen.callPtr(g, 0xf42ec, 0x118, 0xa3, 0x1946);
+  }
+  yield 'swap'; // CALL [0xf4348] with EAX = 0
+  screen.callPtr(g, 0xf4348, 0);
+  screen.fn8162e(g);
+  if (g.b(0x10d40e) === 0) {
+    g.setw(0xf3db7, 0xae3);
+    g.setw(0xf3d5f, 0);
+    g.setw(0xf3d61, 0);
+    g.setb(0xfe974, 1);
+  }
+  yield* screen.fn82505Frames(g, S(0x1b3af0), 0x100);
+  let quit;
+  if (g.b(0x10d40e) !== 0) {
+    screen.fn485ad(g, 0x2bc);
+    quit = true;
+  } else {
+    for (;;) {
+      applyPendingInput(g); // the host's key and mouse interrupts since the last frame
+      keyCheck48d64(g);
+      const ax = inkey(g);
+      const al = (ax ?? 0) & 0xff;
+      if (al === 0x71 || al === 0x51) { quit = true; break; }
+      if (g.b(0xfe91e) !== 0) { g.unsupported(0x89873, 'multiplayer mission report'); return true; }
+      if (al === 0x72 || al === 0x52) { quit = false; break; }
+      g.setb(0x13d7b2, 0);
+      g.setb(0x13d7b1, 0);
+      IMPL.get(0x69ae3)(g); // check_hotspots: 0x89a0f / 0x89a17 (hover 1), 0x89a1f / 0x89a27 (press 3)
+      const a = 0x1941 + ((g.b(0x13d7b2) & 1) << 1);
+      screen.callPtr(g, 0xf42ec, 2, 0xa3, a);
+      screen.callPtr(g, 0xf42ec, 0x7a, 0xa3, a + 1);
+      const b = 0x1945 + ((g.b(0x13d7b1) & 1) << 1);
+      screen.callPtr(g, 0xf42ec, 0xa0, 0xa3, b);
+      screen.callPtr(g, 0xf42ec, 0x118, 0xa3, b + 1);
+      if (g.b(0x13d7b2) === 3) { quit = true; break; }
+      if (g.b(0x13d7b1) === 3) { quit = false; break; }
+      yield 'reportSwap'; // CALL [0xf4348] with EAX = 0 (a swap; named for the hosts and tests)
+      screen.callPtr(g, 0xf4348, 0);
+    }
+  }
+  // 0x89957 (retry) / 0x899b3 (quit): the same code, CLC / STC
+  writeOptions(g); // FUN_0001eae4
+  yield* screen.fn825e4Frames(g, 0x300);
+  snd.fadeSequence(g, 0, 2); // FUN_0002340e
+  // EAX here: FUN_0002340e's (0 without a loaded sequence: the IMUL of index 0; else what
+  // AIL_set_sequence_volume 0xb25c0 leaves: MOV EAX,[ESI], the sequence's driver handle);
+  // FUN_000485ad's waits preserve it
+  const hseq = g.d(0x1e0fc4);
+  const seqAx = g.d(0x11de5c) !== 0 && g.d(0x1e0fbc) !== 0 ? (hseq ? g.m.u16(g.m.u32(hseq)) : null) : 0;
+  g.setb(0xfe974, 0);
+  screen.fn485ad(g, 3);
+  pointerRestore(g, 0x89986, seqAx);
+  g.setb(0xfe976, 0);
+  g.setw(0xf3db7, 0);
+  g.m.w16((g.d(0xf4158) + S(0xc00f0)) >>> 0, 0);
+  g.setb(0xff352, saved);
+  return quit;
+}
+
+for (const [a, f] of [[0x89a0f, (g) => g.setb(0x13d7b2, 1)], [0x89a17, (g) => g.setb(0x13d7b1, 1)],
+  [0x89a1f, (g) => g.setb(0x13d7b2, 3)], [0x89a27, (g) => g.setb(0x13d7b1, 3)]]) registerHotspot(a, f);
+
+// CALL [0xf433c] (0x812b7) after FUN_000485ad: with the pointer neither saved ([0xfe976] = 0) nor
+// shown ([0xfe974] = 0) it changes nothing; otherwise AX (what FUN_000485ad's frame waits leave)
+// would decide: gated
+// the same with AX known (null: unknown): with the pointer saved, AX differing from its x restores
+// the background whatever BX is ([0xfe974] = 0: no new save)
+function pointerRestore(g, site, ax) {
+  if (g.b(0x10d361) === 0 && g.b(0xfe974) === 0 && g.b(0xfe976) !== 0) {
+    if (ax === null) { g.unsupported(site, 'pointer save-under: AX left by the Miles call'); return; }
+    if (ax === g.w(0xf3da1)) { g.unsupported(site, 'pointer save-under at AX = the pointer x: BX needed'); return; }
+    screen.callPtr(g, 0xf433c, ax, 0);
+    return;
+  }
+  pointerHidden(g, site);
+}
+function pointerHidden(g, site) {
+  if (g.b(0x10d361) === 0 && (g.b(0xfe976) !== 0 || g.b(0xfe974) !== 0)) {
+    g.unsupported(site, 'pointer save-under with the pointer saved or shown: AX unknown');
+    return;
+  }
+  screen.callPtr(g, 0xf433c, 0, 0); // VGA 0x81056 (its port writes) or SVGA 0x812b7
+}
+
+// FUN_00069ad5: the hot spot list at `esi` (static) into 0x1b10b8, up to the -1 dword
+function hotspotList(g, esi) {
+  for (let edi = 0x1b10b8; ; esi += 4, edi += 4) {
+    const v = g.d(esi);
+    g.setd(edi, v);
+    if (v === 0xffffffff) return;
+  }
+}
+
+// FUN_00088d23 (single player): the report picture of the level's planet from the list
+// [0x13d019 + planet * 4] (four names; the first that exists from the next index [0x140061] + 1 & 3)
+function picture88d23(g) {
+  const eax = planet(g, g.b(0xf3d63));
+  g.setb(0x1363a0, eax);
+  const ebx = g.d(0x13d019 + eax * 4);
+  g.setd(0x10cc3d, eax);
+  if (g.b(0x1402ac) !== 0) {
+    const edx = g.d(0x13d735 + eax * 4);
+    // INC EAX; AND EAX,1; MOV EAX,0: [0x10cc41] = 0
+    g.setd(0x10cc41, 0);
+    g.setd(0x140061, g.m.u8((g.d(0x10cc39) + edx) >>> 0) & 7);
+  }
+  for (const ecx = 0; ;) {
+    g.setd(0x140061, (g.d(0x140061) + 1) & 3);
+    const edx = g.m.u32((ebx + g.d(0x140061) * 4) >>> 0);
+    g.setb(0x1c5446, 0);
+    if (screen.fn43b70(g, edx)) { screen.fn55c08(g, edx); return; }
+    // MOV ECX,0 before the loop and no INC: the CMP ECX,5 never ends it
+    if (g.b(0x1c5446) !== 0 || ecx === 5) { g.unsupported(0x6f11c, 'report picture missing (fatal exit)'); return; }
+  }
+}
+
 // FUN_0008a2d6: the level score from kills (EAX) - losses (EBX) and the time (ECX minutes, EDX
 // seconds) against the level's par time [0x140200 + level * 4]
 export function score8a2d6(g, eax, ebx, ecx, edx) {
@@ -231,8 +407,8 @@ function idiv(g, num, den, site) {
 
 // FUN_00089b62: the text lines of the list [0x1410f0] (x, y, string; x < 0: FUN_00089c6e at -x,
 // else the big font FUN_00089d65 and the string 0x119daf at x 0xd4), until the word 0xffff
-function lines89b62(g) {
-  let edi = g.d(0x1410f0);
+function lines89b62(g, list = 0x1410f0) { // FUN_00089add: the list [0x141118]
+  let edi = g.d(list);
   for (;;) {
     const ax = g.m.u16(edi);
     const bx = g.m.u16(edi + 2);
@@ -251,8 +427,8 @@ function lines89b62(g) {
 
 // FUN_00089ba1: the numbers of the table 0x11901c (x, y, digit count, pointer to the word value),
 // until x = -1
-function numbers89ba1(g) {
-  for (let esi = S(0x11901c); ; esi += 0xa) {
+function numbers89ba1(g, table = 0x11901c) { // FUN_00089b1d: the table 0x119042
+  for (let esi = S(table); ; esi += 0xa) {
     const ax = g.m.u16(esi);
     const bx = g.m.u16(esi + 2);
     if (ax === 0xffff) return;

@@ -204,7 +204,7 @@ CODE_CALLBACKS.set(0x6a8dd, (g, { ebp }) => {
 });
 
 // FUN_0006aa34: generic spark init
-function sparkInit(g, ebp) {
+export function sparkInit(g, ebp) {
   const m = g.m;
   m.w8(ebp + 0x19, 0);
   const r = rand(g, 0x6aa41);
@@ -455,6 +455,7 @@ export function doPixelFx(g) {
     const life = (m.u16(ebp + 0x12) - 1) & 0xffff;
     m.w16(ebp + 0x12, life);
     let state = life & 0x8000 ? 'expire' : 'move';
+    g.particleAx = null; // AX at the life expiry 0x6c20c: the previous iteration's (not modelled)
     for (;;) {
       if (state === 'move') {
         state = particleStep(g, ebp);
@@ -467,7 +468,7 @@ export function doPixelFx(g) {
         m.w8(esi + 0xb, m.u8(ebp + 0x23));
       }
       const cb = m.u32(ebp + 0x14);
-      callCode(g, cb, { ebp }, 0x6c631);
+      callCode(g, cb, { ebp, ax: g.particleAx }, 0x6c631);
       if (!CODE_CALLBACKS.has((cb - D_CODE) >>> 0)) break; // gated expiry (non-strict): leave the particle
       if (m.s16(ebp + 4) < 0) break;
       if (m.u16(ebp) === FREE) break;
@@ -617,6 +618,7 @@ function particleStep(g, ebp) {
   }
   const z = m.s16(ebp + 4) + s8(m.u8(ebp + 0xc));
   m.w16(ebp + 4, z & 0xffff);
+  g.particleAx = s8(m.u8(ebp + 0xc)) & 0xffff; // AX at a landing expiry: CBW of +0xc (0x6c595)
   if (z > 0) {
     m.w16(ebp + 4, 0);
     if (!(m.u8(ebp + 0x18) & 1)) return 'expire';

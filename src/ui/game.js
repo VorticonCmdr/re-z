@@ -126,6 +126,11 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
           if (onExit) onExit(session, restart);
           return;
         }
+        if (r === 'levelend') { // the level end runs with the front end (runFlow), not here
+          stopped = true;
+          if (onError) onError(new Error('the level ended (a fort was taken): the results screen runs in the full game flow'), session);
+          return;
+        }
       }
     } catch (err) {
       stopped = true;
@@ -262,6 +267,14 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onErr
             input.queue.length = 0;
             input.budget = 0;
             state.runner = new FrameRunner(s.g, s.restartFrames({ input }), input);
+            if (onDialog) onDialog(null, s);
+          }
+          if (r === 'levelend') { // a fort was taken: films, results / mission report, next level
+            state.levelEnds = (state.levelEnds || 0) + 1;
+            state.mode = 'front';
+            input.queue.length = 0;
+            input.budget = 0;
+            state.runner = new FrameRunner(s.g, s.levelEndFrames({ input }), input);
             if (onDialog) onDialog(null, s);
           }
         }

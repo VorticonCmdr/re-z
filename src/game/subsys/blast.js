@@ -12,6 +12,8 @@ import { spawnDebris, spawnSmoke, spawnSparks, spawnSplash } from './particles.j
 import { crittersInBlast, unitsInBox } from './fx.js';
 import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
+import { fortTaken } from './fort.js';
+import { objectHit } from './objblast.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -130,7 +132,7 @@ export function explosion(g, ax, bx, dl, ebp) {
     g.setb(0x107dc8, 1);
   }
   dl &= 0xff;
-  objectDamage(g, ax, bx, dl); // FUN_000838df
+  objectDamage(g, ax, bx, dl, ebp); // FUN_000838df
   buildingDamage(g, ax, bx); // FUN_0003f7cb
   fortDamage(g, ax, bx, ebp); // FUN_0008363d
   // 0x82eea: trees ([0x11d6f0] = [0x11d769] = 1 around FUN_00028aa3)
@@ -250,20 +252,19 @@ function ground(g, cell) {
       if (g.b(0x13c964) === 0 && g.b(0x13c969) === 0) crater(g, e);
       return;
     }
-    if (c === 7) { g.unsupported(0x831f4, 'explosion on a road (FUN_00083d97)'); return; }
+    if (c === 7) { roadCrater(g, e); return; } // FUN_00083d97
   }
 }
 
 // FUN_000838df: objects (FUN_000291d1) at the four corners (x+4/x+0x14, y+0x10/y+0x20); a hit
-// damages the object (not translated); [0xf4134] = the record or the table end
-function objectDamage(g, ax, bx, dl) {
+// damages the object (objblast.js objectHit); [0xf4134] = the record or the table end
+function objectDamage(g, ax, bx, dl, ebp) {
   if (g.b(0x13c966) !== 0) return;
   for (const [dx, dy] of [[4, 0x10], [0x14, 0x10], [4, 0x20], [0x14, 0x20]]) {
     const r = objectProbe(g, ax + dx, bx + dy);
     g.setd(0xf4134, r.esi);
-    if (r.hit) { g.unsupported(0x8394f, 'explosion hits an object (FUN_000838df)'); return; }
+    if (r.hit) { objectHit(g, w16(ax), w16(bx), dl & 0xff, ebp); return; } // 0x8394f (src/game/subsys/objblast.js)
   }
-  void dl;
 }
 
 // FUN_000291d1 as seen by FUN_000838df: ESI = the object record whose box contains (ax, bx),
@@ -305,9 +306,12 @@ function buildingDamage(g, ax, bx) {
   g.setd(0x13ad0c, saved);
 }
 
-// FUN_0008363d: an explosion near a fort: the radar tower box of team 0 ([0xf3d1b] - 0x10 ..
-// + 0xc0) and the fort of the other team than EBP's +0x1e (0xa0-pixel squares at
-// [0xf3d1b]/[0xf3d1d] - 0x10 or [0xf3d1f]/[0xf3d21]); hits are not translated
+// FUN_0008363d: an explosion near a fort. In the box of fort 2 ([0xf3d1b] - 0x10 .. + 0xc0) the
+// fort building (FUN_00083606: the building at the corner + 0x20) gets +0x15 of its record [+0x1e]
+// = EBP's byte +0x20; then the fort of the other team than EBP's +0x1e & 3 (0xa0-pixel squares at
+// [0xf3d1b]/[0xf3d1d] - 0x10 for fort 2, [0xf3d1f]/[0xf3d21] for fort 1) loses [0xf3e99] (the
+// strength) from its hit points [0xf3d2b] / [0xf3d2f]; below zero the fort is taken by team 4
+// (FUN_00012935 / FUN_00012832 with EAX = 4: src/game/subsys/fort.js fortTaken).
 function fortDamage(g, ax, bx, ebp) {
   const m = g.m;
   g.setw(0x13c958, ax);
@@ -317,12 +321,17 @@ function fortDamage(g, ax, bx, ebp) {
   const esi = w16(x + 0x10), edi = w16(y + 0x18);
   const ex = w16(g.w(0xf3d1b) - 0x10), ey = w16(g.w(0xf3d1d) - 0x10);
   if (esi >= ex && esi <= ex + 0xc0 && edi >= ey && edi <= ey + 0xc0) { // FUN_00028ffd
-    g.unsupported(0x8369b, 'explosion in the fort box (FUN_00083606)');
-    return;
+    g.setb(0x13ad0c, 1);
+    const hit = buildingAt(g, w16(g.w(0xf3d1b) + 0x20), w16(g.w(0xf3d1d) + 0x20), false); // FUN_00083606
+    g.setb(0x13ad0c, 0);
+    if (hit) m.w8(m.u32(g.d(0xf4154) + 0x1e) + 0x15, m.u8(ebp + 0x20));
   }
   const own = m.u8(ebp + 0x1e) & 3;
-  const [cx, dx] = own !== 1 ? [g.w(0xf3d1b), w16(g.w(0xf3d1d) - 0x10)] : [g.w(0xf3d1f), g.w(0xf3d21)];
-  if (inSquare(x, y, cx, dx)) g.unsupported(own !== 1 ? 0x836d4 : 0x83707, 'explosion damages a fort (0x83838 / 0x83844)');
+  const [cx, dx, hp, fort] = own !== 1 ? [g.w(0xf3d1b), w16(g.w(0xf3d1d) - 0x10), 0xf3d2b, 2] : [g.w(0xf3d1f), g.w(0xf3d21), 0xf3d2f, 1];
+  if (!inSquare(x, y, cx, dx)) return;
+  const v = w16(g.w(hp) - g.b(0xf3e99));
+  g.setw(hp, v);
+  if (v & 0x8000) fortTaken(g, fort, 4); // 0x83838 / 0x83844
 }
 
 // FUN_000838b1: (AX, BX) in the square (CX, DX) .. + 0xa0 (signed 16-bit compares)
@@ -404,6 +413,33 @@ function crater(g, edi) {
     }
   }
   joinCraters(g, edi, dl); // FUN_00083f23
+}
+
+// FUN_00083d97: a crater on the road cell EDI (plane 1): unless it already holds one of the 8
+// road crater tiles 0x10784a (FUN_00083ed0, only for cells with bit 7 and crater class 2), a cell
+// of crater class 2 gets one of the first four (rand & 3), the cell class 7 ([0xf3e93]), sparks
+// (FUN_0004443a), then FUN_00083f23 with DL = the class FUN_00083ed0 read (7 when bit 7 is clear)
+function roadCrater(g, edi) {
+  const m = g.m;
+  let dl = 7;
+  g.setb(0xf3e93, 7);
+  const esi = edi;
+  const idx = () => ((m.u8(esi) & 0x80 ? 0xf0 : 0) + m.u8(esi - 0x4000)) & 0xffff;
+  if (m.u8(esi) & 0x80) {
+    dl = m.u8(S(0x107625) + idx());
+    if (dl === 2) {
+      const ax = m.u8(esi - 0x4000) | ((m.u8(esi) & 0x80) << 8);
+      for (let i = 0; i < 8; i++) if (m.u16(S(0x10784a) + i * 2) === ax) return;
+    }
+  }
+  const al = m.u8(S(0x107625) + idx());
+  if (al !== 2) return;
+  const t = m.u16(S(0x10784a) + (rand(g, 0x83dd5) & 3) * 2);
+  m.w8(esi - 0x4000, t & 0xff);
+  m.w8(esi, (m.u8(esi) & 0x7f) | (t >> 8));
+  m.w8(esi, (m.u8(esi) & 0x80) | g.b(0xf3e93));
+  craterSparks(g, esi); // FUN_0004443a
+  joinCraters(g, esi, dl); // FUN_00083f23
 }
 
 // FUN_00083f23: a crater tile at EDI ([0xf3e99] = DL) with crater tiles at the three other

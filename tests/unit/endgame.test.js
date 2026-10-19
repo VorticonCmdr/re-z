@@ -1,0 +1,134 @@
+// Winning and losing a level against the in-game Unicorn oracle [oracle] (tests/unit/endgame.js,
+// docs/evidence/levels.md "Win and lose"). From level 1's first main-loop head (set up from the
+// level_load capture entry, tests/unit/levels.js) with one poke, the port runs strictly in a
+// Session (4 ticks per pass, no input) and is compared with the original run by
+// tools/oracle/emu_m2.py --ingame --swapticks 4 from the same state (fixtures
+// local/captures/oracle/endgame/*.emu.bin, sha256 in meta.json):
+//   win1: unit 0 (team 0) put on fort 2's cells: the fort is taken (FUN_000781f5 ->
+//     FUN_00012935), the fort sequence runs 0xaa steps (team 1 dies, cheers, the units in the
+//     fort area are sent away, explosions, debris, an object destroyed), JMP 0x1a3a5, the results
+//     screen (Enter), the next level's set-up: level 2's first loop head;
+//   lose1: unit 10 (team 1) on fort 1 with the player's gun (unit 9) taken out: the boo (team 0's
+//     units give up), JMP 0x1a3a5, the mission report (R: retry), level 1 again;
+//   quit1: a running own-fort sequence at step 0xa8: the mission report with Q: code 0x2e at the
+//     new-game loop head 0x13ae4.
+// Every byte of live 0x21f000..0x860000 is compared; the differing bytes are counted per
+// environment class (tests/unit/levels.js INGAME_CLASSES) and asserted exactly.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA_ROOT } from './fixtures.js';
+import { levelSetupFromCapture, classifyIngame, INGAME_CLASSES } from './levels.js';
+import { endgameSession, applyPokes, runLevelEnd } from './endgame.js';
+import { levelEndFrames } from '../../src/game/levelend.js';
+
+const NAMES = Object.keys(INGAME_CLASSES);
+const DIR = path.join(DATA_ROOT, 'local/captures/oracle/endgame');
+
+function oracle(name) {
+  const file = path.join(DIR, `${name}.emu.bin`);
+  if (!fs.existsSync(file) || !fs.existsSync(path.join(DIR, 'meta.json'))) {
+    throw new Error(`SETUP FAILURE: missing oracle fixture ${file} (docs/evidence/levels.md, "Win and lose")`);
+  }
+  const buf = fs.readFileSync(file);
+  const meta = JSON.parse(fs.readFileSync(path.join(DIR, 'meta.json'), 'utf8'));
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.files[name]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
+  return new Uint8Array(buf);
+}
+
+function check(mem, name, counts) {
+  const r = classifyIngame(mem, oracle(name), NAMES);
+  if (process.env.ENDGAME_PRINT) console.log(name, JSON.stringify(NAMES.map((k) => r.counts[k])));
+  assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${name}: ${r.rest.length} unclassified differing bytes`);
+  if (counts) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts, name);
+  return r;
+}
+
+// runs the level with `pokes` until the level ends (at most `max` passes); `snaps`: pass -> fn(mem)
+// at that loop head (before the pass); `perturb(g)` after the pokes
+async function play(pokes, max, snaps = {}, perturb) {
+  const { c, error } = await levelSetupFromCapture(1);
+  if (error) throw error;
+  const s = await endgameSession(c);
+  applyPokes(s.g, pokes);
+  if (perturb) perturb(s.g);
+  for (let p = 0; p < max; p++) {
+    if (snaps[p]) snaps[p](s.g.m.u8a);
+    s.addTicks(4);
+    if (s.pass() === 'levelend') return { s, passes: p + 1 };
+  }
+  return { s, passes: null };
+}
+
+const WIN1 = '162e80=1f0:2,162e82=c0:2'; // unit 0 at (496, 192): fort 2's cell (31, 12)
+const LOSE1 = '1635b0=1f0:2,1635b2=450:2,1634fd=0'; // unit 10 at (496, 1104), unit 9 inactive
+// fort 1's sequence at step 0xa8 (owner team 1): [0xf3f68] = 1, fort 1 taken ([0x10d43d] = 2)
+const QUIT1 = '10d4d4=a8:4,10d4d8=1:4,10d4dc=1,f3f68=1:4,fe933=1,10d441=1:4,10d43d=2';
+
+const C = {
+  win1_head81: [20, 0, 0, 0, 7883, 269, 0, 256, 3, 18, 1, 1],
+  win1_head168: [20, 0, 0, 0, 6441, 269, 0, 256, 3, 19, 1, 1],
+  win1_next: [20, 1, 0, 22, 7759, 2315, 7, 256, 3, 13, 0, 1],
+  lose1_head40: [20, 0, 0, 0, 8400, 269, 0, 256, 3, 14, 1, 1],
+  lose1_head168: [20, 0, 0, 0, 2552, 302, 0, 256, 3, 18, 1, 1],
+  lose1_retry: [20, 1, 0, 22, 7735, 2310, 7, 256, 3, 12, 0, 1],
+  quit1: [20, 1, 0, 16, 1524, 466, 7, 256, 3, 0, 1, 1],
+};
+
+test('win: a soldier on the enemy fort, the fort sequence, the results screen and level 2 equal the oracle', async () => {
+  const snaps = {
+    81: (mem) => check(mem, 'win1_head81', C.win1_head81),
+    168: (mem) => check(mem, 'win1_head168', C.win1_head168),
+  };
+  const { s, passes } = await play(WIN1, 200, snaps);
+  assert.equal(passes, 169, 'the level ends in pass 168 (step 0xaa)');
+  assert.equal(s.g.b(0x10d43e), 0, 'fort 2 is gone (step 0x11)');
+  const { level, polls } = await runLevelEnd(s, 3);
+  assert.equal(level, 2);
+  assert.equal(polls, 2);
+  check(s.g.m.u8a, 'win1_next', C.win1_next);
+});
+
+test('lose: an enemy soldier on the own fort, the boo, the mission report (retry) and level 1 again equal the oracle', async () => {
+  const snaps = {
+    40: (mem) => check(mem, 'lose1_head40', C.lose1_head40),
+    168: (mem) => check(mem, 'lose1_head168', C.lose1_head168),
+  };
+  const { s, passes } = await play(LOSE1, 200, snaps);
+  assert.equal(passes, 169);
+  const { level, swaps } = await runLevelEnd(s, 3, { reportKey: 0x13 });
+  assert.equal(level, 1);
+  assert.equal(swaps, 2);
+  check(s.g.m.u8a, 'lose1_retry', C.lose1_retry);
+});
+
+test('lose: Q in the mission report leaves to the new-game loop head with code 0x2e (oracle)', async () => {
+  const { s, passes } = await play(QUIT1, 5);
+  assert.equal(passes, 2);
+  s.levelEnd = null;
+  const it = levelEndFrames(s.g);
+  let swaps = 0, r;
+  for (;;) {
+    const x = it.next();
+    if (x.done) { r = x.value; break; }
+    if (x.value === 'reportSwap' && ++swaps === 2) s.mouse.push({ key: 0x10 }, { key: 0x90 });
+  }
+  assert.deepEqual(r, { exit: 0x13ae4, code: 0x2e });
+  assert.equal(s.g.d(0x11598d), 0x2e);
+  check(s.g.m.u8a, 'quit1', C.quit1);
+});
+
+test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {
+  const a = await play('', 170);
+  assert.equal(a.passes, null, 'level 1 without the poke does not end in 170 passes');
+  let diff = 0;
+  await play(WIN1, 82, { 81: (mem) => { diff = classifyIngame(mem, oracle('win1_head81'), NAMES).rest.length; } },
+    (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 1));
+  assert.ok(diff > 0, 'RNG word flipped: loop head 81 differs');
+  let diff2 = 0;
+  await play(WIN1, 82, { 81: (mem) => { diff2 = classifyIngame(mem, oracle('win1_head81'), NAMES).rest.length; } },
+    (g) => g.setw(0x10d2b1, 0x3e));
+  assert.ok(diff2 > 0, 'cheer phrases used: loop head 81 differs (FUN_00046596)');
+});

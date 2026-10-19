@@ -1,6 +1,7 @@
 // Unit state handlers 2 (walking, FUN_00078f98) and 7 (walking back to the formation spot,
 // FUN_000763c7), with the line steppers (table 0x139320), the terrain check callback
 // ([0xf3fd8] = 0x63517) and the arrival / blocked continuations. Static addresses in comments.
+import { attackGoesOn } from './orderdone.js';
 import { enemyInRange, memberEngage } from './engage.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
@@ -420,8 +421,7 @@ export function orderDone(g, ebp) {
     if (w16(m.u16(ebp + 0x2c) + 8) !== m.u16(ebp + 0x50) || w16(m.u16(ebp + 0x2e) + 8) !== m.u16(ebp + 0x52)) return;
     m.w8(ebp + 0x5a, 0);
   } else if (al === 5 || al === 2) {
-    g.unsupported(0x7b40a, 'order 2/5 completion check (FUN_0007b492)');
-    return;
+    if (attackGoesOn(g, ebp)) return; // FUN_0007b492 (src/game/subsys/orderdone.js)
   } else if (al === 0xc) {
     m.w8(ebp + 0x5a, 0);
     check = false;

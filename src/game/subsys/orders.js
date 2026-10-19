@@ -716,7 +716,7 @@ function cursorTerrain(g, ebp) {
 }
 
 // FUN_00069dbe: order cursor word +0xa3 of the unit, and of all members for a leader
-function setOrderCursor(g, ebp, bx) {
+export function setOrderCursor(g, ebp, bx) {
   const m = g.m;
   m.w16(ebp + 0xa3, bx);
   if (m.u8(ebp + 0x5c) !== 0xff) return;

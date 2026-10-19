@@ -263,7 +263,9 @@ export function unitDies(g, edi) {
     if (m.u8(esi + 0x12) !== 0) m.w8(esi + 0x22, 0xff);
   }
   if (t === 0x24) { g.unsupported(0x60a9d, 'death of a type 0x24 unit'); return; }
-  if (m.u8(edi + 0x79) === 2) { g.unsupported(0x60b04, 'death of a gun (FUN_00060b52)'); return; }
+  if (m.u8(edi + 0x79) === 2 && inFortArea(g, m.u16(edi + 0x2c), m.u16(edi + 0x2e))) {
+    m.w16(m.u32(edi + 8) + 8, 0xffff); // a gun inside a fort area: its stat record +8 = -1
+  }
   if (!wreck(g, edi)) return; // FUN_00060c5b
   corpse(g, edi); // FUN_000611fc
   releaseSpot(g, edi); // FUN_00057224 with EBP = EDI
@@ -271,6 +273,19 @@ export function unitDies(g, edi) {
   leaveGroup(g, edi); // FUN_00075d85
   g.setb(0x1d5bb4, 0);
   dropChains(g, edi); // FUN_0007a326
+}
+
+// FUN_00060b52: CF = (AX, BX) inside a fort area (FUN_00028ffd: corner x .. x + 0xa0, y - 0x10 ..
+// y + 0xb8; forts 2 and 1, in multiplayer also 3 / 4 with enough players)
+function inFortArea(g, ax, bx) {
+  const forts = [0xf3d1b, 0xf3d1f];
+  if (g.b(0xfe91e) !== 0 && g.sw(0xf3d7f) > 2) forts.push(0xf3d23);
+  if (g.b(0xfe91e) !== 0 && g.sw(0xf3d7f) > 3) forts.push(0xf3d27);
+  for (const f of forts) {
+    const x0 = g.w(f), y0 = (g.w(f + 2) - 0x10) & 0xffff;
+    if (ax >= x0 && ax <= x0 + 0xa0 && bx >= y0 && bx <= y0 + 0xc8) return true;
+  }
+  return false;
 }
 
 // FUN_00060c5b: the wreck of a vehicle or building unit; soldiers (+0x30 = 4) only get +0x30 =

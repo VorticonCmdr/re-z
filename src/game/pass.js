@@ -273,8 +273,10 @@ export function checkQuitKeys(g) {
 }
 
 // Run one pass. Returns 'continue' at the back jump to the loop head, 'modal' when the tail
-// entered a dialog that waits for frames (g.modal; run it with runModalFrame), or an exit
-// object { exit: 0x13ae4, code } when the level is left (src/game/subsys/leave.js).
+// entered a dialog that waits for frames (g.modal; run it with runModalFrame), an exit
+// object { exit: 0x13ae4, code } when the level is left (src/game/subsys/leave.js), or
+// { levelEnd: 0x1a3a5, from } when the game ends the level (do_fort_sequence's JMP at 0x126d8;
+// src/game/bootlevel.js levelEndToNextFrames continues there).
 export function runPass(g) {
   if (g.modal) throw new Error('runPass while a dialog runs (use runModalFrame)');
   if (g.b(0xfe91e) !== 0) g.unsupported(0x14741, 'multiplayer main loop');
@@ -290,6 +292,11 @@ export function runPass(g) {
     timeBefore(g, timing, site);
     if (mk) marker(g, mk, namePtr, site);
     callFn(g, fn, site);
+    if (g.levelEnd) { // do_fort_sequence left the main loop (0x126d8: JMP 0x1a3a5)
+      const r = g.levelEnd;
+      g.levelEnd = null;
+      return r;
+    }
     if (drain) keyboardDrain(g);
     const inl = INLINE_AFTER.get(site);
     if (inl) inl(g);
