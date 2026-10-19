@@ -5,6 +5,7 @@ import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
 import { randAlt } from '../core.js';
 import { setTeamColours } from './control.js';
+import { speechRequest } from './speech.js';
 
 const s32 = (v) => v | 0;
 const s16 = (v) => (v << 16) >> 16;
@@ -159,7 +160,7 @@ function setDistortionLevel(g) {
   if (!ok) { g.setd(0xf4174, 0); return; }
   if (!(m.u8(ebp + 0x31) & 4) || g.w(0x10cc02) !== 0) return;
   if ((randAlt(g) & 0x1f) !== 0) return;
-  g.unsupported(0x43e64, 'distorted radio message (FUN_00043e70)');
+  speechRequest(g, 4, 0x63); // 0x43e64: the distorted radio message (FUN_00043e70)
 }
 
 register(0x672c5, calcTerritoryPercents);

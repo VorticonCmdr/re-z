@@ -1,6 +1,8 @@
 // Unit state handlers 2 (walking, FUN_00078f98) and 7 (walking back to the formation spot,
 // FUN_000763c7), with the line steppers (table 0x139320), the terrain check callback
 // ([0xf3fd8] = 0x63517) and the arrival / blocked continuations. Static addresses in comments.
+import { enemyInRange, memberEngage } from './engage.js';
+import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { findEnemyObject, findEnemyUnit } from './targeting.js';
@@ -8,6 +10,7 @@ import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, fo
 import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
 import { enterObject } from './board.js';
+import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { issueCommand } from './orders.js';
 
@@ -1027,7 +1030,7 @@ export function stateWalk(g, ebp) {
   const r = findEnemyUnit(g, ebp, 0);
   if (r.dh === 0xff) return;
   if (((r.dl * 2) & 0xff) > m.u8(ebp + 4)) return;
-  g.unsupported(0x79111, 'walking unit: enemy unit in range (FUN_0006304b)');
+  enemyInRange(g, ebp, r.dh); // JBE 0x6304b (tail jump)
 }
 
 // 0x79516: the walk ended while heading for object +0x36 (+0x5b = what to do there).
@@ -1036,8 +1039,8 @@ export function stateWalk(g, ebp) {
 function boardingEnded(g, ebp) {
   const m = g.m;
   const w36 = m.u16(ebp + 0x36);
-  if (w36 === 0xffff) { g.unsupported(0x7951e, 'walk ended, +0x36 = 0xffff (state 0x19)'); return true; }
-  if (w36 === 0xfffe) { g.unsupported(0x7955b, 'walk ended, +0x36 = 0xfffe (FUN_000629ac)'); return true; }
+  if (w36 === 0xffff) { gatherArrived(g, ebp); return true; } // 0x7951e (idle.js)
+  if (w36 === 0xfffe) { joinArrived(g, ebp); return true; } // 0x7955b (idle.js)
   const esi = S(0x1b188c) + 0x28 * m.u8(ebp + 0x36);
   if (m.u8(esi + 0x1f) !== 0) return true;
   const dx = s16(m.u16(esi) - m.u16(ebp + 0x2c));
@@ -1183,15 +1186,15 @@ export function stateWalkBack(g, ebp) {
       const esi = S(0x162e54) + ((m.u8(ebx + 0x13) * UNIT) & 0xffff);
       const o = m.u8(esi + 0x5a);
       if (o === 5 || o === 0xfb || !roll02(g, ebp)) {
-        g.unsupported(0x76457, 'walking back: member engages the group target (FUN_000747ca)');
+        memberEngage(g, ebp, ebx); // 0x76457 FUN_000747ca
         return;
       }
     }
     if (m.u8(ebx + 0x3d) === 0) {
       const r = findEnemyUnit(g, ebp, 0);
-      if (r.dh !== 0xff && ((r.dl * 2) & 0xff) <= m.u8(ebp + 4)) {
-        g.unsupported(0x7647a, 'walking back: enemy unit in range (FUN_0009a349, FUN_0006304b)');
-        return;
+      if (r.dh !== 0xff && ((r.dl * 2) & 0xff) <= m.u8(ebp + 4) && isLiveEnemy(g, ebp, r.dh)) { // 0x7647a
+        enemyInRange(g, ebp, r.dh); // FUN_0006304b
+        if (m.u8(ebp + 0x31) & 8) return;
       }
     }
   }

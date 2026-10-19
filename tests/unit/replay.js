@@ -12,10 +12,19 @@ import { S } from '../../src/game/memory.js';
 import '../../src/game/subsys/index.js';
 import { runPass, STEPS } from '../../src/game/pass.js';
 import { referenceAudio, installDigDriver } from '../../src/game/ail.js';
+import { gameTick } from '../../src/game/miles.js';
 import { dosboxLowMemory } from '../../src/game/dos.js';
 import { replayExclusions } from './segment.js';
 
 const STEP_SITES = new Set(STEPS.map((x) => x[0]));
+// Time points inside main-loop steps where the original reads a 70 Hz counter (the port calls
+// timePoint there): a run that records a stop at one of them (capture_run.py INNER) has the
+// ticks between the step's stop and that stop delivered at the read instead of before the next
+// step. 0x36b1f panel clock, 0x2cee9 speech state start (0x2cf42 its phrase counter reset,
+// 0x2cff0 the face's read of that counter),
+// 0x2d04f/0x2d05c and 0x2d0b8/0x2d0c5
+// the two face timers, 0x2d2d8 / 0x2d235 the scope opening / closing.
+export const INNER_POINTS = new Set([0x36b1f, 0x2cee9, 0x2cf42, 0x2cff0, 0x2d04f, 0x2d05c, 0x2d0b8, 0x2d0c5, 0x2d2d8, 0x2d235]);
 const ACC70 = S(0x144154); // accumulator of the 70 Hz Miles timer (slot 2)
 const PIT_US = 5000; // [0x14425a] in the reference setup
 const SLOT2_PERIOD = 14285; // [0x144194]: period of the 70 Hz timer (slot 2) [obs: r260 start]
@@ -66,6 +75,8 @@ export function planPass(stops, startTick) {
   const hsNext = new Map(); // step site -> the states at the following stop
   let last = null; // [step site, tick, acc] of the previous step stop
   let lastHsSite = null;
+  const inner = []; // {site, n, prev (the step it was recorded in), next, hs}
+  let prevStep = 0x14741;
   for (const [siteHex, rec] of stops) {
     const [tick, elapsed] = rec;
     const site = parseInt(siteHex, 16);
@@ -90,6 +101,11 @@ export function planPass(stops, startTick) {
       carry += (tick - prev) & 0xff;
       prev = tick;
     }
+    if (INNER_POINTS.has(site) && !afterLast && site !== 0x14741) {
+      inner.push({ site, n: carry, prev: prevStep, next: null, hs: rec.length > 3 ? rec[3] : null });
+      carry = 0;
+      continue;
+    }
     if (site === 0x14741 || afterLast) {
       tail += carry;
       carry = 0;
@@ -97,6 +113,8 @@ export function planPass(stops, startTick) {
       continue;
     }
     if (STEP_SITES.has(site)) {
+      for (const e of inner) if (e.next === null) e.next = site;
+      prevStep = site;
       before.set(site, (before.get(site) || 0) + carry);
       carry = 0;
       if (rec.length > 2) acc.set(site, rec[2]);
@@ -104,7 +122,7 @@ export function planPass(stops, startTick) {
     }
   }
   tail += carry;
-  return { before, swapInside, tail, acc, lock, hs, hsNext };
+  return { before, swapInside, tail, acc, lock, hs, hsNext, inner };
 }
 
 // PIT interrupts between the port's state (after the ticks before `site`) and a recorded
@@ -173,7 +191,18 @@ export async function replayRun(run, opts = {}) {
       ticksBefore: (_, site) => {
         curSite = site;
         target = cur.hs.get(site) || null;
-        return site === 0x14741 ? cur.tail : cur.before.get(site) || 0;
+        // ticks recorded at an inner time point the port did not pass stay before this step
+        let left = 0;
+        for (const e of cur.inner) if (!e.used && e.next === site) { e.used = true; left += e.n; }
+        return (site === 0x14741 ? cur.tail : cur.before.get(site) || 0) + left;
+      },
+      at: (gg, site) => {
+        if (!INNER_POINTS.has(site)) return;
+        const e = cur.inner.find((x) => !x.used && x.site === site && x.prev === curSite);
+        if (!e) return; // not recorded (a capture without this stop)
+        e.used = true;
+        if (e.hs) target = e.hs;
+        for (let n = e.n; n > 0; n--) gameTick(gg);
       },
       pitInLock: () => {
         const n = cur.lock.get(curSite) || 0;

@@ -6,10 +6,13 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { STATE_HANDLERS } from './robots.js';
 import { vehicleGuard, vehicleUpdate } from './vehicles.js';
-import { idleBlocked, feetOnWater } from './idle.js';
+import { idleBlocked, feetOnWater, stateGather } from './idle.js';
 import { stopUnit } from './orders.js';
 import { findEnemyUnit } from './targeting.js';
 import { directionTo } from './movement.js';
+import { freeParticle } from './particles.js';
+import { ducksTileset1 } from './random.js';
+import { stateKind24 } from './kind24.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -219,3 +222,66 @@ addState(0x2d, (g, ebp) => {
   if ((rand(g, 0x621cf) & 0xff) > 0x10) return;
   stopUnit(g, ebp);
 });
+
+// FUN_000618ee: state 0x45. With +0x7d = 0 the frame +0x32 counts up to 4, then a particle
+// (FUN_0006bd38) at the unit and it stands (FUN_000775fd); else the frame toggles 0/1 while
+// +0x7d counts down (at 6: FUN_00086179 at (x + 0x10, y + 0x38), ECX = 0; at 0: frame 2).
+addState(0x45, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  if (m.u8(ebp + 0x7d) === 0) {
+    const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+    m.w8(ebp + 0x32, f);
+    if (f !== 4) return;
+    particle6bd38(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+    stopUnit(g, ebp);
+    return;
+  }
+  m.w8(ebp + 0x32, (m.u8(ebp + 0x32) + 1) & 1);
+  const c = (m.u8(ebp + 0x7d) - 1) & 0xff;
+  m.w8(ebp + 0x7d, c);
+  if (c === 0) { m.w8(ebp + 0x32, 2); return; }
+  if (c !== 6) return;
+  ducksTileset1(g, (m.u16(ebp + 0x2c) + 0x10) & 0xffff, (m.u16(ebp + 0x2e) + 0x38) & 0xffff, 0);
+});
+
+// FUN_0006bd38: one particle (FUN_0006c651) at (ax - 0xa0, bx - 0x5c): sprite set 0xc, image
+// 0xdd1, +0x1a = 0xa, motion (0, 0xe, -1), steps 1 / 3, life 0x226, routine 0x6c05a, +0x20 =
+// (rand & 0x3f) - 0x20
+function particle6bd38(g, ax, bx) {
+  const m = g.m;
+  const ebp = freeParticle(g);
+  if (ebp === null) return;
+  m.w16(ebp, 0);
+  m.w16(ebp + 2, 0);
+  m.w16(ebp + 4, 0);
+  m.w16(ebp + 6, ax - 0xa0);
+  m.w16(ebp + 8, bx - 0x5c);
+  m.w8(ebp + 0x18, 0xc);
+  m.w8(ebp + 0x1b, 0);
+  m.w16(ebp + 0x1c, 0xdd1);
+  m.w8(ebp + 0x1a, 0xa);
+  m.w8(ebp + 0xf, 0);
+  m.w8(ebp + 0x23, 0);
+  m.w8(ebp + 0x10, 0);
+  m.w8(ebp + 0x11, 0);
+  m.w16(ebp + 0x20, 0);
+  m.w16(ebp + 0x1e, 0);
+  m.w8(ebp + 0x19, 0);
+  m.w8(ebp + 0xa, 0);
+  m.w8(ebp + 0xb, 0xe);
+  m.w8(ebp + 0xc, 0xff);
+  m.w8(ebp + 0xd, 1);
+  m.w8(ebp + 0xe, 3);
+  m.w32(ebp + 0x14, S(0x6c05a));
+  m.w16(ebp + 0x12, 0x226);
+  m.w16(ebp + 0x20, (rand(g, 0x6bdc0) & 0x3f) - 0x20);
+  m.w16(ebp + 0x1e, 0);
+}
+
+// FUN_000619a9: state 0x19, the gathering (src/game/subsys/idle.js)
+addState(0x19, stateGather);
+
+// FUN_0002515f: state 0x3b, units of kind 0x24 (src/game/subsys/kind24.js)
+addState(0x3b, stateKind24);

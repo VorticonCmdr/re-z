@@ -310,13 +310,12 @@ const INPUT = [
   // p200 caches equal the counts; 10 more bought guns -> digits and bar (FUN_0003286f) redrawn
   ['panel: bought guns 0xfe934 + 10 -> gun digits and bar redrawn', 0x170a2, 0x36b19,
     (g) => g.setb(0xfe934, g.b(0xfe934) + 10), 'diff', 1],
-  // the radar tooltip path (FUN_00035513) runs instead of stopping: the cell under the pointer
-  // is empty in this capture, so only the perturbed words differ (the tooltip's pixels are
-  // checked against the oracle in tests/unit/panelbuttons.test.js)
-  ['panel: mouse over the radar -> tooltip path runs', 0x170a2, 0x36b19, (g) => {
-    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + (g.d(0x12a970) >>> 1));
-    g.setw(0xf3cdd, g.d(0x12a96c) + (g.d(0x12a974) >>> 1));
-  }, 'diff', 3],
+  // over unit 0's radar cell (map (492, 1028) / 16): the cursor words (4 bytes) plus the
+  // tooltip glyphs (FUN_00035513 / 0x35e2b) drawn into the radar buffer
+  ['panel: mouse over unit 0 in the radar -> tooltip', 0x170a2, 0x36b19, (g) => {
+    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 30);
+    g.setw(0xf3cdd, g.d(0x12a96c) + 64);
+  }, 'diff', 4 + 8],
 ];
 
 for (const [name, site, fn, perturb, kind, n] of INPUT) {

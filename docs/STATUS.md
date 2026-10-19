@@ -74,6 +74,13 @@ passes; all 70 checkpoints equal the original except the panel clock S(0x10cbfe)
 late at loop heads 80, 170, 199, 308, 428 (a 70 Hz tick inside step 0x170a2, as for r500b).
 The capture holds no fight between units (the order lies away from team 1).
 
+`tests/unit/replaycombat.test.js` (scenario docs/evidence/scenarios/combat.json: select unit
+0's squad, scroll with a radar click, order a move next to the team-1 squad of unit 16):
+run combat2400 replays strictly through its 700 passes (selection, radar scroll, order, walk;
+two in-step ticks at counter reads the capture had no stop for, classified: exact when moved);
+run combat880 (600 passes recorded from game pass 880) replays strictly, all 60 checkpoints
+equal with no classified byte, through the fight: rifle and machine-gun fire, grenades, hits, three deaths and the jeep destroyed.
+
 ## Ported game code (verified headlessly)
 
 | area | original | status | evidence |
@@ -91,7 +98,7 @@ The capture holds no fight between units (the order lies away from team 1).
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
-| combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
+| combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut; unit against unit: engagement, target reaction, call for help, fire states 5 / 0x39, grenades and projectiles, the jeep's turret and machine gun, damage, death, wrecks, group exit | strict r500 replay through the first fight; combat880 strict through soldier and vehicle deaths (replaycombat.test.js); oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders", "Unit combat" |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; Ctrl+R gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | in-game menu and dialogs | menu 0x8a832, Game Control 0x8bcf4, Sound Control 0x8cdea, quit box 0x8b317, pause sign 0x180ed, save 0x8e206 / load 0x8dbeb dialogs, writer 0x1c5f8 / reader 0x1d1a1, L / S keys | done (SVGA->VGA switch in Game Control, failed writes, the front end's Load Game gated) | dialog frames = oracle SVGA pages; SAVE0.Z byte-identical to the oracle's; a load gives the oracle's tables (tests/unit/dialogs.test.js, savegame.test.js) |
@@ -108,31 +115,34 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | (DOSBox replays) | 400+ |
-| 2 | desert | exact | 54 | 55: 0x79690 soldier enters a gun object |
+| 2 | desert | exact | 73 | 74: 0x2e88d selection panel kind 22 (panel) |
 | 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
 | 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
-| 5 | volcanic | exact | 228 | 229: 0x98b8c CPU group split |
+| 5 | volcanic | exact | 705 | 706: 0x4b5f0 target +0x31 bit 3 |
 | 6 | volcanic | exact | 316 | 320: 0x79a7b |
 | 7 | volcanic | exact | 319 | 320: 0x79a7b |
 | 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
 | 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
-| 10 | arctic | exact | 87 | 88: unit state 0x45 |
+| 10 | arctic | exact | 290 | 291: 0x79a7b |
 | 11 | arctic | exact | 195 | 196: 0x79a7b |
-| 12 | arctic | exact | 400 | 400+ |
-| 13 | jungle | exact | 78 | 79: 0x5fb8d idle group gathering |
-| 14 | jungle | exact | 70 | 71: 0x77cc6 unit kind 0x24 |
-| 15 | jungle | exact | 86 | 87: 0x79690 |
+| 12 | arctic | exact | 400 | 419: 0x7a8a6 order 0xc of a unit with +0x79 = 3 |
+| 13 | jungle | exact | 321 | 322: 0x7a8a6 |
+| 14 | jungle | exact | 167 | 168: 0x2e88d selection panel kind 36 |
+| 15 | jungle | exact | 86 | 87: 0x2e88d selection panel kind 5 (after 0x79690) |
 | 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
-| 17 | city | exact | 232 | 233: 0x98b8c |
-| 18 | city | exact | 77 | 78: 0x5fb8d |
-| 19 | city | exact | 86 | 87: 0x5fb8d |
-| 20 | city | exact | 0 | 0: 0x77cc6 |
+| 17 | city | exact | 328 | 329: 0x5763c vehicle fires |
+| 18 | city | exact | 173 | 174: 0x79a7b |
+| 19 | city | exact | 146 | 147: 0x79a7b |
+| 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
 reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
 are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
-simulation; before the first pass they are not drawn [approx]). Gated: the defeat branch of the
+simulation; before the first pass they are not drawn [approx]). Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
+(0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
+(FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
+loading gated). Gated: the defeat branch of the
 level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
 completion, the repair step, vehicle gun fire.
 
@@ -239,10 +249,10 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and
   particles are modelled, docs/re/NOTES.md "Combat orders").
-- Unit combat capture wanted: as fight700 but with the squad ordered next to the team-1 squad of
-  unit 16 at map (448, 316) (scroll there first), dumps every 10 passes and watches at 0x852b8,
-  0x85086, 0x74020, 0x5a3f4, 0x7aad8 (state 0x42), 0x4a2ba, 0x4a388: docs/re/NOTES.md
-  "Pathfinder" (last item).
+- Unit combat: captures still wanted for blast damage to units (0x852b8 / 0x85086, not reached),
+  guns and other vehicle types in a fight, a wreck on blocked ground (0x7882e), a soldier killed
+  by an explosion (0x84827 body parts), state 0x42; the browser still gates the drawing of
+  bullets, pixel effects and projectiles (render/playfield.js).
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.

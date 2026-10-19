@@ -142,8 +142,10 @@ passes (tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741 --inga
 in meta.json) [oracle]. 0 differing bytes outside the classes of tests/unit/levels.js
 INGAME_CLASSES (selector fixups, retrace, mouse, Watcom stdio/heap, Miles, stack, DPMI header,
 displayed-frame pixels, ISR return address, mixer statics and the game's sample-channel bytes,
-the BIOS byte, saved ESPs); the counts are asserted per level. Negative controls: the RNG word
-(level 5) and a unit x (level 4). N is the pass before the first untranslated path in strict
+the BIOS byte, saved ESPs); the counts are asserted per level. Negative controls: the RNG word (level 5) and a unit x (level 4) at the start; for the gate
+paths, one byte each undone after the pass that ran it (level 2 pass 55: the gun soldier's
++0x9d; level 5 pass 536: the new leader's copied +0x50; level 17 pass 233: the split unit's CPU
+record +0x11) and the gathering's place table 0x1395aa (level 13). N is the pass before the first untranslated path in strict
 play (docs/STATUS.md). Dev tools: tools/dev/level_pass_cmp.mjs, level_bisect.mjs (with
 emu_m2 --headsnaps), unitdiff.mjs, watchwrite.mjs.
 
@@ -159,6 +161,12 @@ dispatch 0x40629 gated), the factory 0x4106f in view, RET types; unit states 4, 
 0x34..0x37 (gun and vehicle wrappers), the idle animation states 0x1a, 0x1b, 0x1c, 0x1d, 0x1f,
 0x2b, 0x2d; the vehicle gun cycle FUN_00057b2e (firing gated at 0x57c01); the tracks
 FUN_0007d56c of the other vehicle types; on-demand sprite loading in the simulation.
+Then, up to the next path owned by other work (docs/STATUS.md): a soldier manning a gun
+(0x79690), the CPU flag pickup split FUN_00075bdb (0x98b8c), new group leaders FUN_00076143,
+FUN_000982f3, the idle group gathering FUN_0005fb8d / FUN_000629e8 with its walk end 0x7951e and
+state 0x19 FUN_000619a9, state 0x45 FUN_000618ee, unit kind 0x24 (0x77cc6, state 0x3b
+FUN_0002515f). Mixer flags 0x144f74 joined the mixer class (level 19 pass 146: 0x50 in the port,
+0x10 in the oracle, whose Miles is stubbed).
 
 ## Rendering of the other levels' buildings
 

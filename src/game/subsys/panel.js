@@ -424,52 +424,57 @@ function radarHover(g) {
   if (ebx < 0) return;
   if ((g.d(0x12a970) | 0) <= eax) return;
   if ((g.d(0x12a974) | 0) <= ebx) return;
-  // 0x35572: the radar cell's unit kind (bitmap [0x129f24], 0..15: two glyphs from the
-  // language's pair table 0x129f45) or building (bitmap [0x129f28]: one glyph, 4 / 0xfe / other
-  // from the table 0x129ff9); glyph n = [0x129f20] + [[0x129f20] + n * 8 + 4]
+  // 0x35572: the radar cell's unit byte (plane [0x129f24]) or, without one (0xff), its
+  // object byte (plane [0x129f28]) picks one or two glyphs of the font [0x129f20] (offset
+  // table at +4 of 8-byte entries) through the per-language tables [0x129f45 / 0x129ff9 +
+  // [0x10d44b] * 4]
   const m = g.m;
-  const esiCell = (Math.imul(ebx, g.d(0x12a970)) + eax) >>> 0;
-  const lang = g.b(0x10d44b);
-  const glyph = (n) => (g.d(0x129f20) + m.u32(g.d(0x129f20) + n * 8 + 4)) >>> 0;
-  let dl = m.u8(g.d(0x129f24) + esiCell);
+  const off = (eax * 1 + Math.imul(ebx, g.d(0x12a970))) >>> 0;
+  const font = g.d(0x129f20);
+  const glyph = (cl) => (font + m.u32((font + cl * 8 + 4) >>> 0)) >>> 0;
+  let dl = m.u8((g.d(0x129f24) + off) >>> 0);
   let esi, edx, ebp;
-  if (dl === 0xff) {
-    dl = m.u8(g.d(0x129f28) + esiCell);
+  if (dl !== 0xff) {
+    ebp = svga(g) ? 0x10 : 8;
+    const t = m.u32(S(0x129f45) + g.b(0x10d44b) * 4);
+    const k = (dl & 0xf) * 2;
+    esi = glyph(m.u8((t + k) >>> 0));
+    edx = glyph(m.u8((t + k + 1) >>> 0));
+  } else {
+    dl = m.u8((g.d(0x129f28) + off) >>> 0);
     if (dl === 0xff) return;
-    let p = g.d(0x129ff9 + lang * 4);
-    if (dl !== 4) { p++; if (dl === 0xfe) p++; }
+    let p = m.u32(S(0x129ff9) + g.b(0x10d44b) * 4);
+    if (dl !== 4) {
+      p = (p + 1) >>> 0;
+      if (dl === 0xfe) p = (p + 1) >>> 0;
+    }
     esi = glyph(m.u8(p));
     ebp = svga(g) ? 8 : 4;
     edx = 0;
-  } else {
-    ebp = svga(g) ? 0x10 : 8;
-    const k = (dl & 0xf) * 2;
-    const t = g.d(0x129f45 + lang * 4);
-    esi = glyph(m.u8(t + k));
-    edx = glyph(m.u8(t + k + 1));
   }
+  // 0x35647: the tooltip sits above the cell (clamped to row 0) and inside the radar width
   let y = (ebx - (svga(g) ? 0xa : 5)) | 0;
   if (y < 0) y = 0;
+  const ecx = (g.d(0x12a970) - ebp - eax) | 0;
   let x = eax;
-  let ecx = (g.d(0x12a970) - ebp - x) | 0;
-  if (ecx < 0) x = (x - -ecx) | 0; // NEG ECX; SUB EAX,ECX
-  radarTooltip(g, x >>> 0, y >>> 0, esi, edx);
+  if (ecx < 0) x = (x + ecx) | 0;
+  radarGlyphs(g, x, y, esi, edx);
 }
 
-// FUN_00035b51: one glyph ESI (EDX = 0) or two side by side (EDX) into the radar image at
-// (EAX, EBX): 4 x 5 bytes each in VGA, 8 x 10 in SVGA; byte 0 is transparent
-function radarTooltip(g, eax, ebx, esi, edx) {
+// FUN_00035b51 (low resolution: 5 rows of 4 pixels) / 0x35e2b (SVGA: 10 rows of 8): one
+// glyph (EDX = 0) or two side by side into the radar buffer, colour 0 transparent
+function radarGlyphs(g, eax, ebx, esi, edx) {
   const m = g.m;
   const w = svga(g) ? 8 : 4;
   const rows = svga(g) ? 10 : 5;
-  let edi = (g.d(0x12a95c) + g.d(0x12a964) + Math.imul(ebx, g.d(0x12a954)) + eax) >>> 0;
+  let edi = (g.d(0x12a95c) + g.d(0x12a964) + eax + Math.imul(ebx, g.d(0x12a954))) >>> 0;
   for (let r = 0; r < rows; r++) {
-    for (let i = 0; i < w; i++) {
-      const a = m.u8(esi + i);
-      if (a !== 0) m.w8(edi + i, a);
+    for (let c = 0; c < w; c++) {
+      const a = m.u8(esi + c);
+      if (a !== 0) m.w8(edi + c, a);
       if (edx !== 0) {
-        const b = m.u8(edx + i);
-        if (b !== 0) m.w8(edi + w + i, b);
+        const b = m.u8(edx + c);
+        if (b !== 0) m.w8(edi + w + c, b);
       }
     }
     edi = (edi + g.d(0x12a954)) >>> 0;
@@ -534,7 +539,9 @@ function selectionPanel(g) {
   }
   g.setb(0x10cbf6, al);
   if (al !== 0) {
-    selectionKindPanel(g, al); // 0x2e88d
+    // 0x2e88d: the kind's layout record (0x12ecd0 SVGA / 0x12edc0) with image 0x72
+    g.setb(0x12e9e7, 3);
+    layoutStrip(g, S(svga(g) ? 0x12ecd0 : 0x12edc0) + al * 4, panelImage(g, 0x72)); // FUN_0002e8c2
     return;
   }
   if (g.b(0x12e9e8) !== 0) {
@@ -545,40 +552,6 @@ function selectionPanel(g) {
   }
   g.setb(0x10cbf6, 0xff);
   g.setb(0x10cbf7, 0xff);
-}
-
-// 0x2e88d: the selection panel of kind AL (a gun, ...): layout record (4 bytes at 0x12ecd0 SVGA /
-// 0x12edc0 + kind * 4: +0 image of the lower part (0: nothing more), +1 image of the middle,
-// +2 rows above it, +3 rows of the middle), rows of image 0x72 above and below the middle
-// (dword counts per row count from the tables 0x12ef2c / 0x12efe6, source offsets 0x12eeb0 /
-// 0x12efa8), the lower part image into the selection bar at [0x129e7e]
-function selectionKindPanel(g, al) {
-  const m = g.m;
-  const sv = svga(g);
-  g.setb(0x12e9e7, 3);
-  const ebp = S(sv ? 0x12ecd0 : 0x12edc0) + al * 4;
-  const img = (n) => (m.u32(g.d(0x129f20) + n * 8 + 4) + g.d(0x129f20)) >>> 0;
-  const rowsTable = S(sv ? 0x12ef2c : 0x12efe6);
-  const offTable = S(sv ? 0x12eeb0 : 0x12efa8);
-  let esi = img(0x72);
-  const dl = m.u8(ebp);
-  if (dl === 0) { g.setb(0x12e9e8, 1); return; } // 0x2ebbd
-  let edi = (g.d(0x129f10) + g.d(0x129e82)) >>> 0;
-  const movsd = (n) => { m.copy(edi, esi, n * 4); edi += n * 4; esi += n * 4; };
-  movsd(m.u16(rowsTable + m.u8(ebp + 2) * 2));
-  let bl = m.u8(ebp + 3);
-  esi = (esi + m.u16(offTable + bl * 2)) >>> 0;
-  const saved = esi;
-  const n = m.u16(rowsTable + bl * 2);
-  esi = img(m.u8(ebp + 1));
-  movsd(n);
-  esi = saved;
-  bl = ((sv ? 0x4e : 0x27) - m.u8(ebp + 3) - m.u8(ebp + 2)) & 0xff;
-  if (bl !== 0 && !(bl & 0x80)) movsd(m.u16(rowsTable + bl * 2));
-  esi = img(dl);
-  edi = (g.d(0x129f10) + g.d(0x129e7e)) >>> 0;
-  movsd(sv ? 0x150 : 0x54);
-  g.setb(0x12e9e8, 1);
 }
 
 // 0x2ea06: redraw the panel of one selected unit: the kind's layout record (4 bytes at 0x12ed70
@@ -936,14 +909,17 @@ function phraseEnd(g) {
 
 // two blink-like timers: [cnt] = -1 idle (start when LCG byte < [chance]), else the 70 Hz
 // ticks since [start] (16-bit), idle again after [0x120840]
-function faceTimer(g, cnt, rnd, chance, start) {
+// (`sites`: the two reads of the counter, time points for a recorded environment)
+function faceTimer(g, cnt, rnd, chance, start, sites) {
   if (g.d(cnt) === 0xffffffff) {
     if ((lcg(g, rnd) & 0xff) < g.b(chance)) {
       g.setd(cnt, 0);
+      timePoint(g, sites[0]);
       g.setw(start, g.d(0xf3f13)); // 70 Hz counter (timer input)
     }
     return;
   }
+  timePoint(g, sites[1]);
   const eax = ((g.d(0xf3f13) & 0xffff) - g.w(start)) & 0xffff;
   g.setd(cnt, eax);
   if (eax >= g.d(0x120840)) g.setd(cnt, 0xffffffff);
@@ -955,6 +931,7 @@ function faceTalk(g, esi, edi) {
   g.setd(0x120840, s ? 0x4a : 0x25);
   if (g.d(0x129dbb) !== 0xffffffff) {
     const ebx = g.d(0x129dbb);
+    timePoint(g, 0x2cff0); // the phrase frame counter (advanced by the 70 Hz tick) is read
     const eax = g.d(0x129db3);
     if (eax < g.d(0x129db7)) g.setw(0x129dc3, g.m.u16((ebx + 0x28 + eax * 2) >>> 0));
     else {
@@ -962,8 +939,8 @@ function faceTalk(g, esi, edi) {
       g.setd(0x129d94, 3);
     }
   }
-  faceTimer(g, 0x129d9c, 0x120a26, 0x129daf, 0x129da8);
-  faceTimer(g, 0x129da4, 0x120a2a, 0x129db1, 0x129daa);
+  faceTimer(g, 0x129d9c, 0x120a26, 0x129daf, 0x129da8, [0x2d04f, 0x2d05c]);
+  faceTimer(g, 0x129da4, 0x120a2a, 0x129db1, 0x129daa, [0x2d0b8, 0x2d0c5]);
   faceCompose(g);
   if (g.d(0x129d8c) === 0) return;
   let ebx = g.d(0x129d9c);
@@ -1014,7 +991,8 @@ function face(g) {
 }
 
 // ticks since the speech state started (16-bit difference of the 70 Hz counter) -> 0x129d98
-function speechTicks(g) {
+function speechTicks(g, site) {
+  timePoint(g, site); // a recorded environment: the ticks of this step before the read
   const t = ((g.d(0xf3f13) & 0xffff) - g.w(0x129dac)) & 0xffff;
   g.setd(0x129d98, t);
   return t;
@@ -1038,7 +1016,7 @@ function scopeBands(g, eax, ebp, esi, edi) {
 // 0x2d2d3, speech state 1: the scope opens over 16 ticks (colour 0x50 + t), then state 3
 function scopeOpen(g, esi, edi) {
   phraseEnd(g);
-  const t = speechTicks(g);
+  const t = speechTicks(g, 0x2d2d8);
   scopeBands(g, (t >= 0x10 ? 0xf : t) + 0x50, t, esi, edi);
   if (g.d(0x129d98) >= 0x10) speechStart(g, 3, 0);
 }
@@ -1046,7 +1024,7 @@ function scopeOpen(g, esi, edi) {
 // 0x2d230, speech state 2: the scope closes (colour 0x5f - t, step 0xf - t), then state 0
 function scopeClose(g, esi, edi) {
   phraseEnd(g);
-  const t = speechTicks(g);
+  const t = speechTicks(g, 0x2d235);
   let ebp = (0xf - t) | 0;
   if (ebp < 0) ebp = 0;
   scopeBands(g, 0x5f - (t >= 0x10 ? 0xf : t), ebp, esi, edi);

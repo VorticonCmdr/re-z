@@ -9,6 +9,7 @@ import { speechRequest } from './speech.js';
 import { gunCount } from './panel.js';
 import { productionTime } from './draw.js';
 import { updateRecords } from './cpuplayer.js';
+import { backToFormation } from './cpuplan.js';
 import { dropChains, regroup } from './movement.js';
 import { stopUnit } from './orders.js';
 import { idleBlocked, feetOnWater } from './idle.js';
@@ -87,7 +88,7 @@ function freePassengers(g, ebp) {
     if (!(al & 4) || (al & 3) !== dl || !(m.u8(edi + 0x87) & 4)) continue;
     if (findTerritory(g, m.u16(edi + 0x2c), m.u16(edi + 0x2e)) !== ebx) continue;
     m.w8(edi + 0x87, m.u8(edi + 0x87) & 0xfb);
-    if (m.u8(ebp + 0x79) !== 2) g.unsupported(0x7851b, 'flag: unit inside a vehicle leaves it (FUN_000982f3)');
+    if (m.u8(ebp + 0x79) !== 2) backToFormation(g, edi); // FUN_000982f3
   }
 }
 

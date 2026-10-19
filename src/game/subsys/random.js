@@ -163,6 +163,9 @@ CODE_CALLBACKS.set(0x86e1e, (g, { ax, bx }) => {
 const A1 = { base: 0x1a, first: 0x24, hop: 0x23, frog: 0x15, frogCb: 0x86523, cb: [0x861f8, 0x86247, 0x862dc, 0x86371] };
 const A2 = { base: 0x1f, first: 0x2c, hop: 0x2b, frog: 0x1b, frogCb: 0x86ccd, cb: [0x869a2, 0x869f1, 0x86a86, 0x86b1b] };
 
+// FUN_00086179 as called from elsewhere (ECX = the direction chain)
+export function ducksTileset1(g, ax, bx, ecx) { ducks1(g, ax, bx, ecx, A1); }
+
 function ducks1(g, ax, bx, ecx, A) {
   if (!waterSpot(g, ax, bx, ecx)) return;
   ax &= 0xfff0;

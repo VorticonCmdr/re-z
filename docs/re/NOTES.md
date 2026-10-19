@@ -397,8 +397,8 @@ heap pointers equal the original's.
   shooters 5/3, 13/14) hit critters. Damage subtracts from unit +0x3a (0x85344 / 0x853bf;
   0x1e for every level-1 unit) and the stat record's word +8 (0x8539a; 0x32): both unchanged in
   every dump, no unit dies. Unit damage (0x852b8 / 0x85086), death and state 0x42 remain
-  unobserved. [obs: dumps] [reg: replayfight.test.js] A capture for them must order the squad
-  next to the team-1 squad of unit 16 at **map** (448, 316), after scrolling the view there.
+  unobserved. [obs: dumps] [reg: replayfight.test.js] They are observed in the combat captures,
+  see "Unit combat" at the end.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 
@@ -628,6 +628,90 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - The level start's CALL 0x43e70 receives EBX = 0x1073a6 (the radar builder's XLAT base) with BX
   = the y of the last unit FUN_0009c10d handles; it reaches [0xf41bc] when the speech state
   [0x129d8c] is set (after a level). [oracle] [reg]
+- Soldier mans a gun object (0x79690, src/game/subsys/board.js enterGun; object types 5,
+  0x15, 0x16, 0x17 at the end of a walk with +0x5b = 1): FUN_00096779 drops the queued CPU
+  order of group [0xf3f84] (the global, not the unit's group), FUN_00062fba makes the unit the
+  gun (state 0x32 / 0x33 / 0x34 or 4, +0x9d, +0x79 = 2), +0x39 = 6, FUN_0007a326, FUN_00075d85
+  with +0x5d restored from the saved AL afterwards, FUN_00076278, FUN_0009bfab, speech 0x833
+  (FUN_00046428), +0x5b = 0. [static] [oracle: level 2 pass 55 (unit 18), level 5 pass 536]
+  [reg: levelplay.test.js negative control]
+- CPU flag pickup 0x98b77 (src/game/subsys/cpuplan.js fn98a90): FUN_00075bdb(EAX = the
+  leader's group, CL = 1) splits units off the group (CMP CL,[+0x12] signed: CF when CL >= the
+  count); each takes the last member slot (FUN_000764e4, +0x27 down to +0x14), drops its chains,
+  leaves (FUN_00075d85, +0x5d restored), the first leads a new group (FUN_00076278 with
+  [0x13ad30] = 1, FUN_0009bfab; [0x1f219c] / [0x1f2194]), the others join it (FUN_00076588's
+  non-empty path, group +0x3f = 4); the EBP pushed at 0x75bfc is the leader in every iteration.
+  The split unit (the leader itself on CF) gets command 1 to the flag object ([0x1fb13c]) via
+  FUN_00046a75, then its CPU record +0x10 |= 4, +0x11 = 5, +4 = FUN_0009c1c5 of its position
+  (CF not checked: TERR_END is stored), +0x10 |= 0x18; the routine returns CF (ignored by
+  FUN_00097b88). FUN_0009a641's -1 there would write through EAX = -1: gated (0x98bd5).
+  [static] [oracle: level 5 pass 228 (the CF case), level 17 pass 233 (unit 24 into group 131)]
+  The joining path of FUN_00076588 (CL > 1) is [static] only.
+- New group leader FUN_00076143 (from FUN_00075d85 when the leader leaves a group that keeps
+  members): the first used slot +0x14.. (REPE SCASB) becomes +0x13; FUN_00076213 moves the
+  selected ([0xf3ce1] / [0xf3deb]), pointed ([0xf3de9]) and speech ([0xf4174]) references; the
+  old leader's path +0x14 goes to the new one (FUN_0001b130 after FUN_0007a326), with +0x5a,
+  +0x5f and the words +0x50 / +0x52 / +0x54; a new leader in state 7 becomes idle
+  (FUN_00076e31). No member left (0x761e1, then 0x75e2c) and a boarded new leader with order 5 /
+  0xfb (FUN_00075882) are gated. [static] [oracle: level 5 pass 536 (unit 17, group 121)]
+- FUN_000982f3 (a unit freed from +0x87 bit 2 by the flag handler, 0x7851b): unless busy
+  (FUN_00098205) it drops its chains and, as a member (+0x5c > 0 signed), walks back to its
+  formation spot (FUN_000773d5 with the group's +9 bit 0 set for the call). [static] [oracle:
+  level 17 pass 321]
+- Idle group gathering FUN_0005fb8d (starter of table 0x1395eb, src/game/subsys/idle.js): rand
+  & 3 = 0 joins a gathering instead (FUN_000629e8: walk to 10 px above a group member in state
+  0x19, 26 px for place 3; +0x5b = 1, +0x36 = -2). Else, off water (cell classes 9, 0x26, 0x27,
+  0x2a) and not a leader: a point near the leader ((x & 0xfff0) + (rand & 0x7f) - 0x40, same
+  for y), [0x139550] = FUN_0006f2ec(1, 3) * 9 | 0x40, member count FUN_0006f2ec(1, 3), first place
+  rand & 3; up to that many members in state 1 (FUN_0005fe15: random slot 0..15 of +0x13
+  without repetition, marks 0x1395ba, count [0x1395ca]) join a ring through +0x24 (the last
+  points back to the first, which gets +0x7b bit 4); each walks (FUN_0007a04e) to its place
+  (table 0x1395aa) if the 2x2 cells are class 0 / 0x16 and no object (FUN_000291d1) or unit
+  (FUN_00078dfc, [0xf404c] = 0x13b65c) is there (FUN_0005fea9); state 0x19, +0x7b = 0xf,
+  +0x7f = place, +0x84 = [0x139550], +0x5b = 1, +0x36 = -1. Any failure resets the units listed
+  at 0x139534 (state 1, +0x24 = 0x87654321). [static] [oracle: level 13 pass 79 (units 11..13),
+  levels 18 and 19 (failures)] [reg: levelplay.test.js negative control on 0x1395aa]
+- Gathering walk end 0x7951e (+0x36 = -1): +0x7d = 2, state 0x19, +0x5b = 0, +0x7b bit 3
+  cleared, +0x32 = the place's byte of table 0x1395e3 (also [0xf3e99]); with +0x24 = 0x87654321
+  the original jumps into the fatal register dump 0x646b7: gated. The join walk end 0x7955b
+  (+0x36 = -2, FUN_000629ac) is gated at 0x629dd: its MOV AX,0x14 is overwritten by the RNG
+  inside FUN_0006f2ec, so the range is BX = 0x28 and the CX the walk code left (not modelled).
+  [static] [oracle: level 13]
+- State 0x19 FUN_000619a9 (src/game/subsys/idle.js stateGather): blocked (FUN_0006149e):
+  particles FUN_00061b42 / FUN_000834bb (ECX & 0xf particles of init 0x6bdf4 through
+  FUN_0006bdd1, which clears [0xff33a] around the spawn; expiry 0x6be52 spawns smoke), the ring
+  stands (FUN_00061b73: state 1, +0x32, +0x3d, +0x3c = rand & 3, +0x7a = rand, +0x39, +0x41,
+  +0x5b, +0x36, each written over the whole ring by FUN_00061de7 / FUN_00061e26), joiners in
+  state 0x2c stand (FUN_00062ad5). Otherwise, unless ended (+0x7b bit 7, +0x24 = itself, on
+  water: 0x61afe = FUN_00061b73, FUN_000623ab (AX = 0 after FUN_00061b73), the partner's
+  FUN_000624b8 when FUN_0006f2ec(0, 4) = 4, FUN_00062ad5): first the ring check FUN_00061cc6
+  (an open ring is dissolved by FUN_00061d2c), +0x7b = 0x40 and +0x32 = 0 over the ring, the
+  frames (FUN_00061db2), +0x7b |= 0x10, +0x7d = 2; then every pass FUN_00061d72 (all in 0x19),
+  a sprite-list entry (FUN_00061bf1: image 0x9b7 + shade, table 0x1395cb offsets), +0x7d
+  countdown, the frame up to the place's byte + 5, then +0x84 & 0x3f counts down over the ring
+  and the turn passes to the partner (+0x7b bit 4, +0x7d = (rand & 0x3f) + 2). The ring walks
+  with MOV CX,4 / LOOP count with the caller's ECX high word: an exhausted count is gated.
+  [static] [oracle: level 13 passes 80..321: the blocked end, particles, sprite entries,
+  FUN_00061d72 / FUN_00061cc6 without dissolving] The end path 0x61afe, the dissolution
+  FUN_00061d2c, FUN_000623ab / FUN_000624b8 are [static] only.
+- State 0x45 FUN_000618ee (levelunits.js): with +0x7d = 0 the frame counts to 4, then a
+  particle FUN_0006bd38 (image 0xdd1, life 0x226, routine 0x6c05a) and FUN_000775fd; else the
+  frame toggles while +0x7d counts down (6: FUN_00086179 at (x + 0x10, y + 0x38), ECX = 0; 0:
+  frame 2). [static] [oracle: level 10 pass 89 (unit 25: the FUN_0006149e stop only)]
+- Unit kind 0x24 (+0x30) map position 0x77cc6 (src/game/units.js kind24) and state 0x3b
+  FUN_0002515f (src/game/subsys/kind24.js): with +0x87 bit 6 the record +0x28 is a box record
+  of 0xff3d4 (FUN_0002acb0) and the unit must stand in it; entry / stop cell classes 0x2f / 0x32
+  (box) or 0x38 / 0x3a ([0x13b621] / [0x13b620]); the stop sets the record's bit 3, +0xab,
+  +0x83 = 0 and +0x8e / +0x90 (FUN_00077f57's leaving paths clobber EAX via FUN_00046a75:
+  gated). State 0x3b: the overlay FUN_000256c0 while +0x83 runs (frame tables 0x11ded8 /
+  [0x11def4 + 4 +0xab], sprite parts in view, sample 0xc near the view), the +0x92 nibbles by
+  the secondary RNG FUN_0006f178 (three calls; the high nibble kept unshifted when the first
+  draw is < 4), FUN_00057466 in state 9, stat +0x15 = facing + 4 & 7, the +0x96 counter; the
+  trip end 0x2549b and the loading 0x252fa (FUN_00025954, FUN_0002ae01 bridge cells) are
+  gated. [static] [oracle: level 14 passes 71..167 (+0x83 = 0xff, +0x96 = 0 only)]
+- The mixer's flags dword 0x144f74 is a last-call static of the Miles mixer like 0x144f78..:
+  the port's mixer leaves 0x50 (volume scaling | signed) at level 19 pass 146 where the oracle's
+  stubbed Miles keeps the DMA-copy flags 0x10; it joins the in-game mixer class. [oracle]
 
 ## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
 
@@ -2428,3 +2512,75 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   the visible part is copied, to its place in the 16 x 16 buffer; the rest keeps the bytes of
   swap_wait's first save at (0, 0) of the new draw page, now taken from the host's last frame
   [approx, environment class "pixels" 0xf4870..0xf4970]; a top clip sets the row to 0.
+
+## Unit combat: engagement, fire, grenades, damage, death, wrecks (src/game/subsys/engage.js, damage.js, projectiles.js; tests/unit/replaycombat.test.js)
+
+Evidence: run captures of docs/evidence/scenarios/combat.json (tools/dosbox/capture_run.py,
+watch list of the scenario): **combat2400** (passes 0..700 of one run: selection, radar scroll,
+order, walk; a host crash cut it at 780, the index holds the 700 flushed passes) and
+**combat880** (another run, recorded from the loop head of game pass 880 with START=880: the
+first 880 passes ran with only the loop-head breakpoint; 600 recorded passes, 60 dumps). Both
+replay strictly (replaycombat.test.js); the fight happens in combat880, whose 60 checkpoints
+all equal the original with no classified byte.
+
+- Scrolling: the playfield edge hot spots (0x6771b / 0x677a7 / 0x67830 / 0x678bc: pointer at
+  the screen edge, speed 0xf3db3 / 0xf3db5, acceleration [0xf3d45], max [0xf3d43]) or a click
+  into the radar (hot spot 548..632 x 292..394, left handler FUN_0006735b): the map point under
+  the cursor ((cursor - box - margin) * map size / radar size, 16-bit MUL/DIV) minus (0x70 +
+  0xa0, 0x5c - 0x20), & ~3, becomes the radar target 0xf3ce3/0xf3ce5; radar_scroll 0x6730a glides
+  a quarter of the rest per pass. The scenario clicks at (587, 314): view (176, 148) at loop
+  head 230. The hover over the radar draws the tooltip glyphs FUN_00035513 / 0x35e2b (unit or
+  object byte of the radar cell -> font images [0x129f20]). [obs: combat2400 dumps 199/230,
+  watch 0x6735b at 203] [reg]
+- Speech / face tick points: ticks that fall inside a step between a counter read and the next
+  stop are delivered at the read when the run records a stop there (replay.js INNER_POINTS:
+  0x36b1f, 0x2cee9 / 0x2cf42 speech start and its phrase counter reset, 0x2cff0 the face's
+  phrase frame read, 0x2d04f / 0x2d05c / 0x2d0b8 / 0x2d0c5 face timers, 0x2d2d8 / 0x2d235
+  scope). combat2400 lacks 0x2cf42 and 0x2cff0: passes 203 and 539 have such a tick ([0x129db3]
+  one higher at loop heads 205..230; face frame [0x129dc3]/[0x129dcd] and the portrait at 540,
+  4218 bytes); moving the tick to the read makes every checkpoint exact. [reg]
+- Engagement: a walking (0x79111), walking-back (0x7647a), idle (0x77147) or stopped (0x7765c)
+  unit with an enemy unit in range (FUN_0009a349, FUN_0009c35e) engages it (FUN_00073e07):
+  CPU target list FUN_0009c181, the enemy side's call for help FUN_0009b513 (command 5 through
+  FUN_0009b5e0 to idle CPU leaders of the same territory), facing, out of weapon range
+  (+0x71 * 8, 32-bit squares) an approach FUN_00073457 (leaders route, members walk; reaction
+  delay FUN_0007b224), else the target reaction FUN_00074020 both ways (the attacked group's
+  leader takes order -5 on the attacker, +0x67 bit 7, out-of-view speech FUN_000460cf; attacked
+  vehicles and guns turn their turret, FUN_00075635), state 5 (0x39 for +0x75 >= 0x5c; 0x31
+  with grenades +0x95 against vehicles or with [0x10d2bf]), the group target +0x3b/+0x44, the
+  aim roll FUN_00063613 (accurate: +0x46 = 0x55xx; else the spread aim FUN_0007426e). Members
+  engage the group target FUN_000747ca. FUN_0009c35e reads the byte at linear 0x15 + group *
+  0x16 (the CPU record base is missing): DOSBox's low memory, 240 constant bytes taken from 27
+  full RAM dumps (dos.js DOSBOX_GROUP_PROBE). [static] [reg: combat880]
+- Fire states 5 / 0x39 (FUN_0007444c / FUN_0007432f): frame 4 / 1 is the shot FUN_00060256
+  (re-aim when accurate, bullet from +8 to the aim point + 8, damage +0x76); after it the unit
+  keeps firing at the nearest member of the target group (FUN_000636af, range FUN_00028938,
+  line of sight FUN_0006ca27 or walks to it FUN_000747ab; accuracy boost FUN_00075810 when the
+  group is gone). [reg: combat880]
+- Grenades: state 0x31 (FUN_00062b22) throws at frame 3 (FUN_00062b4d): projectile
+  FUN_00059895 (angle FUN_00012131 in float32 / double atan * 57, truncated [approx: x87
+  precision], arc table [0x138d58], scatter of the target group FUN_00059826), do_projectiles
+  FUN_0005898f (steppers 0x59b58.., arc height against the terrain, rotated draw state, dodge
+  FUN_00058f24, duck FUN_00058d97, impact explosion with [0x13c942] and extra blasts
+  FUN_00059528). [reg: combat880, unit 0 throws 4 grenades]
+- Vehicles: the turret sweep finds a target (0x57927 / 0x57871: CPU list, help, targets both
+  ways FUN_00075635, hit test FUN_00057a42, recoil), then 0x5815b each +0x3c: FUN_00074a95 (unit
+  / group targets 0xef1f / 0xfb2e; lead FUN_0007483c -> 0x7499a), turret turn, the jeep's
+  machine gun 0x583b0 (muzzle tables 0x13bd90 / 0x138d1c, bullet with the stat record's range).
+  Damaged vehicles smoke (FUN_0007dd41 / 0x7de64 / 0x7defa / 0x7e03b by fifths of the health).
+  [reg: combat880]
+- Damage: bullets on soldiers (0x5a4b9: hit sound 0xa, blood FUN_0006c149, FUN_00085344), on
+  armour (0x5a44d roll against the shooter's accuracy, FUN_000853bf), stat-record health with
+  the threshold degradation FUN_000853f5, the group alarm FUN_00074250; explosions (0x843bf:
+  debris / blood by detail, attacker credit) and blasts (0x8507c) [static: blasts not reached].
+  Death FUN_000604cc / FUN_00060a52: wreck FUN_00060c5b (soldiers: type 0xff; vehicles: remains
+  object FUN_00060901 with the record's values, burning piece FUN_000849d5, placement
+  FUN_000786ab), corpse record 0xf4740 FUN_000611fc, group exit FUN_00075d85 (new leader
+  FUN_00076143; last unit 0x75e2c: counters, CPU queue, score FUN_00097028), FUN_0008479d /
+  0x84827 (body part 0x6a8dd), FUN_000845fe (sparks, burning pieces FUN_0006aa75, landing
+  0x6aac2). [reg: combat880 deaths at relative passes 98 (unit 2, bullet), 114 (the jeep),
+  116 (unit 0)] Branches the captures do not reach stay gated (guns, other vehicle types,
+  shells, wrecks on blocked ground 0x7882e, selection lists, the "enemy destroyed" speech).
+- Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
+  projectiles (render/playfield.js gates; their simulation state effects are ported).
+

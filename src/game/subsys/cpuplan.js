@@ -8,6 +8,7 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { newWaypoint, followPath, dropChains, formationSpot } from './movement.js';
 import { groupSum78d2a } from './control.js';
+import { splitGroup } from './board.js';
 import { mixedBit5 } from './orders.js';
 import { unitsInBox } from './fx.js';
 import { cpuGroup as group, fn97625 as flagSpotTaken } from './cpuplayer.js'; // FUN_0009a6b9, FUN_00097625
@@ -254,6 +255,25 @@ function reinforce(g, esi, ebx) {
 function busy(g, ebp) {
   if (mixedBit5(g, g.d(0xf3f84))) return true; // FUN_0007a6aa
   return (g.m.u8(at(ebp, 0x98)) & 4) !== 0;
+}
+
+// FUN_000982f3: unless busy (FUN_00098205), the unit drops its chains and, as a member
+// (+0x5c > 0, signed), walks back to its formation spot (FUN_000773d5 with the group's +9 bit 0
+// set for the call; [0xf3f84] = its group) on a new path (FUN_000607b9, FUN_0007a2d3)
+export function backToFormation(g, ebp) {
+  const m = g.m;
+  if (busy(g, ebp)) return;
+  dropChains(g, ebp); // FUN_0007a326
+  if (s8(m.u8(ebp + 0x5c)) <= 0) return;
+  const grp = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  g.setd(0xf3f84, grp);
+  const saved = m.u8(grp + 9);
+  m.w8(grp + 9, saved | 1);
+  const spot = formationSpot(g, ebp);
+  m.w8(g.d(0xf3f84) + 9, saved);
+  if (spot.cf) return;
+  newWaypoint(g, ebp, spot.ax & 0xffff, spot.bx & 0xffff, true); // FUN_000607b9
+  followPath(g, ebp); // FUN_0007a2d3
 }
 
 // FUN_000764e4: the last member of the unit's group (CF: none)
@@ -739,8 +759,27 @@ export function fn98a90(g, rec, ebp) {
   }
   if (m.u8(ebp + 0x79) === 1) return false;
   if ((m.u8(edi + 0x1a) & 1) && m.u8(ebp + 0x79) !== 3 && groupSum78d2a(g, ebp) === 0) return false;
-  g.unsupported(0x98b8c, 'CPU flag pickup: split the group (FUN_00075bdb)');
-  return false;
+  // 0x98b77: one unit split off the leader's group (FUN_00075bdb, CL = 1; the leader itself
+  // when that fails) is sent to the flag object edi (command 1, FUN_00046a75); its CPU record
+  // gets +0x10 |= 4, +0x11 = 5, +4 = its territory (FUN_0009c1c5, CF not checked), +0x10 |= 0x18
+  const split = splitGroup(g, (GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff)) >>> 0, 1);
+  const u = split === null ? ebp : split;
+  g.setw(0xf3e0f, m.u16(edi));
+  g.setw(0xf3e11, m.u16(edi + 2));
+  g.setd(0xf4048, u);
+  g.setb(0xff210, 1);
+  g.setw(0xf3e13, 0);
+  fn46a75(g);
+  const crec = cpuRecord(g, u); // FUN_0009a641
+  if (crec === 0xffffffff) {
+    g.unsupported(0x98bd5, 'CPU flag pickup: the sent unit has no CPU record (writes through EAX = -1)');
+    return false;
+  }
+  m.w8(crec + 0x10, m.u8(crec + 0x10) | 4);
+  m.w8(crec + 0x11, 5);
+  m.w32(crec + 4, findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)));
+  m.w8(crec + 0x10, m.u8(crec + 0x10) | 0x18);
+  return true;
 }
 
 // FUN_00097b88: per ready record: arrival, own flag, attack progress, flag pickup

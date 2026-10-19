@@ -5,6 +5,7 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { stopUnit } from './orders.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
+import { targetReaction } from './engage.js';
 
 const UNIT0 = 0x162e54;
 const s16 = (v) => (v << 16) >> 16;
@@ -108,7 +109,7 @@ function unitAtPoint(g, ax, bx) {
 
 // FUN_0005a611: a bullet from (eax, ebx) to (ecx, edx) with damage/speed byte esi; none for
 // a zero-length shot or esi = 0. FUN_0005a66c first warns an enemy unit standing at the
-// target (FUN_00074020). Returns the bullet record or null (CF).
+// target (FUN_00074020, src/game/subsys/engage.js). Returns the bullet record or null (CF).
 export function createBullet(g, ebp, eax, ebx, ecx, edx, esi) {
   const m = g.m;
   if (eax === ecx && ebx === edx) return null;
@@ -121,7 +122,7 @@ export function createBullet(g, ebp, eax, ebx, ecx, edx, esi) {
   const t = unitAtPoint(g, ecx, edx);
   if (t && (m.u8(t + 0x31) & 3) !== (m.u8(ebp + 0x31) & 3)) {
     g.setb(0xfe980, Math.floor((ebp - S(UNIT0)) / 0xb8));
-    g.unsupported(0x74020, 'shot at an enemy unit: target reaction (FUN_00074020)');
+    targetReaction(g, ebp, t); // FUN_00074020
   }
   g.setd(0xf40c0, m.u32(ebp + 0x10));
   // FUN_0005a6e5

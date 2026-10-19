@@ -38,10 +38,7 @@ export function calcMapPosAndSpeed(g, ebp) {
   m.w32(ebp + 0x10, cell);
   let eax = m.u8(cell) & 0x7f;
   if (eax === 0x17 && m.u8(ebp + 0x5c) !== 0) m.w8(g.d(0xf3f84) + 8, 0xff);
-  if (m.u8(ebp + 0x30) === 0x24) {
-    g.unsupported(0x77cc6, 'map position update for unit kind 0x24');
-    return;
-  }
+  if (m.u8(ebp + 0x30) === 0x24 && !kind24(g, ebp, eax)) return;
   // 0x77de7
   if (ebp === S(UNIT_END)) return;
   if (m.u8(ebp + 0x79) === 1) {
@@ -84,6 +81,80 @@ export function calcMapPosAndSpeed(g, ebp) {
   if (al >= 0xd) al = 0xc;
   setSpeedTable(g, ebp, al);
   m.w8(ebp + 0x60, stepAnimFrame(g, ebp));
+}
+
+// FUN_0002acb0: the record (12 of 0x1a bytes at 0xff3d4, +0xf bit 1 set) whose box
+// (+0, +2, size +4, +6; signed, inclusive) holds (ax, bx), or null (CF clear)
+function boxRecordAt(g, ax, bx) {
+  const m = g.m;
+  const s16 = (v) => (v << 16) >> 16;
+  for (let n = 0, esi = S(0xff3d4); n < 0xc; n++, esi += 0x1a) {
+    if (m.u16(esi) === 0xffff) continue;
+    if (!(m.u8(esi + 0xf) & 2)) continue;
+    let dx = m.u16(esi);
+    if (s16(ax) < s16(dx)) continue;
+    dx = (dx + m.u16(esi + 4)) & 0xffff;
+    if (s16(ax) > s16(dx)) continue;
+    dx = m.u16(esi + 2);
+    if (s16(bx) < s16(dx)) continue;
+    dx = (dx + m.u16(esi + 6)) & 0xffff;
+    if (s16(bx) > s16(dx)) continue;
+    return esi;
+  }
+  return null;
+}
+
+// 0x77cc6: unit kind 0x24 and the cell class al under it, with its record +0x28 (a box record
+// of 0xff3d4 when +0x87 bit 6, then only while the unit stands in that box; else an object):
+// the entry class (0x2f / 0x38, [0x13b621]) arms +0x96 = 1 while it is 0xff; the stop class
+// (0x32 / 0x3a, [0x13b620]) with +0x83 = 0xff and +0x96 set ends the trip (FUN_00077f57: CF
+// paths gated) and sets the record's bit 3 (+0xf or +6), +0xab, +0x83 = 0 and the stop place
+// +0x8e / +0x90; with +0x83 = 0xb and +0x96 = 0xfe it sets +0x83 bit 6. Returns false after a
+// gate (EAX is not known there).
+function kind24(g, ebp, al) {
+  const m = g.m;
+  const box = (m.u8(ebp + 0x87) & 0x40) !== 0;
+  if (box) {
+    const esi = boxRecordAt(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+    if (esi === null || esi !== m.u32(ebp + 0x28)) return true;
+  }
+  g.setb(0x13b621, box ? 0x2f : 0x38);
+  g.setb(0x13b620, box ? 0x32 : 0x3a);
+  if (al === g.b(0x13b621) && m.u8(ebp + 0x96) === 0xff) {
+    m.w8(ebp + 0x96, 1);
+    return true;
+  }
+  if (m.u8(ebp + 0x83) === 0xff) {
+    if (m.u8(ebp + 0x96) === 0) return true;
+    if (al !== g.b(0x13b620)) return true;
+    // FUN_00077f57
+    const edi = m.u32(ebp + 0x28);
+    let leave;
+    if (box) leave = !(m.u8(edi + 0xf) & 2) || (m.u8(edi + 0xf) & 8) ? 0x77f85 : 0;
+    else if (m.u16(edi + 0x1c) !== 0) leave = 0x77f85;
+    else leave = (m.u8(edi + 6) & 8) ? 0x77ffc : 0;
+    if (leave) {
+      g.unsupported(leave, 'unit kind 0x24 leaves its record (FUN_00077f57: FUN_00057379, order FUN_00046a75)');
+      return false;
+    }
+    // FUN_00077f20
+    if (g.w(0xf3ce1) !== 0 && S(0x162e54) + ((((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) & 0xffff) === ebp) {
+      g.unsupported(0x77f47, 'unit kind 0x24 is the selected unit (FUN_00067945)');
+      return false;
+    }
+    m.w8(ebp + 0xab, (m.u8(ebp + 0x39) & 7) >> 1);
+    m.w8(ebp + 0x83, 0);
+    const r = m.u32(ebp + 0x28);
+    if (box) m.w8(r + 0xf, m.u8(r + 0xf) | 8);
+    else m.w8(r + 6, m.u8(r + 6) | 8);
+    m.w16(ebp + 0x8e, m.u16(ebp + 0x2c));
+    m.w16(ebp + 0x90, m.u16(ebp + 0x2e));
+    return true;
+  }
+  if (al === g.b(0x13b620) && m.u8(ebp + 0x96) === 0xfe && m.u8(ebp + 0x83) === 0xb) {
+    m.w8(ebp + 0x83, m.u8(ebp + 0x83) | 0x40);
+  }
+  return true;
 }
 
 // FUN_0007a4c6 (with EBX != 0, the only form reached from FUN_00077c48)

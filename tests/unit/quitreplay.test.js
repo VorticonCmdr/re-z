@@ -78,7 +78,8 @@ test('quit120: Ctrl+Q, Enter, New Game replayed strictly; every dump equal outsi
     // ticks before the counter resets 0x513c6 (front end) and 0x13e0b (level start)
     resets: [[632, 0x513c6, 2], [1566, 0x13e0b, 0]],
     timerStops: [[633, 0], [1097, 0]],
-    inner: [[109, 0x36b1f, 0], [245, 0x36b1f, 0], [2113, 0xa1355, 0], [2135, 0x36b1f, 0], [2273, 0x36b1f, 0]],
+    // 0x2cee9: the speech state starts of the new level (FUN_0002cebe, speech.js)
+    inner: [[109, 0x36b1f, 0], [245, 0x36b1f, 0], [2113, 0xa1355, 0], [2135, 0x36b1f, 0], [2136, 0x2cee9, 0], [2249, 0x2cee9, 0], [2273, 0x36b1f, 0]],
   });
   // an unexplained intermediate difference of the level music's sequence record (+0x38, one
   // lower in the port) at stop 1585 in level_start; no later stop and no dump shows it [?]

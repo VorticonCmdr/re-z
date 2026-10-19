@@ -11,6 +11,10 @@ import { buildingAt as buildingAtUS } from './unitsprites.js';
 import { unitsInBox } from './dragbox.js';
 import { fn68feb } from '../territory.js';
 import { centreOnBuilding, buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
+import { followPath, advancePath } from './movement.js';
+import { findEnemyUnit } from './targeting.js';
+import { isLiveEnemy } from './vehicles.js';
+import { engage } from './engage.js';
 
 const UNIT0 = 0x162e54;
 const GROUP0 = 0x1857a4;
@@ -317,7 +321,7 @@ function acknowledge(g, ebp) {
 }
 
 // FUN_00046086: EBP = mask of allowed bits, EBX = used bits -> [bit number, new used bits]
-function randomUnusedBit(g, ebp, ebx0) {
+export function randomUnusedBit(g, ebp, ebx0) {
   let ecx = -1;
   for (let b = ebp; ; ) { ecx++; b >>>= 1; if (b === 0) break; }
   const r = randAltRange(g, 0, ecx); // FUN_0006f329 (BX = 0, CX = bit count)
@@ -371,7 +375,7 @@ function immediateCommand(g) {
 }
 
 // FUN_00096779: free the first CPU-queue entry (0xd6a68, 240 x 16) whose +4 = EBX
-function releaseCpuQueue(g, ebx) {
+export function releaseCpuQueue(g, ebx) {
   const m = g.m;
   let esi = S(0xd6a68);
   for (let n = 0; n < 0xf0; n++, esi += 0x10) {
@@ -652,7 +656,25 @@ export function stopUnit(g, ebp) {
     m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
   }
   if (m.s8(ebp + 0x5a) >= 0) return;
-  g.unsupported(0x7765c, 'stop with a pending order (+0x5a < 0)');
+  // 0x7765c: a pending move order continues its path (FUN_0007a2d3, the next waypoint
+  // FUN_0007a395); an attack order (-5) engages an enemy in range of the group target, else
+  // the order becomes active again (NEG); without a group target it is dropped
+  if (m.u8(ebp + 0x5a) !== 0xfb) {
+    if (m.u32(ebp + 0x14) === 0) return;
+    if (!followPath(g, ebp)) return;
+    if (advancePath(g, ebp).al === 0) return;
+    followPath(g, ebp);
+  }
+  if (m.u8(g.d(0xf3f84) + 0x3b) === 0xff) {
+    m.w8(ebp + 0x5a, 0);
+    return;
+  }
+  const r = findEnemyUnit(g, ebp, 0, g.d(0xf3f84)); // FUN_00077515
+  if (r.dh !== 0xff && ((r.dl * 2) & 0xff) <= m.u8(ebp + 4) && isLiveEnemy(g, ebp, r.dh)) {
+    engage(g, ebp, r.dh); // FUN_00073e07
+    return;
+  }
+  m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff);
 }
 
 // FUN_0006d947: after a selection, the selected unit's squad joins or starts a selection list

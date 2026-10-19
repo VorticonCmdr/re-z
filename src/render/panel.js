@@ -60,7 +60,7 @@ export function panelGates(g) {
     radarRenderer: () => ((((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff) !== 1,
     // (FUN_00035513's radar tooltip is drawn into the radar buffer by the simulation)
     // (FUN_0002e85a's selection panels of every kind are composed into the panel buffers by the
-    // simulation: src/game/subsys/panel.js selectionKindPanel)
+    // simulation: src/game/subsys/panel.js selectionPanel, 0x2e88d)
   };
 }
 

@@ -1,5 +1,5 @@
 // The in-game hot spots of the control panel and the bottom bar (SVGA table 0xd07cc, VGA
-// 0xd05fc): the radar click (view target), the radar mode buttons, the unit-kind buttons (as
+// 0xd05fc): the radar mode buttons, the unit-kind buttons (as
 // F1, F2, F4, F3 and F5), the menu button, the portrait (its group's leader), the screen-edge
 // scrolling. Static addresses; the handlers are called by check_hotspots (src/game/subsys/
 // control.js) with the button state of the pass.
@@ -19,55 +19,7 @@ function dropPointed(g) {
   if (g.w(0xf3de9) !== 0) g.setw(0xf3de9, 0); // FUN_00067a1d with [0xf3de9] set
 }
 
-// FUN_0006735b: a click in the radar sets the view's target ([0xf3ce3] / [0xf3ce5]) to the map
-// point under the pointer (minus half a screen; multiples of 4 unless [0xf3d3f])
-function radarClick(g) {
-  if (g.d(0xf3f68) !== 0) { g.setb(0xfe97d, 0); return; }
-  if (shiftDown(g)) return;
-  for (const a of [0x11d5cf, 0x11d5d1, 0x11d5d2, 0x11d5d0, 0x11d5d3]) g.setb(a, 1);
-  if (g.b(0xfe91c) === 0 || busy(g)) { g.setb(0xfe97d, 0); return; }
-  if (g.w(0xf3ce3) === 0xffff) {
-    g.setw(0xf3ce7, g.w(0xf3f60));
-    g.setw(0xf3ce9, g.w(0xf3f64));
-  }
-  const axis = (pos, origin, size, extent, inner) => {
-    const half = ((g.d(size) - g.d(extent)) >>> 0) >>> 1; // SUB, SHR
-    const v = (g.w(pos) - g.d(origin)) | 0;
-    if (v < (half | 0)) return null;
-    if (v > ((half + g.d(extent)) | 0)) return null;
-    const ax = ((v - half) >>> 0) & 0xffff; // MUL word: AX of EAX
-    const prod = ax * g.w(inner);
-    const div = g.w(extent);
-    if (div === 0) { g.unsupported(0x6742a, 'radar click: DIV by zero'); return null; }
-    const q = Math.floor(prod / div);
-    if (q > 0xffff) { g.unsupported(0x6742a, 'radar click: DIV overflow (#DE)'); return null; }
-    return ((((v - half) >>> 0) & 0xffff0000) | q) >>> 0;
-  };
-  const esi = axis(0xf3cdd, 0x1396d0, 0x1396cc, 0x12a974, 0xf3d19);
-  if (esi === null) { g.setb(0xfe97d, 0); return; }
-  let eax = axis(0xf3cdb, 0x1396d8, 0x1396d4, 0x12a970, 0xf3d17);
-  if (eax === null) { g.setb(0xfe97d, 0); return; }
-  let ebx = esi;
-  eax = (eax - 0x70) >>> 0;
-  ebx = (ebx + 0x20) >>> 0;
-  if (g.b(0xff352) !== 0) {
-    eax = (eax - 0xa0) >>> 0;
-    ebx = (ebx - 0x5c) >>> 0;
-  }
-  if (g.w(0xf3d3f) === 0) {
-    eax &= 0xfffc;
-    ebx &= 0xfffc;
-  }
-  g.setw(0xf3ce3, eax & 0xffff);
-  g.setw(0xf3ce5, ebx & 0xffff);
-  g.setb(0xfe97d, 0);
-  g.setb(0xd6876, 1);
-  dropPointed(g);
-  // FUN_0004d12a: RET
-  g.setb(0xff331, 0);
-  g.setb(0xfe97d, 0);
-}
-registerHotspot(0x6735b, radarClick);
+// (FUN_0006735b, the radar click: src/game/subsys/control.js radarClick)
 
 // FUN_0004ce9f / 4cec0 / 4cee1: the radar's three mode buttons (toggles; flash flags)
 for (const [h, flag, flash] of [[0x4ce9f, 0x12e9f4, 0x12e9f0], [0x4cec0, 0x12e9f5, 0x12e9f1], [0x4cee1, 0x12e9f6, 0x12e9f2]]) {

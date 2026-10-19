@@ -1,4 +1,6 @@
 // Unit state handlers (table 0x1391f4, indexed by +0x35). Static addresses in comments.
+import { memberEngage, engage, cpuHold } from './engage.js';
+import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { randRange } from './fxcommon.js';
@@ -55,7 +57,9 @@ export function stateIdle(g, ebp) {
     const ebx = g.d(0xf3f84);
     if (m.u8(ebx + 0x3d) !== 0) { regroup(g, ebp); return; }
     if (m.u8(ebx + 0x3b) !== 0xff && (m.u8(ebp + 0x3f) !== 0 || (m.u8(ebp + 0x62) & 0x10)) && !roll02(g, ebp)) {
-      g.unsupported(0x76eea, 'member engages the group target (FUN_000747ca)');
+      g.setb(0x10cc45, 1);
+      memberEngage(g, ebp, ebx); // FUN_000747ca
+      g.setb(0x10cc45, 0);
       return;
     }
   } else {
@@ -76,7 +80,9 @@ export function stateIdle(g, ebp) {
       if (m.u8(ebx + 0x3b) !== 0xff && m.u8(ebx + 0x3e) === 0) {
         if (!(m.u8(ebp + 0x62) & 0x10)) toL88 = true;
         else if (!roll02(g, ebp)) {
-          g.unsupported(0x76f64, 'leader engages the group target (FUN_000747ca)');
+          g.setb(0x10cc45, 1);
+          memberEngage(g, ebp, g.d(0xf3f84)); // FUN_000747ca
+          g.setb(0x10cc45, 0);
           return;
         }
       }
@@ -177,7 +183,12 @@ function scan(g, ebp, al) {
     if (inRange(g, ebp, r) && !ignoreObject(g, ebp, r.dh) && !useObject(g, ebp, r.dh)) return; // 0x77111
   }
   const r = findEnemyUnit(g, ebp, al);
-  if (inRange(g, ebp, r)) { g.unsupported(0x77147, 'enemy unit in range (FUN_0009a349)'); return; }
+  // 0x77147: an active enemy (FUN_0009a349) not held off by the CPU rule (FUN_0009c35e)
+  if (inRange(g, ebp, r) && isLiveEnemy(g, ebp, r.dh) && !cpuHold(g, ebp)) {
+    if (m.u8(ebp + 0x30) === 4) { engage(g, ebp, r.dh); return; } // FUN_00073e07
+    g.unsupported(0x77162, 'idle vehicle / gun sees an enemy unit (FUN_0009c181, 0x77167)');
+    return;
+  }
   if (g.b(0xff36d) === 3) { g.unsupported(0x771a2, 'FUN_000771d0 (game mode 3)'); return; }
   regroup(g, ebp);
 }
