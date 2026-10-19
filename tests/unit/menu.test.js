@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { hostBoot, runUntil, press, click, menuReady, ticks, inMenu } from './hostflow.js';
 import { S } from '../../src/game/memory.js';
 import { Session } from '../../src/host/session.js';
+import { dumpPath, sessionAtDump, runScript } from './ingame.js';
 
 const at = (mx, my) => [mx * 2, my * 2]; // menu pixel -> canvas pixel
 
@@ -129,7 +130,7 @@ test('menu: Replay Level opens the level list (FUN_00093062), Esc returns to the
   assert.equal(g.b(0x10cdd5), 1, 'the level chosen');
 });
 
-test('menu: Load Game with a (synthetic) used save slot: the slot list, OK, then the load stops at the loading screen (strict)', async () => {
+test('menu: Load Game with a (synthetic) used save slot: the slot list, OK, then the reader stops at the short file (strict)', async () => {
   // a slot header as FUN_0001dd5e reads it: used flag, 0x28-byte name, level; only the header (the
   // rest of a save file is not needed before the gate) [synthetic test input]
   const h = await hostBoot();
@@ -162,6 +163,44 @@ test('menu: Load Game with a (synthetic) used save slot: the slot list, OK, then
   ticks(h, 12);
   assert.equal(g.b(0x140ede), 3);
   press(h, 0x1c);
-  assert.throws(() => runUntil(h, () => h.runner.done), (e) => e.where === '0x88ee1');
-  assert.deepEqual([g.b(0x13898e), g.b(0x13898f), g.b(0x1a4709)], [1, 3, 2]);
+  // the 43-byte slot file is too short for the reader (FUN_0001d1a1): its error message path
+  assert.throws(() => runUntil(h, () => h.runner.done), (e) => e.where === '0x1ddd5');
+  assert.deepEqual([g.b(0x13898e), g.b(0x13898f)], [1, 3]);
+});
+
+// The front end's Load Game with the saved game the port wrote in the level (r260 loop head 100,
+// the in-game menu's Save Game; tests/unit/savegame.test.js): the slot list, OK, the level load
+// with [0x13898e] (the teardown picture FUN_000892cf at 0x88ee1, the reader at 0x143ab): at the
+// level's first loop head the units, buildings and groups of the saved game are in memory as
+// they were when it was saved, and the level runs on strictly.
+test('menu: Load Game with the port\'s own saved game: loaded at the level start, the level runs (strict)', async () => {
+  const s100 = await sessionAtDump(dumpPath('r260', 100));
+  runScript(s100, 'L2:make:0x32;F3:brk:0xb2;F5:mouse:1,0,1140,736;F6:mouse:2,1,1140,736;F7:mouse:4,0,1140,736;F11:make:0x1c;F12:brk:0x9c', 3, { maxFrames: 30 }); // the save is in the tail: loop head 3 holds the saved state
+  const file = s100.g.env.dosState.overlay.get('C:SAVE0.Z');
+  const h = await hostBoot();
+  const g = h.g;
+  press(h, 1);
+  runUntil(h, () => g.d(0x11de40) !== 0 && g.d(0x10cc39) === 2);
+  g.env.dosState.overlay.set('C:SAVE3.Z', file); // before the front end reads the slots
+  press(h, 1);
+  runUntil(h, () => g.d(0x11de40) !== 0 && g.d(0x10cc39) === 3);
+  ticks(h, 20);
+  press(h, 1);
+  runUntil(h, () => menuReady(g));
+  assert.equal(g.b(0x1d6304), 0, 'Load Game is on');
+  click(h, ...at(60, 78));
+  runUntil(h, () => inDialog(g));
+  ticks(h, 12);
+  assert.equal(g.b(0x140ede), 3, 'the first used slot');
+  assert.equal(String.fromCharCode(...g.m.u8a.subarray(S(0x140cc8), S(0x140cc8) + 8)), 'Untitled');
+  press(h, 0x1c);
+  runUntil(h, () => h.runner.done);
+  assert.equal(h.runner.value, 1, 'level 1');
+  assert.equal(g.b(0x13898e), 0);
+  const tbl = (m, a, n) => Buffer.from(m.get(S(a), n));
+  for (const [a, n] of [[0x162e54, 0xac80], [0x17c0d8, 0xaf0]]) {
+    assert.ok(tbl(g.m, a, n).equals(tbl(s100.g.m, a, n)), `table 0x${a.toString(16)} as saved`);
+  }
+  const s = new Session(g.m, { env: g.env });
+  for (let i = 0; i < 5; i++) { s.addTicks(4); assert.equal(s.pass(), 'continue'); }
 });

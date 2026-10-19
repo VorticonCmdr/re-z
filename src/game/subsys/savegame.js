@@ -11,7 +11,7 @@ import { S } from '../memory.js';
 import { dos } from '../dos.js';
 import * as sys from '../boot-sys.js';
 import * as snd from '../sound.js';
-import { IMPL, inkey } from '../pass.js';
+import { IMPL, inkey, register } from '../pass.js';
 import { fn8fdca } from '../levelstate.js';
 import { saveSlots, fn8f827, fn92ff0, toSvga } from '../frontend.js';
 import { fn18d40 } from '../levelstate.js';
@@ -783,3 +783,30 @@ registerHotspot(0x8f6dc, (g) => {
   g.setb(0x140ede, al);
   fn8f827(g, al);
 });
+
+// 0x143ab (level start with [0x13898e]: Load Game in the front end): the saved game of slot
+// [0x13898f] read over the level just loaded, the HUD, radar and palettes set up, the level's
+// sound and music again; [0x13898e] = 0 (then 0x14462)
+function savedGameStart(g) {
+  const slot = g.b(0x13898f);
+  readSave(g, slot, 0, g.d(0x141134 + slot * 4)); // CF not tested
+  fn18d40(g);
+  screen.fn85a18(g);
+  fn2d70e(g);
+  fn35678(g);
+  fn356a1(g);
+  fn3581c(g);
+  fn368b8(g);
+  screen.fn8259c(g, S(0x1b3af0), 0x100);
+  screen.fn2c4d0(g, S(0x1b37f0));
+  screen.fn5f74e(g);
+  snd.stopSequence(g, 0); // FUN_0002329b
+  snd.loadEffects(g); // FUN_000457ab
+  snd.startMusic(g, 0); // FUN_000457cf
+  if (g.b(0x134469) !== 0) {
+    snd.stopMusic(g); // FUN_0004587a
+    if (g.d(0xd7969) !== 0) snd.fn231a8(g, 0, 1, g.d(0xd7969));
+  }
+  g.setb(0x13898e, 0);
+}
+register(0x143ab, savedGameStart);

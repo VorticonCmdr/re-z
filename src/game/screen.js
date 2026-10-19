@@ -16,6 +16,7 @@ import * as vesa from './screen-vesa.js';
 import { pointerSprite } from './pointer.js';
 import { setVideoDispatch } from './timer.js';
 import { timePoint } from './timepoint.js';
+import { IMPL } from './pass.js';
 import { drive } from './flow.js';
 import { vgaOf } from './vga.js';
 
@@ -1155,7 +1156,11 @@ export function fn88eb2(g) {
   fn825e4(g, 0x300);
   fadeSequence(g, 0, 2);
   fn229b5(g);
-  if (g.b(0x13898e) === 1) { g.unsupported(0x88ee1, 'loading screen FUN_000892cf'); return; }
+  if (g.b(0x13898e) === 1) { // a saved game is loaded (front end Load Game): the teardown's picture
+    IMPL.get(0x892cf)(g); // FUN_000892cf (src/game/subsys/leave.js levelTeardown)
+    g.setb(0xff352, saved);
+    return;
+  }
   if (g.b(0x13d771) !== 0) {
     g.setb(0xfe974, 0);
     fn485ad(g, 3);

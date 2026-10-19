@@ -11,7 +11,7 @@
 // flags [obj2 0xc00ea..0xc00ee] (src/game/input.js keyEvent); inkey reads and clears the word.
 import '../level.js'; // first: screen.js and level-ext.js import each other through level.js
 import { S } from '../memory.js';
-import { TAIL, IMPL, inkey } from '../pass.js';
+import { TAIL, IMPL, inkey, register } from '../pass.js';
 import * as screen from '../screen.js';
 import { fn229b5 } from '../sound.js';
 import { fn8fdca, fn69ab7 } from '../levelstate.js';
@@ -481,7 +481,7 @@ export function levelTeardown(g) {
     screen.fn485ad(g, 3);
     // AX = 0x300 (FUN_000825e4 keeps EAX): never a pointer x, so the old save-under is
     // restored whatever BX is
-    pointerTarget(g, 0xf433c, 0x300, 0);
+    screen.callPtr(g, 0xf433c, 0x300, 0); // SVGA 0x812b7 / VGA 0x81056 (from the front end's Load Game)
     g.setb(0xfe976, 0);
     screen.fn82682(g);
     g.setb(0xf3e93, 0);
@@ -514,6 +514,8 @@ export function levelTeardown(g) {
   g.setb(0xff352, ff352);
   g.setw(0xf4108, f4108);
 }
+
+register(0x892cf, levelTeardown); // called by the loading screen FUN_00088eb2 (screen.js)
 
 // CALL [0xf433c] = 0x812b7 from translated code that does not pass AX, BX (e.g. FUN_00081c84):
 // allowed only where they cannot matter (no saved pointer, no new save)

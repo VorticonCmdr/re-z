@@ -2468,8 +2468,15 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - Browser: the files the game writes (saved games, OPTIONS.CFG) are handed to the host at their
   close (g.env.saves.persist) and kept in IndexedDB 'z1996-files' (src/ui/saves.js); the next
   session's DOS model starts with them (g.env.saves.overlay). [host]
+- The front end's Load Game: the list dialog sets [0x13898e] = 1, [0x13898f] = slot; the level
+  load's loading screen FUN_00088eb2 shows the teardown picture instead (0x88ee1: FUN_000892cf),
+  and the level start at 0x143ab reads the saved game (FUN_0001d1a1), sets up the HUD, radar,
+  palettes, sound and music, clears [0x13898e] and goes on at 0x14462. [test: the port's own
+  SAVE0.Z (saved in the level from r260 loop head 100) loaded from the front end: the units and
+  buildings at the level's first loop head equal the saved state; strict passes run on.
+  Static translation, no oracle run of this path]
 - Gates: a failed write (0x8e3f3: delete, FUN_0008badc), a game saved in the other video mode
-  (FUN_0008a7d0 0x8a7e1), the front end's Load Game (level_load with [0x13898e]: 0x88ee1, 0x143ab).
+  (FUN_0008a7d0 0x8a7e1), a short or unreadable file (the reader's message, 0x1ddd5).
 
 ## F-keys, panel and bottom-bar buttons, radar tooltip and rings, clipped pointer save-under (src/game/subsys/fkeys.js, buttons.js, panel.js, present.js)
 
