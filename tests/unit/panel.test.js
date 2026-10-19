@@ -442,16 +442,6 @@ test('panel gates: all closed in the captures; each opened one stops strict rend
       m.w16(S(0xf3cdb), 0x21e + m.u32(S(0x12a968)) + 2);
       m.w16(S(0xf3cdd), m.u32(S(0x12a96c)) + 2);
     },
-    productionRings: (m) => {
-      // an own type-8 building (the player's team) with [0xf3f68] = 0
-      for (let i = 0; i < 0x23; i++) {
-        const a = S(0x17c0d8) + i * 0x50;
-        if (m.u8(a + 4) === 0xff) continue;
-        m.w8(a + 4, 8);
-        m.w8(m.u32(a + 0x1e) + 8, m.u8(S(0xfe91d)));
-        return;
-      }
-    },
   };
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(panelGates(new Game(t.mem))).sort());
   for (const [name, f] of Object.entries(cases)) {

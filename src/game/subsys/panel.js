@@ -8,6 +8,7 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { timePoint } from '../timepoint.js';
 import { speechStart } from './speech.js';
+import { productionRate } from './draw.js';
 
 const svga = (g) => g.b(0xff352) !== 0;
 
@@ -1001,15 +1002,99 @@ function scopeClose(g, esi, edi) {
   if (g.d(0x129d98) >= 0x11) speechStart(g, 0, 0);
 }
 
-// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar
+// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar: a circle round
+// the building whose radius grows by one per pass while [0xfe91b] (from 2 up to the radius
+// given by the production rate, FUN_00041c81), drawn into the radar image by remapping the
+// pixels it passes (FUN_0004cf6c -> [0xf4380] = FUN_0008039e)
 function productionRings(g) {
   const m = g.m;
   let ebp = S(0x17c0d8);
   for (let n = 0; n < 0x23; n++, ebp += 0x50) {
     if (m.u8(ebp + 4) !== 8) continue;
     if (m.u8(m.u32(ebp + 0x1e) + 8) !== g.b(0xfe91d)) continue;
-    g.unsupported(0x4cb2f, 'production ring of an own type-8 building (0x41c81, 0x4cf6c)');
+    // 0x4cb2f
+    let eax = Math.imul(productionRate(g, ebp, 0x41c8a), 0x50);
+    if (eax >= 0x800) eax = 0x7ff;
+    const a = g.d(0x12a982 + eax * 4);
+    const r = (a + ((a - g.d(0x12c986 + eax * 4)) >> 1)) | 0; // SAR EBP,1
+    let x = g.d(0x12a982 + m.u16(ebp) * 4);
+    let y = (g.d(0x12c986 + m.u16(ebp + 2) * 4) + g.d(0x1c51aa) - 2) >>> 0;
+    const cx = r & 0xffff;
+    m.w8(ebp + 0x32, cx & 0xff);
+    g.setw(0xf3e93, cx);
+    if (g.b(0xfe91b) !== 0) {
+      m.w8(ebp + 0x33, (m.u8(ebp + 0x33) + 1) & 0xff);
+      if (m.u8(ebp + 0x33) > ((cx + 1) & 0xff)) m.w8(ebp + 0x33, 2);
+    }
+    x = (x + g.d(0x12a968) + (svga(g) ? 0x120 + 0x140 : 0x120)) >>> 0;
+    y = (y + (svga(g) ? 0x92 + 0x92 : 0x92)) >>> 0;
+    ringAt(g, x, y, m.u8(ebp + 0x33));
   }
+}
+
+// FUN_0004cf6c: the clip window := the radar on the screen; ring BP when 2 <= BP <= [0xf3e93]
+function ringAt(g, eax, ebx, bp) {
+  const saved = [0xf4104, 0xf40fc, 0xf4108, 0xf4100].map((a) => g.d(a));
+  let x0 = (g.d(0x12a968) + (svga(g) ? 0x260 : 0x120)) >>> 0;
+  g.setd(0xf40fc, x0);
+  g.setd(0xf4104, (x0 + g.d(0x12a970)) >>> 0);
+  g.setd(0xf4100, g.d(0x12a96c));
+  g.setd(0xf4108, (g.d(0x12a96c) + g.d(0x12a974)) >>> 0);
+  if (bp >= 2 && bp <= g.w(0xf3e93)) {
+    const t = (g.d(0xf4380) - S(0x10000) + 0x10000) >>> 0;
+    if (t !== 0x803fd) g.unsupported(0xf4380, `circle drawer -> 0x${t.toString(16)}`);
+    else circle(g, eax, ebx, 7, bp);
+  }
+  [0xf4104, 0xf40fc, 0xf4108, 0xf4100].forEach((a, i) => g.setd(a, saved[i]));
+  void x0;
+}
+
+const w16 = (v) => v & 0xffff;
+const sw16 = (v) => (v << 16) >> 16;
+
+// FUN_0008039e: midpoint circle at (AX + [0xf3d41], BX), radius BP, colour CL; each step plots
+// the eight octant points (FUN_00080403) in the original's order
+function circle(g, ax, bx, cl, bp) {
+  g.setb(0x13c6fa, cl);
+  const si = w16(ax + g.w(0xf3d41));
+  const di = w16(bx);
+  let cx = w16(bp);
+  let dx = 0;
+  let a = w16(3 - w16(bp + bp));
+  do {
+    octants(g, si, di, cx, dx);
+    if (sw16(a) < 0) a = w16(a + w16(dx << 2) + 6);
+    else {
+      a = w16(a + w16((dx - cx) << 2) + 0xa);
+      cx = w16(cx - 1);
+    }
+    dx = w16(dx + 1);
+  } while (sw16(cx) >= sw16(dx));
+}
+function octants(g, ax, bx, x, y) {
+  for (const [px, py] of [[ax + x, bx + y], [ax - x, bx + y], [ax + x, bx - y], [ax - x, bx - y],
+    [ax - y, bx + x], [ax - y, bx - x], [ax + y, bx - x], [ax + y, bx + x]]) plot(g, w16(px), w16(py));
+}
+// FUN_0008048e: clipped to [0xf40fc]..[0xf4104] x [0xf4100]..[0xf4108]; [0xf437c] = FUN_0005f7b5:
+// the radar pixel under it (FUN_0004cf4e -> FUN_0003508f) remapped through the table
+// [0xd2374 + colour * 4] (FUN_0004cf34 -> FUN_00035059)
+function plot(g, ax, bx) {
+  if (sw16(ax) < sw16(g.w(0xf40fc))) return;
+  if (sw16(w16(bx - g.w(0xf4100))) < 0) return;
+  if (sw16(ax) >= sw16(g.w(0xf4104))) return;
+  if (sw16(bx) >= sw16(g.w(0xf4108))) return;
+  const t = (g.d(0xf437c) - S(0x10000) + 0x10000) >>> 0;
+  if (t !== 0x5f7b5) { g.unsupported(0xf437c, `pixel driver -> 0x${t.toString(16)}`); return; }
+  const cl = g.b(0x13c6fa);
+  const x = (ax - g.d(0xf40fc)) | 0;
+  const y = (bx - g.d(0xf4100)) | 0;
+  if (x < 0 || y < 0 || (x >>> 0) >= g.d(0x12a970) || (y >>> 0) >= g.d(0x12a974)) {
+    g.unsupported(0x350cc, 'production ring pixel outside the radar (EDX not loaded)');
+    return;
+  }
+  const dl = g.m.u8((Math.imul(y, g.d(0x12a954)) + x + g.d(0x12a95c) + g.d(0x12a964)) >>> 0);
+  const colour = g.m.u8((g.d(0xd2374 + cl * 4) + dl) >>> 0);
+  radarDot(g, x, y, colour);
 }
 
 // ---- copying the panel to the screen (SVGA). Only the SVGA bank state is game memory:
