@@ -6,7 +6,8 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { randRange } from './fxcommon.js';
 import { stopUnit } from './orders.js';
-import { leaveSlot, followPath, newWaypoint } from './movement.js';
+import { leaveSlot, followPath, newWaypoint, directionTo } from './movement.js';
+import { groupSum78d2a } from './control.js';
 import { buildingAt } from './unitsprites.js';
 import { planRoute } from './route.js';
 import { takeGroupOrder } from './states.js';
@@ -44,6 +45,10 @@ function dropChains(g, ebp) {
 // in the pass the route graph was rebuilt ([0x1f21bd], cleared again at the end of do_robots)
 // a leader takes over its group's order (FUN_0007b659) and, if that gives one, the whole step
 // starts again (0x7a652 JG 0x7a5c4).
+// Returns the state the unit update dispatches next: the caller loads BL = +0x35 before the
+// step (0x5fa5f) and the handlers POP EBX before returning, except the paths that load BL
+// themselves (move start: 2 / the vehicle state; order 0xc of a group: the new +0x35).
+// undefined = the state loaded before the step.
 export function orderStep(g, ebp) {
   const m = g.m;
   for (;;) {
@@ -81,7 +86,7 @@ export function orderStep(g, ebp) {
     g.unsupported((g.d(0x13b994 + ((k * 4) & 0x3fc)) - 0x20f000) >>> 0, `order handler for +0x5a = ${k}`);
     return;
   }
-  h(g, ebp);
+  return h(g, ebp);
 }
 
 // FUN_0007a6aa: STC iff the group (ESI) has members with and without +0x87 bit 5
@@ -189,6 +194,7 @@ function orderMove(g, ebp) {
   }
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff); // pending
+  return 2; // 0x7ad0b MOV EBX,2 (not popped)
 }
 
 // FUN_0007add3: a target inside a building of type 0 gets a waypoint in front of it
@@ -239,17 +245,83 @@ function leaderOrderStart(g, ebp) {
 }
 
 // Order handler 0xc (FUN_0007ab06, set by FUN_00068f92 for a critter in range): soldiers of
-// type 4 go to 0x7a95f (the group turns to the target and fires: FUN_0007a9f7, states 0x14 /
-// 0x42), not translated; other units set +0x67 bit 5 (the unit update then runs
-// FUN_0007b659 after the state handler) and FUN_0007b3b5 clears the order.
+// type 4 go to 0x7a95f (the group turns to the target and fires); other units set +0x67 bit 5
+// (the unit update then runs FUN_0007b659 after the state handler) and FUN_0007b3b5 clears
+// the order.
 function orderCritter(g, ebp) {
   const m = g.m;
-  if (m.u8(ebp + 0x30) === 4) {
-    g.unsupported(0x7a95f, 'order 0xc of a type-4 unit: group fires at the target (0x7a95f)');
-    return;
-  }
+  if (m.u8(ebp + 0x30) === 4) return groupFire(g, ebp);
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) | 0x20);
   orderDone(g, ebp);
+  return undefined; // 0x7ab1e POP EBX
+}
+
+// 0x7a95f: every listed group member (leader first) turns to the order target (+0x50/+0x52)
+// and opens fire (FUN_0007a9f7) until one of them switches to the +0x95 weapon (state 0x42,
+// [0x13b9d0] = 1). With +0x98 bit 3 (set by FUN_00068f92 for a critter target) the group's
+// +0x95 sum is not consulted ([0x1396e5] = 1): every member goes to the rifle state 0x14.
+// Ungrouped units (+0x5c = 0) skip the loop. The unit update then dispatches the unit's new
+// state (0x7a9f3 MOV BL,[EBP+0x35]).
+function groupFire(g, ebp) {
+  const m = g.m;
+  g.setb(0x13b9d0, 0);
+  if (m.u8(ebp + 0x5c) !== 0) {
+    m.w8(ebp + 0x5a, 0);
+    let ebx = g.d(0xf3f84) + 0x13;
+    const si = m.u16(ebp + 0x50);
+    const di = m.u16(ebp + 0x52);
+    const k = m.u8(ebp + 0x79);
+    if (k === 3 || k === 0xf || k === 0x10) {
+      g.unsupported(k === 3 ? 0x7a8a6 : k === 0xf ? 0x7a834 : 0x7a86d, `order 0xc of a type-4 unit with +0x79 = 0x${k.toString(16)}`);
+      return undefined;
+    }
+    g.setb(0x1396e5, 0);
+    if (m.u8(ebp + 0x98) & 8) {
+      g.setb(0x1396e5, 1);
+      m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xf7);
+    }
+    for (let ecx = 0x15; ecx > 0; ecx--, ebx++) {
+      const u = m.u8(ebx);
+      if (u !== 0xff) memberEngage(g, S(UNIT0) + ((0xb8 * u) & 0xffff), si, di);
+      if (g.b(0x13b9d0) !== 0) break;
+    }
+  }
+  g.setb(0x1396e5, 0);
+  return m.u8(ebp + 0x35);
+}
+
+// FUN_0007a9f7: an active member not busy with an idle animation, a salute or a fall (states
+// 0x17 0x2e 0x19..0x1f 0x22 0x26 0x29) faces the target (+0x68/+0x6a); if the group holds
+// +0x95 units (FUN_00078d2a, skipped with [0x1396e5]) FUN_0007aacb, else the rifle state 0x14
+// (frame 3, +0x3c = 1, members with an odd +0x5c 2; combat.js stateFire shoots at frame 4).
+const NO_ENGAGE = [0x17, 0x2e, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x22, 0x26, 0x29];
+function memberEngage(g, ebp, si, di) {
+  const m = g.m;
+  if (!(m.u8(ebp + 0x31) & 4)) return;
+  if (NO_ENGAGE.includes(m.u8(ebp + 0x35))) return;
+  m.w16(ebp + 0x68, si);
+  m.w16(ebp + 0x6a, di);
+  const dl = m.u8(ebp + 0x39);
+  m.w8(ebp + 0x39, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), si, di));
+  const eax = g.b(0x1396e5) !== 0 ? 0 : groupSum78d2a(g, ebp);
+  if (eax !== 0) { memberSwitch42(g, ebp, dl); return; }
+  if (m.u8(ebp + 0x35) === 0x14) return;
+  m.w8(ebp + 0x35, 0x14);
+  m.w8(ebp + 0x32, 3);
+  m.w8(ebp + 0x3c, (m.u8(ebp + 0x5c) & 1) ? 2 : 1);
+}
+
+// FUN_0007aacb: without own +0x95 units the member turns back to facing DL; else state 0x42
+// (+0x32 = 0 word, +0x3c = 3), facing to +0x68/+0x6a, and the group loop stops
+// ([0x13b9d0] = 1)
+function memberSwitch42(g, ebp, dl) {
+  const m = g.m;
+  if (m.u8(ebp + 0x95) === 0) { m.w8(ebp + 0x39, dl); return; }
+  m.w8(ebp + 0x35, 0x42);
+  m.w16(ebp + 0x32, 0);
+  m.w8(ebp + 0x3c, 3);
+  m.w8(ebp + 0x39, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), m.u16(ebp + 0x68), m.u16(ebp + 0x6a)));
+  g.setb(0x13b9d0, 1);
 }
 
 const ORDER_HANDLERS = new Map([

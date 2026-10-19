@@ -12,6 +12,7 @@ import { stateWalk, stateWalkBack } from './walk.js';
 import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
+import { stateFire } from './combat.js';
 import { takeGroupOrder } from './states.js';
 import { IDLE_ANIMS, stateIdleToggle, stateIdleHold } from './idle.js';
 
@@ -262,8 +263,9 @@ export function updateUnit(g, ebp) {
   let v78 = (m.u8(ebp + 0x78) - 1) & 0xff;
   if (v78 === 0xff) v78 = 0;
   m.w8(ebp + 0x78, v78);
-  orderStep(g, ebp); // FUN_0007a5c4
-  const st = m.u8(ebp + 0x35);
+  const st0 = m.u8(ebp + 0x35); // 0x5fa5f MOV BL,[EBP+0x35]
+  const bl = orderStep(g, ebp); // FUN_0007a5c4
+  const st = bl === undefined ? st0 : bl; // 0x5fa73 CALL [EBX*4 + 0x1391f4]
   const h = STATE_HANDLERS.get(st);
   if (!h) {
     g.unsupported(g.d(0x1391f4 + st * 4) - 0x20f000, `unit state 0x${st.toString(16)} handler`);
@@ -291,6 +293,7 @@ export const STATE_HANDLERS = new Map([
   [0x22, stateIdleToggle], // FUN_0006200e (idle.js)
   [0x23, stateIdleToggle], // FUN_00062047: the same bytes as FUN_0006200e
   [0x26, stateIdleHold], // FUN_00062116 (idle.js)
+  [0x14, stateFire], // FUN_00075884 (combat.js)
 ]);
 
 register(0x5f8ad, doRobots);

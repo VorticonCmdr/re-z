@@ -53,6 +53,7 @@ three loop heads with a sample the DMA clock (host time) finished earlier in the
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
+| combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build
@@ -120,7 +121,8 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   the slot-2 timer accumulator (live 0x342154) at every stop (docs/re/NOTES.md, Miles timer).
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
-  rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.
+  rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and
+  particles are modelled, docs/re/NOTES.md "Combat orders").
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.
