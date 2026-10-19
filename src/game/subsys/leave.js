@@ -21,6 +21,7 @@ import { keyCheck48d64, registerHotspot } from './control.js';
 import { fortCamera } from './fort.js';
 import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
+import { nameField } from './savegame.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
 import { gameMenu as gameMenuDialog } from './gamemenu.js';
@@ -168,10 +169,10 @@ function* confirmQuitLoop(g) {
   g.setb(0x140f1f, 0);
   g.setb(0x140f1e, 0);
   g.setb(0x10d4d3, 3);
-  if (g.b(0x10d4d2) === 0) g.unsupported(0x8b335, 'quit dialog title FUN_0008e1af');
+  if (g.b(0x10d4d2) === 0) nameField(g); // FUN_0008e1af (from the save / load dialogs)
   dialogBox(g);
   yield* swap(g, 0, 0x1272 - 0x20, 0x8b341, 0x8b347); // ECX: FUN_0005bd14's font register (high word 0)
-  if (g.b(0x10d4d2) === 0) g.unsupported(0x8b350, 'quit dialog title FUN_0008e1af');
+  if (g.b(0x10d4d2) === 0) nameField(g);
   dialogBox(g);
   for (;;) {
     const x = g.d(0x140f72), y = g.d(0x140f76);
@@ -422,8 +423,9 @@ export function levelTeardown(g) {
   if (g.b(0x1d6339) === 0 && g.b(0x1d633c) === 0) {
     g.setb(0x115668, 1);
     screen.fn82505(g, S(0x1b3af0), 0x100);
-  } else {
-    g.unsupported(0x893e6, 'teardown palette without the fade (FUN_0008269d)');
+  } else { // 0x893e6: the palette at once
+    g.m.copy(S(0x1b37f0), S(0x1b3af0), 0x300);
+    screen.fn8269d(g);
   }
   g.setb(0xff352, ff352);
   g.setw(0xf4108, f4108);

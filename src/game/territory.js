@@ -1328,7 +1328,7 @@ export function fn44d22(g) {
 export const loadTilesetTables = fn44d22;
 
 // FUN_00044db3
-function fn44db3(g) {
+export function fn44db3(g) {
   const m = g.m;
   const n = m.u8(S(0xd2402) + ((0xf0 * g.b(0xf3d63)) & 0xffff));
   g.setd(0x1330cd, n);

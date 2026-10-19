@@ -13,6 +13,7 @@ import { registerHotspot } from './control.js';
 import { pointerSaveUnder } from './present.js';
 import * as sys from '../boot-sys.js';
 import { sprite, text, hotspots, copyPages, swap, confirmQuit } from './leave.js';
+import { saveDialog, loadDialog } from './savegame.js';
 
 const at = (g, x, y) => [(x + g.d(0x140f72)) >>> 0, (y + g.d(0x140f76)) >>> 0];
 const BUTTONS = [0x140f20, 0x140f21, 0x140f22, 0x140f23, 0x140f24];
@@ -168,8 +169,12 @@ function* menuLoop(g) {
       return leaveMenu(g, false);
     }
     if (g.b(0xfe91e) === 0) {
-      if (done(g, 0x140f20)) { g.unsupported(0x8b23d, 'in-game menu: Load Game (FUN_0008dbeb)'); return leaveMenu(g, false); }
-      if (done(g, 0x140f21)) { g.unsupported(0x8b26c, 'in-game menu: Save Game (FUN_0008e206)'); return leaveMenu(g, false); }
+      for (const [a, dlg] of [[0x140f20, loadDialog], [0x140f21, saveDialog]]) { // 0x8b23d / 0x8b26c
+        if (!done(g, a)) continue;
+        if (yield* dlg(g)) break; // JC 0x8b2c5
+        return leaveMenu(g, g.b(0x10d4d1) !== 0);
+      }
+      if (done(g, 0x140f20) || done(g, 0x140f21)) { for (const b of BUTTONS) g.setb(b, 0); continue; }
     }
     if (done(g, 0x140f22)) {
       g.setb(0x10d4d2, 1);

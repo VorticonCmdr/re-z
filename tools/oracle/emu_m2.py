@@ -68,6 +68,7 @@ ap.add_argument('--svgasnap', default='', help='with --svga: ADDR#N[,...] save t
                 '640 x 400 indices) + the DAC when static ADDR executes the N-th time: OUT.svga_ADDR_N.bin')
 ap.add_argument('--snapn', default='', help='ADDR#N[,...]: dump the capture range when static ADDR executes the N-th '
                 'time: OUT.snap_ADDR_N.bin')
+ap.add_argument('--files-in', default=None, help='directory whose files replace C:\\Z files of the same name (e.g. a saved game from --files-out)')
 ap.add_argument('--files-out', default=None, help='directory for files the game creates or writes (INT 21h 3Ch/40h); '
                 'never the game folder. Files written in the run are read back from memory.')
 args = ap.parse_args()
@@ -228,6 +229,9 @@ def read_file(name):
     d, parts = split_path(name)
     k = d + ':\\' + '\\'.join(p.upper() for p in parts)
     if k in written: return bytes(written[k])
+    if args.files_in and d == 'C' and len(parts) == 2 and parts[0].upper() == 'Z':
+        alt = [e for e in os.listdir(args.files_in) if e.upper() == ('C_Z_' + parts[1]).upper() or e.upper() == parts[1].upper()]
+        if alt: return open(os.path.join(args.files_in, alt[0]), 'rb').read()
     if d == 'C':
         if not parts or parts[0].upper() != 'Z': return None
         p = HD

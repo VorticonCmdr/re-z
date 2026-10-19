@@ -17,7 +17,7 @@ import { gameFile } from '../../tests/unit/fixtures.js';
 import { nodeSyncFS } from '../../tests/unit/nodefs.js';
 import { buildMemory } from '../../src/game/image.js';
 import { bootEnvironment } from '../../src/game/bootlevel.js';
-import { DOSBOX_REFERENCE } from '../../src/game/dos.js';
+import { DOSBOX_REFERENCE, dos } from '../../src/game/dos.js';
 import { Session } from '../../src/host/session.js';
 
 const LO = 0x21f000;
@@ -35,6 +35,11 @@ export async function sessionAt(dumpPath) {
   const env = bootEnvironment({ fs: fsys, dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} } });
   const s = new Session(mem, { env, fs: fsys });
   s.dacFromFadeState();
+  // FILES=C:SAVE0.Z=path,...: files in the DOS model's overlay (as emu_m2.py --files-in)
+  for (const f of (process.env.FILES || '').split(',').filter(Boolean)) {
+    const i = f.indexOf('=');
+    dos(s.g).overlay.set(f.slice(0, i), new Uint8Array(fs.readFileSync(f.slice(i + 1))));
+  }
   return s;
 }
 

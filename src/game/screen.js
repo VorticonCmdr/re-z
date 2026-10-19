@@ -1108,7 +1108,9 @@ export function fn81c84(g) {
   if (g.b(0xf3e93) === 0) fn825e4(g, 0x300);
   g.setb(0xfe974, 0);
   fn485ad(g, 3);
-  callPtr(g, 0xf433c);
+  // EAX = 0x300 after FUN_000825e4 (never a pointer x: the old save-under is restored)
+  if (g.b(0xf3e93) === 0) callPtr(g, 0xf433c, 0x300, 0);
+  else callPtr(g, 0xf433c);
   g.setb(0xfe976, 0);
   g.setb(0xff352, 0);
   g.setw(0xf4104, 0x110);

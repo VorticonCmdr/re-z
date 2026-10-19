@@ -422,7 +422,7 @@ function fn911cb(g) {
 }
 
 // FUN_0008f8cd: the save slot names and flags of the ten slots (0x140eca: level or 0xff)
-function saveSlots(g) {
+export function saveSlots(g) {
   for (let i = 0; i < 0xa; i++) {
     sys.readSaveName(g, i, g.d(0x141134 + i * 4));
     g.setb(0x140eca + i, g.b(0x11da6b));
@@ -433,7 +433,7 @@ function saveSlots(g) {
 // FUN_0008f827 (AL): the name of the chosen entry into 0x140cc8 (16 bytes): a slot's name
 // (an empty slot: [0x1413c4]; [0x10cda3] set: the names of 0x14115c) or a level's name
 // (the LEVELS.DAT record 0xd2394 + level * 0xf0). Returns AL.
-function fn8f827(g, eax) {
+export function fn8f827(g, eax) {
   let esi;
   if (g.b(0x1156a0) === 0) {
     eax &= 0xf;
@@ -452,7 +452,7 @@ function fn8f827(g, eax) {
 
 // FUN_00092ff0: the first entry. Load: the first used slot ([0x140ede]; the list from 0, 6 or
 // [0x140edf]); none: true (STC). Replay: 1.
-function fn92ff0(g) {
+export function fn92ff0(g) {
   if (g.b(0x1156a0) !== 0) return { cf: false, eax: 1 };
   let al = 0;
   while (g.b(0x140eca + al) === 0xff) {
@@ -1048,7 +1048,7 @@ function* newGame(g) {
 }
 
 // FUN_00081dbe: back to SVGA for the level
-function toSvga(g) {
+export function toSvga(g) {
   if (g.b(0x115e6a) === 0) return;
   if (g.b(0xff352) !== 0) return;
   g.setb(0x1d5b05, 1);

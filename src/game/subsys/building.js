@@ -154,7 +154,7 @@ function boxPosition(g) {
 
 // FUN_00026950: close the panel (an item chosen while nothing is produced starts first,
 // 0x267ec); STC
-function closePanel(g) {
+export function closePanel(g) {
   const al = g.b(0x11ed9a);
   if (al !== 0xff) {
     g.setb(0x11ed7f, al);
