@@ -139,6 +139,68 @@ try {
       selected.sel !== 0 && ordered.marker !== 0 && !after.stoppedAt && gerrors.length === 0,
       `unit at screen ${ux},${uy}; selection ${selected.sel}, marker ${ordered.marker}; ${diag}`);
   }
+  // Leaving the level with real key presses and starting a new one (strict), in a fresh game
+  // (no orders: the walking gate after a move order stays out of it): P pauses, P continues;
+  // Ctrl+Q opens the quit confirmation, Esc cancels; P, Q, Enter leaves the level; New Game
+  // starts level 1 again and the main loop runs on.
+  const kg = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  kg.on('pageerror', (e) => gerrors.push(String(e)));
+  await kg.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await kg.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+  const zs = () => kg.evaluate(() => {
+    const z = window.__z;
+    const s = z.game.session;
+    return { passes: s.passes, dialog: s.inDialog ? s.g.dialog : null, exit: !!s.exit, exits: z.exits || 0,
+      restarts: z.restarts || 0, level: s.g.m.u8(0xf3d63 + 0x1fe000), counter: s.g.m.u32(0xf3f78 + 0x1fe000),
+      stoppedAt: z.stoppedAt || null, hint: document.getElementById('hint').textContent,
+      menu: !document.getElementById('menu').hidden };
+  });
+  const waitFor = async (pred, what, timeout = 20000) => {
+    const t0 = Date.now();
+    for (;;) {
+      const st = await zs();
+      if (st.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${st.stoppedAt.message}`);
+      if (pred(st)) return st;
+      if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+      await kg.waitForTimeout(50);
+    }
+  };
+  if (!(await zs()).stoppedAt) {
+    try {
+      await kg.focus('#screen');
+      await kg.keyboard.press('KeyP');
+      const paused = await waitFor((st) => st.dialog === 'pause', 'the pause');
+      await kg.waitForTimeout(300);
+      await kg.keyboard.press('KeyP');
+      const resumed = await waitFor((st) => st.dialog === null && st.passes > paused.passes + 2, 'the end of the pause');
+      // held for a while: the tail reads the Ctrl flag after the pass's loop head
+      await kg.keyboard.down('Control');
+      await kg.keyboard.down('KeyQ');
+      await kg.waitForTimeout(300);
+      await kg.keyboard.up('KeyQ');
+      await kg.keyboard.up('Control');
+      const quitDlg = await waitFor((st) => st.dialog === 'quit', 'the quit confirmation');
+      await kg.waitForTimeout(300);
+      await kg.keyboard.press('Escape');
+      const cancelled = await waitFor((st) => st.dialog === null && st.passes > quitDlg.passes + 2, 'the main loop after Esc');
+      await kg.keyboard.press('KeyP');
+      await waitFor((st) => st.dialog === 'pause', 'the second pause');
+      await kg.waitForTimeout(300);
+      await kg.keyboard.press('KeyQ');
+      await waitFor((st) => st.dialog === 'quit', 'the confirmation from the pause');
+      await kg.waitForTimeout(300);
+      await kg.keyboard.press('Enter');
+      const left = await waitFor((st) => st.exit && st.menu, 'the level to be left');
+      await kg.click('#newgame');
+      const restarted = await waitFor((st) => st.restarts === 1 && st.counter >= 40, '40 passes of the new level', 60000);
+      check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)',
+        gerrors.length === 0 && paused.hint !== '' && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
+        restarted.level === 1 && !restarted.stoppedAt && !restarted.menu,
+        `paused at pass ${paused.passes}, quit dialog at ${quitDlg.passes}, left after ${left.passes} passes; level ${restarted.level}, pass counter ${restarted.counter}`);
+    } catch (e) {
+      check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)', false, String(e.message || e));
+    }
+  }
 } catch (e) {
   check('browser run', false, String(e));
 } finally {

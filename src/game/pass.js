@@ -2,7 +2,7 @@
 // Each subsystem call is preceded (where the original has one) by its profiling marker:
 // 60 bytes of the subsystem's embedded name copied to 0x67157 (in the code object) and the
 // marker value (fn - 0x1001f, relocation-invariant) stored at 0x11d530 and 0x10cbe9.
-// After most calls the original runs FUN_00047546 (keyboard ring drain).
+// After most calls the original runs FUN_00047546 (serial link ring drain).
 // Subsystems are looked up in `IMPL` by static address; anything missing stops in strict mode.
 import { S } from './memory.js';
 import { randAlt } from './core.js';
@@ -178,7 +178,9 @@ function callFn(g, fn, site) {
   return f(g); // subsystems that signal CF return a boolean
 }
 
-// FUN_00047546: with [0x13c97c] < 2 drains the keyboard scancode ring (FUN_00047576)
+// FUN_00047546: with [0x13c97c] < 2 drains the serial link's receive ring (FUN_00047576; its
+// only writer is the UART IRQ handler 0x4863e, not the keyboard: docs/re/NOTES.md "Leaving a
+// level"); empty in single player
 export function keyboardDrain(g) {
   if (g.b(0x13c97c) >= 2) {
     if (g.b(0xfe91e) !== 0) g.unsupported(0x47559, 'multiplayer keyboard path');
@@ -269,8 +271,11 @@ export function checkQuitKeys(g) {
   return false;
 }
 
-// Run one pass. Returns 'continue' at the back jump to the loop head.
+// Run one pass. Returns 'continue' at the back jump to the loop head, 'modal' when the tail
+// entered a dialog that waits for frames (g.modal; run it with runModalFrame), or an exit
+// object { exit: 0x13ae4, code } when the level is left (src/game/subsys/leave.js).
 export function runPass(g) {
+  if (g.modal) throw new Error('runPass while a dialog runs (use runModalFrame)');
   if (g.b(0xfe91e) !== 0) g.unsupported(0x14741, 'multiplayer main loop');
   // mouse driver events pending at the loop head (INT 33h callback 0x11ec3, src/game/input.js)
   applyPendingInput(g);
@@ -292,11 +297,41 @@ export function runPass(g) {
       g.setd(0xf3f78, g.d(0xf3f78) + 1);
     }
   }
-  const r = tail(g);
-  // ticks of the tail (after the last step, before the next loop head 0x14741)
-  timeBefore(g, timing, 0x14741);
-  return r;
+  return driveTail(g, tail(g), timing);
 }
+
+// The tail is a generator: it yields at each frame wait of a dialog it enters (pause, quit
+// confirmation; the yielded value is the AL of that [0xf4348] swap, which runs when the dialog
+// is resumed) and returns 'continue' or an exit object.
+function driveTail(g, it, timing) {
+  const s = it.next();
+  if (!s.done) {
+    g.modal = { it, al: s.value & 0xff };
+    return 'modal';
+  }
+  g.modal = null;
+  // ticks of the tail (after the last step, before the next loop head 0x14741)
+  if (s.value === 'continue') timeBefore(g, timing, 0x14741);
+  return s.value;
+}
+
+// One frame of the dialog the tail entered: the host's input of that frame (applied as at the
+// loop head), then the code up to the next frame wait. Returns like runPass.
+export function runModalFrame(g) {
+  if (!g.modal) throw new Error('runModalFrame without a dialog');
+  applyPendingInput(g);
+  return driveTail(g, g.modal.it, g.env && g.env.timing);
+}
+
+// Ticks a frame waits for at least: swap_wait loops until [0xfe96a] > max(1, AL)
+export function ticksPerFrame(g) {
+  const al = g.modal ? g.modal.al : g.b(0xfe96c);
+  return Math.max(1, al) + 1;
+}
+
+// Hooks of the tail filled by src/game/subsys/leave.js (keyboard commands and the paths that
+// leave the main loop); without them those paths stop in strict mode.
+export const TAIL = {};
 
 function timeBefore(g, timing, site) {
   if (!timing) return;
@@ -305,7 +340,7 @@ function timeBefore(g, timing, site) {
 }
 
 // 0x1772f..: post-swap bookkeeping, end-of-level checks, keyboard commands
-function tail(g) {
+function* tail(g) {
   keyboardDrain(g); // 0x1772f
   marker(g, 0x49072, 0x1774a);
   callFn(g, 0x49072, 0x1778f);
@@ -315,18 +350,31 @@ function tail(g) {
   keyboardDrain(g);
   marker(g, 0x6956c, 0x17819);
   callFn(g, 0x6956c, 0x17857);
-  if (g.b(0x1cd2f6) === 0) {
+  // 0x1785c: the quit keys, unless [0x1cd2f6] or (multiplayer) this player is out
+  if (g.b(0x1cd2f6) === 0 && !(g.b(0xfe91e) !== 0 && g.b(0x10d43d + g.b(0xfe91d)) === 0)) {
     g.setb(0x1d633b, 1);
     const quit = checkQuitKeys(g);
     g.setb(0x1d633b, 0);
-    if (quit) g.unsupported(0x178a0, 'quit/abort level from keyboard');
+    if (quit) {
+      if (!TAIL.quitKeys) g.unsupported(0x178a0, 'quit/abort level from keyboard');
+      else {
+        const r = yield* TAIL.quitKeys(g); // 0x178a0: null = back at 0x17948
+        if (r) return r;
+      }
+    }
   }
   if (callFn(g, 0x183e5, 0x17948) === true) return 'continue'; // CF set -> JMP 0x14741; NC -> 0x17954
   if (g.b(0x1e02b1) !== 0) {
     g.setb(0x1e02b1, g.b(0x1e02b1) - 1);
-    if (g.b(0x1e02b1) === 1) g.unsupported(0x1796c, 'timed jump 0x17eb4');
+    if (g.b(0x1e02b1) === 1) { // 0x1796c: the menu button's countdown ended (FUN_0004cc00)
+      if (!TAIL.menuCommand) g.unsupported(0x1796c, 'timed jump 0x17eb4');
+      else return yield* TAIL.menuCommand(g);
+    }
   }
-  if (g.b(0x10cbf8) === 1) g.unsupported(0x17978, 'jump 0x187de');
+  if (g.b(0x10cbf8) === 1) { // 0x17978: set by the bottom-bar button FUN_0004cc8a
+    if (!TAIL.panelF3) g.unsupported(0x17978, 'jump 0x187de');
+    else return yield* TAIL.panelF3(g);
+  }
   const edi = S(0x1c48a1);
   g.m.w16(edi + 0xa, 0);
   g.m.w16(edi, 0xffff);
@@ -339,8 +387,11 @@ function tail(g) {
     return 'continue';
   }
   g.setb(0x11d76e, key & 0xff);
-  g.unsupported(0x17a01, `keyboard command handling (key 0x${key.toString(16)})`);
-  return 'continue';
+  if (!TAIL.keyCommand) {
+    g.unsupported(0x17a01, `keyboard command handling (key 0x${key.toString(16)})`);
+    return 'continue';
+  }
+  return yield* TAIL.keyCommand(g, key);
 }
 
 // FUN_0006eb1d inkey: returns the pending key word or null

@@ -47,6 +47,12 @@ export function captureScript({ logoKey = 16, introKey = 84, scenesOff = [267, 1
 }
 export const BOOT_CAPTURE_SCRIPT = captureScript();
 
+// Back in the menu after leaving a level: New Game as soon as the menu is ready (Scenes is still
+// off: the option persists)
+export function newGameScript({ newGame = [68, 62] } = {}) {
+  return click(newGame[0], newGame[1], menuReady);
+}
+
 // `idleLimit`: frames allowed without delivering anything (an event whose condition never comes
 // true, or the end of the script: the menus wait for input forever)
 export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = {}) {

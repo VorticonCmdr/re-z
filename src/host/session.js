@@ -5,6 +5,8 @@
 //     interrupts before it (src/game/miles.js: sample mixer positions and done status, XMIDI
 //     sequencer and its trigger callback, all ported),
 //   - INT 33h mouse driver events (driver coordinates, as the original's callback sees them),
+//   - keyboard scan codes (the INT 9 handler's input, src/game/input.js keyEvent), delivered with
+//     the mouse events in order at the start of the next pass or dialog frame,
 //   - the Miles environment calls (src/game/ail.js: XMIDI API calls, the .DIG driver, the
 //     sound card's DMA clock), recorded; their audio outputs (DMA halves, MIDI) go to an
 //     optional SoundOutput (src/host/sound.js), which only observes,
@@ -13,8 +15,10 @@
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import '../game/subsys/index.js';
-import { runPass } from '../game/pass.js';
-import { referenceAudio, installDigDriver } from '../game/ail.js';
+import { runPass, runModalFrame, ticksPerFrame } from '../game/pass.js';
+import { installDigDriver } from '../game/ail.js';
+import { bootAudio } from '../game/boot-input.js';
+import { restartLevel } from '../game/bootlevel.js';
 import { dosboxLowMemory } from '../game/dos.js';
 import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
@@ -26,13 +30,17 @@ export class Session {
   // mem: Memory at a main-loop head (static 0x14741)
   // strict = false is the demo mode: untranslated original paths are skipped and recorded in
   // g.recoveries (as are Miles calls, answered with 0); the state may then diverge from the
-  // original
-  constructor(mem, { strict = true, fs = null, sound = null } = {}) {
+  // original.
+  // env: the environment of the boot that produced `mem` (src/game/bootlevel.js
+  // bootEnvironment; its DOS state, video BIOS answers, Miles driver loaders): needed to leave
+  // the level and start a new one (restart()); without it those paths stop.
+  constructor(mem, { strict = true, fs = null, sound = null, env = null } = {}) {
     this.g = new Game(mem, { strict });
     this.fb = new Framebuffer();
     this.dac = new Uint8Array(768);
     this.pendingTicks = 0;
-    this.mouse = [];
+    this.mouse = []; // pending driver events, in order: { mouse: {ax, bx, cx, dx} } | { key: scan }
+    this.exit = null; // set when the level was left (see restart())
     this.audioCalls = [];
     this.passes = 0;
     this.prev = undefined; // see pass()
@@ -48,8 +56,9 @@ export class Session {
           return n;
         },
       },
-      input: { takeMouseEvents: () => session.mouse.splice(0) },
-      audio: recording(sound ? sound.provider(referenceAudio()) : referenceAudio(), session.audioCalls),
+      input: { takeEvents: () => session.mouse.splice(0) },
+      // bootAudio: the reference Miles answers plus the driver loaders a restart needs
+      audio: recording(sound ? sound.provider(bootAudio()) : bootAudio(), session.audioCalls),
       fs,
       lowMemory: dosboxLowMemory(),
       video: {
@@ -57,6 +66,11 @@ export class Session {
         framePixels: (x, y, w, h) => session.pixels(x, y, w, h),
       },
     };
+    if (env) {
+      const keep = this.g.env;
+      this.g.env = { ...env, ...keep, fs: fs || env.fs, video: { ...env.video, ...keep.video } };
+      delete this.g.env.frame; // frame waits in the level: the swap model (src/game/subsys/frame.js)
+    }
     // driver structure fields the sample library reads (environment values, see ail.js)
     installDigDriver(this.g);
   }
@@ -74,16 +88,27 @@ export class Session {
   // INT 33h event: ax = event mask (1 move, 2 left down, 4 left up, 8 right down, 16 right
   // up), bx = buttons, cx/dx = driver coordinates (in game: screen pixels * 4)
   mouseEvent(ax, bx, x, y) {
-    this.mouse.push({ ax, bx, cx: (x * 4) & 0xffff, dx: (y * 4) & 0xffff });
+    this.mouse.push({ mouse: { ax, bx, cx: (x * 4) & 0xffff, dx: (y * 4) & 0xffff } });
+  }
+
+  // a scan code from the keyboard controller (make code, or break code = make | 0x80)
+  keyEvent(scan) {
+    this.mouse.push({ key: scan & 0xff });
   }
 
   addTicks(n) {
     this.pendingTicks += n;
   }
 
-  // ticks a pass waits for at least: swap_wait loops until [0xfe96a] > max(1, [0xfe96c])
+  // ticks a pass (or a dialog frame) waits for at least: swap_wait loops until [0xfe96a] >
+  // max(1, AL), AL = [0xfe96c] in the main loop, the dialog's own value in a dialog
   ticksPerPass() {
-    return Math.max(1, this.g.b(0xfe96c)) + 1;
+    return ticksPerFrame(this.g);
+  }
+
+  // a dialog of the tail (pause, quit confirmation) is waiting for frames
+  get inDialog() {
+    return !!this.g.modal;
   }
 
   pixels(x, y, w, h) {
@@ -94,14 +119,46 @@ export class Session {
     return out;
   }
 
+  // One main-loop pass, or one frame of a dialog. Returns 'continue', 'modal' (a dialog waits
+  // for frames) or 'exit' (the level was left: this.exit; restart() starts a new one).
   pass() {
+    if (this.exit) throw new Error('the level was left: restart() first');
+    if (this.g.modal) {
+      const r = runModalFrame(this.g);
+      this.dialogFrames = (this.dialogFrames || 0) + 1;
+      return this.result(r);
+    }
     // facts of this loop head that the next frame's loop-head adapter cannot read from the
     // snapshot (src/render/loophead.js opts.prev): target_aquired's counter, and whether a
     // button press reaches this pass
-    this.prev = { fe928: this.g.b(0xfe928), press: this.mouse.some((e) => (e.ax & 0xa) !== 0) };
+    this.prev = { fe928: this.g.b(0xfe928), press: this.mouse.some((e) => e.mouse && (e.mouse.ax & 0xa) !== 0) };
     const r = runPass(this.g);
     this.passes++;
+    return this.result(r);
+  }
+
+  result(r) {
+    if (typeof r === 'object' && r !== null && r.exit !== undefined) {
+      this.exit = r;
+      return 'exit';
+    }
     return r;
+  }
+
+  // After 'exit': the teardown, the front end (default input: New Game as soon as the menu is
+  // ready) and the level set-up (src/game/bootlevel.js restartLevel); the session continues at
+  // the new level's first loop head. Returns the level number.
+  restart(opts) {
+    if (!this.exit) throw new Error('restart: the level was not left');
+    const exit = this.exit;
+    this.exit = null;
+    this.pendingTicks = 0;
+    this.mouse.length = 0;
+    this.prev = undefined;
+    const level = restartLevel(this.g, exit, opts);
+    this.restarts = (this.restarts || 0) + 1;
+    this.dacFromFadeState();
+    return level;
   }
 
   // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and

@@ -59,13 +59,21 @@ const ret = () => {};
 // a vertical retrace: the environment's frame (time, ticks, input delivery), see boot-input.js
 export function envFrame(g) { if (g.env.frame) g.env.frame(g); }
 let targets = null;
+const ADDED_TARGETS = new Map();
 function videoTargets() {
   if (!targets) {
     targets = new Map(Object.entries({
       ...LOCAL_TARGETS, ...HUD_TARGETS, ...PANEL_TARGETS, ...vesa.VIDEO_TARGETS,
     }).map(([k, v]) => [Number(k), v]));
+    for (const [k, v] of ADDED_TARGETS) targets.set(k, v);
   }
   return targets;
+}
+// a video entry translated in a module outside this graph (e.g. 0x812b7 in subsys/present.js)
+export function addVideoTarget(addr, f) {
+  if (ADDED_TARGETS.has(addr)) throw new Error(`video target 0x${addr.toString(16)} added twice`);
+  ADDED_TARGETS.set(addr, f);
+  if (targets) targets.set(addr, f);
 }
 
 // CALL dword ptr [ptr] (static address of the pointer): dispatch on the live target
@@ -803,7 +811,7 @@ export function fn55c08(g, edx) {
 }
 
 // FUN_000807a4 / FUN_000807be: save the background under the pointer at 0x78,0x84 (VGA)
-function savePointerBg(g, slot) {
+export function savePointerBg(g, slot) {
   if (g.b(0x6593e) !== 0) return;
   const esi = (s16(0x78) >> 2) + g.d(0xd0208 + 0x84 * 4);
   g.setd(slot, esi); // FUN_0008081c -> 0x115669, FUN_0008099e -> 0x1d6330; pixels: video memory

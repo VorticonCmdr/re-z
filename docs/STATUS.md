@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (selection drawers on the screen)._
+_Last updated: 2026-10-19 (leaving a level and starting a new one)._
 
 ## Working route in the browser
 
@@ -9,8 +9,11 @@ _Last updated: 2026-10-19 (selection drawers on the screen)._
   ported boot (DOS/4GW + C runtime start, main, films skipped with the original's Esc presses,
   menu, New Game: `bootToLevel`), the level load and start, and then the main loop in
   **strict mode** at the original pace (>= 4 ticks of 70 Hz per pass). Mouse input reaches the
-  game through the INT 33h contract (select a squad, order a move). An untranslated original
-  path stops the game with a diagnostic under the screen.
+  game through the INT 33h contract (select a squad, order a move), the keyboard through the
+  INT 9 contract (scan codes). P pauses (P continues), Ctrl+Q or P then Q asks to quit (Enter /
+  Esc); after leaving the level, "New Game" runs the teardown, the front end and the level
+  set-up again (the menu and the dialog boxes are not drawn: a hint and a button stand in). An
+  untranslated original path stops the game with a diagnostic under the screen.
 - `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
 - `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
 - `?viewer`: the terrain viewer.
@@ -63,6 +66,7 @@ inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
+| leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | ported (strict session and browser runs; byte-exact check waits for a capture); in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/leave.test.js, [oracle] chain from r260 loop head 100 (docs/re/NOTES.md "Leaving a level") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build
@@ -77,7 +81,9 @@ inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
   (4 in the reference runs).
 - RNG seed = `clock()` at `main` (0x00c0 in the reference runs).
 - DPMI allocation addresses (pool at 0x40a000).
-- Keyboard scancodes are drained between subsystems.
+- Keyboard: scan codes for the INT 9 handler (key word and shift flags in the obj2 copy),
+  delivered with the mouse events at the loop head or a dialog frame. (FUN_00047546 between
+  subsystems drains the serial link's ring, not the keyboard.)
 - Mouse: INT 33h position and event callback.
 - Audio (src/game/ail.js): HDIGDRIVER / HMDIDRIVER facts installed into memory, XMIDI API
   answers, the .DIG driver call, the sound card's DMA clock (nominal 93 ms per half buffer,
@@ -122,6 +128,11 @@ playfield with units and forts. Then select a squad, order a move, robots walk (
 and pathfinder), and a flag capture changes territory, all in the browser.
 
 ## Open follow-ups (from merged work)
+
+- Leaving a level: a DOSBox capture of the quit path is wanted for byte-exact tests (idle level
+  1 run with Ctrl+Q at a loop head, the dialog frames' tick schedule, dumps at 0x8b317,
+  0x892cf entry/exit, 0x13ae4, 0x5130d, the start-level call and the new level's first loop
+  heads; an Esc variant and a pause variant): docs/re/NOTES.md "Leaving a level".
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.

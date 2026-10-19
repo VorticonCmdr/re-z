@@ -175,7 +175,7 @@ function teamDefeated(g, eax) {
 }
 
 // FUN_00012d99: camera target of the fort of team [0xfe91d]
-function fortCamera(g) {
+export function fortCamera(g) {
   g.setw(0xf3ce7, g.w(0xf3f60));
   g.setw(0xf3ce9, g.w(0xf3f64));
   const pos = { 0: 0xf3d1f, 2: 0xf3d23, 3: 0xf3d27 }[g.b(0xfe91d)] ?? 0xf3d1b;

@@ -123,6 +123,18 @@ function saveUnder(g, ax, bx, switched, pixels) {
   }
 }
 
+// CALL [0xf433c] (= 0x812b7) on its own with AX, BX (the dialogs and the level teardown)
+export function pointerSaveUnder(g, ax, bx) {
+  saveUnder(g, ax & 0xffff, bx & 0xffff, { bank: false }, (x, y, w, h) => {
+    const px = g.env && g.env.video && g.env.video.framePixels;
+    if (!px) {
+      g.unsupported(0x5b4d4, 'pointer save-under needs g.env.video.framePixels');
+      return new Uint8Array(w * h);
+    }
+    return px(x, y, w, h);
+  });
+}
+
 function commit(d, switched) {
   if (d.pf.st.bankWritten) switched.bank = true;
   d.done();

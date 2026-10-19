@@ -29,15 +29,30 @@ function vgaPointer(g) {
   g.setw(0xf4104, 0x140); g.setw(0xf4108, 0xc8); g.setd(0xf40fc, 0); g.setd(0xf4100, 0);
   g.setw(0xf3d89, g.w(0xf3d85));
   g.setd(0xf4114, g.w(0xf3d85) << 4);
-  const v = (g.env.video && g.env.video.vga) || {};
-  for (const [a, r] of [[0xfe96f, 'gc5'], [0xfe970, 'gc1'], [0xfe971, 'gc3'], [0xfe972, 'gc8'], [0xfe975, 'gc5'], [0xfe973, 'sq2']]) {
-    g.setb(a, v[r] ?? 0); // FUN_0008153d
-  }
+  vgaRegisters(g); // FUN_0008153d
   callPtr(g, 0xf433c, ax, bx); // FUN_00081056 with the pointer position
 
   // FUN_0005ace1 (only with [0xfe974]): the sprite to video memory; FUN_000815b4: ports
   for (const [a, n, val] of saved.reverse()) (n === 2 ? g.setw(a, val) : g.setd(a, val));
   g.m.copy(S(0xd0018), S(0x138eb2), 0x10); // FUN_0005f39e
+}
+
+// FUN_0008153d: VGA register reads into 0xfe96f..0xfe975 (env.video.vga; the write to video
+// memory is hardware)
+function vgaRegisters(g) {
+  const v = (g.env.video && g.env.video.vga) || {};
+  for (const [a, r] of [[0xfe96f, 'gc5'], [0xfe970, 'gc1'], [0xfe971, 'gc3'], [0xfe972, 'gc8'], [0xfe975, 'gc5'], [0xfe973, 'sq2']]) {
+    g.setb(a, v[r] ?? 0);
+  }
+}
+
+// FUN_000807d8: while a loading picture shows ([0x115668]), the animated corner (two saved
+// pieces of video memory, FUN_00080a62 / FUN_000808e0, alternating by bit 4 of 0x115667) goes
+// back to video memory; game memory: the VGA register reads (FUN_000815b4: ports)
+function loadingPictureTick(g) {
+  if (g.b(0x6593e) !== 0 || g.b(0x1c51b9) === 0) return;
+  if (g.b(0x115668) === 0) return;
+  vgaRegisters(g);
 }
 
 export function timerTick(g) {
@@ -52,7 +67,7 @@ export function timerTick(g) {
   if (cb === 0x80c88) vgaPointer(g);
   else if (cb !== 0x8119d) g.unsupported(cb, 'timer: unknown [0xf4338] callback');
   else if (g.b(0x10d361) === 0 && g.w(0x1e6896) !== 0x1b) g.unsupported(0x811b8, 'timer: pointer redraw (non-VESA)');
-  if (g.b(0x6593e) === 0 && g.b(0xff352) === 0 && g.b(0x115668) !== 0) g.unsupported(0x6e8a1, 'timer: FUN_000807d8');
+  if (g.b(0x6593e) === 0 && g.b(0xff352) === 0 && g.b(0x115668) !== 0) loadingPictureTick(g);
   g.setd(0x10d4c6, g.d(0x10d4c6) - 1);
   g.setb(0xfe96a, g.b(0xfe96a) + 1);
   for (const a of [0x129db3, 0x129df4, 0xf3f13, 0x10cbfa, 0x1d59f0]) g.setd(a, g.d(a) + 1);
