@@ -555,10 +555,10 @@ function damageSmoke(g, ebp, edi) {
   const m = g.m;
   const q = Math.floor(m.u16(edi + 0xa) / 5);
   const hp = m.u16(edi + 8);
-  if (hp <= q) damageSmoke(g, ebp, 4); // FUN_0007e03b
-  else if (hp <= ((q << 1) & 0xffff)) damageSmoke(g, ebp, 3); // FUN_0007defa
-  else if (hp <= ((q * 3) & 0xffff)) damageSmoke(g, ebp, 2); // FUN_0007de64
-  else if (hp <= ((q << 2) & 0xffff)) damageSmoke(g, ebp, 1); // FUN_0007dd41
+  if (hp <= q) smokeLevel(g, ebp, 4); // FUN_0007e03b
+  else if (hp <= ((q << 1) & 0xffff)) smokeLevel(g, ebp, 3); // FUN_0007defa
+  else if (hp <= ((q * 3) & 0xffff)) smokeLevel(g, ebp, 2); // FUN_0007de64
+  else if (hp <= ((q << 2) & 0xffff)) smokeLevel(g, ebp, 1); // FUN_0007dd41
 }
 
 // The smoke and fire of a damaged vehicle by damage level (1 = FUN_0007dd41 .. 4 =
@@ -570,7 +570,7 @@ function damageSmoke(g, ebp, edi) {
 // skipped for type 0x22. Random stream 2 (FUN_0006f178).
 const SMOKE = new Map([[0x26, [0x13c4c0, 8, 8]], [0x24, [0x13c400, 0xa, 0xa]], [0x22, [0x13c340, 8, 8]],
   [0x18, [0x13c1c0, 0xa, 0xa]], [0x20, [0x13c280, 0xa, 0xa]], [0x1e, [0x13c040, 7, 0xc]]]);
-function damageSmoke(g, ebp, level) {
+function smokeLevel(g, ebp, level) {
   const m = g.m;
   const t = m.u8(ebp + 0x30);
   if (level <= 2 && (randAlt(g) & 3) !== 0) return;
