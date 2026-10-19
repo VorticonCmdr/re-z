@@ -50,7 +50,7 @@ three loop heads with a sample the DMA clock (host time) finished earlier in the
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
-| combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | oracle sweep of five subsystems byte-exact on passes 388..1100 of the headless run; no capture with a shot yet | docs/re/NOTES.md "Combat orders" |
+| combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build

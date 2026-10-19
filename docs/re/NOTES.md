@@ -1191,6 +1191,18 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   state before the call, byte-exact apart from 0x1e6491 (INT 10h AH model of the oracle)
   with the state-0x3a handler stubbed on both sides (and, from pass 724, unit 11 +0x5a left
   by the vehicle move-start gate 0x7ad19).
+- Run r500 (DOSBox, idle level 1, 500 passes; tests/unit/replay500.test.js): the original
+  takes 0x7a95f in pass 451 (watch.json), units 3 and 4 shoot (freed bullet records 0 / 1 with
+  shooters 3 / 4 at loop heads 460..500), the critter dies (burning debris and smoke,
+  particles at 460). The strict replay of the merged tree runs through pass 500 and every game
+  byte of the loop heads 460..500 equals the original; the remaining bytes are the speech
+  clock, the panel clock at 470 (an in-step tick as at 250 / 370) and sound channel choice
+  (the rifle shot, sample 0x1b, still playing in the port while in the original the critter's
+  death samples 7 / 0x73 took both channels: DMA clock). [reg: replay500.test.js, exact
+  counts, bullet-table control] This is the DOSBox evidence for 0x7a95f, state 0x14,
+  FUN_00075910, FUN_0005a611, the bullet flight and plot, the critter kill and the
+  burning-debris particle draws; the debris expiry (0x6b2fa) and the later paths fall after
+  pass 500 and stay [oracle].
 - Captures wanted for regression tests of this section (none of the existing captures holds
   a shot): (1) idle level 1 as idle_long, execute breakpoints (core=normal, selector 0x160,
   live = static + 0x20f000) at 0x7a95f, 0x75910, 0x87233 (bullet kills a critter), 0x6b2fa,
