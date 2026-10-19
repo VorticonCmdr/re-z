@@ -17,7 +17,8 @@ import { playSample, setChannelPan } from './subsys/sound.js';
 import { IMPL } from './pass.js';
 import { registerHotspot } from './subsys/control.js';
 import './subsys/misc2.js'; // registers fly_fade 0x82629
-import { inkey, fn1c454 } from './boot-main.js';
+import { inkey, fn1c454, writeOptions } from './boot-main.js';
+import { strcpy } from './crt.js';
 import { SPECIAL_5CB88, SPECIAL_5CB88_BASE, SPECIAL_5D2D7, SPECIAL_5D2D7_BASE } from './boot-tables.js';
 import * as jv from './jv.js';
 import { timePoint } from './timepoint.js';
@@ -195,12 +196,228 @@ registerHotspot(0x54307, (g) => { // New Game: click
   g.setb(0x138991, 1);
   clickSound(g, 0x2b, 0x2c);
 });
+// a button of the left column: hover (state 1) / click (state 2) of button byte `b`
+function button(g, b, state) {
+  clearButtons(g); // FUN_000545c6
+  g.setb(b, state);
+  g.setb(0x13639b, 0);
+  g.setb(0x138991, 1);
+}
+registerHotspot(0x54247, (g) => { if (g.b(0x1d6304) === 0) button(g, 0x136396, 1); }); // Load Game: hover (no saved game: off)
+registerHotspot(0x5436e, (g) => { // Load Game: click
+  if (g.b(0x1d6304) !== 0) return;
+  button(g, 0x136396, 2);
+  clickSound(g, 0x1d, 0x1e);
+});
+registerHotspot(0x54275, (g) => button(g, 0x13639c, 1)); // Replay Level: hover
+registerHotspot(0x543d8, (g) => { // Replay Level: click
+  clearButtons(g);
+  g.setb(0x13639b, 0);
+  g.setb(0x13639c, 2);
+  g.setb(0x138991, 1);
+  clickSound(g, 0x1d, 0x1e);
+});
+registerHotspot(0x54299, (g) => button(g, 0x136397, 1)); // Multi-Player: hover
+registerHotspot(0x54438, (g) => { // Multi-Player: click
+  g.setb(0xff311, 1);
+  button(g, 0x136397, 2);
+  clickSound(g, 0xd, 0xe);
+});
+registerHotspot(0x542b4, (g) => button(g, 0x136398, 1)); // High Score: hover
+registerHotspot(0x5449f, (g) => { // High Score: click (0x13639b stays)
+  clearButtons(g);
+  g.setb(0x136398, 2);
+  g.setb(0x138991, 1);
+  clickSound(g, 0xd, 0xe);
+});
+registerHotspot(0x542ea, (g) => { // Quit to Dos: hover
+  if (g.b(0x13639b) !== 0) return;
+  clearButtons(g);
+  g.setb(0x13639b, 1);
+  g.setb(0x138991, 1);
+});
+// FUN_0005450c, Quit to Dos: the click starts the countdown [0x13639b] = 2 (the menu loop counts
+// it up, 0x51608); at 0x14 the program ends (0x54575). Returns true at the end.
+function quitButton(g, sound) {
+  if (g.b(0x13639b) === 0x14) return true;
+  if (g.sb(0x13639b) >= 2) return false;
+  if (sound) clickSound(g, 7, 8);
+  g.setb(0x13639b, 2);
+  clearButtons(g);
+  // FUN_000545f8: RET
+  return false;
+}
+registerHotspot(0x5450c, (g) => {
+  // the hot spots are only checked while [0x13639b] < 2, so the end (0x14) is not reached here
+  if (quitButton(g, true)) g.unsupported(0x54575, 'quit from the hot spot handler');
+});
+registerHotspot(0x510f7, (g) => g.setb(0x1d5ba3, 1)); // SVGA: hover
+function svga(g, on) { // FUN_000510ff (On) / FUN_00051164 (Off): only with an SVGA card ([0x115e6a])
+  g.setb(0x1d5ba3, 1);
+  if (g.b(0x115e6a) === 0) return;
+  g.setb(0x115e6b, on ? 1 : 0);
+  g.setb(0x115e6c, on ? 0 : 1);
+  clickSound(g, 0x39, 0x3a);
+}
+registerHotspot(0x510ff, (g) => svga(g, true));
+registerHotspot(0x51164, (g) => svga(g, false));
 registerHotspot(0x511c9, (g) => g.setb(0x1d5ba4, 1)); // scenes: hover
+registerHotspot(0x511d1, (g) => { // scenes: on
+  g.setb(0x1d5ba4, 1);
+  g.setb(0x1402ac, 1);
+  clickSound(g, 0x39, 0x3a);
+});
 registerHotspot(0x51225, (g) => { // scenes: off
   g.setb(0x1d5ba4, 1);
   g.setb(0x1402ac, 0);
   clickSound(g, 0x39, 0x3a);
 });
+registerHotspot(0x51279, (g) => g.setb(0x1d5ba5, 1)); // gamma: hover
+registerHotspot(0x51281, (g) => { // gamma: the bar step under the pointer (12 pixels each, 4 levels)
+  const ax = (g.w(0xf3cdb) - g.d(0x1d5ba7) - 0x23) & 0xffff;
+  const q = Math.floor(ax / 0xc); // DIV BL
+  if (q > 0xff) { g.unsupported(0x51296, 'gamma bar: divide overflow (#DE)'); return; }
+  g.setd(0x115eaa, q & 3);
+  sys.gammaTable(g, q & 3); // FUN_00024856
+  screen.fn24921(g, S(0x1b3af0), S(0x1b37f0), 0x100);
+  screen.fn8269d(g); // DAC and fade state from 0x1b37f0
+  clickSound(g, 0x37, 0x38);
+  g.setb(0x1d5ba5, 1);
+});
+
+// --- High Score (0x5175e) ----------------------------------------------------------------------
+
+// FUN_00052a3b: the Exit button of the high score screen (state [0x1363c6]: 1 hover, >= 2 pressed)
+function hiscoreButton(g) {
+  sprite(g, 0xa8, 0x80, 0x1a2e);
+  sprite(g, 0x120, 0x80, 0x1a2f);
+  const s = g.b(0x1363c6);
+  if (s === 0) return;
+  if (s === 1) { sprite(g, 0xa8, 0x80, 0x1a2c); sprite(g, 0x120, 0x80, 0x1a2d); return; }
+  sprite(g, 0xa8, 0x80, 0x1a30);
+  sprite(g, 0x120, 0x80, 0x1a31);
+}
+
+// FUN_0008a118: EDX as CX decimal digits ending at EDI + CX - 1
+function digits(g, edi, edx, cx) {
+  let v = edx >>> 0;
+  for (let i = cx - 1; i >= 0; i--) {
+    g.m.w8(S(edi) + i, (v % 10) + 0x30);
+    v = Math.floor(v / 10);
+  }
+}
+
+// FUN_0008a33e: the table of 20 high scores (two columns of 10): place, name, score, mm ss
+function hiscoreTable(g) {
+  g.setw(0xf4104, 0x140);
+  g.setw(0x140084, 0);
+  g.setw(0x140086, 0);
+  const at = (x, ecx) => [(x + g.w(0x140084)) & 0xffff, ((ecx * 10) + 0x44 + g.w(0x140086)) & 0xffff];
+  for (let ecx = 0; ecx < 0x14; ecx++) {
+    if (ecx === 0xa) { g.setw(0x140084, 0x8c); g.setw(0x140086, 0xff9c); }
+    digits(g, 0x140088, ecx + 1, 2);
+    g.setd(0x1cd38c, 0xffffffff);
+    textB(g, ...at(0x22, ecx), S(0x140088));
+    textB(g, ...at(0x38, ecx), g.d(0x141184 + g.d(0x14017f + ecx * 4) * 4));
+    digits(g, 0x1401f4, g.d(0x14008f + ecx * 4), 5);
+    textB(g, ...at(0x65, ecx), S(0x1401f4));
+    digits(g, 0x1401fa, g.w(0x140107 + ecx * 4), 2);
+    digits(g, 0x1401fd, g.w(0x140109 + ecx * 4), 2);
+    textB(g, ...at(0x82, ecx), S(0x1401fa));
+  }
+  g.setd(0x1cd38c, 0);
+}
+
+registerHotspot(0x54832, (g) => { // Exit: hover
+  if (g.b(0x1363e4) === 0 && g.sb(0x1363c6) < 2) g.setb(0x1363c6, 1);
+});
+registerHotspot(0x5484c, (g) => { // Exit: click
+  clickSound(g, 0x23, 0x24);
+  if (g.b(0x1363e4) === 0 && g.sb(0x1363c6) < 2) g.setb(0x1363c6, 2);
+});
+
+// FUN_00050c94: button countdowns (a pressed state >= 2 counts up, else 0)
+function buttonCounters(g) {
+  for (const a of [0x1363c2, 0x1363c6, 0x1363cc, 0x13636a, 0x1363c3, 0x10d3ea]) {
+    if (g.sb(a) >= 2) g.setb(a, g.b(a) + 1);
+    else g.setb(a, 0);
+  }
+}
+
+// 0x5175e: the high score screen until Esc / Q or Exit, then the front end again (JMP 0x5130d)
+function* highScore(g) {
+  yield* screen.fn825e4Frames(g, 0x300);
+  g.setb(0x10cdcf, 0);
+  g.setb(0x1363c6, 0);
+  g.setb(0xfe974, 0);
+  screen.fn485ad(g, 3);
+  screen.callPtr(g, 0xf433c);
+  g.setb(0xfe976, 0);
+  screen.fn55c08(g, S(0x10cd8d));
+  hiscoreButton(g);
+  yield 'swap';
+  screen.callPtr(g, 0xf4348, 0);
+  screen.fn8162e(g);
+  hiscoreTable(g);
+  yield 'swap';
+  screen.callPtr(g, 0xf4348, 0);
+  screen.fn8162e(g);
+  g.setb(0xfe974, 1);
+  screen.fn8259c(g, S(0x1b3af0), 0x100);
+  hotspotTable(g, S(0x13885c));
+  const hot = IMPL.get(0x69ae3);
+  const fade = IMPL.get(0x82629);
+  for (;;) {
+    hiscoreButton(g);
+    const al = (inkey(g) ?? 0) & 0xff; // AL of FUN_0006eb1d (0 without a key)
+    if (al === 0x1b || al === 0x71 || al === 0x51) break;
+    buttonCounters(g);
+    fade(g);
+    yield 'swap';
+    screen.callPtr(g, 0xf4348, 3);
+    hot(g);
+    if (g.b(0x1363c6) === 8) break;
+  }
+  yield* screen.fn825e4Frames(g, 0x300);
+  g.setb(0xfe974, 1);
+  return yield* frontEndFrames(g);
+}
+
+// 0x51834 (Load Game) / 0x518c8 (Replay Level): the save-slot / level list dialog FUN_00093062
+function* loadGame(g, replay) {
+  if (!replay) {
+    g.setb(0x1156a0, 0);
+  } else {
+    g.setb(0x140edf, 1);
+    g.setb(0x140ede, 1);
+    g.setb(0x1156a0, 1);
+  }
+  yield* [];
+  return g.unsupported(replay ? 0x518dd : 0x5183b, `${replay ? 'Replay Level' : 'Load Game'}: the list dialog (FUN_000911f6, FUN_00093062)`);
+}
+
+// 0x54575 / 0x545bc: the end of the program. [0xff352] from the SVGA choice, FUN_000203e7 (20
+// ticks), JMP 0x69542: [0x1e02b3] = 0, the current directory saved and restored around
+// OPTIONS.CFG (FUN_00011885 / FUN_0001eae4 / FUN_000118ae), then FUN_0006e3e6 (the shutdown:
+// interrupt vectors, DPMI, video mode, sound) and the return from the game's main to the C
+// run-time's exit. Returns 'quit'. [approx, host: the shutdown FUN_0006e3e6 and the exit are not
+// translated; the program has ended there]
+function* quitProgram(g, fromButton) {
+  if (fromButton) g.setb(0xff352, g.b(0x115e6b) !== 0 ? 1 : 0);
+  for (let i = 0; i < 0x14; i++) { // FUN_000203e7
+    const t = g.d(0xf3f13);
+    yield 'tick';
+    for (let n = 0; g.d(0xf3f13) === t; n++) {
+      if (n === 1000) { g.unsupported(0x20414, 'tick wait: the timer does not advance'); return 'quit'; }
+      screen.envFrame(g);
+    }
+  }
+  g.setd(0x1e02b3, 0);
+  strcpy(g.m, S(0x1de99c), S(0x1de91c)); // FUN_00011885
+  writeOptions(g); // FUN_0001eae4
+  strcpy(g.m, S(0x1de91c), S(0x1de99c)); // FUN_000118ae
+  return 'quit';
+}
 
 // FUN_00055edf: the main menu screen
 function* menuScreen(g) {
@@ -353,20 +570,28 @@ function* menuLoop(g) {
       const k = inkey(g); // FUN_0006eb1d
       if (k !== null) {
         g.setb(0x1dccdc, k & 0xff);
+        // Alt+X: FUN_00054598, Quit to Dos without the click sound
         if (((k & 0xff) === 0x78 || (k & 0xff) === 0x58) && g.m.u8((g.d(0xf4158) + S(0xc00ea)) >>> 0) !== 0) {
-          return g.unsupported(0x515fa, 'menu key X with the cheat flag (FUN_00054598)');
+          if (quitButton(g, false)) return yield* quitProgram(g, false);
         }
       }
-    } else return g.unsupported(0x51608, 'menu countdown ([0x13639b] >= 2)');
-    if (g.b(0xfe91e) !== 0) return g.unsupported(0x5161e, 'multiplayer menu');
+    }
+    if (g.sb(0x13639b) >= 2) { // 0x51608: the Quit to Dos countdown
+      g.setb(0x13639b, g.b(0x13639b) + 1);
+      if (quitButton(g, true)) return yield* quitProgram(g, true);
+    } else if (g.b(0xfe91e) !== 0) return g.unsupported(0x5161e, 'multiplayer menu');
     fade(g); // FUN_00082629
     yield 'swap';
     screen.callPtr(g, 0xf4348, 3);
+    if (g.sb(0x13639b) >= 2) continue;
     if (g.b(0x136395) === 2) return yield* newGame(g);
-    if (g.b(0x136397) === 2) return g.unsupported(0x5168d, 'menu: multiplayer');
-    if (g.b(0x136398) === 2) return g.unsupported(0x5175e, 'menu: credits/options screen');
-    if (g.b(0x136396) === 2) return g.unsupported(0x51834, 'menu: load game');
-    if (g.b(0x13639c) === 2) return g.unsupported(0x518c8, 'menu: replay');
+    if (g.b(0x136397) === 2) {
+      if (g.b(0xfe91e) !== 0) return g.unsupported(0x56449, 'multiplayer menu');
+      return g.unsupported(0x519b1, 'Multi-Player: the link set-up screen (FUN_000519b1)');
+    }
+    if (g.b(0x136398) === 2) return yield* highScore(g);
+    if (g.b(0x136396) === 2) return yield* loadGame(g, false);
+    if (g.b(0x13639c) === 2) return yield* loadGame(g, true);
     if (g.b(0xff312) !== 0xff) {
       g.setb(0xff312, g.b(0xff312) - 1);
       if (g.b(0xff312) === 0) return g.unsupported(0x55e20, 'menu time-out (demo)');

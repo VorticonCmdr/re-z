@@ -214,13 +214,17 @@ export function* fn82505Frames(g, esi, eax = 0) {
 }
 export const fn82505 = (g, esi, eax = 0) => drive(fn82505Frames(g, esi, eax));
 
-// FUN_00082682: working palette 0x1b37f0 = black, DAC and fade state from it, fade state cleared
-export function fn82682(g) {
-  g.m.fill(S(0x1b37f0), 0x300, 0);
-  // FUN_0008269d
+// FUN_0008269d: after a retrace, the DAC and the fade state (FUN_0009ca8a) from 0x1b37f0
+export function fn8269d(g) {
   callPtr(g, 0xf4350);
   dacWrite(g, S(0x1b37f0), 0x300);
   fn9ca8a(g, S(0x1b37f0));
+}
+
+// FUN_00082682: working palette 0x1b37f0 = black, DAC and fade state from it, fade state cleared
+export function fn82682(g) {
+  g.m.fill(S(0x1b37f0), 0x300, 0);
+  fn8269d(g);
   fn9ca0c(g);
 }
 

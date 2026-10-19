@@ -47,14 +47,21 @@ export function bootEnvironment(env = {}) {
 }
 
 // game main (0x137b8) to the start-level call 0x55e16 (CALL 0x5637a), frame-stepped
-// (src/game/flow.js: the publisher picture, the films and the menus yield per frame)
+// (src/game/flow.js: the publisher picture, the films and the menus yield per frame). Returns
+// 'level', or 'quit' when the player chose Quit to Dos (the program ends).
 export function* mainToLevelCallFrames(g) {
   mainInit(g);
   yield* mainLoopHeadFrames(g);
-  const r = yield* frontEndFrames(g);
+  return frontEndResult(g, yield* frontEndFrames(g));
+}
+function frontEndResult(g, r) {
+  if (r !== 'level' && r !== 'quit') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+  return r;
+}
+export function mainToLevelCall(g) {
+  const r = drive(mainToLevelCallFrames(g));
   if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
 }
-export const mainToLevelCall = (g) => drive(mainToLevelCallFrames(g));
 
 // the level set-up after the start-level call: level_load and level_start. The level code runs
 // with the environment of the level comparisons: its frame waits are modelled by the video
@@ -67,7 +74,8 @@ function levelSetup(g) {
 }
 
 // The boot as frames: { g, frames } where `frames` runs DOS/4GW start-up, main, the front end
-// (yielding per frame) and the level set-up, and returns the level number started. env.zedExe:
+// (yielding per frame) and the level set-up, and returns the level number started ('quit' when
+// the player quit to DOS in the menu). env.zedExe:
 // the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: the level the menu path
 // must start (only level 1, the New Game level, is reachable with the reference menu input;
 // other levels need the level-select input, not translated).
@@ -78,7 +86,7 @@ export function startBoot(env, levelNo = 1) {
   const g = new Game(mem, { strict: env.strict !== false, env: e });
   function* frames() {
     bootToMain(g);
-    yield* mainToLevelCallFrames(g);
+    if ((yield* mainToLevelCallFrames(g)) === 'quit') return 'quit';
     if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
     levelSetup(g);
     return g.b(0xf3d63);
@@ -115,8 +123,7 @@ export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScri
     timePoint(g, exit.code === 0x2b ? 0x18214 : 0x17916); // JMP 0x13ae4 after the teardown
     timePoint(g, 0x13ae4);
     yield* mainLoopHeadFrames(g); // 0x13ae4
-    const r = yield* frontEndFrames(g); // 0x5130d
-    if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+    if (frontEndResult(g, yield* frontEndFrames(g)) === 'quit') return 'quit'; // 0x5130d
   } finally {
     g.env.frame = saved.frame;
   }

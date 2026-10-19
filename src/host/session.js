@@ -171,6 +171,7 @@ export class Session {
     this.mouse.length = 0;
     this.prev = undefined;
     const level = yield* restartLevelFrames(this.g, exit, opts);
+    if (level === 'quit') return level; // Quit to Dos in the menu: the program ended
     this.restarts = (this.restarts || 0) + 1;
     this.dacFromFadeState();
     return level;
