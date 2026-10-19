@@ -4,6 +4,7 @@
 // slot 0 with the level-init sample loader (../sound.js FUN_00022282: shared with an already
 // loaded sample of the same name, or read through the synchronous file layer).
 import { S } from '../memory.js';
+import { timePoint } from '../timepoint.js';
 import { cstr } from '../crt.js';
 import { releaseSample, defineSample } from '../sound.js';
 import { randAlt } from '../core.js';
@@ -210,6 +211,7 @@ export function speechStart(g, eax, ebx) {
   }
   g.setd(0x129d94, eax);
   g.setd(0x129d98, 0);
+  timePoint(g, 0x2cee9); // the tick counter is read: a recorded environment's ticks before it
   g.setw(0x129dac, g.w(0xf3f13)); // 70 Hz tick counter (timer input)
   if (eax !== 4) return;
   const edi = S(0x10cef1) + ebx * 4;

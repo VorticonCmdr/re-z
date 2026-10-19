@@ -1,0 +1,16 @@
+{
+  "description": "Level 1 (Scenes Off, New Game), tools/dosbox/capture_run.py ACTIONS. Select unit 0's squad (cursor onto unit 0 at screen (292, 110) at pass 196, left press 200, release 201). Scroll with the radar: a left click at screen (587, 314) inside the radar (hotspot 548..632 x 292..394, left handler FUN_0006735b) sets the radar target (0xf3ce3/0xf3ce5) = map (448, 208) - (0x70 + 0xa0, 0x5c - 0x20) & ~3 = scroll (176, 148); radar_scroll (0x6730a) glides a quarter of the remaining distance per pass. Then a move order on the ground just south of the team-1 squad of unit 16 (map (448, 316)): cursor at screen (264, 212) = map (440, 360) at pass 228, press 230, release 231. Mouse events are delivered while paused at the main-loop head, so each is consumed at the start of that pass.",
+  "actions": {
+    "196": [["move", 292, 110]],
+    "200": [["press"]],
+    "201": [["release"]],
+    "202": [["move", 587, 314]],
+    "203": [["press"]],
+    "204": [["release"]],
+    "228": [["move", 264, 212]],
+    "230": [["press"]],
+    "231": [["release"]]
+  },
+  "watch": ["852b8", "85086", "85344", "8479d", "84827", "604cc", "74020", "74250", "5a3f4", "7aad8", "7a95f", "75910", "4a2ba", "4a388", "85003", "82e0c", "6304b", "9a349", "747ca", "6735b", "73008", "60a52", "9b513", "75635", "73e07"],
+  "capture": "SAMPLES=1 FRAMES=800 WATCH=<watch> ACTIONS=docs/evidence/scenarios/combat.json tools/dosbox/capture_run.py combat2400 2400 10 20 ... 190 199 200 205 210 ... 2400 (checkpoints every 10 passes plus 199 and 205; INNER default: the counter reads of tests/unit/replay.js INNER_POINTS)"
+}

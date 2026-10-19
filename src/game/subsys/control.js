@@ -237,7 +237,60 @@ const HOTSPOT = new Map([
   [0x69bbc, (g) => g.setb(0xfe979, 0xff)], // FUN_00069bbc: pointer over the playfield
   [0x69bc4, playfieldLeftLatch], // FUN_00069bc4
   [0x67d9a, (g) => playfieldLeftClick(g)], // FUN_00067d9a: left click in the playfield
+  [0x6735b, radarClick], // FUN_0006735b: left button in the radar
 ]);
+
+// FUN_0006735b: left button held in the radar: the map point under the cursor becomes the
+// radar target 0xf3ce3/0xf3ce5 (view position: map - (0x70, -0x20), SVGA - (0xa0, 0x5c),
+// & ~3 without [0xf3d3f]) that radar_scroll (0x6730a) glides to; the left latch is released
+// (so it repeats while held), 0xd6876 = 1, the pointed unit is dropped
+function radarClick(g) {
+  if (g.d(0xf3f68) !== 0) { g.setb(0xfe97d, 0); return; }
+  const edi = g.d(0xf4158);
+  if ((g.m.u8(edi + 0xc00ec) | g.m.u8(edi + 0xc00ed)) !== 0) return;
+  for (const a of [0x11d5cf, 0x11d5d1, 0x11d5d2, 0x11d5d0, 0x11d5d3]) g.setb(a, 1);
+  const out = () => g.setb(0xfe97d, 0); // 0x674d5
+  if (g.b(0xfe91c) === 0 || g.b(0xff37c) !== 0 || g.b(0x11ed81) !== 0) { out(); return; }
+  if (g.w(0xf3ce3) === 0xffff) {
+    g.setw(0xf3ce7, g.w(0xf3f60));
+    g.setw(0xf3ce9, g.w(0xf3f64));
+  }
+  // y: margin = (box height - radar height) >> 1 (SHR), signed compares
+  let eax = ((g.d(0x1396cc) - g.d(0x12a974)) >>> 0) >>> 1;
+  let ebx = (g.w(0xf3cdd) - g.d(0x1396d0)) | 0;
+  if (ebx < (eax | 0) || ebx > ((eax + g.d(0x12a974)) | 0)) { out(); return; }
+  ebx = (ebx - eax) >>> 0;
+  // MUL word / DIV word: AX only, the upper half of EAX (EBX's) is kept
+  const muldiv = (v, mul, div) => {
+    const p = (v & 0xffff) * mul;
+    const q = Math.floor(p / div);
+    if (div === 0 || q > 0xffff) g.unsupported(0x67423, 'radar DIV overflow');
+    return ((v & 0xffff0000) | (q & 0xffff)) >>> 0;
+  };
+  const esi = muldiv(ebx, g.w(0xf3d19), g.d(0x12a974) & 0xffff);
+  eax = ((g.d(0x1396d4) - g.d(0x12a970)) >>> 0) >>> 1;
+  ebx = (g.w(0xf3cdb) - g.d(0x1396d8)) | 0;
+  if (ebx < (eax | 0) || ebx > ((eax + g.d(0x12a970)) | 0)) { out(); return; }
+  ebx = (ebx - eax) >>> 0;
+  eax = muldiv(ebx, g.w(0xf3d17), g.d(0x12a970) & 0xffff);
+  eax = (eax - 0x70) >>> 0;
+  ebx = (esi + 0x20) >>> 0;
+  if (g.b(0xff352) !== 0) {
+    eax = (eax - 0xa0) >>> 0;
+    ebx = (ebx - 0x5c) >>> 0;
+  }
+  if (g.w(0xf3d3f) === 0) {
+    eax &= 0xfffc;
+    ebx &= 0xfffc;
+  }
+  g.setw(0xf3ce3, eax & 0xffff);
+  g.setw(0xf3ce5, ebx & 0xffff);
+  g.setb(0xfe97d, 0);
+  g.setb(0xd6876, 1);
+  if (g.w(0xf3de9) !== 0) g.setw(0xf3de9, 0); // FUN_00067a4c -> FUN_00067a1d; FUN_0004d12a: RET
+  g.setb(0xff331, 0);
+  g.setb(0xfe97d, 0);
+}
 
 // handlers of other screens (the front end registers its menu hot spots)
 export function registerHotspot(addr, f) { HOTSPOT.set(addr, f); }

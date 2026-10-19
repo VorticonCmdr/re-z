@@ -310,10 +310,12 @@ const INPUT = [
   // p200 caches equal the counts; 10 more bought guns -> digits and bar (FUN_0003286f) redrawn
   ['panel: bought guns 0xfe934 + 10 -> gun digits and bar redrawn', 0x170a2, 0x36b19,
     (g) => g.setb(0xfe934, g.b(0xfe934) + 10), 'diff', 1],
-  ['panel: mouse over the radar -> tooltip gate', 0x170a2, 0x36b19, (g) => {
-    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 4);
-    g.setw(0xf3cdd, g.d(0x12a96c) + 4);
-  }, 'throw'],
+  // over unit 0's radar cell (map (492, 1028) / 16): the cursor words (4 bytes) plus the
+  // tooltip glyphs (FUN_00035513 / 0x35e2b) drawn into the radar buffer
+  ['panel: mouse over unit 0 in the radar -> tooltip', 0x170a2, 0x36b19, (g) => {
+    g.setw(0xf3cdb, 0x21e + g.d(0x12a968) + 30);
+    g.setw(0xf3cdd, g.d(0x12a96c) + 64);
+  }, 'diff', 4 + 8],
 ];
 
 for (const [name, site, fn, perturb, kind, n] of INPUT) {
