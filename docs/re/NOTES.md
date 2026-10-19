@@ -693,6 +693,125 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - Module graph caveat: screen.js imports level.js, and level-ext.js reads screen.js exports at
   evaluation. A module graph entered through screen.js (or screen-vesa.js) fails with a TDZ
   error; entries import level.js first (bootlevel.js does). [static]
+
+## Front end on the screen: VGA model, menus, films (src/game/vga.js, jvdec.js, frontend.js, src/host/frontend.js)
+
+- Video modes of the front end [static]: the films run in mode 13h (INT 10h AX=0013h in
+  FUN_0006dc26: chain-4, linear 320x200 at 0xa0000); the menus and pictures in "mode X":
+  FUN_00082737 sets mode 13h, then chain-4 off (sequencer 4 AND 0xf7 OR 4), odd/even off
+  (graphics 5 AND 0xef, 6 AND 0xfd), byte addressing (CRTC 0x14 AND 0xbf, 0x17 OR 0x40);
+  FUN_0008226a sets CRTC offset 0x29 (0x822a5: a row is 82 bytes = 328 pixels) and the pages
+  0xa001/0xa402 (linear 0xa0010 / 0xa4020, 0x4010 bytes = 200 rows each). FUN_00081804 (the
+  flip) writes CRTC 0xc = (word & 0xff0) >> 4, 0xd = ((word & 0xf) << 4) + ([0xf3d41] & 0x18) >> 3,
+  i.e. the start address is the page's plane offset; FUN_00081712 sets attribute 0x13 (pel
+  panning) to [0xf3d41] * 2 (0 while the word [0xf3d3f] is 0). The VGA model (src/game/vga.js:
+  four 64 KB planes, latches, map mask, write modes 0/1, read map, CRTC start/offset, pel panning)
+  is environment: g.env.video.vga; without it the translated code only reproduces its
+  game-memory effects (the headless tests, the replays). Unmodelled register combinations throw.
+- Writers of video memory and the VGA ports, complete list from an oracle run from main to menu
+  pass 40 (tools/oracle/emu_m2.py --vga: a planar model on Unicorn's memory hooks, every writing
+  PC logged in OUT.vga.json), all translated [oracle] [static]: the sprite core FUN_0005a9cd
+  (planar: four passes from the plane of x & 3, per row a type byte indexing 0xf44cc: 0 copy
+  (REP MOVSW), 2 transparent, 4/6 the same through the remap 0xd0008 unless [0x138db6]; row
+  stride 0x52; clipping to [0xf40fc..0xf4104) x [0xf4100..0xf4108) in 8-pixel units with the skip
+  counts 0xf3fd0 per plane and 0xf3fd4 per row; other row types are gated), FUN_0005ace1 (16 px
+  wide, transparent, remapped, no clipping: falls back to [0xf42ec]), the IFF rows of FUN_0007f630
+  (PBM: the map mask cycles per pixel; ILBM: 8 bit planes of 40 bytes -> one byte per pixel, plane
+  7 the top bit), the page fill FUN_0008185e (colour 3), the latch page copy FUN_00081649, the
+  pointer save-under FUN_00081056 (16 rows of 5 bytes at 0xa8030, write mode 1),
+  FUN_0008153d / FUN_000815b4 (graphics controller 5, 1, 3, 8 and the map mask saved to
+  0xfe96f..0xfe975, the latches stored at and reloaded from 0xa0000), FUN_00081513 (write mode 0,
+  set/reset off, bit mask 0xff), the attribute and CRTC writes above, the DAC uploads, the video
+  speed probe CALLF 0xbec25 (REP MOVSD of 200 dwords of page 2 onto themselves), and the film
+  code below. Outside that run, translated from the code [static]: the loading picture's corner
+  save FUN_0008081c / FUN_0008099e (13 rows of 20 bytes to 0xa8080 / 0xa9080) and its restore in
+  the 70 Hz callback (FUN_00080a62 / FUN_000808e0 by bit 4 of 0x115667).
+- Evidence [obs] [reg: tests/unit/frontend.test.js]: the port's first menu (pass 40, no menu
+  input, pointer at the mouse set-up's 0x98,0x5c) equals the DOSBox screenshot
+  local/captures/menu.png in all 64000 pixels through DOSBox's DAC expansion round(v * 255 / 63);
+  negative controls: the fading menu (pass 2), one mouse move (only the pointer's area changes),
+  a hovered button. The oracle's own VGA model gives the same picture [oracle]. With the model the
+  register bytes 0xfe96f..0xfe975 at the start-level call are 40 00 00 ff 08 .. 40 as in boot
+  call0.out (without it the port writes 0; boot-exclusions class `isr`); nothing else in game
+  memory changes with the model [reg].
+- The High Score screen and the Replay Level list dialog (each 40 loop passes after the click)
+  and E_logo / E_intro frames equal the oracle's VGA pictures and DAC: 0 differing pixels and DAC
+  bytes [oracle: tools/dev/hiscore_frame.mjs, tools/dev/jv_frames.mjs].
+- JV pictures (src/game/jvdec.js) [static] [oracle] [reg: tests/unit/jv.test.js]: FUN_00021b65
+  writes the dword 0x12345678 to 0xa0000 and compares (-> [0x11de50] = 1: dword moves), then two
+  zero words; the picture is cleared to colour 0 (FUN_00021b93, width * height of the header).
+  Frame types (index entry +0xe): 0 = the raw picture (FUN_00021bba, [0x11de38] * [0x11de3c]
+  bytes, read-only static data 0x140 x 0xc8) followed by block data, 1 = block data
+  (FUN_00021bd8: only for 320x200; 25 x 40 blocks of 8x8), 2 = one colour (FUN_00021b93).
+  Block codec (bit stream MSB first, DL = bit mask; a byte is read at the current bit offset by
+  FUN_00021139, ESI + 1): 2-bit code 0 keep, 1 fill (one byte), 2 two colours (a word: BL, BH)
+  with a 64-bit mask (two dwords; rows 0..3 from the second, 4..7 from the first, top bit = left
+  pixel), 3 four 4x4 quadrants (TL, TR, BL, BR), each again 0 keep / 1 fill / 2 two colours with
+  a 16-bit mask (rows from bits 15..12) / 3 four 2x2 (0 keep / 1 fill / 2 two colours with a 4-bit
+  mask: 8 TL 4 TR 2 BL 1 BR / 3 four raw pixels). FUN_0002166d (the word-move variant for
+  [0x11de50] = 0) writes the same pixels. FUN_000210f8 uploads the DAC after a retrace and sets the
+  overscan colour (attribute 0x11) to 0. Oracle comparison: E_logo after 9/39/79/139 frames,
+  E_intro after 20/100/200/400 frames: 0 differing pixels and DAC bytes.
+- Film sound: the stream sample (rate from header +0x5c, double-buffered through FUN_00022c51)
+  is mixed by the ported Miles mixer into the DMA halves the browser's sound output plays; the
+  film clock (FUN_0001fe81) is the stream position, so the pictures follow the sound. [static]
+  [reg: boot capture JV buffers]
+- Frame stepping (src/game/flow.js) [host]: the publisher picture's wait, the fades of the front
+  end, the films (one yield per film frame), the menu passes, New Game's 60 retrace waits, the
+  High Score loop, the list dialog and the Quit tick wait are generators that yield before each
+  frame wait; drive() runs them without stopping (the headless boot, all comparisons: unchanged
+  results). The level load (loading screen) and the teardown (src/game/subsys/leave.js) still run
+  in one go: the browser shows their last picture only [approx, host].
+- Host input in the front end (src/host/frontend.js) [host]: each frame wait of the translated
+  code is one 70 Hz tick of host time (the original's retrace and timer are asynchronous)
+  [approx]; queued INT 33h events go to the game's callback only after it was installed (INT 33h
+  function 0Ch), at driver position canvas pixel * 4, clamped to the range of functions 7/8 (so
+  menu pixel = driver / 8 = canvas / 2; DOSBox's +4 in x is not added); keys wait for the INT 9
+  handler. A Start click (user gesture for the audio) precedes the boot [host]. The front-end
+  films (E_LOGO, E_INTRO, E_INTRO2.JV, about 36 MB) are preloaded whole.
+- Main menu buttons (hot spot table 0x13825c: hover, left; right = RET) [static] [reg:
+  tests/unit/menu.test.js]: New Game 0x54223/0x54307; Load Game 0x54247/0x5436e (nothing while
+  [0x1d6304] = 0xff, i.e. no used save slot: the reference install has ten empty SAVEn.Z);
+  Replay Level 0x54275/0x543d8; Multi-Player 0x54299/0x54438; High Score 0x542b4/0x5449f;
+  SVGA On/Off 0x510f7/0x510ff/0x51164 (only with an SVGA card [0x115e6a]: [0x115e6b]/[0x115e6c]);
+  Scenes On/Off 0x511c9/0x511d1/0x51225 ([0x1402ac]); the gamma bar 0x51279/0x51281 (level =
+  ((x - [0x1d5ba7] - 0x23) / 12) & 3 into [0x115eaa], gamma table FUN_00024856, the corrected
+  palette into the DAC and the fade state FUN_0008269d); Quit to Dos 0x542ea/0x5450c. Each click
+  plays its two panned samples. OPTIONS.CFG is written (write overlay) at the new-game loop head
+  and when quitting.
+- Quit to Dos: the click sets [0x13639b] = 2; the loop (0x51608) counts it up once per pass
+  without hot spots; at 0x14 FUN_0005450c sets [0xff352] from the SVGA choice, waits 20 ticks
+  (FUN_000203e7) and jumps to 0x69542: [0x1e02b3] = 0, the current directory copied around
+  OPTIONS.CFG (FUN_00011885 / FUN_0001eae4 / FUN_000118ae), then FUN_0006e3e6 (the shutdown:
+  vectors, DPMI, video mode, sound) and the return to the C run-time's exit. The port ends the
+  front end there ('quit'; the host shows the end) [approx: FUN_0006e3e6 and the exit are not
+  translated]. Alt+X (FUN_00054598) is the same without the sound. [static] [reg]
+- High Score (0x5175e) [static] [oracle]: fade out, the picture 0x10cd8d, the Exit button
+  FUN_00052a3b, the table FUN_0008a33e (20 entries in two columns: place, name [0x141184 +
+  [0x14017f + i*4] * 4], score, mm ss, through FUN_0005682e), fade in, hot spots 0x13885c (Exit
+  0x54832/0x5484c), until Esc / Q or the Exit button's count [0x1363c6] reaches 8 (FUN_00050c94
+  counts pressed buttons up), then JMP 0x5130d (the front end from its start).
+- Load Game / Replay Level: FUN_000911f6(0x70, 0x10) moves the dialog's rectangles, then the list
+  dialog FUN_00093062 [static] [reg]: [0x1156a0] = 0 the ten save slots (FUN_0008f8cd flags
+  0x140eca, levels 0x140ed4, names [0x141134 + i*4]; the first used slot FUN_00092ff0, none: the
+  dialog returns cancelled), 1 the levels (names from the LEVELS.DAT records 0xd2394 + level *
+  0xf0; levels not reached ([0x115737 + level] != 0) are marked and skipped). Per frame: the
+  chosen name to 0x140cc8 (FUN_0008f827), the menu buttons, the frame and OK/Cancel
+  (FUN_000935b5: a pressed button counts up to 10), the list of four rows (FUN_0009321e: scroll
+  thumb and arrows, highlighted row, "n." / "Lnn" via the character routine FUN_0005b9e0 and the
+  row font [0xf3e99], the name), Esc cancels, Enter = OK, cursor up/down (FUN_0008f50e /
+  FUN_0008f5f4), hot spots 0x1407d4 (arrows, scroll bar, rows, OK, Cancel), swap with AL = 0.
+  Quirk kept: cursor up without a used slot above writes the old list position into both the
+  position and the choice (0x8f56c). Cancelled: the corners FUN_0005195c, a swap (AL = 1),
+  FUN_00091400 takes the offsets off, the menu's hot spots, back into the menu loop. Chosen:
+  Replay sets [0x10cdd5] = level and the front end starts it (New Game path); Load sets
+  [0x13898e] = 1, [0x13898f] = slot, [0x1a4709] = 2, and the level load stops at the loading
+  screen's 0x88ee1 (FUN_000892cf with [0x13898e] = 1: gated). The replay scroll bar's table index
+  uses EAX - 0x75 with EAX's high word taken as 0 [static: not traced].
+- Gated in the front end (strict, each at its own address): Multi-Player 0x519b1 (the link
+  set-up screen), loading a saved game 0x88ee1, the in-game VGA mode after SVGA Off (the level is
+  set up; its first pass stops at 0x14bf3, the VGA terrain step 0x7e544), the demo time-out
+  0x55e20, the intro film of [0xf3e63] 0x55f45, the multiplayer menu.
 ## First passes of level 1: route-graph router, face switch, fort-factory item choice
 
 - multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]
@@ -1878,11 +1997,12 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   menu samples and tune 1). New Game: [0x138990] = 1 now, so no briefing film. Then 0x5637a,
   0x56018 as at the first start. [static] [oracle]
 - Port: Session.pass() returns 'modal' while a dialog runs and 'exit' when the level was left;
-  Session.restart() (src/game/bootlevel.js restartLevel) runs FUN_0001eae4, FUN_000892cf,
-  mainLoopHead, the front end with the New Game click at the first menu-ready frame (the time
-  the player spends in the menu is not modelled by the host: the menu is not drawn [approx,
-  host]; the replay below clicks as the capture did, at the first ready menu pass) and the level
-  set-up; it needs the boot's environment (Session option env: DOS state with OPTIONS.CFG in the
+  Session.restartFrames(opts) (src/game/bootlevel.js restartLevelFrames; restart() runs it to the
+  end, by default with the New Game click at the first menu-ready frame) runs FUN_0001eae4,
+  FUN_000892cf, mainLoopHead, the front end and the level set-up. The browser drives it with the
+  player's input on the drawn menu (src/host/frontend.js; the section "Front end on the screen");
+  the replay below clicks as the capture did, at the first ready menu pass. It needs the boot's
+  environment (Session option env: DOS state with OPTIONS.CFG in the
   write overlay, VBE answers, Miles driver loaders). The retrace calibration [0xf3d8d] the
   teardown's switch to VGA measures is 0x34 [obs: quit120 and two earlier runs; it stays through
   the front end and level_load], the level start's 0x10 as at the first start [obs: quit120
@@ -1985,7 +2105,8 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   and the held driver handle 6 in the replay's DOS model; time points (no effect without a
   recorded environment).
 - Still approximate on this path: in the host session the dialog/teardown/front-end ticks
-  (taken at swaps / frames, the menu not shown, New Game at the first ready frame) and the
+  (taken at swaps / frames; in the browser a frame wait of the front end is one tick of host
+  time, src/host/frontend.js) and the
   pixel inputs (pointer save-under and page copy from the last rendered frame); the tick
   placement inside steps 0x170a2 / speech start outside the replays (as tests/unit/replay500).
   Not covered by the capture: Ctrl+Q from the pause (code 0x2b), quit with a playing sample at

@@ -20,7 +20,8 @@ toMenuPass(run, 39);
 mouseEvent(run.g, { ax: 1, bx: 0, cx, dx });
 toMenuPass(run, 2);
 mouseEvent(run.g, { ax: 2, bx: 1, cx, dx });
-toMenuPass(run, 2);
+let k = 0;
+stepUntil(run, (g, v) => v === 'swap' && ++k === 2); // the screen may take over at once
 mouseEvent(run.g, { ax: 4, bx: 0, cx, dx });
 const inScreen = (g) => g.m.u32(S(0x1b10b8) + 0xc) === left + 0x20f000;
 let n = 0;
