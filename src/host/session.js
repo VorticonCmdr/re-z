@@ -35,6 +35,7 @@ export class Session {
     this.mouse = [];
     this.audioCalls = [];
     this.passes = 0;
+    this.prev = undefined; // see pass()
     const session = this;
     this.g.env = {
       timing: {
@@ -94,6 +95,10 @@ export class Session {
   }
 
   pass() {
+    // facts of this loop head that the next frame's loop-head adapter cannot read from the
+    // snapshot (src/render/loophead.js opts.prev): target_aquired's counter, and whether a
+    // button press reaches this pass
+    this.prev = { fe928: this.g.b(0xfe928), press: this.mouse.some((e) => (e.ax & 0xa) !== 0) };
     const r = runPass(this.g);
     this.passes++;
     return r;
@@ -103,7 +108,7 @@ export class Session {
   // bottom bar, pointer; src/render/playfield.js, panel.js)
   render() {
     const sprites = new MemorySprites(this.g);
-    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites);
+    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
     this.ambiguous = ambiguous;
     new Playfield(mem, sprites, { strict: this.g.strict }).render(this.fb);
     this.fb.setPalette6(this.dac);

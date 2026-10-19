@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (panels on the screen)._
+_Last updated: 2026-10-19 (selection drawers on the screen)._
 
 ## Working route in the browser
 
@@ -55,8 +55,8 @@ inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
-| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
-| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection; panels 0 px on 9 select_move loop heads with a selection (docs/evidence/playfield.md, Panels) |
+| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes and a selected squad / move order (lock brackets, range circle, names, order marker, select/move pointers); combat drawers, drag box, order path (0x4d1f7) gated | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
+| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |

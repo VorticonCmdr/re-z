@@ -20,7 +20,10 @@ import { Playfield } from './playfield.js';
 
 const sx16 = (v) => (v << 16) >> 16;
 
-export function drawStateFromLoopHead(mem, sprites) {
+// opts.prev: facts from the previous loop head (k-1) that the snapshot cannot hold, used only
+// where the doc says so: { fe928 } = target_aquired's counter there, press = a mouse button
+// press was delivered at the start of pass k-1.
+export function drawStateFromLoopHead(mem, sprites, opts = {}) {
   const copy = new Memory(mem.u8a.length);
   copy.u8a.set(mem.u8a);
   const pf = new Playfield(copy, sprites, { strict: true });
@@ -223,9 +226,52 @@ export function drawStateFromLoopHead(mem, sprites) {
     }
   }
 
-  // Not derivable, deliberately not flagged (they would be flagged in every quiet pass):
-  // target_aquired (0x729c1) and the message box of 0x4366e (0x1c5177) count down to 0
-  // after their test, so a loop-head 0 hides a last draw in the previous pass. The pointer
+  // target_aquired (0x729c1): the counter 0xfe928 is decremented after its test and before the
+  // draw; the renderer reads the value before the routine. Every other writer of 0xfe928 runs
+  // before it in a pass (the order clicks of the playfield handler 0x67d9a under check_hotspots:
+  // 0x17 at 0x7274d, 0x7289e, 0x72e44, 0x72f5f, 0x731ba, 0x73274, 0 at 0x72d71/0x72df2; the
+  // level init 0x4edaa) [static: tools/xref.py 0xfe928]. Hence a loop-head v >= 1 was drawn
+  // with v + 1 before the DEC. v = 0: either the last draw (1 before the DEC) or nothing. Every
+  // 0x17 writer calls 0x732a5, which sets 0xfe963 = -1 (its only other writers store a unit
+  // pointer), so 0xfe963 = 0 means the marker was never armed in this run: nothing drawn.
+  // Otherwise the previous loop head decides (opts.prev.fe928): 0 or >= 2 -> nothing (a pass
+  // that drew from 1 leaves 0 only from 1; a 0x17 writer leaves 0x16); 1 -> drawn, provided no
+  // press reached the click handler in that pass (a 0 writer) and the reset path (selected
+  // unit = [0x1156a1], written only by 0x4d424 before this step) is excluded.
+  {
+    const v = g.b(0xfe928);
+    if (v !== 0) m.w8(S(0xfe928), v + 1);
+    else if (g.d(0xfe963) !== 0) {
+      const prev = opts.prev && opts.prev.fe928;
+      const sel = g.w(0xf3ce1);
+      const reset = sel !== 0 && (S(0x162e54) + ((((sel - 1) & 0xffff) * 0xb8) & 0xffff)) === g.d(0x1156a1);
+      if (prev === undefined) amb(0x729f3, S(0xfe928), 'target marker counter 0: last draw or none (previous loop head unknown)');
+      else if (prev === 1) {
+        if (opts.prev.press || reset) amb(0x729f3, S(0xfe928), 'target marker counter 1 -> 0: click or reset path in the last pass');
+        else m.w8(S(0xfe928), 1);
+      }
+    }
+  }
+
+  // The pointer drawer 0x80f5c (swap_wait, after every other drawer) advances the animation
+  // counter 0x1d59ea ((+1) & 7, 0x80f78; its only writer) before drawing, whenever it draws
+  // ([0x10d361] = 0 and [0xfe974] != 0, read at the loop head like the pointer itself).
+  // target_aquired and 0x4d424 read it earlier in the pass, unadvanced; the renderer applies
+  // the advance in the pointer drawer, so the pre-pass value is restored here.
+  if (g.b(0x10d361) === 0 && g.b(0xfe974) !== 0) m.w8(S(0x1d59ea), (g.b(0x1d59ea) - 1) & 7);
+
+  // Inputs of the selection drawers (selection 0xf3ce1, followed unit 0xf3de9, pointed unit
+  // 0x1dfc8d, pointer shape 0xf3db7/0xf3d5f/0xf3d61, 0xfe974/0x10d361, 0x135281) are written
+  // after swap_wait only by input-driven paths: the right-click deselect 0x69a31
+  // (right_button_deselects 0x1b12a), the right-button drag of check_rbut (0x695e8, 0x69740,
+  // 0x69836) and the keyboard commands from 0x17a01 (e.g. the follow toggle 0x67a4c, the menu
+  // 0x17ee0). All are gated in the simulation (src/game/subsys/tail.js, pass.js), so a strict
+  // run never changes them after the draw; when they are ported, their post-draw writes must be
+  // handled here. [static]
+
+  // Not derivable, deliberately not flagged (it would be flagged in every quiet pass): the
+  // message box of 0x4366e (0x1c5177) counts down to 0 after its test, so a loop-head 0 hides
+  // a last draw in the previous pass. The pointer
   // position (0xf3cdb/0xf3cdd) is also written after swap_wait (check_rbut 0x69614, mouse
   // polls 0x6edff): the pointer is exact only while the mouse did not move in between.
 

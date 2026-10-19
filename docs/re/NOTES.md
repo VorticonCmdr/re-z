@@ -575,7 +575,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
 - Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
-  seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
@@ -763,7 +763,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
   that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
   [0x143b86], read by FUN_00096d00).
-- Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+- Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 ## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
@@ -1633,8 +1633,13 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - The radar line list 0xf41ec (x, y map pairs, negative x ends; filled by 0x5eefa from
   draw_cursor_type, i.e. the move pointer's path preview) is drawn by FUN_000350d1 into the
   radar only: Bresenham lines 0x34f8f between radar points (tables 0x12a982/0x12c986) and five
-  clipped dots 0x35059 in colour [0x12a978 + player] + 4 at the last point. Loop head 205 of
-  select_move has one (drawn in pass 204); the simulation still gates it. [static] [obs]
+  clipped dots 0x35059 in colour [0x12a978 + player] + 4 at the last point. Ported
+  (src/game/subsys/panel.js radarLines): 0x34f8f draws from the left end (endpoints swapped
+  when x0 > x1), the major-axis count of pixels with the error term starting at half the major
+  delta (SHR), then the right end point; equal points draw only that point; colour [0xf41d0]
+  (AL), no clipping. [static] [reg: re-running the radar on select_move loop head 205
+  reproduces the line pass 204 drew, byte for byte (blink step off); 202/207 idempotent;
+  tests/unit/panel.test.js]
 - DOSBox frame grabs can be stale: select_move loop heads 201 and 206 (the passes of a mouse
   press/release) show the frame of the previous loop head byte for byte. [obs]
 
@@ -1673,3 +1678,40 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
 - The 50 r500b checkpoint dumps hold no mixed audio: the build buffer 0x402038..0x404038 is
   zero and no sample plays at any of them, so they add no PCM check; the two-sample mix capture
   stays wanted. [obs]
+## Selection HUD pixels (src/render/selection.js; docs/evidence/playfield.md "Selection drawers")
+
+- The selection drawers' pixel output is in the renderer: print_lock (eight lines per squad
+  unit, colour (team & 3) * 16 + 0x18, then colour slot team), call_command_select's dashed
+  circle (2x2 dots every 23rd Bresenham step, colour CL + 4 = (team & 3) * 16 + 0x18,
+  set_team_colours first), target_aquired's marker, the selected / pointed unit names (small
+  font, rank icon at the last character + 2) and the select / move pointer shapes. Full frame 0
+  mismatching pixels on select_move 199, 200, 202, 205, 207, 210, 220, 240, 260. [reg]
+- Line drawers 0x3d673 / 0x3d70d: the horizontal one rejects EBX >= [0xf4108] unsigned (no
+  ymin test) and clips x < 0 to 0; the vertical one rejects EAX >= [0xf4104] unsigned and clips
+  y < 0 to 0, its bottom clip is a 16-bit SUB CX,BP. [static] [reg]
+- target_aquired decrements 0xfe928 after its test and BEFORE drawing; all other writers of
+  0xfe928 run earlier in a pass (order clicks under check_hotspots; level init). Every 0x17
+  writer calls 0x732a5 (0xfe963 := -1), so 0xfe963 = 0 means the marker was never armed. A
+  loop-head 0 is resolved by the previous loop head's value (src/host/session.js records it
+  before each pass; tests derive it from the capture sequence). [static] [reg: seg_205 0x17 ->
+  0x16 at the call]
+- 0x1d59ea (pointer animation) is advanced only by the pointer drawer 0x80f5c before its draw,
+  at swap_wait; target_aquired (and 0x4d424) read the unadvanced value. [static] [reg: frame
+  207 needs it; segmented passes]
+- draw_pointed_name: EAX starts as -10 / -8 and is moved with 16-bit adds, so its high word
+  stays 0xffff; the small-font limit compare (0x138dd0 = EAX + 0x80) and the advances are
+  32-bit. The rank icon uses the last position stored per character (0x138de1/3): an empty name
+  would use a stale one (gated). [static]
+- show_current_order's path drawing (0x4d1f7 ff.) runs before do_robots and keeps a phase
+  counter 0x13c6fe (DEC, AND 3 after each polyline): not translated, no capture has a selected
+  unit with a waypoint chain (capture request in docs/evidence/playfield.md).
+- A Session started at select_move loop head 196 with the scenario's mouse events runs strictly
+  through the selection and the move order to loop head 246, where do_robots reaches the
+  untranslated blocked-leader path 0x631aa; the browser test does the same with real pointer
+  events from the ported boot (40 passes after the order, still running). Its trajectory is not
+  the capture's (frames differ from loop head 199 on: 570 px at 199, ~150k px at 205 where the
+  view scroll differs); the likely cause, not verified, is the session's tick schedule (4 ticks
+  per pass, all at swap_wait). [obs]
+- After swap_wait, the selection drawers' inputs are written only by input-driven paths (the
+  right-click deselect 0x69a31, check_rbut's drag, the keyboard commands from 0x17a01), all
+  gated in the simulation; see docs/evidence/playfield.md "Loop-head timing facts". [static]

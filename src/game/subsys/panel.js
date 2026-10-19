@@ -326,10 +326,89 @@ function radarMarkers(g) {
   }
 }
 
-// FUN_000350d1: line list 0xf41ec (x, y dword pairs, negative x ends)
+// FUN_000350d1: line list 0xf41ec (map x, y dword pairs, negative x ends; the move pointer's path
+// preview from FUN_0005eefa): lines between consecutive radar points (tables 0x12a982 /
+// 0x12c986) in colour [0xf41d0], then five clipped dots in colour [0x12a978 + player] + 4 at the
+// last point (x, y), (x-1, y-1), (x+1, y-1), (x+1, y+1), (x-1, y+1)
 function radarLines(g) {
-  if (g.d(0xf41ec) & 0x80000000) return;
-  g.unsupported(0x350dc, 'radar line list 0xf41ec (FUN_00034f8f, FUN_00035059)');
+  const m = g.m;
+  let esi = S(0xf41ec);
+  if (m.u32(esi) & 0x80000000) return;
+  const xt = (v) => m.u32((S(0x12a982) + v * 4) >>> 0);
+  const yt = (v) => m.u32((S(0x12c986) + v * 4) >>> 0);
+  let eax = xt(m.u32(esi));
+  let ebx = yt(m.u32(esi + 4));
+  esi += 8;
+  for (;;) {
+    if (m.u32(esi) & 0x80000000) break;
+    const ecx = xt(m.u32(esi));
+    const edx = yt(m.u32(esi + 4));
+    esi += 8;
+    radarLine(g, eax, ebx, ecx, edx);
+    eax = ecx;
+    ebx = edx;
+  }
+  const cl = (g.b(0x12a978 + g.b(0xfe91d)) + 4) & 0xff;
+  radarDot(g, eax, ebx, cl);
+  radarDot(g, eax - 1, ebx - 1, cl);
+  radarDot(g, eax + 1, ebx - 1, cl);
+  radarDot(g, eax + 1, ebx + 1, cl);
+  radarDot(g, eax - 1, ebx + 1, cl);
+}
+
+// FUN_00034f8f: Bresenham line in the radar buffer from (EAX, EBX) to (ECX, EDX), drawn from the
+// left end (endpoints swapped when EAX > ECX); the major-axis count of pixels, then the right
+// end point; equal points draw only that point. Colour [0xf41d0] (AL), no clipping.
+function radarLine(g, eax, ebx, ecx, edx) {
+  const m = g.m;
+  const at = (x, y) => (Math.imul(y, g.d(0x12a954)) + x + g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  const al = g.d(0xf41d0) & 0xff;
+  if (!(eax === ecx && ebx === edx)) {
+    if ((eax | 0) > (ecx | 0)) {
+      [eax, ecx] = [ecx, eax];
+      [ebx, edx] = [edx, ebx];
+    }
+    let step = g.d(0x12a954) | 0;
+    const dx = (ecx - eax) | 0;
+    let dy = (edx - ebx) | 0;
+    if (dy < 0) {
+      dy = -dy;
+      step = -step;
+    }
+    let edi = at(eax, ebx);
+    if (dx > dy) {
+      let c = dx >>> 1;
+      for (let n = dx; n !== 0; n--) {
+        m.w8(edi, al);
+        edi = (edi + 1) >>> 0;
+        c = (c - dy) | 0;
+        if (c < 0) {
+          c += dx;
+          edi = (edi + step) >>> 0;
+        }
+      }
+    } else {
+      let c = dy >>> 1;
+      for (let n = dy; n !== 0; n--) {
+        m.w8(edi, al);
+        edi = (edi + step) >>> 0;
+        c = (c - dx) | 0;
+        if (c < 0) {
+          c += dy;
+          edi = (edi + 1) >>> 0;
+        }
+      }
+    }
+  }
+  m.w8(at(ecx, edx), al);
+}
+
+// FUN_00035059: radar dot (EAX, EBX) in colour CL, clipped to 0 <= x < [0x12a970], 0 <= y <
+// [0x12a974]
+function radarDot(g, eax, ebx, cl) {
+  if ((eax | 0) < 0 || (ebx | 0) < 0) return;
+  if ((eax >>> 0) >= g.d(0x12a970) || (ebx >>> 0) >= g.d(0x12a974)) return;
+  g.m.w8((Math.imul(ebx, g.d(0x12a954)) + eax + g.d(0x12a95c) + g.d(0x12a964)) >>> 0, cl);
 }
 
 // FUN_00035513: radar tooltip under the mouse ([0xf3cdb]/[0xf3cdd])
@@ -346,7 +425,8 @@ function radarHover(g) {
   g.unsupported(0x35572, 'radar hover tooltip (FUN_00035b51)');
 }
 
-function radar(g) {
+// exported for tests (radar lines vs a loop-head panel buffer)
+export function radar(g) {
   if (g.d(0x12a960) !== 0) g.setd(0x12a960, g.d(0x12a960) - 1); // FUN_00036a8c
   if (g.d(0x12ea0a) !== 0) {
     g.setd(0x12ea0a, g.d(0x12ea0a) - 1);

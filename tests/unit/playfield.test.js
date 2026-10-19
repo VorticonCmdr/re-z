@@ -136,9 +136,25 @@ test('untranslated drawers are gated: all closed in the captures, an open one st
     const open = Object.entries(pf.gates()).filter(([, f]) => f()).map(([n]) => n);
     assert.deepEqual(open, [], `${run} ${k}`);
   }
-  const { mem, sp } = await stateAt('l1s_runC', 400);
-  mem.w16(S(0xf3ce1), 1); // one unit selected: selection drawers would run
-  assert.throws(() => renderLoopHead(mem, sp), /unsupported original code path at currentOrder/);
+  const { t, mem, sp } = await stateAt('l1s_runC', 400);
+  const dragged = clone(mem);
+  dragged.w8(S(0xff37c), 1); // a drag box open: draw_drag_box 0x68a38 is not translated
+  assert.throws(() => renderLoopHead(dragged, sp), /unsupported original code path at dragBox/);
+  // one unit selected: the selection drawers (src/render/selection.js) now draw it
+  const selected = clone(mem);
+  selected.w16(S(0xf3ce1), 1);
+  const { fb, ambiguous } = renderLoopHead(selected, sp);
+  assert.deepEqual(ambiguous, []);
+  assert.ok(mismatches(fb, t) > 20, 'selection drawn');
+  // ... and the order path of a selected unit with a waypoint chain (0x4d1f7) is gated
+  const unit = S(0x162e54);
+  const wp = S(0x1a43fc) - 0x400; // two waypoint records (+0 x, +2 y, +4 next) in the point list buffer
+  selected.w32(wp + 4, wp + 8);
+  selected.w32(wp + 12, 0xffffffff);
+  selected.w32(unit + 0x14, wp);
+  selected.w8(unit + 0x31, selected.u8(unit + 0x31) & ~0x20);
+  selected.w8(S(0x135281), 1);
+  assert.throws(() => renderLoopHead(selected, sp), /unsupported original code path at 0x4d1f7/);
 });
 
 test('rendering does not write to the game memory', async () => {
