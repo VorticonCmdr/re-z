@@ -13,8 +13,8 @@ input after the menus) recorded so the port can replay it exactly:
 Breakpoint stops freeze emulated time, so recording does not change the run.
 
 Usage: [WATCH=static,static,...] capture_run.py NAME N [checkpoint ...]
-  WATCH: extra execute breakpoints; every hit is logged as (pass, address) in watch.json and
-  does not count as a main-loop step.
+  WATCH: extra execute breakpoints; every hit is logged as (pass, address, [0xfe96a], slot-2
+  accumulator) in watch.json and does not count as a main-loop step.
 Output: local/captures/runs/NAME/. Fresh DOSBox required (bridge_start)."""
 import hashlib, json, os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -85,11 +85,12 @@ def main():
         if not stop:
             raise SystemExit('no stop')
         eip = stop['registers']['eip'] - d['obj1']
-        if eip in watch and eip not in sites and eip != LOOP:
-            hits.append([p, hex(eip)])
-            continue
         t4 = z.mem(FE96A, 4)  # [0xfe96a] ticks, [0xfe96d] elapsed count of the last swap_wait
         acc = int.from_bytes(z.mem(ACC2, 4), 'little')  # Miles timer slot 2 (70 Hz) accumulator
+        if eip in watch and eip not in sites and eip != LOOP:
+            # (pass, address, 70 Hz counter, slot-2 accumulator): places ticks inside a step
+            hits.append([p, hex(eip), t4[0], acc])
+            continue
         tick = [t4[0], t4[3], acc]
         if SAMPLES:  # HSAMPLE status / play position of the 16 records (sample playback model)
             hs = z.mem(0x84c038, 16 * 0x894)

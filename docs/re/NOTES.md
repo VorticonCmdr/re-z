@@ -1226,8 +1226,13 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
     instruction where the tick lands. [obs: r500 schedule; reg]
   - Loop heads 20, 270, 360: a sample still playing in the port (HSAMPLE status 4, position
     +0x14, mixer statics [0x144f74] / [0x144f78]) that the original had finished: the DMA clock
-    (host time in the captures, see "Miles timer interrupt" above). [obs]
-- Capture wanted for the in-step ticks: capture_run with the counter [0xfe96a] and the slot-2
-  accumulator also recorded at WATCH hits (today only (pass, address) is logged), run with
-  WATCH=36b1f,2cee9; the port would then need an env.timing hook at those two reads (ticks due
-  before the read) instead of only at step boundaries.
+    (host time in the captures, see "Miles timer interrupt" above). Not the PIT placement of
+    this pre-accumulator run (at most 2 PIT interrupts late): the original is ~0x2000 source
+    bytes (about 7 mixes) ahead; with a DMA half period of 35 ms instead of the nominal
+    92.88 ms loop heads 20 and 270 become exact, 360 still is not. [obs: replay with
+    referenceAudio({dmaHalfUs})]
+- Capture wanted for the in-step ticks: capture_run.py now logs watch hits as (pass, address,
+  [0xfe96a], slot-2 accumulator). A run with WATCH=2cee9,36b1f (plus 7a95f, 61fae as landmarks)
+  and SAMPLES=1 gives the tick count at both reads and the HSAMPLE states per stop; the port
+  would then need an env.timing hook at those two reads (ticks due before the read), since
+  step boundaries alone cannot place them.
