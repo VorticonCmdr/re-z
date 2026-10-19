@@ -19,7 +19,7 @@ import { Draw } from './draw.js';
 import { smallText } from './hud.js';
 import { keyCheck48d64, registerHotspot } from './control.js';
 import { fortCamera } from './fort.js';
-import { selectUnit } from './orders.js';
+import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
@@ -465,7 +465,12 @@ function messageStep(g, dir) {
 function spaceKey(g) {
   const team = g.b(0xfe91d);
   if (g.b(0xff37d + team) !== 0xff) { g.unsupported(0x18df1, 'Space with a held object (FUN_000686d4)'); return; }
-  if (g.w(0xf3ce1) !== 0) { g.unsupported(0x18e19, 'Space with a selection: deselect FUN_00069a31'); return; }
+  if (g.w(0xf3ce1) !== 0) {
+    // FUN_00069a31 with the EBX that set_distortion_level 0x43e0d left (src/game/subsys/timers.js)
+    if (g.ebx43e0d === null || g.ebx43e0d === undefined) { g.unsupported(0x18e19, 'Space with a selection: EBX of the tail unknown'); return; }
+    deselect(g, g.ebx43e0d);
+    return;
+  }
   if (g.w(0xf3deb) !== 0 && g.d(0xf3f68) === 0) selectUnit(g, g.w(0xf3deb));
 }
 
@@ -503,7 +508,10 @@ function* keyCommand(g, ax) {
   // 0x17aaa
   if (ctrlDown(g)) {
     if (al === 0x72 || al === 0x52) { g.unsupported(0x1859f, 'Ctrl+R: restart the level'); return 'continue'; }
-    if (al === 0x64 || al === 0x44) { g.unsupported(0x184c7, 'Ctrl+D'); return 'continue'; }
+    if (al === 0x64 || al === 0x44) { // 0x184c7 Ctrl+D: multiplayer only
+      if (g.b(0xfe91e) !== 0) g.unsupported(0x184d0, 'Ctrl+D in multiplayer');
+      return 'continue';
+    }
     return otherKeys(g, al);
   }
   const fkeys = { 0x3b: 0x18793, 0x3c: 0x187ac, 0x3d: 0x187de, 0x3e: 0x187c5, 0x3f: 0x187f4 };
@@ -523,7 +531,7 @@ function* keyCommand(g, ax) {
     else if (g.b(0xfe91e) !== 0 && g.b(0x10d43d + g.b(0xfe91d)) === 0) skip = true;
     if (!skip && (al === 0x70 || al === 0x50)) return yield* playerCommand(g, 0xfa); // 0x18092
   }
-  if (ah === 0x53) { g.unsupported(0x1875d, 'Delete: the selected unit'); return 'continue'; }
+  if (ah === 0x53) { deleteKey(g); return 'continue'; } // 0x1875d
   return otherKeys(g, al);
 }
 

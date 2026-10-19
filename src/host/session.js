@@ -45,6 +45,9 @@ export class Session {
     this.audioCalls = [];
     this.passes = 0;
     this.prev = undefined; // see pass()
+    // what the pass draws straight onto the draw page (the building panel; Draw { screen: true },
+    // src/game/subsys/draw.js): a 640x400 layer, 0xffff = not drawn, composed by render()
+    this.overlay = { width: 640, height: 400, pixels: new Uint16Array(640 * 400).fill(0xffff) };
     const session = this;
     this.g.env = {
       timing: {
@@ -65,6 +68,14 @@ export class Session {
       video: {
         setDac: (i, r, gg, b) => { session.dac[i * 3] = r; session.dac[i * 3 + 1] = gg; session.dac[i * 3 + 2] = b; },
         framePixels: (x, y, w, h) => session.pixels(x, y, w, h),
+        screen: () => session.overlay,
+        // swap_wait of a main-loop pass (src/game/subsys/frame.js): render the frame from the
+        // state at the swap, before the tail's input commands (deselect, menu, ...) run
+        // (a rendering failure does not stop the simulation: render() reports it)
+        frameDone: () => {
+          try { session.renderNow(); session.renderError = null; } catch (e) { session.renderError = e; }
+          session.rendered = true;
+        },
       },
     };
     if (env) {
@@ -140,7 +151,16 @@ export class Session {
     // snapshot (src/render/loophead.js opts.prev): target_aquired's counter, and whether a
     // button press reaches this pass
     this.prev = { fe928: this.g.b(0xfe928), press: this.mouse.some((e) => e.mouse && (e.mouse.ax & 0xa) !== 0) };
-    const r = runPass(this.g);
+    this.overlay.pixels.fill(0xffff);
+    this.g.drawn = {}; // facts of the drawing the renderer cannot take from the loop head
+    this.rendered = false;
+    this.inPass = true;
+    let r;
+    try {
+      r = runPass(this.g);
+    } finally {
+      this.inPass = false;
+    }
     this.passes++;
     return this.result(r);
   }
@@ -180,10 +200,21 @@ export class Session {
   // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and
   // bottom bar, pointer; src/render/playfield.js, panel.js)
   render() {
+    if (this.rendered) { // rendered at the pass's swap_wait
+      if (this.renderError) throw this.renderError;
+      return this.fb;
+    }
+    return this.renderNow();
+  }
+
+  renderNow() {
     const sprites = new MemorySprites(this.g);
-    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
+    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev, drawn: this.g.drawn });
     this.ambiguous = ambiguous;
-    new Playfield(mem, sprites, { strict: this.g.strict }).render(this.fb);
+    const pf = new Playfield(mem, sprites, { strict: this.g.strict });
+    pf.overlay = this.passes > 0 || this.inPass ? this.overlay.pixels : null;
+    pf.drawn = this.g.drawn;
+    pf.render(this.fb);
     this.fb.setPalette6(this.dac);
     return this.fb;
   }

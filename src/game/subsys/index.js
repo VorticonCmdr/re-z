@@ -26,3 +26,4 @@ import './misc2.js';
 import './panel.js';
 import './tail.js';
 import './leave.js';
+import './building.js';

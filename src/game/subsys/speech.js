@@ -182,6 +182,35 @@ function playSpeechSample(g, eax, edx) {
   return 0;
 }
 
+// FUN_000238b3: define sample slot 0 as the computer-voice file "comp%2.2i.raw" of EAX (the
+// f/g/s/i language variants by [0x10d44b] - 2 = 0..3, jump table 0x23907) unless slot 0 holds
+// it ([0x1e1028] != 0 and [0x11de78] = EAX; 0x11de78 has no writer, [static: tools/xref.py]),
+// then play sample 0. Returns 0, or the error of FUN_00022282.
+export function playCompSample(g, eax) {
+  if (g.d(0x11de54) === 0) return 0;
+  if (g.b(0x13446b) === 0) return 0;
+  const cached = g.d(0x1e1028) !== 0 && g.d(0x11de78) === eax >>> 0;
+  if (!cached) {
+    releaseSample(g, 0);
+    const k = (g.b(0x10d44b) - 2) & 0xff;
+    const fmt = k <= 3 ? [0x146949, 0x146957, 0x146965, 0x146973][k] : 0x146981;
+    const r = defineSample(g, 0, speechFileName(g, fmt, eax), 0xff, 0, 0, 0x2b11, 0x7f);
+    if (r !== 0) return r;
+  }
+  playSample(g, 0);
+  return 0;
+}
+
+// FUN_000463b2: computer voice message EAX for the local player (not while [0x10d43d + team]
+// != 0xff or the previous message's hold [0x10cc4f] runs): the sample, then the hold from the
+// message table 0x10d019 (4 bytes per message, +2)
+export function compMessage(g, eax) {
+  if (g.b(0x10d43d + g.b(0xfe91d)) !== 0xff) return;
+  if (g.d(0x10cc4f) !== 0) return;
+  playCompSample(g, eax);
+  g.setd(0x10cc4f, g.b(0x10d019 + eax * 4 + 2));
+}
+
 // FUN_0002ce3d: play the current speech sample [0x129dbf]
 function playSpeech(g) {
   if (g.d(0x129d8c) !== 1) return;

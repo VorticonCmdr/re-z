@@ -60,6 +60,16 @@ ap.add_argument('--jvsnap', default='', help='with --vga: SCENE:FRAME[,...] save
                 'decoded): OUT.jv_SCENE_FRAME.bin')
 ap.add_argument('--vgasnap', default='', help='with --vga: ADDR#N[,ADDR#N...] save the displayed picture (320x200 '
                 'indices + the DAC) when static ADDR executes the N-th time: OUT.vga_ADDR_N.bin (64000 + 768 bytes)')
+ap.add_argument('--svga', action='store_true', help='in-game SVGA model: 2 MB of linear video memory behind the 64 KB '
+                'window 0xa0000 (bank = DX of INT 10h/4F05, granularity 64 KB), the DAC from ports 0x3c8/0x3c9')
+ap.add_argument('--vram', default=None, help='with --svga: initial video memory (pages at banks 0 and 4, 640 x 400 '
+                'each; e.g. the port\'s rendered loop-head frame written to both pages)')
+ap.add_argument('--svgasnap', default='', help='with --svga: ADDR#N[,...] save the displayed page (bank [0x131369], '
+                '640 x 400 indices) + the DAC when static ADDR executes the N-th time: OUT.svga_ADDR_N.bin')
+ap.add_argument('--snapn', default='', help='ADDR#N[,...]: dump the capture range when static ADDR executes the N-th '
+                'time: OUT.snap_ADDR_N.bin')
+ap.add_argument('--files-out', default=None, help='directory for files the game creates or writes (INT 21h 3Ch/40h); '
+                'never the game folder. Files written in the run are read back from memory.')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -148,6 +158,10 @@ def stackstr(n=48):
     st = struct.unpack('<%dI' % n, mu.mem_read(esp, 4 * n))
     return ' '.join(hex(stat(x)) for x in st if 0x21f000 <= x < 0x2ce000)
 ticks = [0]
+# a stop at the loop head for loop-head events (see hook_loophead) runs its hooks again when the
+# emulation resumes there: hooks skip that second call
+lh_skip = [False]
+def dup(addr): return lh_skip[0] and addr == live(0x14741)
 
 # ---------------- CD image (ISO9660, MODE1/2352) ----------------
 ISO = open(os.path.join(DR, 'game/cd/z.BIN'), 'rb')
@@ -209,8 +223,11 @@ def split_path(name):
             if parts: parts.pop()
         else: parts.append(p)
     return d, parts
+written = {}  # files created in this run (INT 21h 3Ch), by drive:\\PATH (never written to the game folder)
 def read_file(name):
     d, parts = split_path(name)
+    k = d + ':\\' + '\\'.join(p.upper() for p in parts)
+    if k in written: return bytes(written[k])
     if d == 'C':
         if not parts or parts[0].upper() != 'Z': return None
         p = HD
@@ -241,6 +258,16 @@ def int21():
     eax = R(UC_X86_REG_EAX); ah = (eax >> 8) & 0xff; al = eax & 0xff
     ebx, ecx, edx = R(UC_X86_REG_EBX), R(UC_X86_REG_ECX), R(UC_X86_REG_EDX)
     if args.trace: L('int21 ah=%02x al=%02x ebx=%x ecx=%x edx=%x at %x' % (ah, al, ebx, ecx, edx, stat(caller())))
+    if ah == 0x3c or (ah == 0x6c and (R(UC_X86_REG_EDX) & 0xf0) == 0x10 and read_file(cstr(R(UC_X86_REG_ESI))) is None) \
+            or (ah == 0x6c and (R(UC_X86_REG_EDX) & 0x0f) == 0x02):
+        name = cstr(R(UC_X86_REG_ESI)) if ah == 0x6c else cstr(edx)
+        key_ = split_path(name); key_ = key_[0] + ':\\' + '\\'.join(p.upper() for p in key_[1])
+        written[key_] = bytearray()
+        h = newhandle(); handles[h] = [written[key_], 0, name, key_]
+        opens.append((name, 'create', hex(stat(caller())), ticks[0])); L('create', name, 'at', hex(stat(caller())), 'tick', ticks[0])
+        W16(UC_X86_REG_EAX, h)
+        if ah == 0x6c: W16(UC_X86_REG_ECX, 2)
+        setcf(False); return
     if ah in (0x3d, 0x6c):
         name = cstr(R(UC_X86_REG_ESI)) if ah == 0x6c else cstr(edx)
         data = read_file(name)
@@ -266,6 +293,14 @@ def int21():
     if ah == 0x40:
         data = bytes(mu.mem_read(edx, ecx)); L('WRITE h=%d' % (ebx & 0xffff), data[:120], 'at', hex(stat(caller())))
         if (ebx & 0xffff) in (1, 2): stdout.append(data)
+        hh = handles.get(ebx & 0xffff)
+        if hh is not None and len(hh) > 3:
+            buf = hh[0]; pos = hh[1]
+            if len(buf) < pos: buf.extend(bytes(pos - len(buf)))
+            buf[pos:pos + len(data)] = data; hh[1] = pos + len(data)
+            if args.files_out:
+                os.makedirs(args.files_out, exist_ok=True)
+                open(os.path.join(args.files_out, hh[3].replace(':', '').replace('\\', '_')), 'wb').write(bytes(buf))
         W(UC_X86_REG_EAX, ecx); setcf(False); return
     if ah == 0x3b:
         d, parts = split_path(cstr(edx))
@@ -380,6 +415,7 @@ def int31():
             else: struct.pack_into('<I', st, 0x1c, 0x0400004f)
             if (rax & 0xffff) == 0x4f03: struct.pack_into('<I', st, 0x10, VBE_MODE[0])
             if (rax & 0xffff) == 0x4f02: VBE_MODE[0] = rbx & 0x3fff
+            if (rax & 0xffff) == 0x4f05 and svga is not None: svga.bank(struct.unpack_from('<I', st, 0x14)[0] & 0xffff)
         elif intno == 0x10:
             L('  RM int 10 ax=%x (no effect modelled)' % (rax & 0xffff))
         else:
@@ -444,7 +480,9 @@ def int10():
         mu.mem_write(0x449, bytes([eax & 0x7f]))
         if vga: vga.set_mode(eax & 0xff)
         return
-    if ah == 0x4f: W16(UC_X86_REG_EAX, 0x004f); return
+    if ah == 0x4f:
+        if (eax & 0xffff) == 0x4f05 and svga is not None and (R(UC_X86_REG_EBX) & 0xff00) == 0: svga.bank(R(UC_X86_REG_EDX) & 0xffff)
+        W16(UC_X86_REG_EAX, 0x004f); return
     if (eax & 0xffff) == 0x1a00: W16(UC_X86_REG_EAX, 0x1a); W16(UC_X86_REG_EBX, 0x0008); return
     if ah == 0x12 and (R(UC_X86_REG_EBX) & 0xff) == 0x10: W16(UC_X86_REG_EBX, 0x0003); return
     if (eax & 0xffff) == 0x1130: W16(UC_X86_REG_ECX, 0x10); W(UC_X86_REG_EDX, (R(UC_X86_REG_EDX) & ~0xff) | 0x18); return
@@ -478,6 +516,7 @@ def hook_in(uc, port, size, ud):
     return 0
 def hook_out(uc, port, size, value, ud):
     ports[('out', port)] += 1
+    if svga: svga.out(port, value, size)
     if vga:
         vga_writers[('out', port, stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
         vga.out(port, value, size)
@@ -548,6 +587,46 @@ class VgaModel:
             for x in range(320): out[y * 320 + x] = self.planes[x & 3][(row + (x >> 2)) & 0xffff]
         return out
 vga = VgaModel() if args.vga else None
+
+# ---------------- in-game SVGA model (--svga; dev oracle, mirrors no port code) ----------------
+class SvgaModel:
+    def __init__(self):
+        self.vram = bytearray(0x200000); self.cur = 0
+        self.dac = bytearray(768); self.dacw = 0
+        if args.vram:
+            v = open(args.vram, 'rb').read()
+            self.vram[:len(v)] = v
+        self.cur = struct.unpack('<H', mu.mem_read(live(0x1e6652), 2))[0]
+        mu.mem_write(0xa0000, bytes(self.vram[self.cur << 16:(self.cur + 1) << 16]))
+    def flush(self):
+        self.vram[self.cur << 16:(self.cur + 1) << 16] = mu.mem_read(0xa0000, 0x10000)
+    def bank(self, b):
+        if b == self.cur: return
+        self.flush(); self.cur = b
+        mu.mem_write(0xa0000, bytes(self.vram[b << 16:(b + 1) << 16]))
+    def display(self):
+        self.flush()
+        page = struct.unpack('<I', mu.mem_read(live(0x131369), 4))[0] << 16
+        return bytes(self.vram[page:page + 640 * 400])
+    def out(self, port, v, size):
+        if size == 2: self.out(port, v & 0xff, 1); self.out(port + 1, (v >> 8) & 0xff, 1); return
+        if port == 0x3c8: self.dacw = (v & 0xff) * 3
+        elif port == 0x3c9: self.dac[self.dacw % 768] = v & 0x3f; self.dacw += 1
+svga = SvgaModel() if args.svga else None
+if svga:
+    def mkssnap(a, n):
+        seen = [0]
+        def h(uc, addr, size, ud):
+            if dup(addr): return
+            seen[0] += 1
+            if seen[0] != n: return
+            open('%s.svga_%x_%d.bin' % (args.out, a, n), 'wb').write(svga.display() + bytes(svga.dac))
+            L('SVGASNAP %x#%d tick %d page %x' % (a, n, ticks[0], svga.cur))
+        return h
+    for x in args.svgasnap.split(','):
+        if x:
+            a, _, n = x.partition('#'); a = int(a, 16)
+            mu.hook_add(UC_HOOK_CODE, mkssnap(a, int(n or 1)), None, live(a), live(a))
 vga_writers = collections.Counter()
 def hook_vga_write(uc, access, addr, size, value, ud):
     vga_writers[('mem', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
@@ -561,6 +640,7 @@ if vga:
     def mkvsnap(a, n):
         seen = [0]  # executions of ADDR counted by this hook
         def h(uc, addr, size, ud):
+            if dup(addr): return
             seen[0] += 1
             if seen[0] != n: return
             open('%s.vga_%x_%d.bin' % (args.out, a, n), 'wb').write(bytes(vga.display()) + bytes(vga.dac))
@@ -594,6 +674,7 @@ def hook_block(uc, addr, size, ud): blocks[addr] += 1
 if args.blocks: mu.hook_add(UC_HOOK_BLOCK, hook_block)
 def mkwatch(a):
     def h(uc, addr, size, ud):
+        if dup(addr): return
         L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
     return h
 for x in args.watch.split(','):
@@ -601,6 +682,7 @@ for x in args.watch.split(','):
 snapped = set()
 def mksnap(a):
     def h(uc, addr, size, ud):
+        if dup(addr): return
         if a in snapped: return
         snapped.add(a)
         open('%s.snap_%x.bin' % (args.out, a), 'wb').write(bytes(mu.mem_read(LO, NA)))
@@ -608,6 +690,19 @@ def mksnap(a):
     return h
 for x in args.snap.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
+def mksnapn(a, n):
+    seen = [0]
+    def h(uc, addr, size, ud):
+        if dup(addr): return
+        seen[0] += 1
+        if seen[0] != n: return
+        open('%s.snap_%x_%d.bin' % (args.out, a, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
+        L('SNAPN %x#%d tick %d' % (a, n, ticks[0]))
+    return h
+for x in args.snapn.split(','):
+    if x:
+        a, _, n = x.partition('#'); a = int(a, 16)
+        mu.hook_add(UC_HOOK_CODE, mksnapn(a, int(n or 1)), None, live(a), live(a))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)
@@ -693,13 +788,31 @@ for e in args.script.split(';'):
     events.append([when, kind, val, False])
 hits = collections.Counter()
 def mkhit(a):
-    def h(uc, addr, size, ud): hits[a] += 1
+    def h(uc, addr, size, ud):
+        if not dup(addr): hits[a] += 1
     return h
 for ev in events:
     if ev[0].startswith('@'):
         a = int(ev[0][1:].split('#')[0], 16)
         if a not in hits: hits[a] = 0; mu.hook_add(UC_HOOK_CODE, mkhit(a), None, live(a), live(a))
+loop_heads = [0]
+def hook_loophead(uc, addr, size, ud):
+    # events 'L<n>:...' go in at the n-th execution of the loop head 0x14741 (the --entry is the
+    # first), before its first instruction, as the DOSBox scenario captures deliver them
+    if dup(addr): return
+    loop_heads[0] += 1
+    if any(not ev[3] and ev[0].startswith('L') and int(ev[0][1:]) <= loop_heads[0] for ev in events):
+        lh_pending[0] = True; mu.emu_stop()
+lh_pending = [False]
+def hook_lhclear(uc, addr, size, ud): lh_skip[0] = False
+mu.hook_add(UC_HOOK_CODE, hook_lhclear, None, live(0x14747), live(0x14747))
+def loophead_events():
+    lh_pending[0] = False
+    for ev in events:
+        if not ev[3] and ev[0].startswith('L') and int(ev[0][1:]) <= loop_heads[0]:
+            ev[3] = True; fire(ev)
 def due(when):
+    if when.startswith('L'): return False
     if when.startswith('@'):
         a, n = when[1:].split('#'); return hits[int(a, 16)] >= int(n)
     return ticks[0] >= int(when)
@@ -710,6 +823,9 @@ def deliver():
     for ev in events:
         if ev[3] or not due(ev[0]): continue
         ev[3] = True
+        fire(ev)
+def fire(ev):
+    if True:
         if ev[1] in ('make', 'brk'):  # raw scan code, no automatic release
             sc = int(ev[2], 0); key(sc); L('SCAN %x at tick %d' % (sc, ticks[0]))
         elif ev[1] == 'key':
@@ -733,6 +849,7 @@ stop_hits = [0]
 reached = [False]
 if stop_n:
     def hook_stop(uc, addr, size, ud):
+        if dup(addr): return
         stop_hits[0] += 1
         if stop_hits[0] >= stop_n: reached[0] = True; mu.emu_stop()
     mu.hook_add(UC_HOOK_CODE, hook_stop, None, stop, stop)
@@ -746,6 +863,9 @@ if args.ingame:
     handles[6] = [b'', 0, 'AIL driver file']; ail_handle[0] = 6
 
 # ---------------- run ----------------
+# registered last: its stop must come after every other hook at the loop head ran (they skip the
+# second call when the emulation resumes there, see dup)
+mu.hook_add(UC_HOOK_CODE, hook_loophead, None, live(0x14741), live(0x14741))
 pc = start
 executed = 0
 last_tick_ins = 0
@@ -757,6 +877,10 @@ while True:
     except Exception as e:
         L('STOP', e); break
     pc = mu.reg_read(UC_X86_REG_EIP)
+    if lh_pending[0]:
+        if pc != live(0x14741): raise Exception('loop-head stop at %x' % stat(pc))
+        loophead_events(); lh_skip[0] = True
+        continue
     executed += args.tickins
     if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
     if want_tick[0]: want_tick[0] = False

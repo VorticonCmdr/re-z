@@ -7,6 +7,7 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randAlt } from '../core.js';
+import { randAltEax } from './fxcommon.js';
 import { fn96c38 } from '../territory.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
@@ -26,9 +27,20 @@ export const DRAW_CONTROL = { commit: true };
 
 // Drawing context: a Playfield seeded from memory whose draw state is written back by
 // done() (commitDrawState). Every blit goes through the driver pointer the original calls.
+// Screen drawing: routines that draw straight onto the draw page during a pass or a dialog
+// frame (the building panel, the dialog boxes), whose pixels the loop-head renderer cannot
+// reproduce, pass { screen: true }; their blits then go to the host's screen target
+// (g.env.video.screen(): a 640x400 layer over the frame drawn this pass, or the dialog's draw
+// page; src/host/session.js), else they are discarded like all other in-pass blits.
+export function screenTarget(g) {
+  const v = g.env && g.env.video;
+  return (v && v.screen && v.screen()) || SCRATCH_FB;
+}
+
 export class Draw {
-  constructor(g) {
+  constructor(g, { screen = false } = {}) {
     this.g = g;
+    this.fb = screen ? screenTarget(g) : SCRATCH_FB;
     const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
     pf.g = g;
     pf.initState();
@@ -41,7 +53,7 @@ export class Draw {
       this.g.unsupported(ptr, `video driver entry -> 0x${t.toString(16)}`);
       return;
     }
-    this.pf.blit(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.blit(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
   // AX, BX, length CX, colour DL; state effect = the SVGA bank (row window table 0x131cd1,
@@ -121,7 +133,7 @@ export class Draw {
       this.g.unsupported(0xf4308, `rotozoom entry -> 0x${t.toString(16)}`);
       return;
     }
-    this.pf.rotozoom(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.rotozoom(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
@@ -789,6 +801,7 @@ function productionClock(g, d, ebp, ax, bx) {
     // FUN_00042188
     const v = m.u32(ebp + 0x22);
     if (v & 0x80000000) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return; }
+    if (g.drawn) (g.drawn.clock22 || (g.drawn.clock22 = {}))[ebp] = v; // for the host's renderer
     const secs = Math.floor(Math.floor(v / rate) / 0x11);
     clockText(g, d, ebp, ax, bx, secs);
     return;
@@ -861,7 +874,7 @@ function buildingEffects(g, edi, ax) {
 
 // FUN_00027922: CF = item AL is a gun (its weapon class is 2, 4, 5 or 6); keeps the item
 // record in 0xf413c
-function isGun(g, al) {
+export function isGun(g, al) {
   const m = g.m;
   if (al === 0xff) return false;
   const base = g.d(0xf3f94);
@@ -927,10 +940,9 @@ function gunsInRegion(g, al, esi) {
   return (g.d(0x10cd62) + g.d(0xf4138)) >>> 0;
 }
 
-// FUN_0002776f: CF = building EBP may not produce item AL now: unit limit (0x276bf: team's
-// armed units + queued items >= [0x17e730], or fewer than 7 free unit slots), else for a
-// gun 4 guns already in the region (0x27741 -> 0x27748)
-function productionBlocked(g, ebp, al) {
+// FUN_000276bf: CF = the team of building EBP is at its unit limit: armed units + queued
+// items >= [0x17e730], or fewer than 7 free unit slots
+export function unitLimit(g, ebp) {
   const m = g.m;
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x276ec, 'multiplayer unit limit'); return true; }
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
@@ -938,19 +950,34 @@ function productionBlocked(g, ebp, al) {
   if (!(dl < g.b(0x17e730))) return true;
   let free = 0;
   let u = S(0x162e54);
-  let ok = false;
   for (let i = 0; i < 0xf0; i++, u += 0xb8) {
     if (m.u8(u + 0x31) & 4) continue;
-    if (++free === 7) { ok = true; break; }
+    if (++free === 7) return false;
   }
-  if (!ok) return true;
-  if (!isGun(g, al)) return false;
-  // 0x27748
+  return true;
+}
+
+// FUN_00027748: CF = 4 or more guns in the region of building EBP (its own item +7 not
+// counted while scanning)
+export function gunLimit(g, ebp) {
+  const m = g.m;
   const saved = m.u8(ebp + 7);
   m.w8(ebp + 7, 0xff);
   const n = gunsInRegion(g, m.u8(m.u32(ebp + 0x1e) + 8) & 3, m.u32(ebp + 0x1e));
   m.w8(ebp + 7, saved);
   return (n | 0) >= 4;
+}
+
+// FUN_00027741: CF = item AL is a gun and the region of building EBP has its 4 guns
+export function gunCheck(g, ebp, al) {
+  if (!isGun(g, al)) return false;
+  return gunLimit(g, ebp);
+}
+
+// FUN_0002776f: CF = building EBP may not produce item AL now (0x276bf, then 0x27741)
+function productionBlocked(g, ebp, al) {
+  if (unitLimit(g, ebp)) return true;
+  return gunCheck(g, ebp, al);
 }
 
 // the production step shared by 0x4106f (0x41235..) and 0x413ca (0x4151e..): rate into
@@ -979,12 +1006,12 @@ function productionStep(g, ebp, site) {
 // 0xffff = none, +0x4a / +0x4b the computer player's tier for a factory / fort); unit kind
 // records [0xf3f94] + 0x2c * kind (+0x22 weapon); weapon records [0xf3f94] + 0x55f0 + 0x2a * n
 // (+1 class: weight tables 0x143380 / 0x1433cc, as in FUN_0009693c).
-const itemRecord = (g, al) => (((0x52 * (al & 0xff)) & 0xffff) + g.d(0xf3f94) + 0x4650) >>> 0;
+export const itemRecord = (g, al) => (((0x52 * (al & 0xff)) & 0xffff) + g.d(0xf3f94) + 0x4650) >>> 0;
 
 // FUN_00097028: value of item record ESI: per unit kind, the weighted average of the kind's
 // attributes (globals 0x1dc5b8 sum / 0x1dc5bc count / 0x1dc5c0 first average) plus the
 // weapon's average times weight +0xa (DIV first, then MUL, low 32 bits), summed in 0x14368c
-function itemValue(g, esi) {
+export function itemValue(g, esi) {
   const m = g.m;
   if (m.u8(esi) === 0) return 0;
   const base = g.d(0xf3f94);
@@ -1252,6 +1279,93 @@ function listBuildingTop(g, ebp, ax, bx, dl) {
   if (g.b(0x13446b) !== 0) g.unsupported(0x40f92, 'building top cycle sound (0x82d00, 0x456fe)');
 }
 
+// 0x410c1..0x41170: a factory in view (+0x1c != 0): the base sprite [0x1328a8 + frame*4]
+// (owner < 4: [0x1330c5] in its colour 64 px lower), then the parts: 0x419aa light
+// (+0x10 cycles 0..15 before its draw), 0x3f5b3 level badge, 0x41957 chimney (+0x14),
+// 0x4180e (+0x11), 0x41764 the six lamps (+0x13 bits), 0x418fd, 0x41898 (+0x12), the
+// random byte +0x3b (each time +0x10 wraps to 0) and 0x41a1f. Counter updates after a draw
+// happen only for a powered owner (FUN_0004258d: team <= 3) or with +0xa set, which are gated
+// where they are not translated. src/render/playfield.js draws the same pixels.
+function factoryInView(g, d, ebp, ax, bx) {
+  const m = g.m;
+  const team = () => m.u8(m.u32(ebp + 0x1e) + 8);
+  g.setb(0x133000, 1);
+  g.setw(0x132f8c, ax);
+  g.setw(0x132f8e, bx);
+  d.sprite(0xf42ec, ax, bx, m.u16(S(0x1328a8) + g.w(0x1078bc) * 4));
+  if (team() < 4) {
+    d.colour(g.b(0xfe950 + team()));
+    d.sprite(0xf42ec, (g.w(0x132f8c) + 0x10) & 0xffff, (g.w(0x132f8e) + 0x40) & 0xffff, g.w(0x1330c5));
+  }
+  const at = (dx, dy) => [(m.u16(ebp) + dx - g.w(0xf3f60)) & 0xffff, (m.u16(ebp + 2) + dy - g.w(0xf3f64)) & 0xffff];
+  // FUN_000419aa
+  m.w8(ebp + 0x10, (m.u8(ebp + 0x10) + 1) & 0xf);
+  d.sprite(0xf42ec, ...at(0x10, 0x30), 0x83b + ((m.u8(ebp + 0x10) & 8) === 0 ? 1 : 0));
+  // FUN_0003f5b3: DIV BX of the low word of +0xc (DX = 0)
+  {
+    const cx = ((Math.floor(m.u16(ebp + 0xc) / 0x3e8) + g.w(0x1330c2) - 1) & 0xffff);
+    const t = m.u8(ebp + 4);
+    const by = m.u16(S(0x132fc7) + t * 4);
+    if (by !== 0xffff) {
+      const bax = (m.u16(S(0x132fc5) + t * 4) + m.u16(ebp) - g.w(0xf3f60)) & 0xffff;
+      d.sprite(0xf42ec, bax, (by + m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff, cx);
+    }
+  }
+  // FUN_00041957
+  d.sprite(0xf42ec, ...at(0xa, -2), (0x82b + m.u8(ebp + 0x14)) & 0xffff);
+  if (m.u8(ebp + 0xa) !== 0 && m.u8(ebp + 0xa) !== 0xff) {
+    g.unsupported(0x41994, 'factory chimney with production running (FUN_000276bf, FUN_000419e9)');
+    return;
+  }
+  const inView = (x, y) => !(s16(x) > s16(g.w(0xf4104)) || s16(y) > s16(g.w(0xf4108)) || s16(x) <= -0x10 || s16(y) <= -0x20);
+  const powered = () => team() <= 3; // FUN_0004258d
+  // FUN_0004180e
+  {
+    const x = (g.w(0x132f8c) + 0xd) & 0xffff, y = (g.w(0x132f8e) + 0xd) & 0xffff;
+    if (inView(x, y)) {
+      d.sprite(0xf42ec, x, y, (0xb38 + m.u8(ebp + 0x11)) & 0xffff);
+      if (powered()) { g.unsupported(0x4185b, 'powered factory part +0x11'); return; }
+    }
+  }
+  // FUN_00041764
+  {
+    if (m.u8(ebp + 0x13) === 0) m.w8(ebp + 0x13, 1);
+    let x = (g.w(0x132f8c) + 0x22) & 0xffff;
+    const y = (g.w(0x132f8e) + 0xe) & 0xffff;
+    let dl = m.u8(ebp + 0x13);
+    for (let i = 0; i < 6; i++) {
+      if (inView(x, y)) d.sprite(0xf42ec, x, y, 0xb57 + (dl & 1));
+      dl >>= 1;
+      x = (x + 4) & 0xffff;
+    }
+    if (powered()) { g.unsupported(0x417d1, 'powered factory lamps +0x13'); return; }
+  }
+  // FUN_000418fd
+  if (powered()) { g.unsupported(0x41904, 'powered factory part 0x84a'); return; }
+  // FUN_00041898
+  {
+    const x = (g.w(0x132f8c) + 0x26) & 0xffff, y = (g.w(0x132f8e) + 0x27) & 0xffff;
+    if (inView(x, y)) {
+      d.sprite(0xf42ec, x, y, (0xb51 + m.u8(ebp + 0x12)) >>> 0);
+      if (m.u8(ebp + 0xa) !== 0 && g.b(0xfe91b) !== 0) {
+        m.w8(ebp + 0x12, m.u8(ebp + 0x12) + 1);
+        if (m.u8(ebp + 0x12) === 6) m.w8(ebp + 0x12, 0);
+      }
+    }
+  }
+  // +0x3b and FUN_00041a1f: [0xf3e93] = AX; AL = +0x3b, AH = EAX's from before (the RNG's,
+  // else what the sprite core left: not modelled, taken as 0 [approx]; print_made_guns_list
+  // 0x27525 overwrites the word later in the pass [oracle: --attr, level 1])
+  let ah = 0;
+  if (m.u8(ebp + 0x10) === 0) {
+    const r = randAltEax(g);
+    m.w8(ebp + 0x3b, r & 0xff);
+    ah = (r >>> 8) & 0xff;
+  }
+  g.setw(0xf3e93, (ah << 8) | m.u8(ebp + 0x3b));
+  if (powered()) g.unsupported(0x41a2c, 'powered factory smoke FUN_00041a1f');
+}
+
 // 0x4106f: type 4 (factory)
 function building4106f(g, d, ebp) {
   const m = g.m;
@@ -1260,8 +1374,11 @@ function building4106f(g, d, ebp) {
   const ax = s16((m.u16(ebp) - g.w(0xf3f60)) & 0xffff);
   const bx = s16((m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff);
   if (!(ax > s16(g.w(0xf4104)) || bx > s16(g.w(0xf4108)) || ax <= -0x40 || bx <= -0x70)) {
-    g.unsupported(0x410c1, 'factory 0x4106f in view');
-    return;
+    if (m.u16(ebp + 0x1c) === 0) {
+      g.unsupported(0x41343, 'destroyed factory 0x4106f in view');
+      return;
+    }
+    factoryInView(g, d, ebp, ax, bx);
   }
   if (g.b(0x1dc2b7) === 0) {
     if (m.u16(ebp + 0x1c) === 0) {

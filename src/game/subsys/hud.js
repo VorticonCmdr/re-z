@@ -1,9 +1,11 @@
 // Main-loop pointer and selection HUD subsystems: state effects (static addresses in
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
-import { register } from '../pass.js';
+import { register, IMPL } from '../pass.js';
+import { polyline } from './polyline.js';
 import { Draw, s16 } from './draw.js';
-import { groupSum78d2a } from './control.js';
+import { groupSum78d2a, putPixel } from './control.js';
+import { drawDragBox as dragBoxCore } from './dragbox.js';
 import { markerNear } from './walk.js';
 import { targetBlocked, nearOwnFort } from './orders.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
@@ -503,7 +505,39 @@ export function showCurrentOrder(g) {
     edi -= 8;
     esi = m.u32(esi + 4);
   }
-  g.unsupported(0x4d1f7, 'drawing the order path of the selection (0x804c2 / 0x80516 / 0x4d424)');
+  // 0x4d1f7: the list starts at the last waypoint (ESI = EDI + 8)
+  esi = (edi + 8) >>> 0;
+  if (m.u8(ebp + 0x35) === 8) { g.unsupported(0x4d247, 'order path of a unit in state 8 (attack target 0x73324)'); return; }
+  if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
+  m.w32(esi + 4, m.u32(esi + 4) + 6);
+  if (g.drawn) g.drawn.orderPath = { phase: g.b(0x13c6fe), points: m.get(esi, S(0x1a4404) - esi).slice() };
+  polyline(g, esi, 0x5a, (x, y) => {
+    putPixel(g, x, y); // [0xf4328] = 0x3d646
+    putPixel(g, x + 1, y);
+    putPixel(g, x + 1, y + 1);
+    putPixel(g, x, y + 1);
+  });
+  m.w32(esi + 4, m.u32(esi + 4) - 6);
+  if (g.b(0x115670) !== 0) { g.unsupported(0x4d2a1, 'order path to a fort entrance (FUN_0004d2f8)'); return; }
+  orderEndMarker(g, ebp, m.u32(esi), m.u32(esi + 4)); // FUN_0004d424
+}
+
+// FUN_0004d424: the order's end marker for print_conf_cursor 0x4d580: sprite [+0xa3] (word;
+// low byte 0xff: none) animated by the pointer counter 0x1d59ea, at the target - 4 / - scroll
+function orderEndMarker(g, ebp, eax, ebx) {
+  const m = g.m;
+  IMPL.get(0x438d0)(g); // set_team_colours
+  if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x4d435, 'order end marker of unit type 0x24'); return; }
+  const kind = m.u16(ebp + 0xa3);
+  if ((kind & 0xff) === 0xff) return;
+  if (kind === 0xac3) { g.unsupported(0x4d46b, 'order end marker 0xac3 (FUN_000291d1)'); return; }
+  const ecx = ((g.b(0x1d59ea) >>> 1) + kind) >>> 0;
+  eax = (eax - 4) >>> 0;
+  if (g.b(0x1352a3) !== 0) { eax = g.w(0x1b37ec); ebx = g.w(0x1b37ee); }
+  g.setd(0x135274, (eax - g.d(0xf3f60)) >>> 0);
+  g.setd(0x135278, (ebx - g.d(0xf3f64)) >>> 0);
+  g.setd(0x13527c, ecx);
+  g.setd(0x1156a1, ebp);
 }
 
 // FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9
@@ -549,7 +583,7 @@ function squadGroup(g, al) {
 // FUN_0005ec72: the corner brackets of the lock marker around unit EBP, in the colour
 // (+0x62 & 3) * 16 + 0x18, then the colour slot +0x62 & 3; box from FUN_0005ed26 (unit kind
 // offsets, table [0xf404c] = 0x13963b, via 0x78f25)
-function lockMarker(g, d, ebp) {
+export function lockMarker(g, d, ebp) {
   const m = g.m;
   let ax = (m.u16(ebp + 0x2c) - 1 - g.w(0xf3f60)) & 0xffff;
   let bx = (m.u16(ebp + 0x2e) - 1 - g.w(0xf3f64)) & 0xffff;
@@ -585,10 +619,21 @@ function lockMarker(g, d, ebp) {
   d.colour(team);
 }
 
-// FUN_00068a38 draw_drag_box
+// FUN_00068a38 draw_drag_box (src/game/subsys/dragbox.js): the state effects of the dotted
+// rectangle (polyline state, the dots' SVGA bank) and of the brackets of the squads inside
 export function drawDragBox(g) {
   if (g.b(0xff37c) === 0) return;
-  g.unsupported(0x68a45, 'drag box');
+  let d = null;
+  dragBoxCore(g, (x, y) => {
+    putPixel(g, x, y); // [0xf4328] = 0x3d646: four put pixels
+    putPixel(g, x + 1, y);
+    putPixel(g, x + 1, y + 1);
+    putPixel(g, x, y + 1);
+  }, (ebp) => {
+    if (!d) d = new Draw(g);
+    lockMarker(g, d, ebp);
+  });
+  if (d) d.done();
 }
 
 // FUN_00018c6a display_waypoints: numbered waypoints of the unit [0x11d648] (debug, 0x11d633)
@@ -629,11 +674,7 @@ export function showResource(g) {
   g.unsupported(0x1b22c, 'resource display (VGA)');
 }
 
-// FUN_00025974 draw_building_box: the building panel ([0x11eab4])
-export function drawBuildingBox(g) {
-  if (g.d(0x11eab4) === 0) return;
-  g.unsupported(0x25981, 'building panel');
-}
+// FUN_00025974 draw_building_box: src/game/subsys/building.js
 
 register(0x192e2, drawCursorType);
 register(0x19059, showSelectedName);
@@ -648,4 +689,3 @@ register(0x18c6a, displayWaypoints);
 register(0x1aeea, showUnitValues);
 register(0x2bce2, showObjectsValues);
 register(0x1b212, showResource);
-register(0x25974, drawBuildingBox);

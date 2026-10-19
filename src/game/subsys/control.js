@@ -5,7 +5,7 @@
 import { S, D_CODE } from '../memory.js';
 import { register, checkQuitKeys } from '../pass.js';
 import { buildingAt } from './unitsprites.js';
-import { playfieldLeftClick, unlock, selectedUnit } from './orders.js';
+import { playfieldLeftClick, unlock, selectedUnit, dragSelect } from './orders.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 
@@ -192,15 +192,23 @@ const UNIT0 = 0x162e54;
 // ---- drag boxes -------------------------------------------------------------------------
 
 // FUN_00068899 check_drag_box: while a drag box is open (0xff37c), a released left button
-// closes it (0x688ee); otherwise the box end follows the cursor, clamped to the view.
+// closes it and selects the squads in it (FUN_000688ee); otherwise the end is clamped to the
+// view (FUN_00067d72: the cursor; only a clamped end is stored)
 function checkDragBox(g) {
   if (g.b(0xff37c) === 0) return;
   if (!(g.b(0xfe968) & 1)) {
     g.setb(0xff37c, 0);
-    g.unsupported(0x688b2, 'drag box released: FUN_000688ee (select units in the box)');
+    dragSelect(g);
     return;
   }
-  g.unsupported(0x688b8, 'drag box follows the cursor (FUN_00067d72)');
+  let cl = 0;
+  let eax = g.b(0xfe97b) !== 0 ? g.w(0xf3d51) : g.w(0xf3cdb);
+  let ebx = g.b(0xfe97b) !== 0 ? g.w(0xf3d53) : g.w(0xf3cdd);
+  if (!(eax < (g.d(0xf4104) | 0))) { eax = g.d(0xf4104); cl = 1; }
+  if (!(ebx < (g.d(0xf4108) | 0))) { ebx = g.d(0xf4108); cl = 1; }
+  if (cl === 0) return;
+  g.setd(0xf41dc, eax);
+  g.setd(0xf41e0, ebx);
 }
 
 // FUN_0001830a: pending request 0x1d5b1b (command 0xfd through FUN_00018b97)
@@ -216,10 +224,19 @@ function pending1833a(g) {
   g.unsupported(0x1834c, 'pending 0x1d5b25 request (FUN_0001851a, command 0xf5)');
 }
 
-// FUN_00068b00: pending 'select all in view' request 0x1d5aba
+// FUN_00068b00: the A key's request 0x1d5aba: a drag box over the whole view (SVGA: 2..0x21c
+// x 2..0x16c, or 2..0x1bc with 480 rows; VGA 2..0x10e x 2..0xb6) is selected at once
 function pending68b00(g) {
   if (g.b(0x1d5aba) === 0) return;
-  g.unsupported(0x68b0d, 'pending 0x1d5aba request (whole-view drag box, FUN_000688ee)');
+  let x1, y1;
+  if (g.b(0xff352) === 0) { x1 = 0x10e; y1 = 0xb6; } else if (g.d(0xf412c) !== 0x1e0) { x1 = 0x21c; y1 = 0x16c; } else { x1 = 0x21c; y1 = 0x1bc; }
+  g.setd(0xf41d4, 2);
+  g.setd(0xf41dc, x1);
+  g.setd(0xf41d8, 2);
+  g.setd(0xf41e0, y1);
+  dragSelect(g);
+  if (g.b(0xfe91e) !== 0 && g.b(0x1d5abb) !== 0) return;
+  g.setb(0x1d5aba, 0);
 }
 
 // FUN_000266ee check_drag_building_box: a released left button ends building placement

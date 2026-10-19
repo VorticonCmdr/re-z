@@ -1,6 +1,7 @@
 // Routines of the pass tail after swap_wait (0x1772f..0x17954), static addresses.
 import { S } from '../memory.js';
 import { register } from '../pass.js';
+import { deselect } from './orders.js';
 
 const abs16 = (v) => { const s = (v << 16) >> 16; return (s < 0 ? -s : s) & 0xffff; }; // CWD/XOR/SUB
 
@@ -26,7 +27,9 @@ function rightButtonDeselects(g) {
   if (held < 0xf) return;
   const moved = (abs16(g.w(0x11d644) - g.w(0xf3f60)) + abs16(g.w(0x11d646) - g.w(0xf3f64))) & 0xffff;
   if (moved > 4 || g.w(0xf3ce1) === 0) return;
-  g.unsupported(0x1b12a, 'right-click deselect (FUN_00069a31)');
+  // EBX = EAX after the x distance: the high word of the held pass count, AX = |dx|
+  const ebx = ((held & 0xffff0000) | abs16(g.w(0x11d644) - g.w(0xf3f60))) >>> 0;
+  deselect(g, ebx);
 }
 
 // FUN_0006956c check_rbut: right-button drag scrolling (the drag itself is gated)

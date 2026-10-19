@@ -10,6 +10,8 @@
 //   target_aquired 0x729c1 (0x16349), show_selected_name 0x19059 (0x16481) and
 //   draw_pointed_name 0x19098 (0x164ea)
 import { S } from '../game/memory.js';
+import { drawDragBox as dragBoxCore } from '../game/subsys/dragbox.js';
+import { polyline } from '../game/subsys/polyline.js';
 
 const sx16 = (v) => (v << 16) >> 16;
 const lo16 = (r, v) => ((r & 0xffff0000) | (v & 0xffff)) >>> 0; // 16-bit op on a 32-bit register
@@ -156,7 +158,7 @@ function octants(pf, fb, si, di, ox, oy, dl) {
 // the step runs before do_robots, so the loop-head position of a walking unit is not the one it
 // saw, but the point list it writes downwards from 0x1a43fc before drawing may be the drawn
 // input (docs/evidence/playfield.md, "Captures needed (selection)").
-export function drawCurrentOrder(pf) {
+export function drawCurrentOrder(pf, fb) {
   const g = pf.g;
   const m = pf.m;
   if (g.w(0xf3ce1) === 0 || g.b(0x135281) === 0) return;
@@ -164,7 +166,37 @@ export function drawCurrentOrder(pf) {
   const esi = m.u8(ebp + 0x31) & 0x20 ? m.u32(ebp + 0xc) : m.u32(ebp + 0x14);
   if (esi === 0 || esi === 0xffffffff) return;
   if (m.u32(esi + 4) === 0xffffffff) return;
-  g.unsupported(0x4d1f7, 'drawing the order path of the selection (0x804c2 / 0x80516 / 0x4d424)');
+  // drawn from the point list and dash phase the pass recorded (src/game/subsys/hud.js
+  // showCurrentOrder: the unit walks after this step, so the loop head cannot give them)
+  const rec = pf.drawn && pf.drawn.orderPath;
+  if (!rec) { g.unsupported(0x4d1f7, 'order path of the selection: no record of the pass'); return; }
+  const at = S(0x1a4404) - rec.points.length;
+  m.set(at, rec.points); // the renderer's copy of the state
+  m.w8(S(0x13c6fe), rec.phase);
+  polyline(g, at, 0x5a, (x, y, dl) => {
+    if (x < 0 || y < 0 || x + 1 >= fb.width || y + 1 >= fb.height) { g.unsupported(0x3d60e, `dot at ${x},${y}`); return; }
+    const o = y * fb.width + x;
+    fb.pixels[o] = dl;
+    fb.pixels[o + 1] = dl;
+    fb.pixels[o + fb.width + 1] = dl;
+    fb.pixels[o + fb.width] = dl;
+  });
+}
+
+// ---- draw_drag_box 0x68a38: the dotted rectangle (polyline 0x804c2, 2x2 dots of 0x3d646 in
+// the colour team * 16 + 0x15) and the brackets of the squads inside (0x68acb), from the
+// state (src/game/subsys/dragbox.js; the dash phase 0x13c6fe is restored by the loop-head
+// adapter) ----
+export function drawDragBox(pf, fb) {
+  const g = pf.g;
+  dragBoxCore(g, (x, y, dl) => {
+    if (x < 0 || y < 0 || x + 1 >= fb.width || y + 1 >= fb.height) { g.unsupported(0x3d60e, `dot at ${x},${y}`); return; }
+    const o = y * fb.width + x;
+    fb.pixels[o] = dl;
+    fb.pixels[o + 1] = dl;
+    fb.pixels[o + fb.width + 1] = dl;
+    fb.pixels[o + fb.width] = dl;
+  }, (ebp) => lockMarker(pf, fb, ebp));
 }
 
 // ---- print_lock 0x5eb6a ----
