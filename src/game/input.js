@@ -176,6 +176,7 @@ export function applyPendingInput(g) {
     for (const ev of inp.takeEvents()) {
       if (ev.mouse) mouseEvent(g, ev.mouse);
       else if (ev.key !== undefined) keyEvent(g, ev.key);
+      else throw new Error(`input event of unknown shape: ${JSON.stringify(ev)}`);
     }
     return;
   }

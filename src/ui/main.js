@@ -116,13 +116,14 @@ async function main() {
       quit: 'Quit the level? Enter = yes, Esc = no',
       pause: 'Paused: P = continue, Q = quit the level',
       dialog: 'In-game dialog',
+      keys: 'P pause, Ctrl+Q or P then Q: quit the level',
     };
     const game = runGame($('screen'), mem, {
       strict: !demo,
       fs: sfs,
       env,
       sound,
-      onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : ''; },
+      onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
       onExit: (s, restart) => {
         window.__z.exits = (window.__z.exits || 0) + 1;
         $('hint').textContent = '';

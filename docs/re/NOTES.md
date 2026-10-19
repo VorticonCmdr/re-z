@@ -1843,3 +1843,22 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   ([0xd2402 + level * 0xf0]) changes, music 3, FUN_000894d8 (results), with [0xff381]
   [0xf3d63] + 1 and JMP 0x55cec (the next level through New Game; level init for level 2+ is
   not verified), without it code 0x30 -> 0x13ae4. [0x1cd2f6] (demo) -> 0x1a717. [static]
+- Captures needed (leaving a level). capture_run.py cannot follow a dialog (no loop-head or step
+  stops while it waits), so this needs its own script (or a dialog mode), keyboard ACTIONS as raw
+  make/break codes (/input/sequence with key/pressed) and a log of the INT 9 deliveries
+  (execute breakpoint at 0x6e5d4: AL, pass, last step site). Reference boot (Scenes Off, New
+  Game), idle level 1 recorded as capture_run does (schedule) up to pass Q = 120:
+  1. dumps (0x21f000..0x860000 + registers) at loop heads Q-1 and Q; at loop head Q (paused
+     at 0x14741) Ctrl make 0x1d and Q make 0x10;
+  2. dump at the entry of 0x8b317; then per dialog frame, paused at the swap call (0x8b341
+     for the first, 0x8b448 for the others) and at its return (0x8b347 / 0x8b44e): [0xfe96a],
+     [0xfe96d] and the slot-2 accumulator; release Q and Ctrl (0x90, 0x9d) at the first
+     0x8b448, Enter (0x1c, then 0x9c) at the fourth (the port applies input before the swap);
+  3. dumps at the STC 0x8b47e, the entry of 0x892cf and its end (0x17916), 0x13ae4, 0x5130d,
+     the first 0x5159c; then the New Game click (68,62) as capture_boot.py does; dumps at the
+     second CALL 0x5637a (0x55e16) and at 0x56018; [0xf3d8d] at both; the new level's loop
+     heads 0..2 with their schedule and the DAC at loop head 0;
+  4. variant Esc (0x01/0x81 instead of Enter): dump at 0x8b480 (CLC path) and loop heads Q+1..Q+3;
+  5. variant pause: P (0x19/0x99) at loop head Q: dumps at 0x180ed and 0x18223 (after P again),
+     the pause frames' ticks at its swap (0x181b0) and loop heads after.
+  Check first whether capture_run.py writes events.json at all (no append to `events` was seen).

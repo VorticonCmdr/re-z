@@ -51,9 +51,14 @@ const units = (m, base) => {
   return out;
 };
 
+const opened = (g, from) => g.env.dosState.log.slice(from).filter((e) => e[0] === 'open').map((e) => e[1].toLowerCase());
+
 test('Ctrl+Q, Enter: the quit dialog, the level is left, New Game starts level 1 again (strict)', async () => {
   const { s, start } = await session(20);
   const g = s.g;
+  const dos = g.env.dosState;
+  dos.overlay.delete('C:OPTIONS.CFG'); // written by the boot already: must be written again
+  const mark = dos.log.length;
   keys(s, CTRL, Q);
   assert.equal(step(s), 'modal', 'Ctrl+Q enters the confirmation');
   assert.equal(g.dialog, 'quit');
@@ -74,8 +79,19 @@ test('Ctrl+Q, Enter: the quit dialog, the level is left, New Game starts level 1
   const level = s.restart();
   assert.equal(level, 1);
   assert.equal(g.d(0xf3f78), 0, 'pass counter of the new level');
-  assert.equal(g.b(0x1e02b7), 1, 'intro skipped on the way back');
-  assert.ok(g.env.dosState.overlay.has('C:OPTIONS.CFG'), 'OPTIONS.CFG written (into the in-memory overlay)');
+  assert.ok(dos.overlay.has('C:OPTIONS.CFG'), 'OPTIONS.CFG written (into the in-memory overlay)');
+  // the files of the way back: OPTIONS.CFG (FUN_0001eae4), the VGA HUD and loader.lbm (the
+  // teardown), OPTIONS.CFG again (0x13ae4), the save slots, the menu samples and tune, then the
+  // level; no logo picture, no film (intro skipped: [0x1e02b7]; no briefing: [0x138990])
+  const f = opened(g, mark);
+  assert.equal(f[0], 'options.cfg');
+  const lb = f.indexOf('loader.lbm');
+  assert.ok(lb > 0 && f.indexOf('options.cfg', 1) > lb, 'teardown picture between the two OPTIONS.CFG writes');
+  for (const name of ['save0.z', 'save9.z', 'sfx.lst', 'connectl.raw', 'coptions.xmi', 'level01.map', 'cbattle.xmi']) {
+    assert.ok(f.includes(name), `${name} opened`);
+  }
+  assert.ok(f.indexOf('coptions.xmi') < f.indexOf('level01.map'), 'menu before the level');
+  assert.deepEqual(f.filter((n) => n === 'publish.lbm' || n.endsWith('.jv')), [], 'no logo, no film');
   assert.equal(g.dialog ?? null, null);
   // the level init ran again: every unit slot as at the first level start (state, team, position)
   assert.deepEqual(units(g.m.u8a.subarray(0x21f000), 0x21f000), units(start, 0x21f000));
@@ -165,4 +181,34 @@ test('host keyboard: KeyboardEvent.code -> scan codes of the keyboard controller
   assert.deepEqual(scanCodes('ArrowUp', true), [0xe0, 0x48]);
   assert.deepEqual(scanCodes('Delete', false), [0xe0, 0xd3]);
   assert.deepEqual(scanCodes('MetaLeft', true), []);
+});
+
+test('quit while the order acknowledgement plays: selection, move order, Ctrl+Q, Enter, New Game (strict)', async () => {
+  const { s } = await session(5);
+  const g = s.g;
+  const D = 0x1fe000;
+  const u = [g.m.u16(0x162e54 + D + 0x2c), g.m.u16(0x162e54 + D + 0x2e)];
+  const view = [g.m.u16(0xf3f60 + D), g.m.u16(0xf3f64 + D)];
+  const [ux, uy] = [u[0] - view[0] + 8, u[1] - view[1] + 6];
+  const run = (n) => { for (let i = 0; i < n; i++) assert.equal(step(s), 'continue'); };
+  s.mouseEvent(1, 0, ux, uy); run(4);
+  s.mouseEvent(2, 1, ux, uy); run(1);
+  s.mouseEvent(4, 0, ux, uy); run(3);
+  assert.notEqual(g.w(0xf3ce1), 0, 'unit selected');
+  s.mouseEvent(1, 0, 150, 250); run(3);
+  s.mouseEvent(2, 1, 150, 250); run(1);
+  s.mouseEvent(4, 0, 150, 250); run(2);
+  assert.notEqual(g.b(0xfe928), 0, 'move order given');
+  const playing = () => Array.from({ length: 16 }, (_, i) => g.m.u32(0x84c038 + i * 0x894 + 4)).filter((st) => st === 4).length;
+  assert.ok(playing() > 0, 'a sample plays (the acknowledgement)');
+  keys(s, CTRL, Q);
+  assert.equal(step(s), 'modal');
+  assert.equal(playing(), 0, 'samples stopped by FUN_000180c4');
+  keys(s, Q | 0x80, CTRL | 0x80);
+  for (let i = 0; i < 3; i++) step(s);
+  keys(s, ENTER, ENTER | 0x80);
+  assert.equal(untilDone(s)[0], 'exit');
+  assert.equal(s.restart(), 1);
+  assert.equal(g.w(0xf3ce1), 0, 'no selection in the new level');
+  run(40);
 });

@@ -194,7 +194,7 @@ try {
       await kg.click('#newgame');
       const restarted = await waitFor((st) => st.restarts === 1 && st.counter >= 40, '40 passes of the new level', 60000);
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)',
-        gerrors.length === 0 && paused.hint !== '' && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
+        gerrors.length === 0 && paused.hint.startsWith('Paused') && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
         restarted.level === 1 && !restarted.stoppedAt && !restarted.menu,
         `paused at pass ${paused.passes}, quit dialog at ${quitDlg.passes}, left after ${left.passes} passes; level ${restarted.level}, pass counter ${restarted.counter}`);
     } catch (e) {

@@ -115,6 +115,16 @@ Details: `docs/re/NOTES.md`.
 
 ## Known limitations / approximations
 
+- Keys and buttons whose original paths are not translated stop the strict game with the
+  diagnostic (not a crash): Up/Down (the message box drawing), F1..F5 and the bottom-bar panel
+  button (control panel pages), Delete, A (all units in the view, next pass), Space with a
+  selection, Ctrl+R, Ctrl+D, L/S (load/save), M and the bottom-bar menu button (in-game menu
+  0x8a832). P, Ctrl+Q, Enter, Esc, F and Space without a selection work.
+- Leaving a level: the dialog boxes and the menu are not drawn (hint and New Game button);
+  the time spent in the menu is not modelled (New Game at the first menu-ready frame); the
+  dialogs' retrace-wait ticks are taken at their swaps; the pixel inputs of the pointer
+  save-under and the page copy come from the last rendered frame (which shows the pointer).
+
 - The terrain comparison counts exact cells. The remaining cells contain unported sprites
   and overlays.
 - Fade timing: one step per animation frame. The real rate is one step per main-loop pass.
