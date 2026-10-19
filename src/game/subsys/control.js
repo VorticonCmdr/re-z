@@ -6,6 +6,7 @@ import { S, D_CODE } from '../memory.js';
 import { register, checkQuitKeys } from '../pass.js';
 import { buildingAt } from './unitsprites.js';
 import { playfieldLeftClick, unlock, selectedUnit, dragSelect } from './orders.js';
+import { loadSprite } from '../sprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 
@@ -14,6 +15,7 @@ import { Framebuffer } from '../../render/framebuffer.js';
 function playfieldState(g) {
   const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
   pf.g = g;
+  pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite core (0x3cf67)
   pf.initState();
   return pf;
 }

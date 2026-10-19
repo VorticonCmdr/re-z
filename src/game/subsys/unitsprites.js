@@ -6,6 +6,7 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
+import { loadSprite } from '../sprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 import { spawnCritter } from './critters.js';
@@ -72,6 +73,7 @@ export function doSpriteList(g, fb = new Framebuffer()) {
   sortSpriteList(g);
   const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
   pf.g = g;
+  pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite cores (0x3cf67, 0x466bd)
   pf.initState();
   pf.drawSpriteList(fb);
   pf.commitDrawState();

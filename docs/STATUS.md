@@ -77,7 +77,7 @@ The capture holds no fight between units (the order lies away from team 1).
 | palette (gamma table + 15-step fade) | FUN_00024856, 0008259c, 0009cb2a/cdf7 | done | byte-equal to the DAC on 2 captures |
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
-| level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
+| level load / level start init | 0x5637a, 0x56018..0x14741 | done for all campaign levels 1..20 (all five planets; building types 0..8) | captures `level_load`, `level_start` (level 1, DOSBox); levels 1..20 equal the oracle outside classified bytes (tests/unit/levels.test.js, docs/evidence/levels.md) |
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes and a selected squad / move order (lock brackets, range circle, names, order marker, select/move pointers); combat drawers, drag box, order path (0x4d1f7) gated | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
 | panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
@@ -90,6 +90,44 @@ The capture holds no fight between units (the order lies away from team 1).
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
+
+## Campaign levels (docs/evidence/levels.md)
+
+Set-up: every level equals the oracle outside classified bytes (tests/unit/levels.test.js).
+Play: strict headless passes (no input) equal to the oracle at the listed pass
+(tests/unit/levelplay.test.js), then the first untranslated path. Level end: the victory branch
+and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/unit/nextlevel.test.js).
+
+| level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
+|---|---|---|---|---|
+| 1 | desert | exact | (DOSBox replays) | 400+ |
+| 2 | desert | exact | 54 | 55: 0x79690 soldier enters a gun object |
+| 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
+| 4 | desert | exact | 307 | 308: 0x4cb2f production ring (panel) |
+| 5 | volcanic | exact | 228 | 229: 0x98b8c CPU group split |
+| 6 | volcanic | exact | 316 | 320: 0x79a7b |
+| 7 | volcanic | exact | 319 | 320: 0x79a7b |
+| 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
+| 9 | arctic | exact | 0 | 0: 0x4cb2f |
+| 10 | arctic | exact | 87 | 88: unit state 0x45 |
+| 11 | arctic | exact | 195 | 196: 0x79a7b |
+| 12 | arctic | exact | 400 | 400+ |
+| 13 | jungle | exact | 78 | 79: 0x5fb8d idle group gathering |
+| 14 | jungle | exact | 70 | 71: 0x77cc6 unit kind 0x24 |
+| 15 | jungle | exact | 86 | 87: 0x79690 |
+| 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
+| 17 | city | exact | 232 | 233: 0x98b8c |
+| 18 | city | exact | 77 | 78: 0x5fb8d |
+| 19 | city | exact | 86 | 87: 0x5fb8d |
+| 20 | city | exact | 0 | 0: 0x77cc6 |
+
+"exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
+starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
+reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
+are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
+simulation; before the first pass they are not drawn [approx]). Gated: the defeat branch of the
+level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
+completion, the repair step, vehicle gun fire.
 
 ## Supported build
 
@@ -121,7 +159,7 @@ Details: `docs/re/NOTES.md`.
 | Command | Level | What it checks |
 |---|---|---|
 | `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes, the front end (first menu = menu.png pixel for pixel, every menu button with host input, film frames = oracle hashes, the VGA model changes no game memory) |
-| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
+| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: Replay Level starts level 12 and runs strictly; boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
 ## Verified scenarios

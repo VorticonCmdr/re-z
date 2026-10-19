@@ -50,7 +50,9 @@ containing `Z/` and `cd/`. Files are read locally.
 - XMIDI audition through the existing SBPRO2/OPL3 implementation in a background worker
   (requires `SBPRO2.MDI` and `SAMPLE.AD`). This is the first sequence, one traversal, capped
   at two minutes; interactive branches/loops are omitted and synthesis is approximate.
-- JV cutscene metadata and original downloads; video frame decoding is not yet available.
+- JV cutscenes with synchronized audio, play/pause, seeking, mute, expanded previews and
+  current-frame PNG exports. Uses the game’s shared JV decoder; shows source palettes
+  without the game’s entrance/exit fades. Original JV downloads remain available.
 
 Shortcuts: `/` focuses search; left/right arrows browse the filtered collection. Saved
 assets stay in browser storage. The viewer never modifies the original game files.

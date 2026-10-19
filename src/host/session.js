@@ -246,6 +246,9 @@ export class Session {
     pf.overlay = this.passes > 0 || this.inPass ? this.overlay.pixels : null;
     pf.drawn = this.g.drawn;
     pf.beforeCursor = (fb) => { (this.framePlain || (this.framePlain = new Uint8Array(fb.pixels.length))).set(fb.pixels); };
+    // the last pass's recorded building drawing; before the first pass none (the level start's
+    // first frame) [approx: the frame shown before pass 0 has no buildings of these types]
+    pf.buildingDraws = this.g.buildingDraws || new Map();
     pf.render(this.fb);
     this.fb.setPalette6(this.dac);
     return this.fb;

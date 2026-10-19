@@ -143,11 +143,55 @@ function speedNibble(g, edi) {
   m.w8(edi + 4, bl | bh);
 }
 
-// FUN_00057b2e: gun recoil cycle of the stat slot (types other than 0x22/0x20/0x1b/0x24/0x26)
+// FUN_00057b2e: gun recoil cycle of the stat slot EDI = [+8] (types other than 0x22/0x20/0x1b/
+// 0x24/0x26): +0x97 counts down; +0x1a > 0: +0x1b counts down, then +0x19 up to 3 (then +0x1a = 0,
+// +0x1b = 0x64 - +0x24); +0x1a < 0: +0x19 counts down, then +0x1a + 1 and FUN_00057aba; +0x1a = 0:
+// +0x19 > 3 goes back to 3, at 3 +0x1b counts down and then the gun looks for an enemy unit in its
+// facing +0x15 (within +0x05 and twice the range +0x04: fire, gated)
 function recoil(g, ebp) {
-  const t = g.m.u8(ebp + 0x30);
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
   if (t === 0x22 || t === 0x20 || t === 0x1b || t === 0x24 || t === 0x26) return;
-  g.unsupported(0x57b6a, `vehicle type 0x${t.toString(16)} gun recoil cycle (FUN_00057b2e)`);
+  if (m.u8(ebp + 0x97) !== 0) m.w8(ebp + 0x97, m.u8(ebp + 0x97) - 1);
+  const edi = m.u32(ebp + 8);
+  const dec = (o) => { const v = (m.u8(edi + o) - 1) & 0xff; m.w8(edi + o, v); return v; };
+  const reload = () => m.w8(edi + 0x1b, (0x64 - m.u8(edi + 0x24)) & 0xff); // FUN_00057d00
+  const al = m.u8(edi + 0x1a);
+  if (al !== 0 && !(al & 0x80)) {
+    if (!(dec(0x1b) & 0x80)) return;
+    m.w8(edi + 0x19, m.u8(edi + 0x19) + 1);
+    if (m.s8(edi + 0x19) < 3) return;
+    m.w8(edi + 0x1a, 0);
+    reload();
+    return;
+  }
+  if (al & 0x80) {
+    if (!(dec(0x19) & 0x80)) return;
+    m.w8(edi + 0x1a, m.u8(edi + 0x1a) + 1);
+    speedHigh(g, ebp, 0xf0); // FUN_00057aba
+    return;
+  }
+  const v19 = m.s8(edi + 0x19);
+  if (v19 < 3) return;
+  if (v19 !== 3) { m.w8(edi + 0x19, m.u8(edi + 0x19) - 1); reload(); return; }
+  if (!(dec(0x1b) & 0x80)) return;
+  // 0x57bce: the scan in the gun's facing (+0x39 swapped with +0x15; FUN_0007331c is a no-op)
+  const ah = m.u8(ebp + 0x39);
+  m.w8(ebp + 0x39, m.u8(edi + 0x15));
+  const r = findEnemyUnit(g, ebp, 0);
+  m.w8(ebp + 0x39, ah);
+  if (r.dh === 0xff) return;
+  if (r.dl === null) { g.unsupported(0x57bf5, 'DL of an early exit of FUN_00077515 compared (unknown)'); return; }
+  if (s8(r.dl) > m.s8(edi + 5)) return;
+  if (((r.dl * 2) & 0xff) > m.u8(ebp + 4)) return;
+  g.unsupported(0x57c01, 'vehicle gun target in range: fire (FUN_0009c181, FUN_00057c22)');
+}
+
+// FUN_00057aaa / FUN_00057aba (AH = 0x10 / 0xf0) -> 0x57aac: the high nibble of the stat slot's
+// speed byte +4 (the speed step FUN_00057abe adds it signed)
+function speedHigh(g, ebp, ah) {
+  const edi = g.m.u32(ebp + 8);
+  g.m.w8(edi + 4, (g.m.u8(edi + 4) & 0xf) | ah);
 }
 
 // FUN_00057b13: start the recoil cycle (+0x1a = -1, +0x1b = 0x19) unless it runs backwards
@@ -278,7 +322,7 @@ function turretSweep(g, ebp) {
 }
 
 // FUN_00057466 (state 0x3a body)
-function vehicleUpdate(g, ebp) {
+export function vehicleUpdate(g, ebp) {
   const m = g.m;
   g.setb(0x138b00, 0);
   parked(g, ebp); // FUN_000573f9 is a RET
@@ -429,12 +473,12 @@ function trackPair(g, unit, esi) {
 }
 
 // FUN_0007d600: up to two marks (chance 3/4 each), sprite | 0x40, +4 = 0x32
-function trackPair40(g, unit, esi) {
+function trackPair40(g, unit, esi, or = 0x40) {
   const m = g.m;
   let rec = freeTrack(g);
   if (!rec) return;
   esi += m.u8(unit + 0x39) * 10;
-  const dl = m.u8(esi) | 0x40;
+  const dl = m.u8(esi) | or;
   m.w8(rec + 5, dl);
   esi += 2;
   g.setd(0xf4134, esi + 4);
@@ -462,7 +506,11 @@ function tracks(g, ebp) {
   const edi = m.u32(ebp + 8);
   const t = m.u8(ebp + 0x30);
   if (randAlt(g) & 1) {
-    if (t === 8) { g.unsupported(0x7db52, 'type-8 tracks (FUN_0007d56c)'); return; }
+    if (t === 8) { // 0x7db52: FUN_0007d56c with 0x13bedc, then the damage smoke
+      trackPair40(g, ebp, S(0x13bedc), 0);
+      damageSmoke(g, ebp, edi);
+      return;
+    }
     trackPair(g, ebp, S(TRACKS_A.get(t) ?? 0x13bedc));
   }
   // 0x7dbba: animation frame +0x32
@@ -491,10 +539,17 @@ function tracks(g, ebp) {
   } else if (t === 0x26) {
     trackPair40(g, ebp, S(0x13c420));
   } else {
-    g.unsupported(0x7dcae, `type 0x${t.toString(16)} tracks (FUN_0007d56c)`);
-    return;
+    // FUN_0007d56c: as FUN_0007d600 without bit 6 in the mark's sprite byte; the table per type
+    // (others: 0x13be8c)
+    trackPair40(g, ebp, S(TRACKS_B.get(t) ?? 0x13be8c), 0);
   }
-  // 0x7dcb3: smoke of a damaged vehicle: health +0x08 against fifths of the maximum +0x0a
+  damageSmoke(g, ebp, edi);
+}
+const TRACKS_B = new Map([[0x18, 0x13c120], [0x24, 0x13c360], [0x20, 0x13c1e0], [0x1e, 0x13bfa0], [0x19, 0x13c060]]);
+
+// 0x7dcb3: smoke of a damaged vehicle: health +0x08 against fifths of the maximum +0x0a
+function damageSmoke(g, ebp, edi) {
+  const m = g.m;
   const q = Math.floor(m.u16(edi + 0xa) / 5);
   const hp = m.u16(edi + 8);
   if (hp <= q) g.unsupported(0x7dcca, 'damaged vehicle smoke (FUN_0007e03b)');

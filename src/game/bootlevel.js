@@ -15,7 +15,8 @@ import { bootToMain } from './boot.js';
 import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
 import { mainInit, mainLoopHeadFrames, writeOptions } from './boot-main.js';
 import { levelTeardown } from './subsys/leave.js';
-import { frontEndFrames } from './frontend.js';
+import { frontEndFrames, newGame } from './frontend.js';
+import { levelEndFrames } from './levelend.js';
 import { drive } from './flow.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
 import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio, newGameScript } from './boot-input.js';
@@ -76,10 +77,10 @@ function levelSetup(g) {
 // The boot as frames: { g, frames } where `frames` runs DOS/4GW start-up, main, the front end
 // (yielding per frame) and the level set-up, and returns the level number started ('quit' when
 // the player quit to DOS in the menu). env.zedExe:
-// the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: the level the menu path
-// must start (only level 1, the New Game level, is reachable with the reference menu input;
-// other levels need the level-select input, not translated).
-export function startBoot(env, levelNo = 1) {
+// the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: when given, the level the
+// menu path must start (a check for scripted input); without it any level the player starts
+// (New Game, Replay Level) is set up.
+export function startBoot(env, levelNo = null) {
   const e = bootEnvironment(env);
   const { mem } = buildMemory(e.zedExe);
   writeFreeMemory(mem, e.boot);
@@ -87,7 +88,7 @@ export function startBoot(env, levelNo = 1) {
   function* frames() {
     bootToMain(g);
     if ((yield* mainToLevelCallFrames(g)) === 'quit') return 'quit';
-    if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
+    if (levelNo !== null && g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
     levelSetup(g);
     return g.b(0xf3d63);
   }
@@ -95,10 +96,28 @@ export function startBoot(env, levelNo = 1) {
 }
 
 // Returns the Game at the main-loop head of level `levelNo`.
-export function bootToLevel(env, levelNo = 1) {
+export function bootToLevel(env, levelNo = 1) { // levelNo: checked (scripted input)
   const { g, frames } = startBoot(env, levelNo);
   drive(frames);
   return g;
+}
+
+// The level end by the game (src/game/levelend.js, 0x1a3a5, entered from do_fort_sequence's
+// 0x126d8 with ESP = [0xf4034] and [0x1d5b05] = 1) and, after the enemy fort was taken, the next
+// level: JMP 0x55cec (New Game: the sound restart, SVGA, [0xf3d63] from [0x10cdd5] when a level
+// was replayed) and the level set-up, as at the first start. Returns { level } at the next level's
+// main-loop head, the level end's { exit, code } for the new-game loop head (after level 20,
+// without [0xff381]), or null when a gated branch was reached (non-strict).
+export function* nextLevelFrames(g) {
+  const r = yield* levelEndFrames(g);
+  if (!r || r.exit) return r;
+  yield* newGame(g); // 0x55cec
+  timePoint(g, 0x55e16);
+  loadLevel(g);
+  g.env.video.retraceCalibration = RETRACE.start;
+  timePoint(g, 0x56018);
+  startLevel(g);
+  return { level: g.b(0xf3d63) };
 }
 
 // After the player left the level (runPass / runModalFrame returned `exit`, src/game/subsys/

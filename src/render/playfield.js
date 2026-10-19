@@ -108,10 +108,19 @@ export class Playfield {
   sprite(idx) {
     const g = this.g;
     if (g.m.u32(S(0x19cd68) + idx * 4) === 0xffffffff) {
-      // FUN_000438ed would load the sprite into the cache now (file I/O, a state change);
-      // the pixels drawn are those of the same SPRITES.RSC entry.
-      if (g.b(0x10d4cb) !== 0) g.unsupported(0x438fe, 'sprite load with 0x10d4cb set');
-      this.onDemand.push(idx);
+      // FUN_000438ed loads the sprite into the cache now (file I/O, a state change): done by the
+      // simulation's instances (this.loadSprite, src/game/sprites.js loadSprite); a renderer
+      // instance records it (the pixels drawn are those of the same SPRITES.RSC entry).
+      if (this.loadSprite) {
+        // the converter FUN_0003c5e1 uses the rotozoom scratch 0x1e6898 as its temporary buffer:
+        // the scratch kept here goes to memory first and is read back after the load
+        this.m.set(S(0x1e6898), this.scratch);
+        this.loadSprite(idx);
+        this.scratch.set(this.m.get(S(0x1e6898), 0x4400));
+      } else {
+        if (g.b(0x10d4cb) !== 0) g.unsupported(0x438fe, 'sprite load with 0x10d4cb set');
+        this.onDemand.push(idx);
+      }
     }
     return this.sprites.get(idx);
   }
@@ -543,6 +552,16 @@ export class Playfield {
       const t = m.u8(a + 4);
       if (t === 0xff) continue;
       const handler = this.buildingHandler(a);
+      // handlers whose drawing the simulation recorded in this pass (src/game/subsys/draw.js
+      // drawBuildings: g.buildingDraws): replayed as drawn, with the counters as they were
+      if (this.buildingDraws && (handler === 0x41ded || handler === 0x403fe || handler === 0x4106f)) {
+        for (const e of this.buildingDraws.get(i) || []) {
+          if (e[0] === 1) this.setColour(e[1]);
+          else this.blit(fb, e[1], e[2], e[3]);
+        }
+        if (g.b(0xff376) !== 0) g.unsupported(0x3f4e4, 'building debug bars');
+        continue;
+      }
       switch (handler) {
         case 0x40c02: this.building40c02(fb, a); break;
         case 0x4106f: this.building4106f(fb, a); break;
