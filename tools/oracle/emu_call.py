@@ -51,6 +51,9 @@ ap.add_argument('--stub', default='', help='extra comma-separated static address
 ap.add_argument('--attr', action='store_true', help='per-byte last-writer attribution')
 ap.add_argument('--snap', default='', help='comma-separated static function addresses: dump entry/exit snapshots of each invocation')
 ap.add_argument('--snap-max', type=int, default=64)
+ap.add_argument('--full', action='store_true', help='also write OUT.full.bin: live 0x21f000..0x860000 at the stop (with the code '
+                'object and its runtime-patched displacements, the start state of emu_m2.py --lo 21f000 --ingame)')
+ap.add_argument('--poke', default='', help='static=value byte pokes into the start state (e.g. f3d63=5: another level)')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -67,6 +70,8 @@ img = bytearray(open(args.image, 'rb').read())
 inp = open(args.inmem, 'rb').read() if args.inmem else open(os.path.join(capdir, 'call0.in.bin'), 'rb').read()
 img[lo:lo + len(inp)] = inp
 img[0x463:0x465] = b'\xd4\x03'  # BIOS data area: CRTC port
+for pk in args.poke.split(','):
+    if pk: a, v = pk.split('='); img[live(int(a, 16))] = int(v, 16)
 
 STUBS = [int(x, 16) for x in args.stub.split(',') if x]  # debugging aid: RET at these entries
 for a in STUBS:
@@ -513,6 +518,7 @@ L('ticks', ticks[0], 'files open at end', len(handles), 'ail', dict(ail_calls))
 out = bytes(mu.mem_read(lo, hi - lo))
 prefix = args.out or os.path.join(SCR, args.cap)
 open(prefix + '.emu.bin', 'wb').write(out)
+if args.full: open(prefix + '.full.bin', 'wb').write(bytes(mu.mem_read(0x21f000, 0x860000 - 0x21f000)))
 if attr is not None: np.save(prefix + '.attr.npy', attr)
 json.dump({'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()], 'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},
            'blocks': {hex(stat(k)): v for k, v in blocks.items()}}, open(prefix + '.emu.json', 'w'), indent=0)

@@ -181,9 +181,12 @@ function orderMove(g, ebp) {
   // 0x7ad0b (AL = 0): XCHG [EBP+0x5f],AL
   const old5f = m.u8(ebp + 0x5f);
   m.w8(ebp + 0x5f, 0);
+  let bl = 2;
   if (m.u8(ebp + 0x79) === 1) {
-    // 0x7ad19: a vehicle's driving state by type, +0x5f back, moving (stat slot +0x17)
-    m.w8(ebp + 0x35, VEHICLE_STATE.get(m.u8(ebp + 0x30)) ?? 0x35);
+    // 0x7ad19: a vehicle's driving state by type (MOV BL: also the handler the unit update calls
+    // next), +0x5f back, moving (stat slot +0x17)
+    bl = VEHICLE_STATE.get(m.u8(ebp + 0x30)) ?? 0x35;
+    m.w8(ebp + 0x35, bl);
     m.w8(ebp + 0x5f, old5f);
     m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
     m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
@@ -194,7 +197,7 @@ function orderMove(g, ebp) {
   }
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff); // pending
-  return 2; // 0x7ad0b MOV EBX,2 (not popped)
+  return bl; // 0x7ad0b MOV EBX,2 (not popped), BL the vehicle's state at 0x7ad19 [oracle: level 7 pass 104]
 }
 
 // FUN_0007add3: a target inside a building of type 0 gets a waypoint in front of it

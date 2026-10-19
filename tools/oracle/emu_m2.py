@@ -42,6 +42,11 @@ ap.add_argument('--watch', default='')
 ap.add_argument('--snap', default='', help='static addresses: dump the capture range when executed (first hit)')
 ap.add_argument('--maxins', type=int, default=20_000_000_000)
 ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70 Hz tick')
+ap.add_argument('--swapticks', type=int, default=None, help='in-game tick model of the port (src/game/subsys/frame.js): '
+                'no ticks by instructions or polls; N ticks when the swap wait FUN_000816a4 reaches its wait (0x816dc), then '
+                'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7); the VGA swap wait 0x817e9 sets [0xfe96a] = AL + 1')
+ap.add_argument('--headsnaps', default='', help='N1,N2,...: with --entry 14741, write OUT.head_N.bin (the --lo range) '
+                'at the main-loop head after N passes (its (N+1)-th execution)')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
@@ -469,7 +474,7 @@ def hook_in(uc, port, size, ud):
     ports[('in', port)] += 1
     if port == 0x3da:
         n = ports[('in', port)]; f = n % args.polls
-        if f == 0: want_tick[0] = True; mu.emu_stop()
+        if f == 0 and args.swapticks is None: want_tick[0] = True; mu.emu_stop()
         if f >= args.polls * 9 // 10: return 0x09
         return 0x01 if (f % 40) >= 34 else 0
     if port == 0x60: return port60[0]
@@ -594,7 +599,7 @@ def hook_block(uc, addr, size, ud): blocks[addr] += 1
 if args.blocks: mu.hook_add(UC_HOOK_BLOCK, hook_block)
 def mkwatch(a):
     def h(uc, addr, size, ud):
-        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
+        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
     return h
 for x in args.watch.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mkwatch(a), None, live(a), live(a))
@@ -608,6 +613,14 @@ def mksnap(a):
     return h
 for x in args.snap.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
+head_want = set(int(x) for x in args.headsnaps.split(',') if x)
+head_hits = [0]
+def hook_headsnap(uc, addr, size, ud):
+    n = head_hits[0]; head_hits[0] += 1
+    if n in head_want:
+        head_want.discard(n)
+        open('%s.head_%d.bin' % (args.out, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
+if head_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)
@@ -692,8 +705,16 @@ for e in args.script.split(';'):
     when, kind, val = e.split(':', 2)
     events.append([when, kind, val, False])
 hits = collections.Counter()
+want_deliver = [False]
+skip_hit = [None]
 def mkhit(a):
-    def h(uc, addr, size, ud): hits[a] += 1
+    def h(uc, addr, size, ud):
+        if skip_hit[0] == addr: skip_hit[0] = None; return  # the restart after the stop below
+        hits[a] += 1
+        # --swapticks: no regular ticks deliver the events, so an event due at this hit stops here
+        # (before the instruction) and the harness delivers it
+        if args.swapticks is not None and any(not ev[3] and ev[0].startswith('@') and due(ev[0]) for ev in events):
+            want_deliver[0] = True; skip_hit[0] = addr; mu.emu_stop()
     return h
 for ev in events:
     if ev[0].startswith('@'):
@@ -745,6 +766,26 @@ if args.ingame:
     handles[5] = [read_file('C:\\Z\\SPRITES.RSC'), 0, 'SPRITES.RSC']
     handles[6] = [b'', 0, 'AIL driver file']; ail_handle[0] = 6
 
+swap_pending = [0]
+if args.swapticks is not None:
+    swap_armed = [False]
+    def hook_swap_entry(uc, addr, size, ud): swap_armed[0] = True
+    def hook_swap_wait(uc, addr, size, ud):
+        if swap_armed[0]:
+            swap_armed[0] = False; swap_pending[0] = args.swapticks; mu.emu_stop()
+    def hook_swap_loop(uc, addr, size, ud):
+        if (mu.reg_read(UC_X86_REG_EAX) & 0xff) >= mu.mem_read(live(0xfe96a), 1)[0]:
+            swap_pending[0] = 1; mu.emu_stop()
+    mu.hook_add(UC_HOOK_CODE, hook_swap_entry, None, live(0x816a4), live(0x816a4))
+    mu.hook_add(UC_HOOK_CODE, hook_swap_wait, None, live(0x816dc), live(0x816dc))
+    mu.hook_add(UC_HOOK_CODE, hook_swap_loop, None, live(0x816f7), live(0x816f7))
+    # the VGA swap wait FUN_00081712 (results screen, front end): as the port without a frame
+    # environment (src/game/screen.js fn81712), [0xfe96a] = AL + 1 without ticks
+    def hook_vga_swap_loop(uc, addr, size, ud):
+        al = mu.reg_read(UC_X86_REG_EAX) & 0xff
+        if al >= mu.mem_read(live(0xfe96a), 1)[0]: mu.mem_write(live(0xfe96a), bytes([(al + 1) & 0xff]))
+    mu.hook_add(UC_HOOK_CODE, hook_vga_swap_loop, None, live(0x817e9), live(0x817e9))
+
 # ---------------- run ----------------
 pc = start
 executed = 0
@@ -759,8 +800,12 @@ while True:
     pc = mu.reg_read(UC_X86_REG_EIP)
     executed += args.tickins
     if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
-    if want_tick[0]: want_tick[0] = False
-    tick()
+    if args.swapticks is not None:
+        while swap_pending[0] > 0: swap_pending[0] -= 1; tick()
+        if want_deliver[0]: want_deliver[0] = False; deliver()
+    else:
+        if want_tick[0]: want_tick[0] = False
+        tick()
     if ticks[0] % 500 == 0:
         L('tick', ticks[0], 'pc', hex(stat(pc)), 'stack', stackstr(24))
     if executed >= args.maxins: L('maxins reached at', hex(stat(pc))); break

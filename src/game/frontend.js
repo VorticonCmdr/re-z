@@ -1017,8 +1017,8 @@ function* menuLoop(g) {
   }
 }
 
-// FUN_00055cec: New Game
-function* newGame(g) {
+// FUN_00055cec: New Game (also the level end's JMP 0x55cec, src/game/levelend.js)
+export function* newGame(g) {
   for (let i = 0; i < 0x3c; i++) { yield 'retrace'; screen.callPtr(g, 0xf4350); }
   snd.fadeSequence(g, 0, 2); // FUN_0002340e
   snd.soundShutdown(g);

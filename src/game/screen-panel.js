@@ -3,7 +3,7 @@
 // (pointers 0x129f24..0x129f44); map pixel -> bitmap offset through the column table 0x12a982
 // and the row table 0x12c986 (one dword per pixel).
 import { S } from './memory.js';
-import { randAlt } from './core.js';
+import { randAlt, rand } from './core.js';
 
 // targets of CALL [video table] translated here (static address -> function)
 export const VIDEO_TARGETS = {};
@@ -288,7 +288,7 @@ function zoneAt(g, ax, bx) {
 
 // FUN_0003f786: stamp a cols x rows block of terrain bytes from `esi` into map plane 1 at the
 // cell of (ax, bx) (bit 7 of the map byte is kept)
-function stampTerrain(g, ax, bx, cl, dl, esi) {
+export function stampTerrain(g, ax, bx, cl, dl, esi) {
   const m = g.m;
   if (esi !== S(0x1328f8) && esi !== S(0x132a2c) && esi !== S(0x1328e4)) bx = (bx - 0x20) & 0xffff;
   // FUN_0005f36d
@@ -385,10 +385,37 @@ function fn4104e(g, ebp) {
   m.w16(ebp + 0x1a, g.w(src + 2));
 }
 
+// FUN_00041d9e (building type 1): as FUN_00040ff3 without the random byte
+function fn41d9e(g, ebp, esi) {
+  const m = g.m;
+  m.w8(ebp + 5, 8);
+  m.w32(ebp + 0x22, 0);
+  stampTerrain(g, m.u16(ebp), (m.u16(ebp + 2) + 0x20) & 0xffff, m.u8(esi + 0x30), m.u8(esi + 0x31), S(0x13292c));
+  const cx = Math.floor(m.u16(ebp + 0x1a) / 5) & 0xffff;
+  addAnimList(g, m.u16(ebp), m.u16(ebp + 2), cx, S(0x132e2e), m.u32(ebp + 0x16));
+}
+
+// FUN_0004039f (building type 0): stamp 0x1328e4 (FUN_0003f786 does not subtract 0x20 for it, the
+// caller does not add it), [EBP+0x11] = (rand & 0x33) + 0x88 from the main RNG
+function fn4039f(g, ebp, esi) {
+  const m = g.m;
+  m.w8(ebp + 5, 8);
+  m.w8(ebp + 0x41, 5);
+  m.w32(ebp + 0x22, 0);
+  stampTerrain(g, m.u16(ebp), m.u16(ebp + 2), m.u8(esi + 0x30), m.u8(esi + 0x31), S(0x1328e4));
+  m.w8(ebp + 0x11, ((rand(g, 0x403cd) & 0x33) + 0x88) & 0xff);
+  const cx = Math.floor(m.u16(ebp + 0x1a) / 5) & 0xffff;
+  addAnimList(g, m.u16(ebp), m.u16(ebp + 2), cx, S(0x132d00), m.u32(ebp + 0x16));
+}
+
 const BUILDING_INIT = {
   0x40ff3: (g, ebp, esi) => buildingStamp(g, ebp, esi, true, 0x132918, 0x132a74),
   0x40b4e: (g, ebp, esi) => buildingStamp(g, ebp, esi, false, 0x13290c, 0x132c0e),
   0x4104e: (g, ebp) => fn4104e(g, ebp),
+  0x41d9e: fn41d9e,
+  0x4039f: fn4039f,
+  0x69ae2: () => {}, // types 3, 5, 6: RET
+  0x42611: () => {}, // type 7: RET
 };
 
 // FUN_0003f612: initialise the 0x23 building records at 0x17c0d8 (0x50 bytes) and their

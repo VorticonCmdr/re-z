@@ -1,0 +1,172 @@
+# All campaign levels: set-up (FUN_0005637a, 0x56018 .. 0x14741)
+
+Test: `tests/unit/levels.test.js` (helpers `tests/unit/levels.js`). Dev comparison:
+`tools/dev/level_cmp.mjs`.
+
+## Scope: levels 1..20
+
+LEVELS.DAT has 51 records (0 = "Test", 1..40 named, 41..50 empty). The single-player campaign is
+levels 1..20 [static]:
+- the Replay Level list (FUN_00093062 with [0x1156a0] = 1) moves the cursor down only to 0x14
+  (FUN_0008f5f4) and scrolls to 0x11 (four rows: 17..20);
+- the victory branch of 0x1a3a5 plays the two end films after level 20 (code 0x2f) instead of
+  advancing.
+Levels 21..40 (names like "City 1", "Demo - Desert", several without wall files) are not reached
+from the single-player menus; they are out of scope.
+
+Planets (LEVELS.DAT +0x6e, the tile/sprite set index used as `[0xd2402 + level * 0xf0]`):
+
+| levels | planet byte | set |
+|---|---|---|
+| 1..4 | 0 | desert |
+| 5..8 | 3 | volcanic |
+| 9..12 | 1 | arctic |
+| 13..16 | 4 | jungle |
+| 17..20 | 2 | city |
+
+## Method [oracle]
+
+Start state (synthetic): the DOSBox level_load capture's entry (level 1 after New Game,
+`local/captures/calls/level_load/call0.in.bin`) with only [0xf3d63] (the level number the New
+Game / Replay path sets before CALL 0x5637a) changed. The Unicorn oracle runs the original code
+from there through FUN_0005637a and 0x56018 to the main-loop head 0x14741; the port runs
+`loadLevel` + `startLevel` (strict) from the same state. All of live 0x2ce000..0x860000 is
+compared.
+
+Oracle fixtures (`local/captures/oracle/levels/NN.emu.bin` = live 0x2ce000..0x860000,
+`NN.full.bin` = 0x21f000..0x860000 incl. the code object; sha256 in `meta.json`):
+
+    python3 -m venv VENV && VENV/bin/pip install unicorn capstone numpy
+    node tools/oracle/build_image.mjs OUT/image.bin
+    cd OUT && Z_DATA_ROOT=<checkout> VENV/bin/python <checkout>/tools/oracle/emu_call.py level_load 14741 \
+        --tick 857142 --image OUT/image.bin --poke f3d63=<level hex> --full --out NN
+
+(about 20 s per level; `--blocks` adds the executed basic blocks to NN.emu.json.)
+
+## Results
+
+Every level: **0** differing bytes outside the classes below; the hidden bytes are asserted per
+class and level (`EXPECTED` in the test). Negative controls: the port's level 3 against the
+oracle's level 2 (> 1000 bytes), the RNG word flipped before level 12's set-up, one byte of
+FUN_0004039f's stamp pattern flipped for level 17.
+
+| class | bytes per level | reason |
+|---|---|---|
+| exclusion | 3708..3741 | tests/unit/level-exclusions.js 'chain' (ISR timing, AIL driver state, Watcom heap, run-to-run bytes) as in the DOSBox chain test |
+| retrace | 1 | [0xf3d8d]: the oracle measures its own port-0x3da model (0x1c), the port takes DOSBox's 0x10 |
+| ailHandle | 3 | [0x1e0fc4] sequence handle: the oracle stubs the Miles API (0x8e8000), the port allocates 0x404040 as Miles did |
+| videoDetect | 10 | SVGA library detection strings 0x1e643c/0x1e64b8/0x1e651d/0x1e6890 (no VBE BIOS strings in the oracle) |
+| ailTimb | 0 (desert, arctic), 6 (jungle), 7 (volcanic, city) | TIMB chunk copy of AIL_init_sequence at 0x1fe3b0: the oracle stubs Miles; these planets' music has longer TIMB lists than level 1's, so bytes past the DOSBox exclusion 0x1fe3e9 differ |
+| dpmiHeader | 6..8 | DOS/4GW bookkeeping at the freed DPMI block 0x855000 |
+
+## What the other levels needed
+
+Executed-block comparison (oracle `--blocks`, every level against level 1): the new code is
+inside functions the port already translated from the listing, except the building
+initialisers called through the type table 0xd6120 (+0x36, 0x4a bytes per type) by
+FUN_0003f612:
+
+| type | init | levels | port |
+|---|---|---|---|
+| 0 | FUN_0004039f: stamp 0x1328e4 (no 0x20 row offset), [+0x41] = 5, [+0x11] = (rand & 0x33) + 0x88 (main RNG, caller 0x403cd), animations 0x132d00 | 11..20 | translated |
+| 1 | FUN_00041d9e: stamp 0x13292c, animations 0x132e2e | 2..20 | translated |
+| 2 | FUN_0004104e (fort) | all | (before) |
+| 3, 5, 6 | 0x69ae2 RET | | translated |
+| 4 | FUN_00040ff3 | | (before) |
+| 7 | FUN_00042611 RET | | translated |
+| 8 | FUN_00040b4e | | (before) |
+
+## Next level (src/game/levelend.js, src/game/bootlevel.js nextLevelFrames)
+
+The end of a level by the game, 0x1a3a5 (entered from do_fort_sequence's last step 0x126d8:
+ESP = [0xf4034], [0x1d5b05] = 1), single-player branches [static]:
+- common: [0x1d5f4c] = 0, music fade FUN_0002340e(0, 2), samples stopped FUN_000229b5,
+  FUN_000485ad(3), the pointer save-under CALL [0xf433c] (AX = the channel count, as at
+  FUN_00017ee0), FUN_00069f5b;
+- [0xfe933] = [0xfe91d] + 1 (own fort): the defeat film and the mission report FUN_0008967a:
+  **gated** at 0x1a432;
+- otherwise (0x1a4f7): fade out, [0x1d6300] = -1; below level 20 the film between levels
+  FUN_0008a630 (planet change: EAX 0 / ECX 3, else EAX = [0x1dfc85] + 1 & 3 / ECX 1; EBX = the
+  old planet), [0x10cdd5] + 1 when a level was replayed; music 3; the results screen
+  FUN_000894d8; fade out; level 20: the end films (1, 2, 3) and (3, 3, 3), code 0x2f, JMP
+  0x13ae4; [0x10d40e] or no [0xff381]: code 0x30, JMP 0x13ae4; else [0xf3d63] + 1, the second
+  film (same planet: EAX = (level - 1) & 3, ECX 2; else EAX 1, ECX 3) and JMP 0x55cec (New Game:
+  sound restart, SVGA, then CALL 0x5637a / 0x56018 as at the first start). The demo branch
+  (0x1a717) and multiplayer (0x1a3ec) are gated.
+- The results screen FUN_000894d8: VGA (FUN_00056359, FUN_00081c84), the score FUN_0008a2d6
+  (level * 1000 + max(kills - losses, 0) * ((par << 8) / max(time, 1)) >> 8, par
+  [0x140200 + level * 4]) into [0xd6a5a], the planet's results picture FUN_00088c12, the rank
+  FUN_0008a252 ([0x115e60] += 100 (kills - losses) / kills + 100 (par - time) / par, clamped
+  0..100; the name [0x141184 + rank * 4]), the title (quirk: REP STOSB fills 0x13d772 with the
+  low byte of 0xf0 * level instead of copying the level name), the lines 0x1410f0 and numbers
+  0x11901c in the big font FUN_00089d65 (special characters FUN_0005def5), the time "h:mm:ss"
+  FUN_00089a2f, swap, fade in, then a loop until a key or a mouse button (FUN_00048d64, inkey,
+  FUN_0006edff) without a frame wait (the port yields one host frame per iteration), OPTIONS.CFG,
+  the best result per level in \hiscore\hisc.dat (FUN_0008a5cc, written back when better).
+- Films are skipped with Scenes Off ([0x1402ac] = 0, the reference state); with Scenes On they
+  are the ported JV player (not covered by the comparison: the oracle's film clock needs ticks).
+
+Test `tests/unit/nextlevel.test.js` [oracle]: from the first loop head of levels 1, 4 (planet
+change), 12 (planet change), 19 and 20 (set up as above) with [0xfe933] = 2, Enter at the third
+iteration of the results screen's wait; the port (nextLevelFrames) and the oracle
+(tools/oracle/emu_m2.py --entry 1a3a5 --ingame --swapticks 4, fixtures
+`local/captures/oracle/nextlevel/NN.emu.bin` with sha256 in meta.json) end at the next level's
+main-loop head (level 20: the new-game loop head 0x13ae4 with code 0x2f) with **0** differing
+bytes over live 0x21f000..0x860000 outside these classes (counts asserted per level): the 10 LE
+selector fixup words, the retrace word, INT 33h function 3's position (level 20), Watcom stdio /
+heap data (0x143c00..0x143d40, 0x1fc600..0x1fca20, 0x1fe14c..), Miles (driver state, XMIDI / TIMB
+copy 0x1fe380..0x1fe5b0, the C heap 0x402000..0x40a000, the heap segment 0x84c000..0x855000), the
+stack below [0xf4034], the DPMI block header. Negative controls: the kill count, a replayed level
+([0x10cdd5]) and the RNG word.
+
+Found by the comparison: the level start's CALL 0x43e70 gets EBX = the radar builder's XLAT
+base with BX replaced by the y of the last unit FUN_0009c10d handles (written to [0xf41bc] when
+the speech state [0x129d8c] is set, as after a level); src/game/levelstart.js models it.
+
+Oracle setup (tools/oracle/emu_m2.py, new options): `--swapticks N` is the port's in-game tick
+model (N ticks at the swap wait 0x816dc, one per wait-loop iteration at 0x816f7; the VGA swap
+wait 0x817e9 sets [0xfe96a] = AL + 1 without ticks; no ticks by instructions or polls) and
+`@ADDR#N` script events are delivered at that hit. Start state: tools/dev/level_run.mjs NN 0 1 0
+DUMP; then
+`emu_m2.py --image IMAGE --start-mem DUMP --lo 21f000 --entry 1a3a5 --esp 4015ac --ingame
+--swapticks 4 --tickins 2000000 --poke fe933=2,1d5b05=1 --script "@89617#3:make:0x1c;@89617#3:brk:0x9c"
+--stop 14741 --out NN` (`--stop 13ae4` for level 20).
+
+## Play (tests/unit/levelplay.test.js)
+
+From each level's first main-loop head (set up as above; tools/dev/level_run.mjs NN 0 1 0 DUMP)
+the port runs N passes strictly (Session, no input, 4 ticks per pass at the swap wait) and its
+whole memory (live 0x21f000..0x860000) is compared with the in-game oracle after the same N
+passes (tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741 --ingame --swapticks 4
+--tickins 2000000 --stop 14741#(N+1); fixtures `local/captures/oracle/play/NN_pN.emu.bin`, sha256
+in meta.json) [oracle]. 0 differing bytes outside the classes of tests/unit/levels.js
+INGAME_CLASSES (selector fixups, retrace, mouse, Watcom stdio/heap, Miles, stack, DPMI header,
+displayed-frame pixels, ISR return address, mixer statics and the game's sample-channel bytes,
+the BIOS byte, saved ESPs); the counts are asserted per level. Negative controls: the RNG word
+(level 5) and a unit x (level 4). N is the pass before the first untranslated path in strict
+play (docs/STATUS.md). Dev tools: tools/dev/level_pass_cmp.mjs, level_bisect.mjs (with
+emu_m2 --headsnaps), unitdiff.mjs, watchwrite.mjs.
+
+Found by these comparisons:
+- the vehicle move start (0x7ad19) leaves the vehicle's driving state in BL, which the unit
+  update calls as the handler in the same pass (the port called state 2) [level 7 pass 104];
+- the sprite converter FUN_0003c5e1 (on-demand loads FUN_000438ed from the sprite cores 0x3cf67
+  and 0x466bd) uses the rotozoom scratch 0x1e6898 as its buffer [level 10 pass 33].
+
+Translated for the other levels: building handlers 0x41ded (type 1, vehicle factory, production
+completion gated), 0x403fe (type 0, repair facility; the repair step 0x40587 and the vehicle's
+dispatch 0x40629 gated), the factory 0x4106f in view, RET types; unit states 4, 9/0xa, 0x32,
+0x34..0x37 (gun and vehicle wrappers), the idle animation states 0x1a, 0x1b, 0x1c, 0x1d, 0x1f,
+0x2b, 0x2d; the vehicle gun cycle FUN_00057b2e (firing gated at 0x57c01); the tracks
+FUN_0007d56c of the other vehicle types; on-demand sprite loading in the simulation.
+
+## Rendering of the other levels' buildings
+
+The handlers 0x41ded, 0x403fe and 0x4106f mix drawing with state updates after the draw. The
+simulation's draw (src/game/subsys/draw.js, exact against the oracle) records their sprite and
+colour calls per building and pass (g.buildingDraws); the renderer (src/render/playfield.js
+drawBuildings) replays them in place of a state-based translation, so the counters are those of
+the draw. Before the first pass nothing is recorded and these buildings are not drawn [approx].
+Frames of the other planets have not been compared with an oracle framebuffer (the oracle has no
+SVGA framebuffer model); capture wanted: a DOSBox screenshot + DAC at a loop head of level 12
+(and one per planet) with the unit table dump, for a pixel comparison like level 1's.

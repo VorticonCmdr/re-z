@@ -183,7 +183,11 @@ export class Session {
     const sprites = new MemorySprites(this.g);
     const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
     this.ambiguous = ambiguous;
-    new Playfield(mem, sprites, { strict: this.g.strict }).render(this.fb);
+    const pf = new Playfield(mem, sprites, { strict: this.g.strict });
+    // the last pass's recorded building drawing; before the first pass none (the level start's
+    // first frame) [approx: the frame shown before pass 0 has no buildings of these types]
+    pf.buildingDraws = this.g.buildingDraws || new Map();
+    pf.render(this.fb);
     this.fb.setPalette6(this.dac);
     return this.fb;
   }

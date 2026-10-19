@@ -586,6 +586,48 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   area at static 0x42c210..0x42d6bb, and 0xf4000, 0x1d59ea, 0x1fe14c). [obs]
 - obj2 (the 16-bit object) is based at live 0x19d000 and copied by FUN_0006e490 to
   conventional memory ([0xf40f4] = 0xdad0); [0xf4158] = copy - obj2 base. [obs]
+## All campaign levels (docs/evidence/levels.md; tests/unit/levels.test.js)
+
+- Campaign = levels 1..20: the Replay Level list stops the cursor at 0x14 (FUN_0008f5f4) and
+  scrolls to 0x11; after level 20 the victory branch of 0x1a3a5 plays the end films (code 0x2f).
+  LEVELS.DAT's records 21..40 are not reachable from the single-player menus. [static]
+- Planet / set byte LEVELS.DAT +0x6e ([0xd2402 + level * 0xf0]): 0 desert (1..4), 3 volcanic
+  (5..8), 1 arctic (9..12), 4 jungle (13..16), 2 city (17..20). [static: LEVELS.DAT]
+- Building types (0xd6120, 0x4a bytes; +0x36 init, +0x3a per-pass handler): 0 FUN_0004039f /
+  0x403fe, 1 FUN_00041d9e / 0x41ded, 2 fort FUN_0004104e / 0x413ca, 3/5/6 RET 0x69ae2, 4
+  FUN_00040ff3 / 0x4106f, 7 RET 0x42611 / 0x42612, 8 FUN_00040b4e / 0x40c02. FUN_0004039f
+  draws the main RNG (caller 0x403cd) for [+0x11]; FUN_0003f786 skips the 0x20 row offset for
+  the patterns 0x1328f8, 0x132a2c, 0x1328e4. [static]
+- The set-up of every level 1..20 equals the oracle's run of the original from the same
+  synthetic start state (level_load capture entry, [0xf3d63] = level) in every byte of live
+  0x2ce000..0x860000 outside six classified environment classes, counted per level. [oracle]
+  [reg]
+- Unit table entry 4 (FUN_0007674c, the gun body of state 0x33) is a state of its own for the
+  guns of +0x30 = 5 that levels 2+ place in state 4; state 0x34 (FUN_00027b4f, guns of +0x30 =
+  0x17) is FUN_0007674c wrapped as 0x33 is; 0x35 / 0x36 / 0x37 (0x25143 / 0x25151 / 0x25135)
+  run the vehicle update FUN_00057466 in state 9 and restore their state, 0x3a (FUN_00025124)
+  without setting 9 first. [static: table 0x1391f4]
+- Level end and the next level (src/game/levelend.js, docs/evidence/levels.md "Next level"):
+  0x1a3a5's victory branch, the results screen FUN_000894d8 (score, rank, best result in
+  \hiscore\hisc.dat), the level advance and JMP 0x55cec; the defeat branch (FUN_0008967a), the
+  demo and multiplayer branches gated. From the first loop head of levels 1, 4, 12, 19, 20 the
+  port equals the oracle at the next level's loop head (level 20: 0x13ae4, code 0x2f) outside
+  classified environment bytes. [oracle] [reg: tests/unit/nextlevel.test.js] The fort
+  sequence's jump to it (0x126d8) stays gated in src/game/subsys/fort.js; nextLevelFrames is
+  the entry (src/game/bootlevel.js).
+- Vehicle move start 0x7ad0b..0x7ad63: MOV EBX,2, then for vehicles MOV BL = the driving state;
+  the unit update 0x5fa73 calls [EBX*4 + 0x1391f4] with it in the same pass (the vehicle
+  wrapper, not the walk state 2). [static] [oracle: level 7 pass 104]
+- FUN_000438ed (sprite load on demand, called by the sprite cores at 0x3cf67 / 0x466bd) runs
+  the converter FUN_0003c5e1, whose temporary buffer is the rotozoom scratch 0x1e6898. [static]
+  [oracle: level 10 pass 33]
+- Whole passes of levels 2..19 equal the oracle from each level's first loop head up to the
+  first untranslated path (docs/STATUS.md "Campaign levels"). [oracle] [reg:
+  tests/unit/levelplay.test.js]
+- The level start's CALL 0x43e70 receives EBX = 0x1073a6 (the radar builder's XLAT base) with BX
+  = the y of the last unit FUN_0009c10d handles; it reaches [0xf41bc] when the speech state
+  [0x129d8c] is set (after a level). [oracle] [reg]
+
 ## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
 
 - Listing caveat: `local/le/zed.asm` collapses long runs of identical instructions (it shows
