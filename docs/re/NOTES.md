@@ -1120,6 +1120,16 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   (crater written) and the same state with crater tiles put around the cell (big crater):
   byte-exact]
 - Oracle sweep (scratch tooling, not a test): do_robots, do_bullets, do_pixel_fx,
-  do_animals and do_explosions of every pass 388..700 of the headless run, each on the port's
+  do_animals and do_explosions of every pass 388..1100 of the headless run, each on the port's
   state before the call, byte-exact apart from 0x1e6491 (INT 10h AH model of the oracle)
-  with the state-0x3a handler stubbed on both sides.
+  with the state-0x3a handler stubbed on both sides (and, from pass 724, unit 11 +0x5a left
+  by the vehicle move-start gate 0x7ad19).
+- Captures wanted for regression tests of this section (none of the existing captures holds
+  a shot): (1) idle level 1 as idle_long, execute breakpoints (core=normal, selector 0x160,
+  live = static + 0x20f000) at 0x7a95f, 0x75910, 0x87233 (bullet kills a critter), 0x6b2fa,
+  0x85003, 0x83e40 (crater written), 0x7b44e and 0x4bdf4; record [0xf3f78] at each first hit
+  and segment those passes (sites 0x15634 do_robots, 0x15e3f do_bullets, 0x15de1
+  do_pixel_fx, 0x15b34 do_animals) with loop-head dumps before and after; (2) a deliberate
+  fight: select unit 0's squad and order it next to the team-1 squad of unit 16 (about
+  (450, 360)), dumps every pass for ~200 passes, segmented first hits of 0x74020, 0x5a3f4,
+  0x852b8 and state 0x42 (0x7aad8).
