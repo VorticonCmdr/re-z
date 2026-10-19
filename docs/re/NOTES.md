@@ -227,7 +227,9 @@ heap pointers equal the original's.
 - do_missile_trails reads the caller's EBP+0x18 for trails with bit 0 of +7. [static]
 - Draw calls in these subsystems (particles, trails, bullets, shwing parts) go straight to
   the screen; their draw-time state lives in game memory (bank 0x1e6652 of FUN_00037bb1,
-  remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Not modelled yet. [static]
+  remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Modelled since for the bullet 2x2 dot
+  and the particle plots/sprites (see "Combat orders" below); trails, the rotated bullet
+  and shwing parts are still gated. [static]
 - Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
   +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
   chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
@@ -459,7 +461,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   7/0x33/0x17, FUN_0004bec2 with 8 rays and FUN_0004c3ab centring). Both ends in the same region
   of [0xf40a8] (0x88-byte records) means no route (the select_move case: region 12). [reg:
   seg_205 do_robots] The region chain (FUN_0004bd1d/0004bd84) is translated but not exercised by
-  a capture [static]; 0x4bde7 shortcut (> 5 links) and 0x4bc51 smoothing are gated.
+  a capture [static]; the 0x4bde7 shortcut (> 5 links) and the 0x4bc51 smoothing are
+  translated since (see "Combat orders" and "Idle level 1 up to pass 177").
 - States started by selection/orders: 0x2a FUN_0006151b (turn one step per pass to +0x86, then
   state +0x85 = 0x25), 0x25 FUN_000620eb (acknowledge frames on even passes, then
   FUN_000775fd), 0 FUN_00076e10 (stand up; with +0x31 bit 6 state 0xf). [reg: seg_200, seg_205,
@@ -997,7 +1000,8 @@ stops at pass 259 at 0x79185. [obs]
     critter's position issued at once ([0x1436c4] = [0x134e88] = 1: FUN_00046a75 -> 0x46bd3,
     release the group's CPU queue entry, FUN_00046e55; 0x1d5abb stays 0), then +0x98 bit 3.
     Order handler 0xc FUN_0007ab06: type-4 units (all level-1 squads) go to 0x7a95f (members
-    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a): gated;
+    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a; translated
+    since, see "Combat orders");
     others set +0x67 bit 5 and FUN_0007b3b5 clears the order.
   - Move order with nothing to follow (0x7acfe): FUN_00079145 (now returns CF; STC with +0x87
     bit 4), on CLC FUN_0007b3b5; +0x5a stays positive.
@@ -1108,6 +1112,16 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   down, so e.g. dx = -9 gives 1 instead of 4. Fixed (the port measured the raw dx). [oracle:
   do_robots pass 403 of the headless run, an object scan whose candidates had negative dx:
   the port ran four extra line-of-sight checks]
+- Explosion with [0x13c940] = 0 (the debris splash on water, 0x6b2fa): 0x83207 ([0x13c966] =
+  0, [0x13c942] set and EBP +0x21 bit 6: shell at a building, gated) -> 0x832a4: a record of
+  do_explosions (FUN_000827ec, first free of 50) at (x, y), size DL, spared team / attacker
+  EBP +0x1e & 3 / +0x20 (0xff 0xff with [0x13c967]); the class of the last probed ground
+  cell [0x13c954] (quirk: after a full probe that is the cell below) decides: water (0x1d 0x2a
+  9 0x27 0x26 0x28) flag 1 and splash drops (FUN_0006ba7e twice with sprites [0x133072] and
+  [0x133080], FUN_0006bc4e with 0xdd1 when the level's byte 0xd2402 is 0; 2/4/6/8 drops by
+  detail; drops expire into a colour-9 smoke puff), else flags 0 (4 and frame 0xb for
+  [0xf3e97] = 0x2a; [0x13c96b] sets +6 = [0x134f58]). [oracle: do_pixel_fx pass 690 of the
+  headless run (splash) byte-exact; the non-water record path is static only]
 - Craters (FUN_00083deb, src/game/subsys/blast.js): a grass cell whose class table entry
   (0x107625) is 0..2 gets one of the 8 tiles 0x10782a + class * 16 + (rand & 7) * 2 (plane 0
   = low byte, plane-1 bit 7 = high byte, plane-1 class 0x16) and sparks (FUN_0004443a:

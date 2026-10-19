@@ -6,7 +6,7 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
-import { spawnDebris, spawnSmoke, spawnSparks } from './particles.js';
+import { spawnDebris, spawnSmoke, spawnSparks, spawnSplash } from './particles.js';
 import { crittersInBlast, unitsInBox } from './fx.js';
 import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
@@ -121,7 +121,76 @@ export function explosion(g, ax, bx, dl, ebp) {
   }
   ground(g, cell);
   if (g.b(0x13c940) !== 0) return;
-  g.unsupported(0x83207, 'explosion record and debris (0x83207.., [0x13c940] = 0)');
+  if (g.b(0x13c966) === 0 && g.b(0x13c942) !== 0 && (m.u8(ebp + 0x21) & 0x40)) {
+    g.unsupported(0x83227, 'explosion of a unit\'s shell at a building (0x83508..)');
+    return;
+  }
+  explosionRecord(g, ax, bx, dl, ebp);
+}
+
+// 0x832a4: an explosion record (FUN_000827ec: first free of 50 at 0x16f3c4) at (AX, BX) of
+// size DL; spared team / attacker from EBP +0x1e & 3 / +0x20 (0xff with [0x13c967]); on
+// water (class of the last probed cell [0x13c954]: 0x1d 0x2a 9 0x27 0x26 0x28) flag 1 and
+// splash drops, else flags 0 (4 and frame 0xb for [0xf3e97] = 0x2a)
+function explosionRecord(g, ax, bx, dl, ebp) {
+  const m = g.m;
+  const c = m.u8(g.d(0x13c954)) & 0x7f;
+  const water = [0x1d, 0x2a, 9, 0x27, 0x26, 0x28].includes(c);
+  let edi = S(0x16f3c4);
+  let n = 0x32;
+  for (; n > 0; n--, edi += 0xa) if (m.u16(edi) === 0xffff) break;
+  if (n === 0) return;
+  const owner = () => {
+    if (g.b(0x13c967) !== 0) {
+      m.w8(edi + 6, 0xff);
+      m.w8(edi + 7, 0xff);
+      return true;
+    }
+    m.w8(edi + 6, m.u8(ebp + 0x1e) & 3);
+    m.w8(edi + 7, m.u8(ebp + 0x20));
+    return false;
+  };
+  if (!water) {
+    m.w8(edi + 8, 0);
+    m.w8(edi + 4, 0);
+    if (g.w(0xf3e97) === 0x2a) {
+      m.w8(edi + 8, 4);
+      m.w8(edi + 4, 0xb);
+    }
+    m.w16(edi, ax);
+    m.w16(edi + 2, bx);
+    m.w8(edi + 5, dl);
+    if (owner() && g.b(0x13c96b) !== 0) m.w8(edi + 6, g.b(0x134f58));
+    return;
+  }
+  m.w16(edi, ax);
+  m.w16(edi + 2, bx);
+  m.w8(edi + 4, 0);
+  m.w8(edi + 5, dl);
+  owner();
+  m.w8(edi + 8, 1);
+  // 0x83366: splash drops (2/4/6/8 by detail [0xff36d]) of sprites [0x133072], [0x133080]
+  // and, when the level's LEVELS.DAT byte 0xd2402 is 0, sprite 0xdd1
+  const d = g.b(0xff36d);
+  const cx = d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 6 : 8;
+  g.setw(0xf3d47, ax - 0x94);
+  g.setw(0xf3d49, bx - 0x44);
+  for (const spr of [0x133072, 0x133080]) {
+    g.setw(0xf3ebf, g.w(spr));
+    g.setb(0xff32f, 0);
+    g.setb(0xff32d, 0xc);
+    g.setb(0xff32e, 0);
+    g.setb(0xff342, 7);
+    spawnSplash(g, cx);
+  }
+  if (m.u8(S(0xd2402) + ((0xf0 * g.b(0xf3d63)) & 0xffff)) === 0) {
+    g.setw(0xf3ebf, 0xdd1);
+    g.setb(0xff32f, 0);
+    g.setb(0xff32d, 0xc);
+    g.setb(0xff32e, 0);
+    g.setb(0xff342, 0xa);
+    spawnSplash(g, cx, true);
+  }
 }
 
 // 0x83014..0x83190: the cell and its four neighbours: a bridge (class 0x17) or, unless

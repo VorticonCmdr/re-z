@@ -158,6 +158,49 @@ export function spawnSparks(g, cx) {
 }
 CODE_CALLBACKS.set(0x6aa34, (g, { ebp }) => sparkInit(g, ebp));
 
+// FUN_0006ba7e / FUN_0006bc4e: CX water splash drops (init 0x6baa1 / 0x6bc71, expiry
+// 0x6bb0b / 0x6bcdb: a small smoke puff of colour 9), also with particles off
+export function spawnSplash(g, cx, second = false) {
+  const saved = g.b(0xff33a);
+  g.setb(0xff33a, 0);
+  g.setd(0xf409c, S(second ? 0x6bc71 : 0x6baa1));
+  spawnParticles(g, cx);
+  g.setb(0xff33a, saved);
+}
+function splashInit(g, ebp, base, expiry) {
+  const m = g.m;
+  m.w8(ebp + 0x19, rand(g, base + 5) & 3);
+  const r = rand(g, base + 0xf);
+  const al = r & 0x1f, ah = (r >> 8) & 0x1f;
+  m.w8(ebp + 0xa, (al + (al >> 2) - 0x14) & 0xff);
+  m.w8(ebp + 0xb, (ah + (ah >> 2) - 0x14) & 0xff);
+  let c = s8(((rand(g, base + 0x30) & 0xf) - 3) & 0xff);
+  if (c < 3) c = 3;
+  m.w8(ebp + 0xc, -c & 0xff);
+  m.w8(ebp + 0xd, 1);
+  m.w8(ebp + 0xe, 3);
+  m.w32(ebp + 0x14, S(expiry));
+  m.w16(ebp + 0x12, 0x1f4);
+  m.w16(ebp + 0x20, ((randEax(g, base + 0x59) & 0x3f) - 0x20) & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+}
+function splashExpiry(g, ebp) {
+  const m = g.m;
+  g.setw(0xf3d47, m.u16(ebp + 6) + g.w(0x1398c0) - 0xa0);
+  g.setw(0xf3d49, m.u16(ebp + 8) + g.w(0x1398c2) - 0x5c);
+  g.setb(0xff32c, 9);
+  g.setb(0xff32f, 0x80);
+  g.setb(0xff32d, 0x80);
+  g.setb(0xff32e, 0);
+  g.setw(0xf3ebf, 0);
+  spawnSmoke(g);
+  m.w16(ebp, FREE);
+}
+CODE_CALLBACKS.set(0x6baa1, (g, { ebp }) => splashInit(g, ebp, 0x6baa1, 0x6bb0b));
+CODE_CALLBACKS.set(0x6bc71, (g, { ebp }) => splashInit(g, ebp, 0x6bc71, 0x6bcdb));
+CODE_CALLBACKS.set(0x6bb0b, (g, { ebp }) => splashExpiry(g, ebp));
+CODE_CALLBACKS.set(0x6bcdb, (g, { ebp }) => splashExpiry(g, ebp));
+
 // FUN_0006b2b7: burning debris (init 0x6b2c6, expiry 0x6b2fa)
 export function spawnBurning(g, cx) {
   g.setd(0xf409c, S(0x6b2c6));
