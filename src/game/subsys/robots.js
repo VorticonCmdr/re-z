@@ -7,7 +7,7 @@ import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } fro
 import { rand } from '../core.js';
 import { stateIdle, stateArrived, stateWaitPath } from './states.js';
 import { regroup } from './movement.js';
-import { stateVehicleGuard33, stateVehicle3a } from './vehicles.js';
+import { stateVehicleGuard33, stateVehicle3a, vehicleGuard } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
 import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
@@ -284,6 +284,7 @@ export const STATE_HANDLERS = new Map([
   [0, stateArrived], // FUN_00076e10
   [1, stateIdle], // FUN_00076eaf
   [0x33, stateVehicleGuard33], // FUN_00027b24
+  [4, vehicleGuard], // FUN_0007674c (vehicles.js; table entry 4, guns placed in state 4 in levels 2+)
   [0x3a, stateVehicle3a], // FUN_00025124 (vehicles.js)
   [2, stateWalk], // FUN_00078f98
   [7, stateWalkBack], // FUN_000763c7

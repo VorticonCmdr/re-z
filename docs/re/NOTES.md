@@ -586,6 +586,23 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   area at static 0x42c210..0x42d6bb, and 0xf4000, 0x1d59ea, 0x1fe14c). [obs]
 - obj2 (the 16-bit object) is based at live 0x19d000 and copied by FUN_0006e490 to
   conventional memory ([0xf40f4] = 0xdad0); [0xf4158] = copy - obj2 base. [obs]
+## All campaign levels (docs/evidence/levels.md; tests/unit/levels.test.js)
+
+- Campaign = levels 1..20: the Replay Level list stops the cursor at 0x14 (FUN_0008f5f4) and
+  scrolls to 0x11; after level 20 the victory branch of 0x1a3a5 plays the end films (code 0x2f).
+  LEVELS.DAT's records 21..40 are not reachable from the single-player menus. [static]
+- Planet / set byte LEVELS.DAT +0x6e ([0xd2402 + level * 0xf0]): 0 desert (1..4), 3 volcanic
+  (5..8), 1 arctic (9..12), 4 jungle (13..16), 2 city (17..20). [static: LEVELS.DAT]
+- Building types (0xd6120, 0x4a bytes; +0x36 init, +0x3a per-pass handler): 0 FUN_0004039f /
+  0x403fe, 1 FUN_00041d9e / 0x41ded, 2 fort FUN_0004104e / 0x413ca, 3/5/6 RET 0x69ae2, 4
+  FUN_00040ff3 / 0x4106f, 7 RET 0x42611 / 0x42612, 8 FUN_00040b4e / 0x40c02. FUN_0004039f
+  draws the main RNG (caller 0x403cd) for [+0x11]; FUN_0003f786 skips the 0x20 row offset for
+  the patterns 0x1328f8, 0x132a2c, 0x1328e4. [static]
+- The set-up of every level 1..20 equals the oracle's run of the original from the same
+  synthetic start state (level_load capture entry, [0xf3d63] = level) in every byte of live
+  0x2ce000..0x860000 outside six classified environment classes, counted per level. [oracle]
+  [reg]
+
 ## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
 
 - Listing caveat: `local/le/zed.asm` collapses long runs of identical instructions (it shows
