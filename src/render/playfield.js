@@ -1198,7 +1198,8 @@ export class Playfield {
       buildingBox: () => g.d(0x11eab4) !== 0 && !this.overlay, // draw_building_box 0x25974 (drawn by the pass: overlay)
       hardware: () => !this.overlay && g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
       chat: () => g.b(0x11587b) !== 0 && g.w(0x1c4734 + 0x16d) !== 0xffff, // 0x4366e
-      messageBox: () => g.d(0x1c5177) !== 0, // 0x4366e second part
+      // 0x4366e second part: only a line that holds a message is drawn (0x43742)
+      messageBox: () => g.d(0x1c5177) !== 0 && m.u16(S(0x1c4734) + ((0x49 * (g.d(0x1c517b) & 0xff)) & 0xffff)) !== 0xffff,
       network: () => g.b(0xfe91e) !== 0, // 0x43280, sync_wait 0x46a5c, 0x8b755 (multiplayer)
       recorder: () => g.b(0x1a4709) !== 0, // show_recorder_status 0x17d93
     };

@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (the front end on the screen: VGA model, interactive menus, films; pathfinder and fight700 replay; leaving a level verified against DOSBox)._
+_Last updated: 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
 
 ## Working route in the browser
 
@@ -19,9 +19,14 @@ _Last updated: 2026-10-19 (the front end on the screen: VGA model, interactive m
   (0x519b1). In the level, mouse input reaches the game through the INT 33h contract (select a
   squad, order a move), the keyboard through the INT 9 contract (scan codes). P pauses (P
   continues), Ctrl+Q or P then Q asks to quit (Enter / Esc); after leaving the level the teardown
-  runs and the drawn menu comes back (New Game starts the level again; the in-game dialog boxes
-  are not drawn: a hint stands in). An untranslated original path stops the game with a
-  diagnostic under the screen.
+  runs and the drawn menu comes back (New Game starts the level again). M (or the bottom bar's
+  menu button) opens the in-game menu, drawn as the original draws it: Game Control (scroll
+  speed, SVGA, scenes, detail, gamma), Sound Control (music / effects on/off and volumes), Save
+  Game and Load Game (also S / L; SAVEn.Z in the original format, kept in the browser's
+  IndexedDB), Quit Game. Production in the building panel, drag box, A, Space, Delete,
+  selection lists, the order path, F1..F5 and the panel / bottom-bar buttons, the radar click
+  and tooltip and the screen-edge scrolling work. An untranslated original path stops the game
+  with a diagnostic under the screen.
 - `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
 - `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
 - `?viewer`: the terrain viewer.
@@ -78,8 +83,8 @@ The capture holds no fight between units (the order lies away from team 1).
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | done for all campaign levels 1..20 (all five planets; building types 0..8) | captures `level_load`, `level_start` (level 1, DOSBox); levels 1..20 equal the oracle outside classified bytes (tests/unit/levels.test.js, docs/evidence/levels.md) |
-| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes and a selected squad / move order (lock brackets, range circle, names, order marker, select/move pointers); combat drawers, drag box, order path (0x4d1f7) gated | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
-| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
+| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes and a selected squad / move order (lock brackets, range circle, names, order marker, select/move pointers), the drag box, the order path (0x4d1f7), the building panel and the dialogs (screen layer / two pages); combat drawers gated | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
+| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers; the radar tooltip, the production rings and every selection kind are written into the buffers by the simulation); low-res, multiplayer, other radar modes gated | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
@@ -87,9 +92,11 @@ The capture holds no fight between units (the order lies away from team 1).
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
-| leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
+| leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; Ctrl+R gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
-| input/orders, misc remaining steps, level init | | in progress (agents) | |
+| in-game menu and dialogs | menu 0x8a832, Game Control 0x8bcf4, Sound Control 0x8cdea, quit box 0x8b317, pause sign 0x180ed, save 0x8e206 / load 0x8dbeb dialogs, writer 0x1c5f8 / reader 0x1d1a1, L / S keys | done (SVGA->VGA switch in Game Control, failed writes, the front end's Load Game gated) | dialog frames = oracle SVGA pages; SAVE0.Z byte-identical to the oracle's; a load gives the oracle's tables (tests/unit/dialogs.test.js, savegame.test.js) |
+| player input | production panel 0x25974 / clicks, drag box, A, Space, Delete, selection lists, order path, F1..F5 0x18793.., panel / bottom-bar hot spots, radar click 0x6735b, tooltip 0x35b51, rings 0x4cb2f, edge scrolling, clipped pointer save-under | done (gun placement 0x424eb, queued items 0xf7, shift-click lists 0x6db43, vehicle orders, Ctrl+R gated) | frames and memory = in-game oracle (tests/unit/production.test.js, selection.test.js, fkeys.test.js, panelbuttons.test.js) |
+| misc remaining steps, level init | | in progress (agents) | |
 
 ## Campaign levels (docs/evidence/levels.md)
 
@@ -103,12 +110,12 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 1 | desert | exact | (DOSBox replays) | 400+ |
 | 2 | desert | exact | 54 | 55: 0x79690 soldier enters a gun object |
 | 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
-| 4 | desert | exact | 307 | 308: 0x4cb2f production ring (panel) |
+| 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
 | 5 | volcanic | exact | 228 | 229: 0x98b8c CPU group split |
 | 6 | volcanic | exact | 316 | 320: 0x79a7b |
 | 7 | volcanic | exact | 319 | 320: 0x79a7b |
 | 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
-| 9 | arctic | exact | 0 | 0: 0x4cb2f |
+| 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
 | 10 | arctic | exact | 87 | 88: unit state 0x45 |
 | 11 | arctic | exact | 195 | 196: 0x79a7b |
 | 12 | arctic | exact | 400 | 400+ |
@@ -176,15 +183,17 @@ Details: `docs/re/NOTES.md`.
 ## Known limitations / approximations
 
 - Keys and buttons whose original paths are not translated stop the strict game with the
-  diagnostic (not a crash): Up/Down (the message box drawing), F1..F5 and the bottom-bar panel
-  button (control panel pages), Delete, A (all units in the view, next pass), Space with a
-  selection, Ctrl+R, Ctrl+D, L/S (load/save), M and the bottom-bar menu button (in-game menu
-  0x8a832). P, Ctrl+Q, Enter, Esc, F and Space without a selection work.
+  diagnostic (not a crash): Up/Down (the message box drawing), Ctrl+R, the radar mode buttons'
+  other renderers, multiplayer buttons. Everything else of the in-game UI listed above works.
+- Saved games: the first frame after an in-game load shows the rendered pass where the
+  original shows the page left by the video mode switch [approx]; the front end's Load Game
+  (level_load with [0x13898e], 0x88ee1 / 0x143ab) is gated.
+- Pointer save-under: when the pointer is clipped at the screen edge, the buffer bytes it does
+  not cover come from the host's last frame [approx, environment class].
 - Front end in the browser: a frame wait of the original (retrace, swap, film clock) takes one
   70 Hz tick of host time [approx]; the loading screen of the level load and the teardown's
   picture run in one go (only their last picture is shown) [approx, host]; Start is a host click.
-- Leaving a level (host session only; the DOSBox replays are exact): the in-game dialog boxes
-  are not drawn (a hint stands in); the ticks of a dialog frame are taken at its swap
+- Leaving a level (host session only; the DOSBox replays are exact): the ticks of a dialog frame are taken at its swap
   (in the pause this loses the page copy's ticks to the level clock, 2 in pause120); the pixel
   inputs of the pointer save-under and the page copy come from the last rendered frame; the MIDI
   driver's heap image (withMdiImage) is not passed, so the front end's restart leaves the old
@@ -207,7 +216,12 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 - Front end: DOSBox captures wanted to replace oracle-only evidence (docs/re/NOTES.md "Front end
   on the screen"): screenshots + DAC of the High Score screen, the Replay Level dialog, a film
   frame at a known JV frame counter, the menu with pressed buttons, the loading screen; a run with
-  a real saved game (save in the level, then Load Game) for the save format and the load path.
+  a real saved game (save in the level, then Load Game from the front end) for the front end's
+  load path (the in-game save and load are checked against the oracle only).
+- In-game UI: DOSBox captures wanted (oracle-only evidence now): the in-game menu, Game Control
+  (gamma change: DAC), Sound Control (volume change: Miles calls), a save in the level (the
+  SAVE0.Z file from DOSBox) and its in-game load, F1..F5, the radar tooltip and a production ring
+  (radar pixels), the pointer at the bottom edge (save-under buffer).
 
 - Leaving a level: captures not made yet: Ctrl+Q from the pause (exit code 0x2b), quitting
   while a sample plays, the in-game menu (gated). tools/dosbox/capture_quit.py takes a variant
