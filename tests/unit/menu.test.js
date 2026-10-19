@@ -93,9 +93,75 @@ test('menu: SVGA Off, then New Game: the level is set up in VGA mode and its fir
   assert.throws(() => s.pass(), (e) => e.where === '0x14bf3' && /0x7e544/.test(e.message));
 });
 
-test('menu: Multi-Player and Replay Level stop at their untranslated paths (strict)', async () => {
-  for (const [y, where] of [[106, '0x519b1'], [92, '0x518dd']]) {
-    const h = await toMenu();
-    assert.throws(() => { click(h, ...at(60, y)); runUntil(h, () => false, 400); }, (e) => e.where === where, where);
-  }
+test('menu: Multi-Player stops at the link set-up screen (strict)', async () => {
+  const h = await toMenu();
+  assert.throws(() => { click(h, ...at(60, 106)); runUntil(h, () => false, 400); }, (e) => e.where === '0x519b1');
+});
+
+const inDialog = (g) => g.m.u32(S(0x1b10b8) + 0xc) === 0x8f3b3 + 0x20f000; // the list dialog's hot spots
+
+test('menu: Replay Level opens the level list (FUN_00093062), Esc returns to the menu, Enter starts level 1', async () => {
+  const h = await toMenu();
+  const g = h.g;
+  click(h, ...at(60, 92));
+  runUntil(h, () => inDialog(g));
+  ticks(h, 20);
+  assert.equal(g.b(0x1156a0), 1, 'level list');
+  assert.deepEqual([g.b(0x140ede), g.b(0x140edf)], [1, 1]);
+  const name = String.fromCharCode(...g.m.u8a.subarray(S(0x140cc8), S(0x140cc8) + 15));
+  assert.equal(name, 'Virgin Soldiers', 'the chosen level\'s name (LEVELS.DAT record 1)');
+  // the dialog's rectangles are moved by (0x70, 0x10) while it runs (FUN_000911f6)
+  assert.deepEqual([g.w(0x1407d4), g.w(0x1407d6)], [172 + 0x70, 72 + 0x10]);
+  press(h, 0x50); // cursor down: level 2 is not reached ([0x115737 + 2] != 0), the choice stays
+  ticks(h, 12);
+  assert.equal(g.b(0x140ede), 1);
+  press(h, 1); // Esc: cancelled, corners drawn back, the menu loop goes on
+  runUntil(h, () => inMenu(g) && !inDialog(g));
+  assert.deepEqual([g.w(0x1407d4), g.w(0x1407d6)], [172, 72], 'rectangles back (FUN_00091400)');
+  assert.equal(g.b(0x13898e), 0);
+  click(h, ...at(60, 92));
+  runUntil(h, () => inDialog(g));
+  ticks(h, 12);
+  press(h, 0x1c); // Enter = OK: the button counts to 10, then the front end starts the level
+  runUntil(h, () => h.runner.done);
+  assert.equal(h.runner.value, 1);
+  assert.equal(g.b(0xf3d63), 1);
+  assert.equal(g.b(0x10cdd5), 1, 'the level chosen');
+});
+
+test('menu: Load Game with a (synthetic) used save slot: the slot list, OK, then the load stops at the loading screen (strict)', async () => {
+  // a slot header as FUN_0001dd5e reads it: used flag, 0x28-byte name, level; only the header (the
+  // rest of a save file is not needed before the gate) [synthetic test input]
+  const h = await hostBoot();
+  const save = new Uint8Array(43);
+  save[0] = 1;
+  save.set([...'Synthetic'].map((c) => c.charCodeAt(0)), 1);
+  save[41] = 1;
+  const g = h.g;
+  press(h, 1);
+  runUntil(h, () => g.d(0x11de40) !== 0 && g.d(0x10cc39) === 2);
+  g.env.dosState.overlay.set('C:SAVE3.Z', save); // before the front end reads the slots
+  press(h, 1);
+  runUntil(h, () => g.d(0x11de40) !== 0 && g.d(0x10cc39) === 3);
+  ticks(h, 20);
+  press(h, 1);
+  runUntil(h, () => menuReady(g));
+  assert.equal(g.b(0x1d6304), 0, 'Load Game is on');
+  click(h, ...at(60, 78));
+  runUntil(h, () => inDialog(g));
+  ticks(h, 12);
+  assert.equal(g.b(0x1156a0), 0, 'save slots');
+  assert.equal(g.b(0x140ede), 3, 'the first used slot');
+  assert.equal(String.fromCharCode(...g.m.u8a.subarray(S(0x140cc8), S(0x140cc8) + 9)), 'Synthetic');
+  // cursor up: no used slot above; FUN_0008f50e then writes the old list position (AL) into both
+  // the list position and the choice (0x8f56c), so the choice is the empty slot 0
+  press(h, 0x48);
+  ticks(h, 12);
+  assert.deepEqual([g.b(0x140ede), g.b(0x140edf)], [0, 0]);
+  press(h, 0x50); // cursor down: the next used slot
+  ticks(h, 12);
+  assert.equal(g.b(0x140ede), 3);
+  press(h, 0x1c);
+  assert.throws(() => runUntil(h, () => h.runner.done), (e) => e.where === '0x88ee1');
+  assert.deepEqual([g.b(0x13898e), g.b(0x13898f), g.b(0x1a4709)], [1, 3, 2]);
 });
