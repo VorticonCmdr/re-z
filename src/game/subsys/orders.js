@@ -359,7 +359,7 @@ function immediateCommand(g) {
 }
 
 // FUN_00096779: free the first CPU-queue entry (0xd6a68, 240 x 16) whose +4 = EBX
-function releaseCpuQueue(g, ebx) {
+export function releaseCpuQueue(g, ebx) {
   const m = g.m;
   let esi = S(0xd6a68);
   for (let n = 0; n < 0xf0; n++, esi += 0x10) {

@@ -8,7 +8,8 @@ import { findTerritory, TERR_END } from '../territory.js';
 import { vehicleFromObject, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot } from './movement.js';
 import { teamMessage } from './flags.js';
-import { unlock } from './orders.js';
+import { unlock, releaseCpuQueue as removeCpuQueue } from './orders.js';
+import { accuracyBoost as groupBoost } from './engage.js';
 import { becomeIdle } from './states.js';
 
 const UNITS = S(0x162e54);
@@ -109,8 +110,109 @@ export function leaveGroup(g, ebp) {
     m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
     if (newLeader(g, ebp, ebx, dl)) return true; // FUN_00076143 CLC
   }
-  g.unsupported(0x75e2c, 'last unit left its group (FUN_00075d85: selection, counters, CPU queue)');
-  return false;
+  return groupEmpty(g, ebp, ebx, dl);
+}
+
+// 0x75e2c: the group lost its last unit: its CPU byte 0x10d567 = 0xc8; the player's team gets
+// the control panel refresh when FUN_0001bd7c sets CF; the building box of the group is closed;
+// the team's unit count 0xfe934 - 1; a computer-player group frees its queue (FUN_00096779);
+// the speaker is forgotten; the group that targeted the unit ([0x1f2198], FUN_000760f9) gets
+// the "enemy destroyed" speech (FUN_0004602f, player's groups only) and the accuracy boost
+// (FUN_00075810); a selection list holding the group (FUN_0006dae1) is not translated; the
+// selection is dropped (FUN_00069a31); group +9 bit 0 cleared, +0x28/+0x2a = the unit's
+// position; with [0x1d5bb4] (a death) the loss / kill counters and the score (FUN_00097028)
+function groupEmpty(g, ebp, ebx, dl) {
+  const m = g.m;
+  const gi = g.b(0x10d65b);
+  g.setb(0x10d567 + gi, 0xc8);
+  const team = m.u8(ebp + 0x31) & 3;
+  if (team === g.b(0xfe91d)) {
+    // FUN_0001bd7c (on EBP, whose +0x5d is already 0xff): CF -> the refresh flag
+    const gl = m.u8(ebp + 0x5d);
+    if (gl === 0xff || m.u8(S(0x1e01c1) + gl) === 0) g.setb(0x11d5d3, 1);
+  }
+  if (ebx === g.d(0x10cc0e)) {
+    g.setd(0x10cc0e, 0);
+    g.setd(0x11eab8, 0);
+  }
+  g.setb(0xfe934 + team, g.b(0xfe934 + team) - 1);
+  if (g.b(0xfe91e) === 0 && team === 1) removeCpuQueue(g, ebx); // FUN_00096779
+  if (ebp === g.d(0xf4174)) g.setd(0xf4174, 0);
+  if (g.d(0x1f2198) !== 0xffffffff) {
+    const t = g.d(0x1f2198);
+    if (team !== g.b(0xfe91d) && (m.u8(t + 0x31) & 3) === g.b(0xfe91d)) g.unsupported(0x75eea, 'enemy destroyed speech (FUN_0004602f)');
+    if ((t | 0) >= UNITS && (t | 0) <= S(0x16dad4)) groupBoost(g, t); // FUN_00075810
+    g.setd(0x1f2198, 0xffffffff);
+  }
+  // FUN_0006dae1: is the group in one of the 240 selection lists at 0x18e804 (0xf4 bytes)?
+  for (let i = 0, esi = S(0x18e804); i < 0xf0; i++, esi += 0xf4) {
+    if (m.u8(esi) === 0xff) continue;
+    let found = m.u8(esi) === gi;
+    for (let k = 1; !found && k <= 0xf0; k++) if (m.u8(esi + k) === gi) found = true;
+    if (found) { g.unsupported(0x75f34, 'empty group in a selection list (FUN_0006db89)'); return false; }
+  }
+  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) g.unsupported(0x76038, 'the empty group was selected (FUN_00069a31)');
+  m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+  m.w16(ebx + 0x28, m.u16(ebp + 0x2c));
+  m.w16(ebx + 0x2a, m.u16(ebp + 0x2e));
+  if (g.b(0x1d5bb4) === 0) return true;
+  const tpl = m.u32(ebx);
+  const lo = g.d(0xf3f94);
+  const score = (tpl | 0) >= (lo | 0) && (tpl | 0) <= ((lo + 0x61a8) | 0) ? groupScore(g, tpl) : 0;
+  if (team === g.b(0xfe91d)) {
+    g.setw(0xd6a4e, g.w(0xd6a4e) + 1);
+    g.setw(0x10d465, g.w(0x10d465) + 1);
+    g.setd(0xd6a54, g.d(0xd6a54) + score);
+  } else {
+    g.setw(0xd6a4c, g.w(0xd6a4c) + 1);
+    g.setw(0x10d45f, g.w(0x10d45f) + 1);
+    g.setd(0xd6a50, g.d(0xd6a50) + score);
+  }
+  return true;
+}
+
+// FUN_00097028: the score of a squad template (21 words from +0x1c: unit type records at
+// [0xf3f94] + 0x2c * type, their stat records +0x55f0 + 0x2a * [+0x22]): per unit the average
+// of the weighted stat bytes (weights [0x143380 + kind * 4]) plus the average of the record
+// values (weights [0x1433cc + kind * 4]) times the weight +0xa; sums in 0x1dc5b8 / 0x1dc5bc /
+// 0x1dc5c0, the total in 0x14368c
+function groupScore(g, esi) {
+  const m = g.m;
+  if (m.u8(esi) === 0) return 0;
+  g.setd(0x14368c, 0);
+  const base = g.d(0xf3f94);
+  const acc = { s: 0, n: 0 };
+  const add = (v) => { acc.s = (acc.s + v) >>> 0; acc.n = (acc.n + 1) >>> 0; };
+  const flush = () => { g.setd(0x1dc5b8, acc.s); g.setd(0x1dc5bc, acc.n); };
+  for (let i = 0; i < 0x15; i++) {
+    const w = m.u16(esi + 0x1c + i * 2);
+    if (w === 0xffff) continue;
+    const ebx = (base + ((0x2c * (w & 0xff)) & 0xffff)) >>> 0;
+    const edi = (base + 0x55f0 + ((0x2a * m.u8(ebx + 0x22)) & 0xffff)) >>> 0;
+    let ebp = m.u32(S(0x143380) + m.u8(edi + 1) * 4);
+    acc.s = 0; acc.n = 0;
+    [[0, 0x1c], [1, 0x1d], [2, 0x1e], [3, 0x1f], [4, 0x20], [5, 0x21], [6, 0x24]].forEach(([k, o]) => {
+      const a = m.u8(ebp + k);
+      if (a !== 0xff) add((a * m.u8(ebx + o)) & 0xffff);
+    });
+    flush();
+    const avg1 = acc.s !== 0 ? Math.floor(acc.s / acc.n) >>> 0 : 0;
+    g.setd(0x1dc5c0, avg1);
+    ebp = m.u32(S(0x1433cc) + m.u8(edi + 1) * 4);
+    acc.s = 0; acc.n = 0;
+    [[1, 4], [3, 0x20], [4, 0x22], [5, 0x23], [7, 0x25], [8, 0x26], [9, 0x27]].forEach(([k, o]) => {
+      const a = m.u8(ebp + k);
+      if (a !== 0xff) add((a * m.u8(edi + o)) & 0xffff);
+    });
+    if (m.u8(ebp) !== 0xff) add((m.u8(ebp) * m.u16(edi + 2)) >>> 0);
+    if (m.u8(ebp + 6) !== 0xff) add((((m.u8(ebp + 6) * m.u8(edi + 0x24)) & 0xffff) << 3) >>> 0);
+    if (m.u8(ebp + 2) !== 0xff) add((((0x19 * m.u8(edi + 5)) & 0xffff) * m.u8(ebp + 2)) >>> 0);
+    flush();
+    let eax = acc.s !== 0 ? Math.floor(acc.s / acc.n) >>> 0 : 0;
+    eax = (Math.imul(eax, m.u8(ebp + 0xa)) + g.d(0x1dc5c0)) >>> 0;
+    g.setd(0x14368c, g.d(0x14368c) + eax);
+  }
+  return g.d(0x14368c);
 }
 
 // FUN_00076143 (EBX = the group, EBP = the leaving leader, DL = its index): the first listed

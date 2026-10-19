@@ -410,8 +410,8 @@ function duckAtImpact(g, ebp) {
   }
 }
 
-// FUN_00058f24: units of other teams near the target (within 0x20 of it, in reach of the
-// shooter's accuracy estimate) step aside out of the way (FUN_0007a04e, +0x62 bit 6)
+// FUN_00058f24: units of other teams near the target (within 0x20 of it, in reach of their
+// accuracy estimate) step aside out of the way (FUN_0007a04e, +0x62 bit 6)
 function dodge(g, ebp) {
   const m = g.m;
   unitsNearSector(g, ((m.u16(ebp + 0x22) >> 7) + ((m.u16(ebp + 0x24) >> 7) << 4)) & 0xffff);
@@ -430,8 +430,33 @@ function dodge(g, ebp) {
     const absd = (a) => { const v = s16(a & 0xffff); return v < 0 ? -v : v; };
     if (absd(m.u16(edi + 0x2c) + 8 - m.u16(ebp + 0x22)) > 0x20) continue;
     if (absd(m.u16(edi + 0x2e) + 8 - m.u16(ebp + 0x24)) > 0x20) continue;
-    g.unsupported(0x58fe0, 'a unit dodges a projectile (FUN_00058f24)');
-    return;
+    // 0x58fe0: within its reach (accuracy estimate squared; the test reads +0x67 of the
+    // projectile record, i.e. a byte of the next record) the unit steps aside: a point 0x28 /
+    // 0x30 beyond the target from it, rand offsets (& 0xf) - 8 (the y offset is added to the x
+    // sum too, whose sign also picks the y side)
+    const d = (sq16(m.u16(edi + 0x2c), m.u16(ebp)) + sq16(m.u16(edi + 0x2e), m.u16(ebp + 2))) | 0;
+    let al = m.u8(edi + 2) >> 2;
+    if (!(m.u8(ebp + 0x67) & 0x80)) {
+      al = (al + m.u8(edi + 2)) & 0xff;
+      if (al & 0x80) al = 0x7f;
+      al >>= 2;
+    }
+    const r2 = (al * al) & 0xffff;
+    if (r2 === 0 || r2 < d) continue;
+    const cx = ((rand(g, 0x59036) & 0xf) - 8) | 0;
+    const dxo = ((rand(g, 0x59043) & 0xf) - 8) | 0;
+    let ax = (m.u16(edi + 0x2c) + 8 - m.u16(ebp + 0x22) + cx) & 0xffff;
+    ax = ax & 0x8000 ? (-(ax + 0x28) + m.u16(edi + 0x2c)) & 0xffff : (-(ax - 0x28) + m.u16(edi + 0x2c)) & 0xffff;
+    let bx = (m.u16(edi + 0x2e) + 8 - m.u16(ebp + 0x24)) & 0xffff;
+    ax = (ax + dxo) & 0xffff;
+    bx = ax & 0x8000 ? (-(bx + 0x30) + m.u16(edi + 0x2e)) & 0xffff : (-(bx - 0x30) + m.u16(edi + 0x2e)) & 0xffff;
+    m.w8(edi + 0x62, m.u8(edi + 0x62) | 0x40);
+    m.w8(edi + 0x89, 2); // FUN_00079fe6
+    startMove(g, edi, ax, bx); // FUN_0007a04e
+    if (m.u8(edi + 0x79) === 1) {
+      const rec = m.u32(edi + 8);
+      m.w8(rec + 0x17, m.u8(rec + 0x17) | 1);
+    }
   }
 }
 

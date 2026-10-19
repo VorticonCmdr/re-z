@@ -596,7 +596,7 @@ export function inWeaponRange(g, ebp, esi) {
 
 // FUN_00075810: the group's accuracy boost (once per +0x42 cycle, at most twice): every
 // member's +0x2 += +0x2 >> 2 (0x7f when the sum has bit 7); +0x42 = 0xaa
-function accuracyBoost(g, ebp) {
+export function accuracyBoost(g, ebp) {
   const m = g.m;
   const ebx = groupOf(g, ebp);
   if (m.u8(ebx + 0x42) !== 0) return;
