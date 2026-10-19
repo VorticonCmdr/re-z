@@ -18,6 +18,7 @@ import { replayExclusions } from './segment.js';
 const STEP_SITES = new Set(STEPS.map((x) => x[0]));
 const ACC70 = S(0x144154); // accumulator of the 70 Hz Miles timer (slot 2)
 const PIT_US = 5000; // [0x14425a] in the reference setup
+const SLOT2_PERIOD = 14285; // [0x144194]: period of the 70 Hz timer (slot 2) [obs: r260 start]
 
 export function loadRun(name) {
   const dir = path.join(DATA_ROOT, 'local/captures/runs', name);
@@ -54,9 +55,30 @@ export function planPass(stops, startTick) {
   let swapInside = 0;
   let tail = 0;
   let afterLast = false; // after the last step 0x17724: the tail
+  // PIT interrupts inside the AIL API lock (src/game/miles.js apiLock): between two stops
+  // the slot-2 accumulator wrapped while the 70 Hz counter stayed, so the callback was
+  // deferred; they are delivered at the lock taken in the earlier stop's step
+  const lock = new Map();
+  const hs = new Map(); // site -> recorded HSAMPLE [status, position] at its stop
+  const hsNext = new Map(); // step site -> the states at the following stop
+  let last = null; // [step site, tick, acc] of the previous step stop
+  let lastHsSite = null;
   for (const [siteHex, rec] of stops) {
     const [tick, elapsed] = rec;
     const site = parseInt(siteHex, 16);
+    if (rec.length > 3 && (STEP_SITES.has(site) || site === 0x14741 || site === 0x176bb)) {
+      hs.set(site, rec[3]);
+      if (lastHsSite !== null) hsNext.set(lastHsSite, rec[3]);
+      lastHsSite = site;
+    }
+    if (rec.length > 2 && STEP_SITES.has(site) && site !== 0x176bb) {
+      if (last && last[1] === tick && rec[2] < last[2]) {
+        const d = rec[2] + SLOT2_PERIOD - last[2];
+        if (d % PIT_US !== 0) throw new Error(`accumulator ${rec[2]} at 0x${site.toString(16)} not reachable from ${last[2]}`);
+        lock.set(last[0], (lock.get(last[0]) || 0) + d / PIT_US);
+      }
+      last = [site, tick, rec[2]];
+    }
     if (site === 0x176bb) { // first stop after swap_wait: the counter restarted at 0
       swapInside = (elapsed - prev) & 0xff;
       carry += tick;
@@ -79,7 +101,7 @@ export function planPass(stops, startTick) {
     }
   }
   tail += carry;
-  return { before, swapInside, tail, acc };
+  return { before, swapInside, tail, acc, lock, hs, hsNext };
 }
 
 // PIT interrupts between the port's state (after the ticks before `site`) and a recorded
@@ -88,6 +110,42 @@ function pitGap(g, recorded) {
   const d = (recorded >>> 0) - g.m.u32(ACC70);
   if (d < 0 || d % PIT_US !== 0) throw new Error(`70 Hz accumulator ${recorded} not reachable from ${g.m.u32(ACC70)} without a tick`);
   return d / PIT_US;
+}
+
+// The DMA clock of a run that records the HSAMPLE states (status, play position) at every
+// stop: the captures' DMA follows host time, so instead of the nominal 92.88 ms per half the
+// card moves to the other half at a PIT interrupt exactly when a playing sample's state in the
+// port still differs from the state recorded at the stop the interrupts lead to (the next step
+// stop; inside a step, for interrupts in the API lock, the stop after it). Between stops only
+// timer callbacks run, none of which reads sample state, so mixing at the first interrupts of
+// a gap equals mixing anywhere in it.
+function recordedDmaClock(g, targetOf) {
+  const base = referenceAudio();
+  let half = g.d(0x1fe370) & 1;
+  return {
+    ...base,
+    callDriver: () => 0,
+    pitInterrupt: () => {
+      const t = targetOf();
+      if (!t) return;
+      let playing = false;
+      for (let i = 0; i < t.length; i++) {
+        const h = 0x84c038 + i * 0x894;
+        if (g.m.u32(h + 4) !== 4) continue;
+        playing = true;
+        if (t[i][0] !== 4 || t[i][1] !== g.m.u32(h + 0x18)) {
+          half ^= 1;
+          return;
+        }
+      }
+      // no sample playing: the card keeps running at host speed, so the idle mixes follow
+      // (until the service stops the DMA after the third) [obs: r500b mixer flags 0x144f74 =
+      // 0x10 at loop heads 270..340 after two samples ended together]
+      if (!playing && g.m.u32(g.d(0x1e4888) + 0x54) !== 0) half ^= 1;
+    },
+    dmaHalf: () => half,
+    dmaPosition: () => ({ running: false, half, us: 0, halfUs: 92880 }),
+  };
 }
 
 // opts: strict (default true), last (passes), checkAt(k) -> bool (which checkpoints to
@@ -101,12 +159,29 @@ export async function replayRun(run, opts = {}) {
   mem.set(run.lo, run.start);
   const g = new Game(mem, { strict });
   let cur;
+  let curSite = 0;
+  let target = null;
+  // the sound card's DMA clock: from the recorded sample states when the run has them
+  const recordedDma = (opts.dmaClock ?? (run.schedule.some((p) => p.some(([, r]) => r.length > 3)) ? 'recorded' : 'nominal')) === 'recorded';
   let accDump = null;
   const u32 = (b, a) => (b[a - run.lo] | (b[a - run.lo + 1] << 8) | (b[a - run.lo + 2] << 16) | (b[a - run.lo + 3] << 24)) >>> 0;
   g.env = {
     timing: {
-      ticksBefore: (_, site) => (site === 0x14741 ? cur.tail : cur.before.get(site) || 0),
-      ticksElapsed: () => cur.swapInside,
+      ticksBefore: (_, site) => {
+        curSite = site;
+        target = cur.hs.get(site) || null;
+        return site === 0x14741 ? cur.tail : cur.before.get(site) || 0;
+      },
+      pitInLock: () => {
+        const n = cur.lock.get(curSite) || 0;
+        cur.lock.delete(curSite);
+        if (n) target = cur.hsNext.get(curSite) || null; // inside the step: aiming at its end
+        return n;
+      },
+      ticksElapsed: () => {
+        target = cur.hs.get(0x176bb) || null; // the ticks inside swap_wait: its first stop after
+        return cur.swapInside;
+      },
       pitBefore: (gg, site) => {
         if (cur.acc.has(site)) return pitGap(gg, cur.acc.get(site));
         if (site === 0x14741 && accDump) return pitGap(gg, u32(accDump, ACC70));
@@ -114,7 +189,7 @@ export async function replayRun(run, opts = {}) {
       },
     },
     input: { takeMouseEvents: () => [] },
-    audio: referenceAudio(),
+    audio: recordedDma ? recordedDmaClock(g, () => target) : referenceAudio(),
     lowMemory: dosboxLowMemory(),
     video: { setDac() {}, framePixels: (x, y, w, h) => new Uint8Array(w * h) },
   };

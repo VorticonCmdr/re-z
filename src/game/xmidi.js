@@ -22,18 +22,21 @@
 // +0x658 note times.
 
 import { S } from './memory.js';
+import { apiLock, apiUnlock } from './miles.js';
 
 const SEQ_SIZE = 0x718;
-const callbacks = new Map(); // static address -> fn(g, ...args)
+// static address -> fn(g, ...args); a var: sound.js registers while this module may still be
+// evaluating (import cycle through miles.js)
+var callbacks; // eslint-disable-line no-var
 
 // Game code reached through a sequence callback pointer (e.g. the trigger callback
 // FUN_0002314e, src/game/sound.js) registers here.
 export function registerSequenceCallback(staticAddr, fn) {
-  callbacks.set(staticAddr, fn);
+  (callbacks ||= new Map()).set(staticAddr, fn);
 }
 
 export function callback(g, ptr, where, ...args) {
-  const f = callbacks.get(ptr - 0x20f000);
+  const f = callbacks && callbacks.get(ptr - 0x20f000);
   if (!f) {
     g.unsupported(where, `XMIDI callback 0x${(ptr - 0x20f000).toString(16)} not ported`);
     return 0;
@@ -481,21 +484,23 @@ function findSequence(g, data, n) {
   return 0;
 }
 
-// FUN_000b1ed0 AIL_allocate_sequence_handle (the lock pair 0x9fc12 / 0x9fc17 around it is
-// net zero)
+// FUN_000b1ed0 AIL_allocate_sequence_handle (inside the API lock 0x9fc12 / 0x9fc17)
 export function allocateSequence(g, mdi) {
   const m = g.m;
+  apiLock(g); // 0xb1ed6
   let i = 0;
   const n = m.s32(mdi + 0x1c);
   for (let p = m.u32(mdi + 0x18); i < n && m.u32(p + 4) !== 1; p += SEQ_SIZE) i++;
   if (i === m.s32(mdi + 0x1c)) {
     errorText(g, 0x148e6c, 25); // "Out of sequence handles\n"
+    apiUnlock(g);
     return 0;
   }
   const seq = (m.u32(mdi + 0x18) + Math.imul(i, SEQ_SIZE)) >>> 0;
   m.w32(seq + 4, 2);
   resetSequence(g, seq);
   m.w32(seq + 0x28, 0);
+  apiUnlock(g);
   return seq;
 }
 

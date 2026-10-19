@@ -62,10 +62,13 @@ export function pitInterrupt(g) {
     }
     g.setd(TIMER_ACC + o, a);
   }
-  // EOI, STI; with the API lock held the callbacks stay pending (0xac3fe)
-  if ((g.d(API_LOCK) | 0) > 0) g.unsupported(0xac405, 'PIT interrupt while the AIL API lock is held');
+  // EOI, STI. While the AIL API lock [0x144262] is held (JG 0xac436: FUN_000ac35c / 0xac369
+  // around e.g. AIL_allocate_sample_handle) no callback runs: the due counts 0x1441cc stay and
+  // the dispatch loop of the next PIT interrupt without the lock runs them all (the 70 Hz
+  // callback included, so a game tick is late, not lost) [static] [obs: r500b pass 487]
   let ticks = 0;
-  for (let i = 0; i < 15; i++) {
+  const locked = (g.d(API_LOCK) | 0) > 0;
+  for (let i = 0; i < 15 && !locked; i++) {
     const o = i * 4;
     while (g.d(TIMER_PENDING + o) !== 0) {
       g.setd(TIMER_PENDING + o, g.d(TIMER_PENDING + o) - 1);
@@ -83,6 +86,26 @@ export function pitInterrupt(g) {
   // RETF at 0xac478; only the pending count is game memory
   if (g.d(BIOS_PENDING) !== 0) g.setd(BIOS_PENDING, g.d(BIOS_PENDING) - 1);
   return ticks;
+}
+
+// PIT interrupts that fall while the AIL API lock is held (the environment names how many,
+// env.timing.pitInLock, called by the library's lock FUN_000ac35c in src/game/ail.js): the
+// accumulators advance and callbacks become due, none runs.
+export function pitInterruptsInLock(g, n) {
+  for (let i = 0; i < n; i++) pitInterrupt(g);
+}
+
+// FUN_000ac35c / FUN_000ac369 (thunks 0x9fc12 / 0x9fc17): the AIL API lock, +1 / -1 on
+// [0x144262]. PIT interrupts the environment places inside the locked section are delivered
+// at the lock: inside it they only advance the accumulators and due counts, so where exactly
+// they fall does not matter.
+export function apiLock(g) {
+  g.setd(API_LOCK, g.d(API_LOCK) + 1);
+  const t = g.env && g.env.timing;
+  if (t && typeof t.pitInLock === 'function') pitInterruptsInLock(g, t.pitInLock(g) | 0);
+}
+export function apiUnlock(g) {
+  g.setd(API_LOCK, g.d(API_LOCK) - 1);
 }
 
 // Deliver PIT interrupts up to and including the next one that runs the 70 Hz callback.

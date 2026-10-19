@@ -1637,3 +1637,36 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   select_move has one (drawn in pass 204); the simulation still gates it. [static] [obs]
 - DOSBox frame grabs can be stale: select_move loop heads 201 and 206 (the passes of a mouse
   press/release) show the frame of the previous loop head byte for byte. [obs]
+
+## Miles timer ISR and the AIL API lock; recorded DMA clock (src/game/miles.js, tests/unit/replay.js)
+
+- ISR 0xac376 [static]: re-entered (busy [0x14425e] > 0): EOI only, the interrupt is lost (still
+  gated in the port). Otherwise every running slot's accumulator advances and due counts
+  0x1441cc grow; after EOI/STI `CMP [0x144262],0 / JG 0xac436`: while the AIL API lock is held
+  no callback of slots 0..14 runs (the DIG service, the XMIDI service and the game's 70 Hz
+  callback stay due); the BIOS chain of slot 15 is handled either way. The due counts survive
+  until the next PIT interrupt without the lock, whose dispatch loop (0xac40c, `while due`) runs
+  them all, so a game tick is late, never lost. The lock is FUN_000ac35c / FUN_000ac369
+  (thunks 0x9fc12 / 0x9fc17: INC / DEC [0x144262], nothing else); it encloses
+  AIL_allocate_sample_handle 0xaed16..0xaed72 (with AIL_init_sample and its scale tables),
+  AIL_allocate_sequence_handle 0xb1ed6 and the timer API functions 0xac503..0xacce6.
+- [obs: r500b pass 487] random_atmosphere starts a sample in step 0x16942 (HSAMPLE 0 status 2 ->
+  4); the stop after it (0x169a3) records the slot-2 accumulator 315 after 9600 with the 70 Hz
+  counter unchanged (7): one PIT interrupt fell inside the lock. The next stops keep 7 / 315
+  until 0x16c09: 8 / 5315, the following interrupt (no wrap) ran the deferred callback.
+- Port: pitInterrupt skips the dispatch while [0x144262] > 0; apiLock / apiUnlock (src/game/
+  miles.js) model the lock pair and deliver the PIT interrupts the environment places inside it
+  (env.timing.pitInLock); inside the lock only accumulators and due counts change, so the
+  position within the locked section does not matter. The run replay derives them from the
+  schedule: a wrap of the slot-2 accumulator between two step stops with the same 70 Hz count
+  puts (acc_next + 14285 - acc) / 5000 interrupts into the earlier step's lock. [reg:
+  replay500b.test.js, with a negative control and an ISR unit case]
+- Recorded DMA clock (replay harness, environment): when a run records the HSAMPLE states, the
+  card moves to the other half at a PIT interrupt exactly when a playing sample's state in the
+  port differs from the state recorded at the stop the interrupts lead to, and keeps mixing
+  idly while no sample plays (until the service stops the DMA after the third idle mix; the
+  idle mixes show in the mixer flags 0x144f74 = 0x10). With it the HSAMPLE status and position
+  equal the recording at all 62000 step stops of r500b, the r500b replay runs strictly through
+  all 500 passes and every checkpoint is exact except the three panel-clock bytes of in-step
+  ticks. [reg: replay500b.test.js; negative control: the nominal clock leaves HSAMPLE 0 playing
+  at loop head 20]

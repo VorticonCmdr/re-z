@@ -41,6 +41,10 @@ audio output and two DMA-clock variables; this includes the Miles timer interrup
 port both reach the unported fire path 0x7a95f in pass 451); its 45 checkpoints equal the
 original except classified bytes: two clock copies from 70 Hz ticks inside step 0x170a2 and
 three loop heads with a sample the DMA clock (host time) finished earlier in the original.
+`tests/unit/replay500b.test.js`: run r500b (accumulator and HSAMPLE states at every step)
+replays strictly through all 500 passes; all 50 checkpoints equal the original except three
+panel-clock bytes of in-step ticks (DMA clock from the recorded sample states, PIT interrupts
+inside the AIL API lock deferring the timer callbacks; docs/re/NOTES.md).
 
 ## Ported game code (verified headlessly)
 

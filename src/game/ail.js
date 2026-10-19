@@ -35,7 +35,7 @@ import {
   branchIndex, allocateSequence, releaseSequence, initSequence, startSequence, stopSequence, endSequence,
   setSequenceVolume, setXmidiMasterVolume, registerTriggerCallback, output as mdiOutputRaw,
 } from './xmidi.js';
-import { copyBuild, clearBuild } from './miles.js';
+import { copyBuild, clearBuild, apiLock, apiUnlock } from './miles.js';
 
 const NEST = 0x1fc5e4; // API nesting counter, +1/-1 around every call (net zero)
 const DEBUG_LOG = 0x1fc5d4; // AIL debug trace file (off in the reference setup)
@@ -211,8 +211,9 @@ export function ail(g, name, ...args) {
   return r >>> 0;
 }
 
-// --- sample library (0xad9f0..0xaf1ee). The lock pair 0x9fc12/0x9fc17 (+1/-1 on 0x144262)
-// around allocate is net zero and has no other effect.
+// --- sample library (0xad9f0..0xaf1ee). The lock pair 0x9fc12/0x9fc17 (+1/-1 on 0x144262,
+// src/game/miles.js apiLock: PIT interrupts inside it defer the timer callbacks)
+// around allocate is net zero.
 
 const panTable = (g, i) => g.b(0x144c84 + i);
 
@@ -306,6 +307,7 @@ function allocateSample(g, dig) {
     g.unsupported('env.audio', 'HDIGDRIVER facts not installed (installDigDriver)');
     return 0;
   }
+  apiLock(g); // 0xaed16
   let i = 0;
   if (n > 0) {
     let p = m.u32(dig + 0x5c);
@@ -317,10 +319,12 @@ function allocateSample(g, dig) {
   }
   if (i === m.s32(dig + 0x60)) {
     m.copy(S(0x1fe198), S(0x148c30), 23); // AIL error text "Out of sample handles\n"
+    apiUnlock(g);
     return 0;
   }
   const h = (m.u32(dig + 0x5c) + Math.imul(i, HS_SIZE)) >>> 0;
   ail(g, 'AIL_init_sample', h);
+  apiUnlock(g); // 0xaed72
   return h;
 }
 
