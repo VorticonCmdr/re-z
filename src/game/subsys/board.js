@@ -127,7 +127,7 @@ function forgetTarget(g, ebp) {
 
 // FUN_00076278: the unit leads a free group: first from the team's 0x78-group block (also
 // requiring [0x10d567 + group] = 0), then from all groups; returns false after a gate
-function newGroup(g, ebp) {
+export function newGroup(g, ebp) {
   const m = g.m;
   if (g.b(0xff37b) === 0) g.setd(0xf4138, m.u32(GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff)));
   const team = m.u8(ebp + 0x31) & 3;

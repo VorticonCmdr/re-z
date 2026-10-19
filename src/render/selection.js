@@ -168,6 +168,8 @@ export function drawCurrentOrder(pf, fb) {
   if (m.u32(esi + 4) === 0xffffffff) return;
   // drawn from the point list and dash phase the pass recorded (src/game/subsys/hud.js
   // showCurrentOrder: the unit walks after this step, so the loop head cannot give them)
+  // (a session that ran the pass without a record drew no path: the selection came later in it)
+  if (pf.drawn && !pf.drawn.orderPath) return;
   const rec = pf.drawn && pf.drawn.orderPath;
   if (!rec) { g.unsupported(0x4d1f7, 'order path of the selection: no record of the pass'); return; }
   const at = S(0x1a4404) - rec.points.length;

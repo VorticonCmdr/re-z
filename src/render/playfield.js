@@ -1176,7 +1176,7 @@ export class Playfield {
       messages2: () => g.d(0x11d755) !== 0, // 0x1c0ed
       waypoints: () => g.b(0x11d633) !== 0 && g.d(0x11d648) !== 0, // display_waypoints 0x18c6a
       buildingBox: () => g.d(0x11eab4) !== 0 && !this.overlay, // draw_building_box 0x25974 (drawn by the pass: overlay)
-      hardware: () => g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
+      hardware: () => !this.overlay && g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
       chat: () => g.b(0x11587b) !== 0 && g.w(0x1c4734 + 0x16d) !== 0xffff, // 0x4366e
       messageBox: () => g.d(0x1c5177) !== 0, // 0x4366e second part
       network: () => g.b(0xfe91e) !== 0, // 0x43280, sync_wait 0x46a5c, 0x8b755 (multiplayer)

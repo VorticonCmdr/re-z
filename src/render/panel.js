@@ -77,8 +77,8 @@ export function panelGates(g) {
       if (ebx < 0) return false;
       return eax < (g.d(0x12a970) | 0) && ebx < (g.d(0x12a974) | 0);
     },
-    // FUN_0002e85a: selection panels other than "none" (0) and "one unit" (4)
-    selectionKind: () => g.b(0xf3d6b) !== 0 && g.b(0xf3d6b) !== 4,
+    // (FUN_0002e85a's selection panels of every kind are composed into the panel buffers by the
+    // simulation: src/game/subsys/panel.js selectionKindPanel)
   };
 }
 

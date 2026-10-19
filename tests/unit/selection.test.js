@@ -132,8 +132,27 @@ test('order path of a walking squad selected again (and the move order of a sele
   for (const k of Object.keys(PATH_FRAMES)) assert.equal(frames[k], PATH_FRAMES[k], `frame at loop head ${k}`);
   assert.equal(s.g.w(0xf3ce1), 4);
   assert.notEqual(s.g.d(0x13527c), 0xffffffff, 'end marker armed');
-  // negative control: without the recorded point list the renderer cannot draw the path
-  delete s.g.drawn.orderPath;
+  // negative control: without the pass's records (a loop head alone) the renderer cannot draw
+  // the path
+  s.g.drawn = undefined;
   s.rendered = false;
   assert.throws(() => s.render(), /0x4d1f7/);
+});
+
+// A gun (the fort's Gatling, unit 9, manned: +0x79 = 2) selected by a click: the selection
+// panel of its kind (0x2e88d: layout 0x12ecd0, images of the panel file) and the "no" pointer
+// for a gun that does not turn (0x19a4b -> 0x19c38 -> 0x19c0c). [oracle: gun1]
+const GUN = 'L2:mouse:1,0,988,524;L3:mouse:2,1,988,524;L4:mouse:4,0,988,524';
+const GUN_FRAMES = {
+  6: '5fe52b79c732c3a22216974470ebabb52afb906bc900b03a801ef440aa3a3ecc',
+  14: 'b778fbc11ec416bf1d0509e1fde5826b6878b2cfdf2f83b7e4128ae7770126cd',
+};
+
+test('a gun selected: its selection panel kind and the pointer equal the oracle', async () => {
+  const { s, frames } = await run(GUN, 14, GUN_FRAMES);
+  for (const k of Object.keys(GUN_FRAMES)) assert.equal(frames[k], GUN_FRAMES[k], `frame at loop head ${k}`);
+  assert.equal(s.g.w(0xf3ce1), 10, 'unit 9');
+  assert.notEqual(s.g.b(0xf3d6b), 0);
+  assert.notEqual(s.g.b(0xf3d6b), 4, 'a selection kind other than none / one unit');
+  assert.equal(s.g.w(0xf3db7), 0xae4, 'the "no" pointer');
 });

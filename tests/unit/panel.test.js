@@ -442,7 +442,6 @@ test('panel gates: all closed in the captures; each opened one stops strict rend
       m.w16(S(0xf3cdb), 0x21e + m.u32(S(0x12a968)) + 2);
       m.w16(S(0xf3cdd), m.u32(S(0x12a96c)) + 2);
     },
-    selectionKind: (m) => m.w8(S(0xf3d6b), 2),
     productionRings: (m) => {
       // an own type-8 building (the player's team) with [0xf3f68] = 0
       for (let i = 0; i < 0x23; i++) {

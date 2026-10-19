@@ -26,6 +26,11 @@ const [mode, dumpPath, ...rest] = process.argv.slice(2);
 export async function sessionAt(dumpPath) {
   const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
   mem.set(LO, new Uint8Array(fs.readFileSync(dumpPath)));
+  // POKE=static=byte,... as emu_m2.py --poke (experiments on the start state)
+  for (const pk of (process.env.POKE || '').split(',').filter(Boolean)) {
+    const [a, v] = pk.split('=').map((x) => parseInt(x, 16));
+    mem.w8(a + (a >= 0xd0000 ? 0x1fe000 : 0x20f000), v);
+  }
   const fsys = await nodeSyncFS();
   const env = bootEnvironment({ fs: fsys, dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} } });
   const s = new Session(mem, { env, fs: fsys });
@@ -84,7 +89,7 @@ if (mode === 'vram') {
     if (r === 'exit') break;
     if (r === 'modal') frames++;
     else k++;
-    s.frame ? s.frame() : s.render();
+    try { s.render(); } catch (e) { if (process.env.STRICT_RENDER) throw e; if (!s.renderNote) console.log(`render stops at loop head ${k}: ${e.message}`); s.renderNote = true; }
   }
   console.log('result', r, 'loop head', k, 'dialog frames', frames, s.g.dialog || '');
   const mem = s.g.m.u8a.slice(LO, 0x860000);

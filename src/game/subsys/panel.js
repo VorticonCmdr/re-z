@@ -482,7 +482,7 @@ function selectionPanel(g) {
   }
   g.setb(0x10cbf6, al);
   if (al !== 0) {
-    g.unsupported(0x2e88d, `selection panel kind ${al}`);
+    selectionKindPanel(g, al); // 0x2e88d
     return;
   }
   if (g.b(0x12e9e8) !== 0) {
@@ -493,6 +493,40 @@ function selectionPanel(g) {
   }
   g.setb(0x10cbf6, 0xff);
   g.setb(0x10cbf7, 0xff);
+}
+
+// 0x2e88d: the selection panel of kind AL (a gun, ...): layout record (4 bytes at 0x12ecd0 SVGA /
+// 0x12edc0 + kind * 4: +0 image of the lower part (0: nothing more), +1 image of the middle,
+// +2 rows above it, +3 rows of the middle), rows of image 0x72 above and below the middle
+// (dword counts per row count from the tables 0x12ef2c / 0x12efe6, source offsets 0x12eeb0 /
+// 0x12efa8), the lower part image into the selection bar at [0x129e7e]
+function selectionKindPanel(g, al) {
+  const m = g.m;
+  const sv = svga(g);
+  g.setb(0x12e9e7, 3);
+  const ebp = S(sv ? 0x12ecd0 : 0x12edc0) + al * 4;
+  const img = (n) => (m.u32(g.d(0x129f20) + n * 8 + 4) + g.d(0x129f20)) >>> 0;
+  const rowsTable = S(sv ? 0x12ef2c : 0x12efe6);
+  const offTable = S(sv ? 0x12eeb0 : 0x12efa8);
+  let esi = img(0x72);
+  const dl = m.u8(ebp);
+  if (dl === 0) { g.setb(0x12e9e8, 1); return; } // 0x2ebbd
+  let edi = (g.d(0x129f10) + g.d(0x129e82)) >>> 0;
+  const movsd = (n) => { m.copy(edi, esi, n * 4); edi += n * 4; esi += n * 4; };
+  movsd(m.u16(rowsTable + m.u8(ebp + 2) * 2));
+  let bl = m.u8(ebp + 3);
+  esi = (esi + m.u16(offTable + bl * 2)) >>> 0;
+  const saved = esi;
+  const n = m.u16(rowsTable + bl * 2);
+  esi = img(m.u8(ebp + 1));
+  movsd(n);
+  esi = saved;
+  bl = ((sv ? 0x4e : 0x27) - m.u8(ebp + 3) - m.u8(ebp + 2)) & 0xff;
+  if (bl !== 0 && !(bl & 0x80)) movsd(m.u16(rowsTable + bl * 2));
+  esi = img(dl);
+  edi = (g.d(0x129f10) + g.d(0x129e7e)) >>> 0;
+  movsd(sv ? 0x150 : 0x54);
+  g.setb(0x12e9e8, 1);
 }
 
 // 0x2ea06: redraw the panel of one selected unit: the kind's layout record (4 bytes at 0x12ed70

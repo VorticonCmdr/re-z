@@ -27,6 +27,7 @@ export function dumpPath(run, k) {
 export async function sessionAtDump(file, opts = {}) {
   const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
   mem.set(LO, new Uint8Array(fs.readFileSync(file)));
+  for (const [a, v] of opts.poke || []) mem.w8(a + (a >= 0xd0000 ? 0x1fe000 : 0x20f000), v); // static, byte
   const fsys = await nodeSyncFS();
   const env = bootEnvironment({ fs: fsys, dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} }, ...opts.envOpts });
   const s = new Session(mem, { env, fs: fsys, ...opts.session });

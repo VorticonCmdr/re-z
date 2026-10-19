@@ -63,3 +63,36 @@ test('production negative controls: without Cancel the item cannot change; the p
   const pf = new Playfield(s.g.m, new MemorySprites(s.g), { strict: true });
   assert.throws(() => pf.render(new Framebuffer()), (e) => e instanceof UnsupportedPath && /buildingBox/.test(e.where));
 });
+
+// The fort factory finishes its Grunt squad: production counter +0x22 of record 7 poked to 0x20
+// in the start state (in the oracle run as well: emu_m2.py --poke 17c32a=20,17c32b=0) so it
+// completes in the first passes: the squad spawns at the fort exit (FUN_00041aa6, FUN_0004fb02
+// with [0xff37b] = 1), walks to its places, the "Robot Manufactured" banner (0x11eab8, 0x27333)
+// shows; at loop head 22 the banner is clicked: the squad is selected and the view centres on
+// the factory. [oracle: prod3]
+const POKE = [[0x17c32a, 0x20], [0x17c32b, 0]];
+const DONE_FRAMES = {
+  24: '644e5a6544ffd8aba4bcba3ed9998836ac4da9fa324761f7de04592e6e66fe1b',
+  30: '7bc225bcb60d4555939d6459a20bbfc93ec5385e7df612f2eccd7165a772fd82',
+  40: '4c8419524c6d6963282a4d718a551eb99fef10e70d8af2754d0db55c0a5a73ad',
+};
+const ORACLE_RECORD7_DONE = 'b0 01 30 04 02 08 e1 02 ff ff 00 00 e8 03 00 00 00 00 00 00 00 00 64 fc 36 00 0f 27 0f 27 5a bf 37 00 ae 5b 00 00 ae 5b 00 00 00 00 00 00 ff ff ff ff ff 02 28 00 ff 00 40 00 00 b1 64 fc 36 00 ff 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff';
+
+test('production completes: the squad leaves the fort, the banner, a click on it selects the squad (oracle)', async () => {
+  const s = await sessionAtDump(dumpPath('r260', 100), { poke: POKE });
+  const frames = {};
+  const units0 = s.g.b(0xfe920);
+  let seen = false;
+  runScript(s, click(22, 300, 15), 40, { at: (k, ss) => {
+    if (DONE_FRAMES[k]) frames[k] = sha(ss.fb.pixels.subarray(0, 640 * 400));
+    if (ss.g.d(0x11eab8) !== 0) seen = true;
+  } });
+  for (const k of Object.keys(DONE_FRAMES)) assert.equal(frames[k], DONE_FRAMES[k], `frame at loop head ${k}`);
+  const g = s.g;
+  assert.ok(seen, 'banner shown');
+  assert.equal(g.b(0xfe920), 0xd, '[oracle] team 0 units');
+  assert.ok(g.b(0xfe920) > units0);
+  assert.equal(g.w(0xf3ce1), 0x15, '[oracle] the new squad leader selected');
+  assert.equal(g.d(0x11eab8), 0, 'banner taken');
+  assert.equal(hex(g.m.get(REC7, 0x50)), ORACLE_RECORD7_DONE, 'building record 7 (the next Grunt in production)');
+});

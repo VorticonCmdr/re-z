@@ -10,7 +10,7 @@ import { speechRequest } from './speech.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
 import { unitsInBox } from './dragbox.js';
 import { fn68feb } from '../territory.js';
-import { buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
+import { centreOnBuilding, buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
 
 const UNIT0 = 0x162e54;
 const GROUP0 = 0x1857a4;
@@ -919,6 +919,38 @@ function inSelectionList(g, al) {
   return false;
 }
 
+// 0x6806e: a click on the "manufactured" banner (print_hardware_manufactured: SVGA 0xe0..0x188
+// x 8..0x15): the new squad [0x10cc0e] is selected and the view centres on the building
+// [0x11eac0] (0x4d2: the fort camera instead); a building without a queue opens its panel
+function bannerClick(g) {
+  const m = g.m;
+  const [ax, bx] = cursor(g); // FUN_00067d72
+  const svga = g.b(0xff352) !== 0;
+  g.setw(0x11ed8b, svga ? 0xe0 : 0x40);
+  g.setw(0x11ed8d, svga ? 0x188 : 0xe8);
+  g.setw(0x11ed8f, 8);
+  g.setw(0x11ed91, 0x15);
+  if (!(s16(ax) >= s16(g.w(0x11ed8b)) && s16(ax) <= s16(g.w(0x11ed8d)) && s16(bx) >= s16(g.w(0x11ed8f)) && s16(bx) <= s16(g.w(0x11ed91)))) return false;
+  if (g.w(0xf3ce1) !== 0) unlock(g);
+  if (g.d(0x11eac0) === 0x4d2) {
+    g.unsupported(0x68113, 'banner of the fort camera (FUN_00012d99)');
+    return true;
+  }
+  let dl = 0;
+  const grp = g.d(0x10cc0e);
+  if (grp !== 0 && m.s8(grp + 0x12) > 0) {
+    selectUnit(g, (m.u8(grp + 0x13) + 1) & 0xffff);
+    dl = 1;
+  }
+  const ebp = g.d(0x11eac0);
+  centreOnBuilding(g, ebp); // FUN_000686d4
+  g.setd(0x11eab8, 0);
+  g.setd(0x10cc0e, 0);
+  if (dl === 1 || m.u8(ebp + 0x4b) === 0xff) return true;
+  g.unsupported(0x68173, 'banner of a building with a queue: its panel');
+  return true;
+}
+
 // 0x685a4: click on the ground without a selection: an own building opens its panel
 // (src/game/subsys/building.js); otherwise a drag box starts at the cursor
 function groundClickNoSelection(g) {
@@ -953,10 +985,7 @@ function groundClickNoSelection(g) {
 function orderClick(g) {
   const m = g.m;
   if (g.b(0x10d43d + g.b(0xfe91d)) !== 0) {
-    if (!shiftHeld(g) && g.d(0x11eab8) !== 0) {
-      g.unsupported(0x6806e, 'click while a building is being placed (0x11eab8)');
-      return;
-    }
+    if (!shiftHeld(g) && g.d(0x11eab8) !== 0 && bannerClick(g)) return;
   }
   // 0x681a2
   if (g.w(0xf3ce1) === 0) {
@@ -1055,7 +1084,7 @@ function cursorTerrain(g, ebp) {
 }
 
 // FUN_00069dbe: order cursor word +0xa3 of the unit, and of all members for a leader
-function setOrderCursor(g, ebp, bx) {
+export function setOrderCursor(g, ebp, bx) {
   const m = g.m;
   m.w16(ebp + 0xa3, bx);
   if (m.u8(ebp + 0x5c) !== 0xff) return;

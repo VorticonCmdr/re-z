@@ -187,7 +187,17 @@ function pointerWithSelection(g) {
     if (v !== 0 && v !== 0x10) return g.unsupported(0x19579, `pointer with a selected unit of class 0x${v.toString(16)}`);
   }
   // 0x19a2b (+0x30 = 0x26 was excluded above, so the JZ 0x19bcd is not taken)
-  if (m.u8(ebp + 0x79) === 2) return g.unsupported(0x19a4b, 'pointer with a boarded unit selected');
+  if (m.u8(ebp + 0x79) === 2) {
+    // 0x19a4b: a manned gun: its range byte [[+8] + 5] and position into 0xf3e97 / 0xf3e93..
+    g.setb(0xf3e97, m.u8(m.u32(ebp + 8) + 5));
+    g.setw(0xf3e93, m.u16(ebp + 0x2c));
+    g.setw(0xf3e95, m.u16(ebp + 0x2e));
+    const pu = g.d(0x1dfc89);
+    if (pu !== 0 && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) return g.unsupported(0x19a7b, 'gun selected, enemy under the pointer (range test, attack pointer)');
+    // 0x19b09 -> 0x19c38: a gun that cannot turn (+0x31 bit 4 clear) gets the "no" pointer
+    if (!(m.u8(ebp + 0x31) & 0x10)) return noPointer(g);
+    return g.unsupported(0x19c3e, 'pointer of a turning gun (FUN_0005885a)');
+  }
   if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
   // 0x19adf: an enemy unit under the pointer gives the attack pointer
   const pu = g.d(0x1dfc89);
