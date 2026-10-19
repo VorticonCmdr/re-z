@@ -105,3 +105,66 @@ test('negative control: without the radar click (events of passes 202..204) the 
   });
   assert.deepEqual(view, [196, 848]);
 });
+
+// combat880: the same scenario in another run, recorded from the loop head of game pass 880
+// (index.json start_pass; capture_run.py START: the first 880 passes ran with only the
+// loop-head breakpoint). The squad meets the team-1 jeep (unit 11, type 0x22): the soldiers
+// fire (state 5, FUN_0007444c) and unit 0 throws grenades (state 0x31, projectiles), the jeep's
+// machine gun (0x5815b / 0x583b0) kills unit 2 (bullet hits 0x5a3f4, damage FUN_00085344,
+// death FUN_000604cc at relative pass 98), the jeep is destroyed (114: wreck object, burning
+// pieces) and unit 0 dies (116).
+const B = loadRun('combat880');
+const unit = (i) => UNIT0 + i * 0xb8;
+const dead = (r, b, i) => !(u8(r, b, unit(i) + 0x31) & 4);
+
+test('combat880: strict replay equals the original at every checkpoint (no classified bytes)', async () => {
+  assert.equal(B.index.start_pass, 880);
+  const { results, stopped } = await replayRun(B);
+  assert.equal(stopped, false, JSON.stringify(results.find((r) => r.stop)));
+  assert.ok(results.length >= 20);
+  for (const r of results) assert.equal(r.count, 0, `loop head ${r.checkpoint}: ${JSON.stringify(r.first)}`);
+});
+
+test('combat880: the original damaged and killed units (dumps, watch.json)', () => {
+  const watch = JSON.parse(fs.readFileSync(path.join(B.dir, 'watch.json'), 'utf8'));
+  const at = (a) => watch.filter(([, b]) => b === a).map(([p]) => p);
+  assert.deepEqual(at('0x604cc').slice(0, 3), [98, 114, 116], 'three deaths');
+  assert.ok(at('0x5a3f4').length >= 10, 'bullets hit units');
+  assert.ok(at('0x85344').length >= 10, 'damage FUN_00085344');
+  const d90 = B.dump(90), d100 = B.dump(100), d110 = B.dump(110), d120 = B.dump(120);
+  // unit 2: hit points 30 -> 14 (two rifle hits of 0xf less the clamp) then dead
+  assert.equal(u8(B, d90, unit(2) + 0x3a), 14);
+  assert.ok(!dead(B, d90, 2) && dead(B, d100, 2));
+  assert.equal(u8(B, d100, unit(2) + 0x30), 0xff, 'no sprite type after death');
+  // unit 0 threw grenades (+0x95: 8 at the start)
+  assert.equal(u8(B, B.start, unit(0) + 0x95), 8);
+  assert.ok(u8(B, d110, unit(0) + 0x95) < 8);
+  assert.ok(!dead(B, d110, 0) && dead(B, d120, 0));
+  // the jeep: the stat record's health word +8 50 -> below 0, destroyed, the record freed
+  const u32 = (b, a) => (u16(B, b, a) | (u16(B, b, a + 2) << 16)) >>> 0;
+  const rec = u32(B.start, unit(11) + 8);
+  assert.equal(u16(B, B.start, rec + 8), 50);
+  assert.ok(!dead(B, d110, 11) && dead(B, d120, 11));
+  assert.ok(u16(B, d120, rec + 8) & 0x8000, 'health below 0');
+  assert.equal(u16(B, d120, rec), 0xffff, 'stat record freed');
+});
+
+test('negative control (combat880): unit 2 with one more hit point at loop head 90 survives past 100', async () => {
+  let alive = null;
+  await replayRun(B, {
+    last: 100,
+    checkAt: (k) => k === 90 || k === 100,
+    onCheckpoint: (k, d, g) => {
+      if (k === 90) g.m.w8(unit(2) + 0x3a, g.m.u8(unit(2) + 0x3a) + 16);
+      else alive = (g.m.u8(unit(2) + 0x31) & 4) !== 0;
+    },
+  });
+  assert.equal(alive, true);
+});
+
+test('negative control (combat880): without its grenades unit 0 does not throw (loop head 70 differs)', async () => {
+  const start = B.start.slice();
+  start[unit(0) + 0x95 - B.lo] = 0;
+  const { results } = await replayRun({ ...B, start }, { strict: false, last: 70, checkAt: (k) => k === 70 });
+  assert.ok(results.find((r) => r.checkpoint === 70).count > 10);
+});
