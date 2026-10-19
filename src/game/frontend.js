@@ -21,6 +21,7 @@ import { inkey, fn1c454 } from './boot-main.js';
 import { SPECIAL_5CB88, SPECIAL_5CB88_BASE, SPECIAL_5D2D7, SPECIAL_5D2D7_BASE } from './boot-tables.js';
 import * as jv from './jv.js';
 import { timePoint } from './timepoint.js';
+import { drive } from './flow.js';
 
 const sprite = (g, eax, ebx, ecx) => screen.callPtr(g, 0xf42ec, eax, ebx, ecx); // CALL [0xf42ec]
 
@@ -202,9 +203,9 @@ registerHotspot(0x51225, (g) => { // scenes: off
 });
 
 // FUN_00055edf: the main menu screen
-function menuScreen(g) {
+function* menuScreen(g) {
   g.setw(0xf4108, 0xc8);
-  screen.fn825e4(g, 0x100);
+  yield* screen.fn825e4Frames(g, 0x100);
   vesa.fn1abd9(g);
   g.setb(0xfe974, 0);
   g.setb(0xfe976, 0);
@@ -252,7 +253,9 @@ function detailFromSpeed(g) {
 
 // --- 0x5130d ---------------------------------------------------------------------------------
 
-export function frontEnd(g) {
+// frame-stepped (src/game/flow.js): the menu passes, New Game's retrace waits and the briefing film
+// yield per frame; frontEnd runs it to the end
+export function* frontEndFrames(g) {
   timePoint(g, 0x5130d);
   screen.fn93df3(g);
   sys.gammaTable(g, g.d(0x115eaa));
@@ -297,9 +300,9 @@ export function frontEnd(g) {
   g.setb(0x1d5f7c, 0);
   g.setd(0x10cd27, 0x80);
   g.setd(0x10cd2b, 0x80);
-  if (g.b(0x13898e) === 1 || g.b(0x10cdd5) !== 0xff) return newGame(g);
+  if (g.b(0x13898e) === 1 || g.b(0x10cdd5) !== 0xff) return yield* newGame(g);
   if (g.b(0x1cd2f6) !== 0) return g.unsupported(0x5143c, 'front end with [0x1cd2f6] set');
-  if (g.b(0x6719f) !== 0) return newGame(g); // code-object byte (level restart)
+  if (g.b(0x6719f) !== 0) return yield* newGame(g); // code-object byte (level restart)
   if (g.b(0x1d5f48) === 0) {
     if (g.b(0x115e6a) === 0 || g.b(0xff352) === 0) { g.setb(0x115e6b, 0); g.setb(0x115e6c, 1); }
     else { g.setb(0x115e6b, 1); g.setb(0x115e6c, 0); }
@@ -317,7 +320,7 @@ export function frontEnd(g) {
   if (g.b(0xff381) !== 0) g.setb(0xf3d63, g.b(0xf3d65));
   g.setd(0x1dfc81, randAlt(g) & 3);
   g.setd(0x1dfc85, randAlt(g) & 3);
-  menuScreen(g);
+  yield* menuScreen(g);
   g.setw(0xf3db7, 0xad8);
   g.m.w16((g.d(0xf4158) + S(0xc00f0)) >>> 0, 0);
   for (const a of [0x136395, 0x136396, 0x136397, 0x136398, 0x136399, 0x13639a, 0x13639b, 0x138991]) g.setb(a, 0);
@@ -328,11 +331,12 @@ export function frontEnd(g) {
   if (g.b(0xfe91e) !== 0) return g.unsupported(0x5168d, 'multiplayer menu');
   g.setb(0x138991, 1);
   buttonsIdle(g);
-  return menuLoop(g);
+  return yield* menuLoop(g);
 }
+export const frontEnd = (g) => drive(frontEndFrames(g));
 
 // 0x5159c: one pass per frame until a button acts
-function menuLoop(g) {
+function* menuLoop(g) {
   const hot = IMPL.get(0x69ae3);
   const fade = IMPL.get(0x82629);
   for (;;) {
@@ -356,8 +360,9 @@ function menuLoop(g) {
     } else return g.unsupported(0x51608, 'menu countdown ([0x13639b] >= 2)');
     if (g.b(0xfe91e) !== 0) return g.unsupported(0x5161e, 'multiplayer menu');
     fade(g); // FUN_00082629
+    yield 'swap';
     screen.callPtr(g, 0xf4348, 3);
-    if (g.b(0x136395) === 2) return newGame(g);
+    if (g.b(0x136395) === 2) return yield* newGame(g);
     if (g.b(0x136397) === 2) return g.unsupported(0x5168d, 'menu: multiplayer');
     if (g.b(0x136398) === 2) return g.unsupported(0x5175e, 'menu: credits/options screen');
     if (g.b(0x136396) === 2) return g.unsupported(0x51834, 'menu: load game');
@@ -377,8 +382,8 @@ function menuLoop(g) {
 }
 
 // FUN_00055cec: New Game
-function newGame(g) {
-  for (let i = 0; i < 0x3c; i++) screen.callPtr(g, 0xf4350);
+function* newGame(g) {
+  for (let i = 0; i < 0x3c; i++) { yield 'retrace'; screen.callPtr(g, 0xf4350); }
   snd.fadeSequence(g, 0, 2); // FUN_0002340e
   snd.soundShutdown(g);
   snd.soundStartup(g, 0x2b11, 0x46, S(0x6e84c));
@@ -392,9 +397,9 @@ function newGame(g) {
   if (g.b(0x10cdd5) !== 0xff) g.setb(0xf3d63, g.b(0x10cdd5));
   if (g.b(0xfe91e) === 0 && g.b(0x138990) === 0 && g.b(0x13898e) === 0 && g.b(0xf3d63) === 1 &&
     g.b(0x10d40e) === 0 && g.b(0x1cd2f6) === 0) {
-    screen.fn825e4(g, 0x300);
+    yield* screen.fn825e4Frames(g, 0x300);
     g.m.fill(S(0x1b3af0), 0x300, 0);
-    jv.playCutscene(g, 2, 3, 3); // the briefing film (off when Scenes is off)
+    yield* jv.playCutsceneFrames(g, 2, 3, 3); // the briefing film (off when Scenes is off)
   }
   g.setb(0x138990, 1);
   g.setb(0xfe91d, 0);

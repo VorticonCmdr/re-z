@@ -16,6 +16,7 @@ import * as vesa from './screen-vesa.js';
 import { pointerSprite } from './pointer.js';
 import { setVideoDispatch } from './timer.js';
 import { timePoint } from './timepoint.js';
+import { drive } from './flow.js';
 
 export { fn2d70e, fn35678, fn356a1, fn3581c, fn368b8, fn3f612 };
 export const fn1abf0 = (g) => vesa.fn1abf0(g);
@@ -181,14 +182,17 @@ function fn82640(g) {
   for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) dac[i * 3 + c] = (g.m.u16(fe(i) + c * 2) >> 7) & 0xff;
 }
 
-// FUN_000825e4: fade to black in 15 steps and wait for it (AH: unused speed)
-export function fn825e4(g, eax = 0) {
+// FUN_000825e4: fade to black in 15 steps and wait for it (AH: unused speed); frame-stepped
+// (src/game/flow.js), fn825e4 runs it to the end
+export function* fn825e4Frames(g, eax = 0) {
   fn9cb2a(g, 0xf, 0, 2);
   while (fn9cdf7(g) & 0xffff) {
+    yield 'retrace';
     callPtr(g, 0xf4350);
     fn82640(g);
   }
 }
+export const fn825e4 = (g, eax = 0) => drive(fn825e4Frames(g, eax));
 
 // FUN_0008259c: gamma-correct palette `esi` into 0x1c48f2 and start a 15-step fade to it
 export function fn8259c(g, esi, eax = 0) {
@@ -197,15 +201,17 @@ export function fn8259c(g, esi, eax = 0) {
   g.setb(0xff30a, 1);
 }
 
-// FUN_00082505: like FUN_0008259c, but waits until the fade is done
-export function fn82505(g, esi, eax = 0) {
+// FUN_00082505: like FUN_0008259c, but waits until the fade is done (frame-stepped)
+export function* fn82505Frames(g, esi, eax = 0) {
   fn24921(g, esi, S(0x1c48f2), 0x100);
   fn9cb2a(g, 0xf, S(0x1c48f2), 1);
   while (fn9cdf7(g) & 0xffff) {
+    yield 'retrace';
     callPtr(g, 0xf4350);
     fn82640(g);
   }
 }
+export const fn82505 = (g, esi, eax = 0) => drive(fn82505Frames(g, esi, eax));
 
 // FUN_00082682: working palette 0x1b37f0 = black, DAC and fade state from it, fade state cleared
 export function fn82682(g) {

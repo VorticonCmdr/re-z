@@ -16,6 +16,7 @@ import * as sys from './boot-sys.js';
 import * as sprites from './sprites.js';
 import * as levelstate from './levelstate.js';
 import * as jv from './jv.js';
+import { drive } from './flow.js';
 
 const benv = (g) => g.env.boot || DOS4GW_REFERENCE;
 const s16 = (v) => (v << 16) >> 16;
@@ -480,7 +481,8 @@ export function inkey(g) {
 
 // --- the new-game loop head 0x13ae4 .. 0x13dbf (JMP 0x5130d) ---------------------------------
 
-export function mainLoopHead(g) {
+// frame-stepped (src/game/flow.js): the publisher picture's wait and the films yield per frame
+export function* mainLoopHeadFrames(g) {
   g.setb(0x1d5f4c, 0); g.setb(0x10d431, 0); g.setb(0x10d41b, 0); g.setb(0x10d40e, 0);
   fn1c454(g);
   if (g.b(0xfe91e) !== 0 && g.b(0xd6877) === 0) return g.unsupported(0x13b17, 'multiplayer (FUN_00047a70)');
@@ -509,7 +511,7 @@ export function mainLoopHead(g) {
   g.setb(0xff20b, 0);
   if (g.b(0x1cd2f6) !== 0) return g.unsupported(0x13c74, 'intro with virgin.lbm ([0x1cd2f6] != 0)');
   if (g.b(0x1e02b7) === 0) {
-    screen.fn825e4(g, 0x300);
+    yield* screen.fn825e4Frames(g, 0x300);
     screen.callPtr(g, 0xf434c);
     g.setb(0xfe974, 0);
     screen.fn485ad(g, 3);
@@ -519,19 +521,21 @@ export function mainLoopHead(g) {
     screen.fn55c08(g, S(0x1dccd0)); // publish.lbm
     g.setb(0x1d632e, 0);
     screen.callPtr(g, 0xf4348, 0x100);
-    screen.fn82505(g, S(0x1b3af0), 0x100);
+    yield* screen.fn82505Frames(g, S(0x1b3af0), 0x100);
     for (let ecx = 0x12c; ecx > 0; ecx--) { // up to 300 frames, Esc ends the wait
       const k = inkey(g);
       if (k !== null && (k & 0xff) === 0x1b) break;
+      yield 'retrace';
       screen.callPtr(g, 0xf4350);
     }
-    screen.fn825e4(g, 0x300);
-    jv.playCutscene(g, 2, 0, 3); // FUN_0008a630: E_logo.jv
-    jv.playCutscene(g, 3, 0, 3); // E_intro.jv
+    yield* screen.fn825e4Frames(g, 0x300);
+    yield* jv.playCutsceneFrames(g, 2, 0, 3); // FUN_0008a630: E_logo.jv
+    yield* jv.playCutsceneFrames(g, 3, 0, 3); // E_intro.jv
   }
   g.setb(0x1e02b7, 1);
   g.setb(0x10cdd5, 0xff);
 }
+export const mainLoopHead = (g) => drive(mainLoopHeadFrames(g));
 
 // FUN_0001eae4: write OPTIONS.CFG (the same fields as the reader, except 12 bytes of 0x134c5f
 // where the reader puts them into 0x1363cf)

@@ -6,6 +6,7 @@ import { fileExists } from './files.js';
 import * as screen from './screen.js';
 import * as snd from './sound.js';
 import * as sys from './boot-sys.js';
+import { drive } from './flow.js';
 
 // FUN_0008a6f8 .. FUN_0008a7af: the file name "<CD>:\cuts\" + language letter + "_" + name
 // + ".jv" at 0x1402e0 (EAX = cutscene, EBX/ECX = table indices)
@@ -52,8 +53,8 @@ function cutsceneName(g, eax, ebx, ecx) {
   g.setd(0x1402a4, edi + 4);
 }
 
-// FUN_0008a630
-export function playCutscene(g, eax, ebx, ecx) {
+// FUN_0008a630 (frame-stepped: one yield per film frame, src/game/flow.js)
+export function* playCutsceneFrames(g, eax, ebx, ecx) {
   if (g.b(0x1402ac) === 0) return;
   screen.fn12441(g);
   // FUN_0006f732: touches every page of the DPMI blocks (reads only)
@@ -64,7 +65,7 @@ export function playCutscene(g, eax, ebx, ecx) {
   snd.soundStartup(g, 0x5622, 0x46, S(0x6e84c));
   let vol = (g.b(0x13446f) + g.b(0x1cd8fe)) & 0xff;
   if ((vol << 24) >> 24 < 0) vol = 1;
-  play(g, S(0x1402e0), 0x4650, vol, g.d(0x115eaa)); // FUN_0006dc26
+  yield* play(g, S(0x1402e0), 0x4650, vol, g.d(0x115eaa)); // FUN_0006dc26
   screen.fn82682(g);
   snd.fn229b5(g);
   snd.soundShutdown(g);
@@ -72,9 +73,10 @@ export function playCutscene(g, eax, ebx, ecx) {
   snd.soundStartup(g, 0x2b11, 0x46, S(0x6e84c));
   snd.musicVolume(g); // FUN_0004589b
 }
+export const playCutscene = (g, eax, ebx, ecx) => drive(playCutsceneFrames(g, eax, ebx, ecx));
 
 // FUN_0006dc26: EAX = file, EBX = 0x4650, ECX = volume, EDX = gamma
-function play(g, eax, ebx, ecx, edx) {
+function* play(g, eax, ebx, ecx, edx) {
   g.setb(0x1d62fb, 0);
   g.setb(0x1d633a, 1);
   const h = fileExists(g, eax, 6);
@@ -94,7 +96,7 @@ function play(g, eax, ebx, ecx, edx) {
   if (g.b(0xfe969) === 0) g.setb(0xfe969, g.env.boot?.biosVideoMode ?? 3); // FUN_00082257
   // INT 10h AX=0013h (mode 13h): hardware
   screen.fn82682(g);
-  playback(g, 0, 0x3e8); // FUN_0001ff75
+  yield* playback(g, 0, 0x3e8); // FUN_0001ff75
   g.setb(0x1d62fb, 0);
   screen.callPtr(g, 0xf434c);
   screen.fn6ec4c(g);
@@ -348,7 +350,7 @@ function clock(g) {
 function waitClock(g, until) { while (clock(g) < (until | 0)) screen.envFrame(g); }
 
 // FUN_0001ff75 (EAX = flags 0, EDX = 1000): the Esc key ends the playback with a fade
-function playback(g, flags, edx) {
+function* playback(g, flags, edx) {
   let first = 1, firstPal = 1, quit = 0;
   g.setd(0x1e02e4, edx);
   g.setd(0x1e02fc, g.d(0x11de54) !== 0 && g.d(0x1e065c) !== 0 ? 1 : 0); // FUN_00023a46, FUN_00020e25
@@ -402,6 +404,7 @@ function playback(g, flags, edx) {
     }
     if (flags & 1) { g.unsupported(0x20266, 'JV flag 1'); return 0; }
     if (!(fl & 2) || !(flags & 4)) {
+      yield 'film';
       waitClock(g, next);
       next = (next + g.d(0x1e02c8)) | 0;
     }
@@ -420,6 +423,7 @@ function playback(g, flags, edx) {
       paletteStep(g);
       if (g.d(0x1e02e8) !== 0) snd.digitalVolumeOf(g, Math.trunc(Math.imul(g.d(0x1e02cc), i) / (g.d(0x1e02ec) | 0)));
       if (flags & 1) { g.unsupported(0x20398, 'JV flag 1'); return 0; }
+      yield 'film';
       waitClock(g, next);
       next = (next + g.d(0x1e02c8)) | 0;
     }
@@ -428,6 +432,7 @@ function playback(g, flags, edx) {
   screen.fn82682(g);
   for (let i = 0; i < 0x14; i++) { // FUN_000203e7: 20 ticks
     const t = g.d(0xf3f13);
+    yield 'tick';
     while (g.d(0xf3f13) === t) screen.envFrame(g);
   }
   close(g); // FUN_00020c9b
