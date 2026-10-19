@@ -8,16 +8,35 @@ import { SyncFS } from '../assets/syncfs.js';
 import { Session, TICK_MS } from '../host/session.js';
 import { Presenter } from '../render/present.js';
 import { SoundOutput } from '../host/sound.js';
+import { OplMusic } from '../host/music.js';
+import { bootAudio } from '../game/boot-input.js';
 import { AudioPlayer } from './audio.js';
 
 // The ported boot (program start, films skipped, menu, New Game, level load and start) from
 // the user's files: returns the memory at level 1's first main-loop head and the file layer.
+// The sound output exists from the start: the boot already talks to the music driver (the
+// Miles install's channel resets, the front end's and the level's TIMB lists and MIDI), whose
+// state the level then continues with. It renders nothing until the player is enabled.
 export async function bootStartState(fs, provider, onProgress) {
   if (onProgress) onProgress('Reading game files...');
   const sfs = await SyncFS.preload(fs, provider);
+  const sound = new SoundOutput();
+  sound.music = await musicFor(fs);
   if (onProgress) onProgress('Starting...');
-  const g = bootToLevel({ zedExe: await fs.hd('ZED.EXE'), fs: sfs });
-  return { mem: g.m, sfs };
+  const g = bootToLevel({ zedExe: await fs.hd('ZED.EXE'), fs: sfs, audio: sound.provider(bootAudio()) });
+  return { mem: g.m, sfs, sound };
+}
+
+// the reference setup's music driver and its timbre bank from the user's install (read as
+// data: src/host/sbpro2.js translates the driver); null without them (no music)
+export async function musicFor(fs) {
+  try {
+    if (!fs.hasHd('SBPRO2.MDI') || !fs.hasHd('SAMPLE.AD')) return null;
+    return new OplMusic(await fs.hd('SBPRO2.MDI'), await fs.hd('SAMPLE.AD'));
+  } catch (err) {
+    console.warn('music driver not available:', err);
+    return null;
+  }
 }
 
 // Dev comparison (?devstate): the memory at the first main-loop head of level 1 captured in
@@ -33,10 +52,9 @@ export async function devStartState(fs) {
 // INT 33h button state for a DOM button mask (left = 1, right = 2)
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
-export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = null } = {}) {
+export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = null, sound = new SoundOutput() } = {}) {
   // sound: rendered from the simulation's audio outputs once the player is enabled (a user
   // gesture); until then the output renders nothing
-  const sound = new SoundOutput();
   const audio = new AudioPlayer(sound);
   const session = new Session(mem, { strict, fs, sound });
   session.dacFromFadeState();

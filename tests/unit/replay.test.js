@@ -14,6 +14,8 @@ import { REFERENCE_DIG, AIL_REFERENCE, referenceAudio } from '../../src/game/ail
 import { registerSequenceCallback } from '../../src/game/xmidi.js';
 import { triggerCallback } from '../../src/game/sound.js';
 import { SoundOutput } from '../../src/host/sound.js';
+import { OplMusic } from '../../src/host/music.js';
+import { gameFile } from './fixtures.js';
 
 const run = loadRun('r260');
 const has = (d, a) => d.first.some(([x]) => x === a);
@@ -92,11 +94,13 @@ test('negative control: the DMA left running at the start changes the first mixe
 });
 
 // The sound output only observes: a replay with the host's SoundOutput (src/host/sound.js:
-// DMA halves, MIDI, rendering at a host rate) leaves the game memory identical to one without,
+// DMA halves, MIDI into the SBPRO2.MDI driver model and the OPL3, rendering at a host rate)
+// leaves the game memory identical to one without,
 // byte for byte over the whole memory, while it does render the mixed samples.
 test('sound output does not feed back into the simulation (r260, 130 passes)', async () => {
   const plain = await replayRun(run, { last: 130, checkAt: () => false });
   const sound = new SoundOutput({ rate: 22050, maxQueuedSeconds: 1e9 });
+  sound.music = new OplMusic(await gameFile('hd:SBPRO2.MDI'), await gameFile('hd:SAMPLE.AD'));
   let simUs = 0;
   const out = await replayRun(run, {
     last: 130,
@@ -115,6 +119,7 @@ test('sound output does not feed back into the simulation (r260, 130 passes)', a
   assert.equal(diff, 0);
   assert.ok(sound.stats.dmaWrites > 10, `DMA writes ${sound.stats.dmaWrites}`);
   assert.ok(sound.stats.midiMessages > 0, 'MIDI messages observed');
+  assert.equal(sound.music.stats.messages, sound.stats.midiMessages, 'every message reached the driver');
   const pcm = sound.take();
   let loud = 0;
   for (let i = 0; i < pcm.length; i++) if (pcm[i] !== 0) loud++;

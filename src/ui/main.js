@@ -102,10 +102,11 @@ async function main() {
   const params = new URLSearchParams(location.search);
   let mem = null;
   let sfs = null;
+  let sound;
   if (params.has('devstate')) mem = await devStartState(fs);
   else if (!params.has('viewer')) {
     const status = (t) => { const d = $('diag'); d.hidden = false; d.className = 'info'; d.textContent = t; };
-    ({ mem, sfs } = await bootStartState(fs, provider, status));
+    ({ mem, sfs, sound } = await bootStartState(fs, provider, status));
     $('diag').hidden = true;
   }
   if (mem) {
@@ -113,6 +114,7 @@ async function main() {
     const game = runGame($('screen'), mem, {
       strict: !demo,
       fs: sfs,
+      sound,
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
         fail(`stopped after ${s.passes} passes at an untranslated original path:\n${err.message || err}`);

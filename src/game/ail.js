@@ -33,7 +33,7 @@
 import { S } from './memory.js';
 import {
   branchIndex, allocateSequence, releaseSequence, initSequence, startSequence, stopSequence, endSequence,
-  setSequenceVolume, setXmidiMasterVolume, registerTriggerCallback,
+  setSequenceVolume, setXmidiMasterVolume, registerTriggerCallback, output as mdiOutputRaw,
 } from './xmidi.js';
 import { copyBuild, clearBuild } from './miles.js';
 
@@ -183,6 +183,9 @@ export function referenceAudio(p = AIL_REFERENCE) {
 
 // environment calls whose result the game uses
 const RETURNS = new Set(['AIL_MDI_driver_type']);
+
+// FUN_000afc70: a channel message into the .MDI driver's buffer (output)
+const mdiOutput = (g, status, d1, d2) => mdiOutputRaw(g, 'midiMessage', status >>> 0, d1, d2);
 
 function env(g, name, args) {
   const a = g.env.audio;
@@ -534,9 +537,18 @@ function installDriver(g, kind, out) {
   } else {
     m.w32(r.descriptor + 0x24, S(MDI_SHUTDOWN));
     m.w32(r.descriptor + 0x28, drv);
-    // the 16 channels' controller resets go to the driver (environment); AIL_delay(3) after
+    // 0xb1ae0: per channel the controller resets go to the driver (FUN_000afc70, output:
+    // audio.midiMessage): bank 0, program 0, pitch bend centre, controller 0x70 0, modulation 0,
+    // volume [0x1fe2e8], pan 0x40, expression 0x7f, sustain 0, reverb 0x28, chorus 0, RPN 0 /
+    // 0, data entry LSB 0, data entry [0x1fe2f4] (pitch bend range); AIL_delay(3) after
     // channels 0, 4, 8 and 12
-    for (let ch = 0; ch < 16; ch += 4) ail(g, 'AIL_delay', 3);
+    for (let ch = 0; ch < 16; ch++) {
+      const msgs = [[0xb0, 0x72, 0], [0xc0, 0, 0], [0xe0, 0, 0x40], [0xb0, 0x70, 0], [0xb0, 1, 0],
+        [0xb0, 7, g.d(0x1fe2e8)], [0xb0, 0x0a, 0x40], [0xb0, 0x0b, 0x7f], [0xb0, 0x40, 0], [0xb0, 0x5b, 0x28],
+        [0xb0, 0x5d, 0], [0xb0, 0x64, 0], [0xb0, 0x65, 0], [0xb0, 0x26, 0], [0xb0, 6, g.d(0x1fe2f4)]];
+      for (const [st, d1, d2] of msgs) mdiOutput(g, st | ch, d1, d2 & 0xff);
+      if ((ch & 3) === 0) ail(g, 'AIL_delay', 3);
+    }
     ail(g, 'AIL_set_timer_frequency', t, g.d(PREFS + 0x2c)); // MDI_SERVICE_RATE
     ail(g, 'AIL_start_timer', t);
   }

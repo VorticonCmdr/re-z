@@ -86,12 +86,16 @@ try {
     await game.waitForTimeout(2500);
     const snd = await game.evaluate(() => {
       const g = window.__z.game;
+      const mu = g.sound.music;
       return { enabled: g.audio.enabled, mode: g.audio.mode, rate: g.sound.rate, stats: { ...g.sound.stats },
+        music: mu ? { ...mu.stats, writes: mu.chip.writes, gates: mu.driver.unsupported.length } : null,
         label: document.getElementById('sound').textContent, passes: window.__z.passes, stoppedAt: window.__z.stoppedAt || null };
     });
-    const ok = gerrors.length === 0 && (!snd.enabled || (snd.rate > 0 && snd.stats.frames > 0));
+    // the music driver model got the boot's and the level's driver traffic: TIMB lists, MIDI
+    const musicOk = snd.music && snd.music.timbreLists >= 2 && snd.music.messages > 240 && snd.music.gates === 0;
+    const ok = gerrors.length === 0 && musicOk && (!snd.enabled || (snd.rate > 0 && snd.stats.frames > 0));
     check('sound button enables the audio output without disturbing the game', ok,
-      `${snd.enabled ? `${snd.mode} at ${snd.rate} Hz, ${snd.stats.frames} frames, ${snd.stats.dmaWrites} DMA halves, ${snd.stats.midiMessages} MIDI messages` : `not enabled (${snd.label})`}; ${snd.passes} passes${snd.stoppedAt ? ', stopped: ' + snd.stoppedAt.message : ''}`);
+      `${snd.enabled ? `${snd.mode} at ${snd.rate} Hz, ${snd.stats.frames} frames, ${snd.stats.dmaWrites} DMA halves, ${snd.stats.midiMessages} MIDI messages` : `not enabled (${snd.label})`}; music: ${snd.music ? `${snd.music.timbreLists} timbre lists, ${snd.music.messages} messages, ${snd.music.writes} OPL3 writes, ${snd.music.chipSamples} chip samples` : 'none'}; ${snd.passes} passes${snd.stoppedAt ? ', stopped: ' + snd.stoppedAt.message : ''}`);
   }
 } catch (e) {
   check('browser run', false, String(e));

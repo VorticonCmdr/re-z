@@ -17,8 +17,10 @@ _Last updated: 2026-10-18 (session 1, later)._
 - Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
 - Sound ("Enable sound" button): the digital samples play, mixed bit-exactly as the original's
   Miles mixer writes its build buffer (tests/unit/mixer.test.js), through Web Audio at the
-  reference DMA clock (src/host/sound.js, output only). Music: see docs/re/NOTES.md "Sound
-  output".
+  reference DMA clock (src/host/sound.js, output only). Music: the XMIDI sequence API is
+  ported, so the level music starts; its MIDI goes through a translation of the install's own
+  SBPRO2.MDI driver (read from the user's files) to an OPL3 emulation [approx]. Details:
+  docs/re/NOTES.md "Sound output".
 
 ## Whole-pass reproduction (strongest check)
 
@@ -72,8 +74,9 @@ three loop heads with a sample the DMA clock (host time) finished earlier in the
 - Audio (src/game/ail.js): HDIGDRIVER / HMDIDRIVER facts installed into memory, XMIDI API
   answers, the .DIG driver call, the sound card's DMA clock (nominal 93 ms per half buffer,
   [approx]) and MIDI output through `g.env.audio`; the sample library, the Miles timer
-  interrupt (200 Hz PIT, src/game/miles.js), the mixer's position/status logic and the XMIDI
-  sequencer (src/game/xmidi.js) are ported.
+  interrupt (200 Hz PIT, src/game/miles.js), the mixer (positions, status and PCM) and the
+  XMIDI sequencer and sequence API (src/game/xmidi.js) are ported; the .MDI driver's timbre
+  install answer (function 0x503) is environment.
 
 Details: `docs/re/NOTES.md`.
 
@@ -114,10 +117,12 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
-- Miles: samples, mixer positions and the XMIDI service are ported; the XMIDI API calls of the
-  level start (init/start/stop/end/volume) are still environment calls (a ported level start
-  does not yet write the HSEQUENCE record). Capture wanted: a capture_run variant recording
-  the slot-2 timer accumulator (live 0x342154) at every stop (docs/re/NOTES.md, Miles timer).
+- Miles: samples (incl. the mixed PCM), the XMIDI service and the sequence API are ported.
+  Captures wanted: a capture_run variant recording the slot-2 timer accumulator (live
+  0x342154) at every stop (docs/re/NOTES.md, Miles timer); a stop right after a mix of two
+  samples at once (multi-sample accumulation and the clamping copy are [static] only); a
+  DOSBox OPL register recording of level 1 to check the SBPRO2.MDI translation register for
+  register.
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.

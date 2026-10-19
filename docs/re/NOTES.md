@@ -1377,3 +1377,71 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   SAMPLE.OPL, identical files in the install), reads 0x200 bytes at its offset and installs it
   (0x2f15); status 0 only when the file is not open. The environment answers status 1 [?: not
   observed].
+
+## Sound output: the SBPRO2.MDI driver and the OPL3 (src/host/sbpro2.js, opl3.js, music.js)
+
+- Choice: the music is synthesised by translating the reference setup's .MDI driver itself
+  (MDI.INI: DRIVER SBPRO2.MDI, "Creative Labs Sound Blaster Pro (new version)", OPL3), read as
+  data from the user's install, on an OPL3 emulation; not a General-MIDI fallback. The driver's
+  tables and initial state are loaded from the user's file into a 64 KB image at the file's
+  offsets (nothing copied into the repository). Driver traffic comes from the ported library:
+  the MDI install's channel resets (0xb1ae0, now emitted as MIDI output by src/game/ail.js),
+  AIL_init_sequence's TIMB lists (function 0x503) and the XMIDI service's channel messages.
+  In the browser the boot already runs with the sound output, so the driver state (installed
+  timbres, controllers) carries into the level as in the original. [static]
+- SBPRO2.MDI (0x409d bytes; 16-bit code 0x2a83..0x409c, disassembled with objdump in code16
+  mode; CBW at 0x362b is printed "cwtl" by objdump) [static]:
+  - Dispatch 0x132: 0x300..0x306 via table 0x10a, 0x500..0x506 via 0x118. 0x305 = ports
+    (0x2a83), chip reset 0x2c47 (0x105 = 1 OPL3, 0x104 = 0, registers 1..0xf5 from 0xa3d and
+    0x101..0x1f5 from 0xb32), state reset 0x2fe1. 0x501 opens the GTL file named at 0x2f0. 0x502
+    walks the message buffer 0x370 (System Exclusive skipped) calling 0x3b54. 0x503 (0x3f54)
+    installs every TIMB entry not yet cached (0x2d8b), searching the GTL directory (6-byte
+    records patch, bank, offset; end at bank 0xff -> status 0), reading 0x200 bytes to 0x5a2,
+    0x2f15 caches it (0xc0 entries: flags 0x133b, bank 0x11bb, patch 0x127b, offset 0x103b,
+    32-bit LRU stamps 0xd3b/0xebb from the counter 0xd37; data in 0x1a83..+0x1000, LRU eviction
+    0x2de3 with compaction and slot/channel fix-ups).
+  - Per MIDI channel (16 bytes each): bend range 0x18f9 (set by controller 6 directly), volume
+    0x1909, pan 0x1919, bend 0x1929/0x1939, expression 0x1949, modulation 0x1959, sustain 0x1969,
+    controller 0x70 0x1979 (voice protection), timbre 0x1989, bank 0x1999 (controller 0x72),
+    program 0x19a9; percussion timbre per key 0x19b9 (bank 127, patch = key).
+  - 20 voice slots (status 0x1485, type 0x1499: 0 = 2-op, 3 = 4-op; OPL3 channel 0x14ad,
+    MIDI channel 0x14c1, note 0x14d5, key 0x14e9, transposition 0x14fd, velocity scale 0x1511 =
+    table 0xc27[vel >> 3] (82..127), sustained 0x1525, update flags 0x1539, last B0 0x154d, key
+    bit 0x1561, register images 0x1575..0x18e5). 18 OPL3 channels, owner 0x1a49, round robin
+    from 0x1408 (0x3085); stealing 0x36f6 by priority 0x7fff (0xffff with controller 0x70 >= 64)
+    minus the channel's voice count. Note on 0x3a2f: channel 10 uses the timbre's byte 2 as the
+    note (transposition 0), other channels the key with byte 2 as transposition; timbre size
+    0x0e -> 2-op unpack 0x38f1, 0x19 -> 4-op 0x381d (unreachable: SAMPLE.AD has 188 timbres,
+    banks 0 and 127, all 2-op; every TIMB entry of every XMI of the install is in it).
+  - Register update 0x3184 by flags: 0x80 reg 0x20 (vibrato forced with modulation >= 64), 0x40
+    reg 0x40 (level = timbre level x vol / 127 for the operators that follow the volume: the
+    carrier, both with additive connection; vol = scale(scale(volume x expression) x velocity
+    scale), scale(a) = (a * b * 2 >> 8) + 1 unless 0), 0x20 regs 0x60/0x80, 0x10 0xe0, 0x08 0xc0
+    (pan <= 0x1b clears bit 4, >= 0x64 clears bit 5), 0x01 frequency: pitch in 1/16 semitone =
+    ((note + transposition - 12 folded into 0..95) << 8 + ((bend - 0x2000) >> 5) x range + 8)
+    >> 4, folded into 0..0x5ff; F-number table 0x7fd (12 notes x 16 steps; values >= 0x8000 mean
+    the next block), octave table 0x97d (minus 1), note table 0x9dd. A4 = F-number 0x244 block 4
+    = 440.0 Hz.
+  - Quirks kept: sustain release 0x3b1e passes the slot's note (not the key) to note off, so a
+    sustained percussion note stays on; a note with a timbre of another size leaves an active
+    slot without voice; all-notes-off uses the slot's note too.
+- Verification: no OPL3 register recording of the original exists. tests/unit/opl.test.js
+  checks the register stream of notes against values worked out by hand from the disassembly
+  and SAMPLE.AD (A4 = 0xa0 0x44 / 0xb0 0x32, timbre bytes in the operator registers, volume 64
+  and velocity 1 levels, bend +2 semitones, pan bits, percussion fixed note, round robin,
+  sustain), with negative controls [static + reg]. Capture wanted: a DOSBox OPL capture (raw
+  register log, e.g. DRO) of level 1 from the level start, with the matching run schedule: the
+  driver translation could then be compared register for register.
+- OPL3 emulation (src/host/opl3.js) [approx]: written after the published descriptions of the
+  YMF262 (log-sine / exponent tables computed by formula, envelope generator rate/shift scheme
+  with the 36-bit envelope timer, vibrato/tremolo LFOs, feedback, 2-op FM/AM, A/B outputs);
+  rhythm mode and 4-op channels not modelled (the driver does not use them here); fully decayed
+  keyed-off channels are skipped (the chip would output 0/-1). Checked: A4 at 440 Hz, block + 1
+  = 880 Hz, peak 4084, release to silence. Output at 49716 Hz, linearly interpolated to the
+  host rate; level chip / 32768 next to the digital samples [approx: SB Pro mixer balance
+  unknown]. Which OPL3 output (A or B) is left on an SB Pro 2 is not known [?]: A = left.
+- A booted session plays level 1's music (CA1.XMI etc. with the driver letter 'C'): 1942
+  driver messages during the boot (240 install resets, front end), 3 TIMB lists, then the level
+  sequence; 25.7 s of level 1 render in 0.7 s of CPU in Node (chip included). The level-1
+  track is an F#1 (46 Hz) bass pulse with percussion (claves) at this point. [reg: browser test
+  counts the driver traffic]

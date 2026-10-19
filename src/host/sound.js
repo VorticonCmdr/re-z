@@ -60,6 +60,17 @@ export class SoundOutput {
       if (this.music) this.music.message(status & 0xff, d1 & 0xff, d2 & 0xff);
       return r;
     };
+    // .MDI driver function 0x503 (install a TIMB list): the game gets the reference answer;
+    // the music driver model installs the timbres (a different answer is noted in stats)
+    out.mdiDriver = (fn, data) => {
+      const r = typeof base.mdiDriver === 'function' ? base.mdiDriver(fn, data) : 0;
+      if (fn === 0x503 && this.music && this.music.installTimbres) {
+        const own = this.music.installTimbres(data);
+        const ref = r && typeof r === 'object' ? r.status : r;
+        if (own.status !== ref) this.stats.driverDisagreements = (this.stats.driverDisagreements || 0) + 1;
+      }
+      return r;
+    };
     if (typeof base.midiSysex === 'function') {
       out.midiSysex = (...args) => {
         const r = base.midiSysex(...args);
@@ -92,6 +103,12 @@ export class SoundOutput {
     const n = Math.floor(this.frac);
     this.frac -= n;
     if (n <= 0) return;
+    // a backlog nobody takes (e.g. one pass catching up minutes of ticks after the tab was
+    // hidden): stop rendering; the device would drop it anyway
+    if (this.queued >= this.maxQueuedSeconds * this.rate) {
+      this.stats.skipped = (this.stats.skipped || 0) + n;
+      return;
+    }
     const buf = new Float32Array(n * 2);
     if (pos && pos.running) {
       const cycle = 2 * pos.halfUs;
