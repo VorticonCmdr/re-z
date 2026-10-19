@@ -1516,4 +1516,9 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   through the selection and the move order to loop head 246, where do_robots reaches the
   untranslated blocked-leader path 0x631aa; the browser test does the same with real pointer
   events from the ported boot (40 passes after the order, still running). Its trajectory is not
-  the capture's (4 ticks per pass, all at swap_wait). [obs]
+  the capture's (frames differ from loop head 199 on: 570 px at 199, ~150k px at 205 where the
+  view scroll differs); the likely cause, not verified, is the session's tick schedule (4 ticks
+  per pass, all at swap_wait). [obs]
+- After swap_wait, the selection drawers' inputs are written only by input-driven paths (the
+  right-click deselect 0x69a31, check_rbut's drag, the keyboard commands from 0x17a01), all
+  gated in the simulation; see docs/evidence/playfield.md "Loop-head timing facts". [static]

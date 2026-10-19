@@ -358,13 +358,30 @@ arms the marker: 0x17 before the call, 0x16 after). [reg]
   selection (unit 0 at 201..205: +0x14 = 0), so 0x4d1f7 stays gated (renderer and simulation).
 - The pointed unit 0x1dfc8d, the shape 0xf3db7 and the path preview 0xf41ec are written by the
   second draw_cursor_type call (step 75), before the names, the panel step and the pointer.
+- After swap_wait, the drawers' inputs (0xf3ce1, 0xf3de9, 0x1dfc8d, 0xf3db7/0xf3d5f/0xf3d61,
+  0xfe974/0x10d361, 0x135281) are written only by input-driven paths: the right-click deselect
+  0x69a31 (right_button_deselects, release after >= 15 ticks), check_rbut's right-button drag
+  (0x695e8, 0x69740, 0x69836) and the keyboard commands from 0x17a01 (follow toggle 0x67a4c,
+  menu 0x17ee0, ...). All of them are gated in the simulation, so a strict run never changes
+  these after the draw; the captures have no input in those passes. Direct-call reachability
+  from the tail is useless here (it reaches ~1900 functions through the error/exit paths); the
+  paths were read from the tail's steps. [static]
 
 ### Captures needed (selection)
 1. A selected unit with a non-empty order chain (e.g. select unit 0 again while it walks after
    the move order, passes ~210..225 of select_move): loop heads k, k+1, k+2 with frames, and
    the pass k segmented (show_current_order's path drawing 0x4d1f7: 0x804c2 polyline with the
    phase counter 0x13c6fe, 0x80516 line steppers, the end marker 0x4d424, 0x4d3bd, 0x73324).
+   This is the next strict stop in the browser (re-selecting a walking unit). Lead for the
+   loop-head side: show_current_order writes the drawn point list downwards from 0x1a43fc
+   before drawing (its only direct reference, tools/xref.py), so the list at a loop head may be
+   the drawn input even for a unit that walked afterwards (check that nothing else writes that
+   area); 0x13c6fe would then be a derivable post-draw DEC/AND 3; 0x4d424 writes 0x1156a1,
+   which target_aquired's reset path reads.
 2. A loop head right after the marker's last draw (counter 0, previous loop head 1), e.g.
    select_move loop heads 227 and 228, to check the adapter's v = 0 / previous = 1 case.
 3. A followed unit without a selection in the first half of the 8-pass cycle (print_lock
    0x5ebf9) and a squad of several units selected (several lock markers).
+4. The "no" pointer 0xae4 (with a selection, pointer over a blocked target, the own fort area
+   or a foreign type-0 building) and the other selection pointers (0xaec, attack 4, 0x2d, 0xa,
+   6, 0x2b, 0x2c): translated through the shape table, not covered by a frame.

@@ -152,8 +152,10 @@ function octants(pf, fb, si, di, ox, oy, dl) {
 // With a selection and [0x135281] set it builds the point list of the selected unit's order
 // path (from the chain +0x14, or +0xc with +0x31 bit 5) and draws it from 0x4d1f7 on (polyline
 // 0x804c2, line 0x80516, end marker 0x4d424). Nothing is drawn while the chain is empty or has
-// a single record; drawing a path is not translated (the loop-head position of a walking unit
-// is also not the one this step saw: it runs before do_robots).
+// a single record; drawing a path is not translated and no capture covers it. Note for a port:
+// the step runs before do_robots, so the loop-head position of a walking unit is not the one it
+// saw, but the point list it writes downwards from 0x1a43fc before drawing may be the drawn
+// input (docs/evidence/playfield.md, "Captures needed (selection)").
 export function drawCurrentOrder(pf) {
   const g = pf.g;
   const m = pf.m;

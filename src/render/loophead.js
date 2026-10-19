@@ -260,6 +260,15 @@ export function drawStateFromLoopHead(mem, sprites, opts = {}) {
   // the advance in the pointer drawer, so the pre-pass value is restored here.
   if (g.b(0x10d361) === 0 && g.b(0xfe974) !== 0) m.w8(S(0x1d59ea), (g.b(0x1d59ea) - 1) & 7);
 
+  // Inputs of the selection drawers (selection 0xf3ce1, followed unit 0xf3de9, pointed unit
+  // 0x1dfc8d, pointer shape 0xf3db7/0xf3d5f/0xf3d61, 0xfe974/0x10d361, 0x135281) are written
+  // after swap_wait only by input-driven paths: the right-click deselect 0x69a31
+  // (right_button_deselects 0x1b12a), the right-button drag of check_rbut (0x695e8, 0x69740,
+  // 0x69836) and the keyboard commands from 0x17a01 (e.g. the follow toggle 0x67a4c, the menu
+  // 0x17ee0). All are gated in the simulation (src/game/subsys/tail.js, pass.js), so a strict
+  // run never changes them after the draw; when they are ported, their post-draw writes must be
+  // handled here. [static]
+
   // Not derivable, deliberately not flagged (it would be flagged in every quiet pass): the
   // message box of 0x4366e (0x1c5177) counts down to 0 after its test, so a loop-head 0 hides
   // a last draw in the previous pass. The pointer
