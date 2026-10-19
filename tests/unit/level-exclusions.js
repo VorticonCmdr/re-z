@@ -46,7 +46,7 @@ export const LEVEL_EXCLUSIONS = [
   // between two fresh runs, docs/re/NOTES.md "Determinism")
   ...[[0xf4000, 2, 'run-to-run difference (unknown, see NOTES Determinism)'],
     [0x1d59ea, 1, 'run-to-run difference (pointer/timer state)'],
-    [0x1e0f68, 0x53, 'AIL digital driver state (sound driver, run-to-run difference)'],
+    [0x1e0f68, 0x53, 'JV film player state (read ring, fill, frame counter, sound buffers; how far the last boot film was read, run-to-run difference)'],
     [0x1fe14c, 2, 'run-to-run difference (unknown, see NOTES Determinism)']]
     .map(([a, n, reason]) => ({ lo: a + D, hi: a + D + n, tests: ['chain'], reason })),
 ];

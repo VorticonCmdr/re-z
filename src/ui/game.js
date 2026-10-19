@@ -1,12 +1,25 @@
 // In-game browser loop: drives a Session (src/host/session.js) at the original's pace and
 // presents the playfield. Strict: an untranslated original path stops the loop with a
 // diagnostic (nothing is approximated silently).
+import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
 import { buildMemory } from '../game/image.js';
+import { bootToLevel } from '../game/bootlevel.js';
+import { SyncFS } from '../assets/syncfs.js';
 import { Session, TICK_MS } from '../host/session.js';
 import { Presenter } from '../render/present.js';
 
-// Dev only until the boot path is ported: the memory at the first main-loop head of level 1,
-// captured in DOSBox (served by the Vite dev server from local/, never bundled).
+// The ported boot (program start, films skipped, menu, New Game, level load and start) from
+// the user's files: returns the memory at level 1's first main-loop head and the file layer.
+export async function bootStartState(fs, provider, onProgress) {
+  if (onProgress) onProgress('Reading game files...');
+  const sfs = await SyncFS.preload(fs, provider);
+  if (onProgress) onProgress('Starting...');
+  const g = bootToLevel({ zedExe: await fs.hd('ZED.EXE'), fs: sfs });
+  return { mem: g.m, sfs };
+}
+
+// Dev comparison (?devstate): the memory at the first main-loop head of level 1 captured in
+// DOSBox (served by the Vite dev server from local/, never bundled).
 export async function devStartState(fs) {
   const r = await fetch('/__dev/level_start.bin');
   if (!r.ok) return null;
@@ -18,8 +31,8 @@ export async function devStartState(fs) {
 // INT 33h button state for a DOM button mask (left = 1, right = 2)
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
-export function runGame(canvas, mem, { onError, onStatus, strict = true } = {}) {
-  const session = new Session(mem, { strict });
+export function runGame(canvas, mem, { onError, onStatus, strict = true, fs = null } = {}) {
+  const session = new Session(mem, { strict, fs });
   session.dacFromFadeState();
   const presenter = new Presenter(canvas, session.render());
   presenter.present();

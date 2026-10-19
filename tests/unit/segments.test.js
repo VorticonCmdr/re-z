@@ -295,7 +295,7 @@ const INPUT = [
   ['draw_fort_overlays: fort flag 0x10d43d clear -> sprite 0x69b', 0x15cbc, 0x12cc2,
     (g) => g.setb(0x10d43d, 0), 'diff', 1],
   ['vehicle list: unit 0 made a vehicle', 0x156f6, 0x13614,
-    (g) => g.m.w8(S(0x162e54) + 0x79, 1), 'throw'],
+    (g) => g.m.w8(S(0x162e54) + 0x79, 1), 'diff', 1], // list record + count (0x13628 then checks it)
   ['show_recorder_status: replay state 3', 0x1763c, 0x17d93, (g) => g.setb(0x1a4709, 3), 'throw'],
   // start: the graph is copied into the work buffer [0x1f2408] and its next hops cleared
   ['multi_frame_router: state 1 -> work buffer rebuilt', 0x15ad2, 0x943b0, (g) => g.setb(0x1f21bc, 1), 'diff', 1],

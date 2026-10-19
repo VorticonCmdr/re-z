@@ -1,10 +1,12 @@
 // A running game session: the ported simulation (src/game) plus the environment the original
 // got from DOS, the hardware and the drivers. DOM-free; the browser layer (src/ui) and the
 // tests drive it. All game state lives in the Memory; the session only supplies inputs:
-//   - 70 Hz timer ticks (host clock, or a recorded schedule),
+//   - 70 Hz timer ticks (host clock, or a recorded schedule); each brings the Miles PIT
+//     interrupts before it (src/game/miles.js: sample mixer positions and done status, XMIDI
+//     sequencer and its trigger callback, all ported),
 //   - INT 33h mouse driver events (driver coordinates, as the original's callback sees them),
-//   - the Miles environment calls (src/game/ail.js: XMIDI and the .DIG driver; the sample
-//     library itself is ported and writes the HSAMPLE records), recorded, no sound output yet,
+//   - the Miles environment calls (src/game/ail.js: XMIDI API calls, the .DIG driver, the
+//     sound card's DMA clock, MIDI output), recorded, no sound output yet,
 //   - optionally a synchronous file layer (SyncFS) for files the game loads during play,
 //   - VGA DAC uploads (palette output) and the screen pixels under the pointer.
 import { Game } from '../game/core.js';
@@ -107,9 +109,13 @@ export class Session {
   }
 }
 
-// wrap an audio provider so every call is recorded (for a later sound output)
+// wrap an audio provider so every call is recorded (for a later sound output), except the
+// DMA clock's 200 Hz queries
+const UNRECORDED = new Set(['pitInterrupt', 'dmaHalf']);
 function recording(provider, log) {
   const out = {};
-  for (const [k, f] of Object.entries(provider)) out[k] = (...args) => { log.push([k, ...args]); return f(...args); };
+  for (const [k, f] of Object.entries(provider)) {
+    out[k] = UNRECORDED.has(k) ? f : (...args) => { log.push([k, ...args]); return f(...args); };
+  }
   return out;
 }

@@ -2,6 +2,9 @@
 // fade, recorder/replay idle paths, frame router (static addresses in comments).
 import { S } from '../memory.js';
 import { register } from '../pass.js';
+import { rand } from '../core.js';
+import { startMove } from './movement.js';
+import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 
@@ -79,9 +82,77 @@ function vehicleList(g) {
   }
 }
 
+// FUN_0001375f: the record of a listed vehicle other than EBP (of EBP's team; EBP = -1: any)
+// whose listed position is within 8 pixels of (eax, ebx): dx^2 + dy^2 <= 0x40 (16-bit IMUL
+// squares). Returns the list record address or 0 (CF clear).
+function vehicleNear(g, ebp, eax, ebx) {
+  const m = g.m;
+  const sq = (v) => { const s = (v << 16) >> 16; return s * s; };
+  let esi = S(0x17cbc8);
+  let cl = g.b(0xff358);
+  do {
+    const u = m.u32(esi);
+    if (ebp !== u && (ebp === 0xffffffff || (m.u8(u + 0x31) & 3) === (m.u8(ebp + 0x31) & 3))) {
+      if (((sq(eax - m.u32(esi + 4)) + sq(ebx - m.u32(esi + 8))) >>> 0) <= 0x40) return esi;
+    }
+    esi += 0x14;
+    cl = (cl - 1) & 0xff;
+  } while (cl !== 0);
+  return 0;
+}
+
+// FUN_0001368f: move vehicle EDI to the first free spot of 8 around it (offset pairs at
+// 0x11c1cc, starting at a random one): no listed vehicle within 8 pixels and the 2x2 plane-1
+// cells passable by table 0x106ab1; then FUN_0007a04e (start the move).
+function vehicleStepAside(g, edi) {
+  const m = g.m;
+  g.setd(0x1dec68, rand(g, 0x13695) & 0x38);
+  for (let cl = 8; cl > 0; cl--) {
+    const edx = g.d(0x1dec68);
+    const eax = (m.u16(edi + 0x2c) + g.d(0x11c1cc + edx)) >>> 0;
+    const ebx = (m.u16(edi + 0x2e) + g.d(0x11c1d0 + edx)) >>> 0;
+    if (!vehicleNear(g, 0xffffffff, eax, ebx)) {
+      g.setd(0xf4138, eax);
+      g.setd(0xf413c, ebx);
+      if (eax > 0xfff0) { g.unsupported(0x136dc, 'vehicle spot outside the map'); return; }
+      const cell = S(0xfa910) + ((eax + 8) >>> 4) + ((ebx + 8) & 0xfff0) * 8;
+      const open = [0, 1, 0x80, 0x81].every((o) => g.b(0x106ab1 + (m.u8(cell + o) & 0x7f)) === 0);
+      if (open) {
+        startMove(g, edi, eax & 0xffff, ebx & 0xffff);
+        return;
+      }
+    }
+    g.setd(0x1dec68, (g.d(0x1dec68) + 8) & 0x38);
+  }
+}
+
+// FUN_00028cce: CF when (x, y) is inside an alive building of type 0 (memory effects of
+// FUN_00028e6e remain)
+function inBuilding0(g, x, y) {
+  return !!buildingAt(g, x, y, false) && g.m.u8(g.d(0xf4154) + 4) === 0;
+}
+
+// 0x13628: two vehicles of a team that stand (stat slot +0x17 bit 0 clear) without a group
+// order (+0x3a) within 8 pixels: the second one steps aside unless it is in a type-0 building.
 export function vehicleChecks(g) {
+  const m = g.m;
   vehicleList(g);
-  if (g.b(0xff358) !== 0) g.unsupported(0x13628, 'vehicle proximity loop (FUN_0001375f, 0x28cce, 0x1368f)');
+  let cl = g.b(0xff358);
+  if (cl === 0) return;
+  const idle = (u) => g.b(0x1857de + ((0x48 * m.u8(u + 0x5d)) & 0xffff)) === 0 && !(m.u8((m.u32(u + 8) + 0x17) >>> 0) & 1);
+  let esi = S(0x17cbc8);
+  do {
+    const ebp = m.u32(esi);
+    if (idle(ebp)) {
+      const hit = vehicleNear(g, ebp, m.u32(esi + 4), m.u32(esi + 8));
+      if (hit) {
+        const edi = m.u32(hit);
+        if (idle(edi) && !inBuilding0(g, m.u16(edi + 0x2c), m.u16(edi + 0x2e))) vehicleStepAside(g, edi);
+      }
+    }
+    esi += 0x14;
+    cl = (cl - 1) & 0xff;
+  } while (cl !== 0);
 }
 
 // ---- FUN_00042bbf: overlay animations (two 6-dword records 0x1d6271 / 0x1d6289)
@@ -160,11 +231,13 @@ function fadeStep(g) {
   return 1;
 }
 
-// FUN_00082640: [0xf4350] (0x82476 waits for the vertical retrace: port reads only), then
-// the 256 DAC entries from the fader buffer (value >> 7), each after a retrace wait.
+// FUN_00082640: [0xf4350] (0x82476 SVGA / 0x82445 VGA: the vertical retrace wait, one frame
+// of the environment), then the 256 DAC entries from the fader buffer (value >> 7), each after
+// a display-enable wait (port reads only).
 function uploadDac(g) {
   const w = g.d(0xf4350) - CODE;
-  if (w !== 0x82476) g.unsupported(0x82640, `video entry [0xf4350] = 0x${w.toString(16)}`);
+  if (w !== 0x82476 && w !== 0x82445) g.unsupported(0x82640, `video entry [0xf4350] = 0x${w.toString(16)}`);
+  if (g.env.frame) g.env.frame(g); // the retrace wait: one frame of the environment (screen.envFrame)
   const v = g.env.video;
   if (!v || typeof v.setDac !== 'function') {
     g.unsupported('env.video', 'DAC upload has no environment provider');

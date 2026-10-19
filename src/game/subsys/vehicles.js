@@ -3,7 +3,17 @@
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
 import { S } from '../memory.js';
-import { findEnemyUnit } from './targeting.js';
+import { randAlt } from '../core.js';
+import { findEnemyUnit, findEnemyObject } from './targeting.js';
+import { nearView } from './sound.js';
+import { takeGroupOrder } from './states.js';
+import { followPath, advancePath } from './movement.js';
+import { callStepper, updateSector, useObject } from './walk.js';
+import { unitsNearSector, mapCell } from './fxcommon.js';
+
+const CODE = 0x20f000; // live - static for obj1 (stored code pointers are live)
+const s8 = (v) => (v << 24) >> 24;
+const s16 = (v) => (v << 16) >> 16;
 
 const UNITS = 0x162e54;
 const UNIT = 0xb8;
@@ -22,7 +32,7 @@ export function stateVehicleGuard33(g, ebp) {
 }
 
 // FUN_0009a349: CF clear (true here) when unit DH is active and of another team
-function isLiveEnemy(g, ebp, dh) {
+export function isLiveEnemy(g, ebp, dh) {
   const m = g.m;
   const edi = S(UNITS) + ((UNIT * dh) & 0xffff);
   if (!(m.u8(edi + 0x31) & 4)) return false;
@@ -98,4 +108,397 @@ function sweepScan(g, ebp) {
   if (!isLiveEnemy(g, ebp, r.dh)) return;
   m.w8(ebp + 0x39, m.u8(ebp + 0x74));
   g.unsupported(0x76888, 'gun target in range: aim and fire (0x76888)');
+}
+
+// ---------------------------------------------------------------------------------------
+// Driving vehicles (+0x79 = 1): state 0x3a. +0x08 points to the vehicle's stat slot
+// (FUN_00062f31): +0x04 a speed nibble pair, +0x08/+0x0a health / maximum, +0x12 allowed
+// turret facings, +0x15 turret facing, +0x17 bit 0 moving / bit 1 path pending, +0x19..+0x1b
+// a gun recoil cycle, +0x22 a countdown.
+
+// FUN_00025124: state 0x3a. The state is set back to 0x3a after the update (also over the
+// state 9 that the path-pending branch 0x574c1 sets).
+export function stateVehicle3a(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xfe);
+  vehicleUpdate(g, ebp);
+  m.w8(ebp + 0x35, 0x3a);
+}
+
+// FUN_000570f1: a vehicle parked next to another one (+0x6f bit 0); its CF is not used by
+// FUN_00057466
+function parked(g, ebp) {
+  if (g.m.u8(ebp + 0x6f) & 1) g.unsupported(0x570fb, 'parked vehicle check (FUN_000570f1)');
+}
+
+// FUN_00057abe: the speed byte of the stat slot: low nibble + signed high nibble, clamped to
+// 0..2, high nibble kept
+function speedNibble(g, edi) {
+  const m = g.m;
+  const al = m.u8(edi + 4);
+  const bh = al & 0xf0;
+  let bl = ((al & 0xf) + (s8(al) >> 4)) & 0xff;
+  if (bl & 0x80) bl = 0; // ADD BL,AL; JNS
+  if (bl > 2) bl = 2;
+  m.w8(edi + 4, bl | bh);
+}
+
+// FUN_00057b2e: gun recoil cycle of the stat slot (types other than 0x22/0x20/0x1b/0x24/0x26)
+function recoil(g, ebp) {
+  const t = g.m.u8(ebp + 0x30);
+  if (t === 0x22 || t === 0x20 || t === 0x1b || t === 0x24 || t === 0x26) return;
+  g.unsupported(0x57b6a, `vehicle type 0x${t.toString(16)} gun recoil cycle (FUN_00057b2e)`);
+}
+
+// FUN_00057b13: start the recoil cycle (+0x1a = -1, +0x1b = 0x19) unless it runs backwards
+// already or +0x19 = 0xff
+function recoilStart(g, ebp) {
+  const m = g.m;
+  const edi = m.u32(ebp + 8);
+  const a = m.u8(edi + 0x1a);
+  if ((a & 0x80) && a !== 0) return;
+  if (m.u8(edi + 0x19) === 0xff) return;
+  m.w8(edi + 0x1a, 0xff);
+  m.w8(edi + 0x1b, 0x19);
+}
+
+// FUN_00057d09 (passes with [0xfe91b] = 0): soldiers of other teams in a box around the
+// vehicle are run over / pushed aside. Box (x-8, y-8)..(x+0x10, y+0x10) at 0xf3e93..; the
+// wider box at 0xf3eaf.. (by 0xa / 6, and 5 more unless the map cell class [[+0x10]] & 0x7f is
+// 7 or 0x33). The units come from the 3x3 sectors around +0x38 (FUN_000776ce).
+function runOver(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (m.u8(ebp + 0x6f) & 2) return;
+  unitsNearSector(g, m.u8(ebp + 0x38));
+  let ax = m.u16(ebp + 0x2c);
+  let bx = m.u16(ebp + 0x2e);
+  let cx = (ax + 0x10) & 0xffff;
+  let dx = (bx + 0x10) & 0xffff;
+  ax = (ax - 8) & 0xffff;
+  bx = (bx - 8) & 0xffff;
+  g.setw(0xf3e93, ax); g.setw(0xf3e95, bx); g.setw(0xf3e97, cx); g.setw(0xf3e99, dx);
+  ax = (ax - 0xa) & 0xffff; bx = (bx - 0xa) & 0xffff;
+  cx = (cx + 0xa) & 0xffff; dx = (dx + 6) & 0xffff;
+  const cls = m.u8(m.u32(ebp + 0x10)) & 0x7f;
+  g.setb(0x138afe, cls);
+  if (cls !== 7 && cls !== 0x33) {
+    ax = (ax - 5) & 0xffff; bx = (bx - 5) & 0xffff;
+    cx = (cx + 5) & 0xffff; dx = (dx + 5) & 0xffff;
+  }
+  g.setw(0xf3eaf, ax); g.setw(0xf3eb1, bx); g.setw(0xf3eb3, cx); g.setw(0xf3eb5, dx);
+  const team = m.u8(ebp + 0x31) & 3;
+  g.setd(0xf4154, ebp);
+  for (let esi = S(0x1b0f95); ; esi++) {
+    const idx = m.u8(esi);
+    if (idx === 0xff) break;
+    const u = S(UNITS) + ((idx * UNIT) & 0xffff);
+    if (m.u8(u + 0x79) === 1 || m.u8(u + 0x35) === 0x12 || m.u8(u + 0x79) === 2) continue;
+    const st = m.u8(u + 0x35);
+    if (st === 0x17 || st === 0x2e) continue;
+    if ((m.u8(u + 0x31) & 3) === team) continue;
+    const x = s16(m.u16(u + 0x2c));
+    const y = s16(m.u16(u + 0x2e));
+    if (x >= g.sw(0xf3e93) && x <= g.sw(0xf3e97) && y >= g.sw(0xf3e95) && y <= g.sw(0xf3e99)) {
+      g.unsupported(0x57e4f, 'vehicle runs over a soldier (0x57e4f)');
+      continue;
+    }
+    if (x >= g.sw(0xf3eaf) && x <= g.sw(0xf3eb3) && y >= g.sw(0xf3eb1) && y <= g.sw(0xf3eb5)) {
+      g.unsupported(0x57f0b, 'soldier next to a vehicle steps aside (0x57f0b)');
+    }
+  }
+}
+
+// FUN_000579dc: +0x9f counts down (6 after [0x138aff] was set); at 0 a pending facing +0x9e
+// (0xff = none) is applied
+function pendingFacing(g, ebp) {
+  const m = g.m;
+  if (g.b(0x138aff) !== 0) { m.w8(ebp + 0x9f, 6); return; }
+  const v = (m.u8(ebp + 0x9f) - 1) & 0xff;
+  if (v & 0x80) { m.w8(ebp + 0x9f, 0); return; }
+  m.w8(ebp + 0x9f, v);
+  if (v !== 0) return;
+  const al = m.u8(ebp + 0x9e);
+  if (al !== 0xff) m.w8(ebp + 0x39, al);
+  m.w8(ebp + 0x9e, 0xff);
+}
+
+// 0x5750c: engine sound pan and kind for a vehicle near the view (PUSHAD around it)
+const ENGINE = new Map([[0x26, 5], [0x19, 3], [6, 2], [0x1e, 1], [0x22, 4], [0x18, 3], [0x20, 7], [0x24, 2]]);
+function engineSound(g, ebp, x, y) {
+  if (!nearView(g, x, y)) return; // FUN_00082d00
+  let dx = g.sw(0x13c96e);
+  if (dx < 0) dx = 0;
+  if (dx >= 0x100) dx = 0xff;
+  g.setw(0x11d732, dx);
+  if (g.b(0xff35d) !== 0) return;
+  g.setb(0xff35d, ENGINE.get(g.m.u8(ebp + 0x30)) ?? 0);
+}
+
+// 0x574e7: one driving step with the robot terrain callback 0x788d9
+function drive(g, ebp) {
+  const m = g.m;
+  const x = m.u16(ebp + 0x2c);
+  const y = m.u16(ebp + 0x2e);
+  g.setw(0xf3dbb, x);
+  g.setw(0xf3dbd, y);
+  engineSound(g, ebp, x, y);
+  g.setd(0xf3fd8, 0x788d9 + CODE);
+  g.setb(0x138aff, 0);
+  callStepper(g, ebp); // table 0x139320 by +0x7e
+  pendingFacing(g, ebp);
+  m.w8(ebp + 6, g.b(0xff343));
+  const ox = m.u16(ebp + 0x2c);
+  const oy = m.u16(ebp + 0x2e);
+  m.w16(ebp + 0x2c, g.w(0xf3dbb));
+  m.w16(ebp + 0x2e, g.w(0xf3dbd));
+  updateSector(g, ebp); // FUN_00078d78
+  if (((ox - g.w(0xf3dbb)) | (oy - g.w(0xf3dbd))) & 0xffff) tracks(g, ebp);
+}
+
+// 0x578d9: a vehicle that is not moving takes the group's order (FUN_0007b659)
+function groupOrderIfIdle(g, ebp) {
+  if (g.b(0x138b00) !== 0) takeGroupOrder(g, ebp);
+}
+
+// 0x578e9 (passes with [0xfe91b] = 0): scan the facing +0x74 (cycling 0..7)
+function turretSweep(g, ebp) {
+  const m = g.m;
+  const t = (m.u8(ebp + 0x74) + 1) & 7;
+  m.w8(ebp + 0x74, t);
+  const ah = m.u8(ebp + 0x39);
+  m.w8(ebp + 0x39, t);
+  const r = findEnemyUnit(g, ebp, 0);
+  m.w8(ebp + 0x39, ah);
+  if (r.dh === 0xff || r.dl * 2 > m.u8(ebp + 4) || !isLiveEnemy(g, ebp, r.dh)) { // 32-bit SHL ECX,1
+    groupOrderIfIdle(g, ebp);
+    return;
+  }
+  g.unsupported(0x57927, 'vehicle target in range: aim and fire (0x57927)');
+}
+
+// FUN_00057466 (state 0x3a body)
+function vehicleUpdate(g, ebp) {
+  const m = g.m;
+  g.setb(0x138b00, 0);
+  parked(g, ebp); // FUN_000573f9 is a RET
+  speedNibble(g, m.u32(ebp + 8));
+  recoil(g, ebp);
+  runOver(g, ebp);
+  let v = (m.u8(ebp + 0x66) - 1) & 0xff;
+  if (v & 0x80) v = 0;
+  m.w8(ebp + 0x66, v);
+  let edi = m.u32(ebp + 8);
+  const c5c = m.u8(ebp + 0x5c);
+  if (c5c !== 0 && !(c5c & 0x80)) g.unsupported(0x5749a, 'vehicle as a group member (FUN_000573ad)');
+  if (m.u8(edi + 0x17) & 2) {
+    if (!(m.u8(ebp + 0x31) & 0x40)) {
+      // 0x574af: take the next waypoint, then state 9 (overwritten by the caller), moving
+      for (;;) {
+        if (!followPath(g, ebp)) break; // FUN_0007a2d3 CF clear
+        const r = advancePath(g, ebp); // FUN_0007a395
+        if (r.cf || r.al !== 0) break;
+      }
+      m.w8(ebp + 0x35, 9);
+      edi = m.u32(ebp + 8);
+      m.w8(edi + 0x17, (m.u8(edi + 0x17) | 1) & 0xfd);
+    }
+  } else if (!(m.u8(edi + 0x17) & 1)) {
+    g.setb(0x138b00, 1);
+  } else if (!(m.u8(ebp + 0x67) & 8)) {
+    drive(g, ebp);
+  }
+  // 0x5761b
+  edi = m.u32(ebp + 8);
+  if (m.u8(ebp + 0x67) & 0x20) {
+    g.unsupported(0x5763c, 'vehicle fires at its record position (0x5763c)');
+    return;
+  }
+  // FUN_00057a18 is TEST EBP,EBP: never zero
+  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x5815b, 'vehicle path 0x5815b (+0x31 bit 4)'); return; }
+  if ((m.u8(ebp + 0x62) & 8) && (m.u8(ebp + 0x67) & 0x80)) { g.unsupported(0x5815b, 'vehicle path 0x5815b (+0x62 bit 3, +0x67 bit 7)'); return; }
+  if (g.b(0xfe91b) === 0) { turretSweep(g, ebp); return; }
+  if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x577de, 'vehicle aims at its record target (FUN_00074a95)'); return; }
+  // 0x577fb: the turret turns to the next allowed facing when +0x3c runs out
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (c & 0x80) {
+    const bit = (cl) => ((cl & 0x1f) < 8 ? (1 << (cl & 0x1f)) & 0xff : 0); // SHL AL,CL
+    const mask = m.u8(edi + 0x12);
+    if (mask & (~bit(m.u8(edi + 0x15)) & 0xff)) {
+      m.w8(edi + 0x15, (m.u8(edi + 0x15) + 1) & 7);
+      if (!(mask & bit(m.u8(edi + 0x15)))) { groupOrderIfIdle(g, ebp); return; }
+    }
+    m.w8(ebp + 0x3c, 0xa);
+  }
+  // 0x57836: scan in the turret facing (FUN_0007331c is a no-op)
+  const ah = m.u8(ebp + 0x39);
+  m.w8(ebp + 0x39, m.u8(edi + 0x15));
+  const r = findEnemyUnit(g, ebp, 0);
+  if (r.dh === 0xff) {
+    // 0x57935: objects (records 0x1b188c) in the turret facing (+0x39 is still the turret's);
+    // one within 8 that is not in use (+0xd bit 0) lets a unit in state 0x12 in the next two
+    // slots (+0x170, +0x2e0) take it
+    const o = findEnemyObject(g, ebp, 0);
+    m.w8(ebp + 0x39, ah);
+    recoilStart(g, ebp);
+    if (o.dh !== 0xff && o.dl <= 8 && !(m.u8(ebp + 0x31) & 8)) {
+      const esi = S(0x1b188c) + ((0x28 * o.dh) & 0xffff);
+      if (!(m.u8(esi + 0xd) & 1)) {
+        // 0x57970 (EDI = the object's type pointer is not used)
+        for (const u of [ebp + 0x170, ebp + 0x2e0]) {
+          if (!(m.u8(u + 0x31) & 4) || m.u8(u + 0x35) !== 0x12) continue;
+          // 0x579a8: the unit gets out at the vehicle and uses the object (FUN_00060508; CF
+          // ignored), then the vehicle's speed nibble is set to 1 (FUN_00057aaa)
+          m.w16(u + 0x2c, m.u16(ebp + 0x2c));
+          m.w16(u + 0x2e, m.u16(ebp + 0x2e));
+          m.w8(u + 0x62, m.u8(u + 0x62) | 0x20);
+          useObject(g, u, o.dh);
+          const rec = m.u32(ebp + 8);
+          m.w8(rec + 4, (m.u8(rec + 4) & 0xf) | 0x10);
+          break;
+        }
+      }
+    }
+    groupOrderIfIdle(g, ebp);
+    return;
+  }
+  m.w8(ebp + 0x39, ah);
+  if (((r.dl * 2) & 0xff) > m.u8(ebp + 4) || !isLiveEnemy(g, ebp, r.dh)) { // ADD DL,DL; CMP; JA
+    groupOrderIfIdle(g, ebp);
+    return;
+  }
+  g.unsupported(0x57871, 'vehicle target in range: aim and fire (0x57871)');
+}
+
+// ---------------------------------------------------------------------------------------
+// Tracks (FUN_0007db23, after a vehicle moved): 500 records of 6 bytes at 0x17b520 (x word,
+// -1 = free; y word; +4 age/flags; +5 sprite), aged and drawn by do_tracks 0x7d876. Tables per
+// vehicle type: 10 bytes per facing (sprite byte, pad, two x/y word pairs). Uses the second
+// random stream (FUN_0006f178).
+
+// FUN_0007d85c: first free track record (x = -1), or null (CF)
+function freeTrack(g) {
+  const m = g.m;
+  let ebp = S(0x17b520);
+  for (let n = 0x1f4; n > 0; n--, ebp += 6) if (m.u16(ebp) === 0xffff) return ebp;
+  return null;
+}
+
+// FUN_0007d7f0: a mark whose cell (x+4, y+4) is not of plane-1 class 0/8/0x16/0x23/0x24/0x2d/
+// 0x35/0x36/0x37 is dropped (x = -1)
+const TRACK_CELLS = new Set([0, 8, 0x16, 0x23, 0x24, 0x2d, 0x35, 0x36, 0x37]);
+function trackCell(g, rec) {
+  const m = g.m;
+  const cell = mapCell(m.u16(rec) + 4, m.u16(rec + 2) + 4); // FUN_0005f36d
+  if (!TRACK_CELLS.has(m.u8(cell + 0x4000) & 0x7f)) m.w16(rec, 0xffff);
+}
+
+// place one mark at the unit position + the word pair at esi
+function placeTrack(g, rec, unit, esi) {
+  const m = g.m;
+  m.w16(rec, m.u16(esi) + m.u16(unit + 0x2c));
+  m.w16(rec + 2, m.u16(esi + 2) + m.u16(unit + 0x2e));
+}
+
+// FUN_0007d6ee: up to two marks (each with chance 1/2), +4 = random bit 7, y negated after the
+// cell check (NEG word [EBP+2])
+function trackPair(g, unit, esi) {
+  const m = g.m;
+  let rec = freeTrack(g);
+  if (!rec) return;
+  esi += m.u8(unit + 0x39) * 10;
+  const dl = m.u8(esi);
+  m.w8(rec + 5, dl);
+  esi += 2;
+  g.setd(0xf4134, esi + 4);
+  if (randAlt(g) & 1) {
+    placeTrack(g, rec, unit, esi);
+    m.w8(rec + 4, randAlt(g) & 0x80);
+    trackCell(g, rec);
+    m.w16(rec + 2, -m.u16(rec + 2));
+  }
+  if (!(randAlt(g) & 1)) return;
+  rec = freeTrack(g);
+  if (!rec) return;
+  m.w8(rec + 5, dl);
+  placeTrack(g, rec, unit, g.d(0xf4134));
+  m.w8(rec + 4, randAlt(g) & 0x80);
+  trackCell(g, rec);
+  m.w16(rec + 2, -m.u16(rec + 2));
+}
+
+// FUN_0007d600: up to two marks (chance 3/4 each), sprite | 0x40, +4 = 0x32
+function trackPair40(g, unit, esi) {
+  const m = g.m;
+  let rec = freeTrack(g);
+  if (!rec) return;
+  esi += m.u8(unit + 0x39) * 10;
+  const dl = m.u8(esi) | 0x40;
+  m.w8(rec + 5, dl);
+  esi += 2;
+  g.setd(0xf4134, esi + 4);
+  if (randAlt(g) & 3) {
+    placeTrack(g, rec, unit, esi);
+    m.w8(rec + 4, 0x32);
+    trackCell(g, rec);
+  }
+  rec = freeTrack(g);
+  if (!rec) return;
+  m.w8(rec + 4, 0x32);
+  m.w8(rec + 5, dl);
+  if (!(randAlt(g) & 3)) return;
+  placeTrack(g, rec, unit, g.d(0xf4134));
+  trackCell(g, rec);
+}
+
+// FUN_0007db23
+const TRACKS_A = new Map([[0x18, 0x13c170], [0x1e, 0x13bff0], [0x19, 0x13c0b0], [0x20, 0x13c230],
+  [0x22, 0x13c2f0], [0x24, 0x13c3b0], [0x26, 0x13c470]]);
+function tracks(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x31) & 0x40) return;
+  if (m.u8(ebp + 0x6f) & 1) return;
+  const edi = m.u32(ebp + 8);
+  const t = m.u8(ebp + 0x30);
+  if (randAlt(g) & 1) {
+    if (t === 8) { g.unsupported(0x7db52, 'type-8 tracks (FUN_0007d56c)'); return; }
+    trackPair(g, ebp, S(TRACKS_A.get(t) ?? 0x13bedc));
+  }
+  // 0x7dbba: animation frame +0x32
+  const inc3 = () => {
+    const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+    m.w8(ebp + 0x32, f);
+    if (s8(f) < 3) return false;
+    m.w8(ebp + 0x32, 0);
+    return true;
+  };
+  let next;
+  if (t === 0x20) next = inc3();
+  else if (t === 0x22 || t === 0x26) { m.w8(ebp + 0x32, (m.u8(ebp + 0x32) + 1) & 3); next = true; }
+  else if (t === 0x24 || t === 0x18 || (m.u8(ebp + 0x39) & 4)) next = inc3();
+  else {
+    const f = (m.u8(ebp + 0x32) - 1) & 0xff;
+    m.w8(ebp + 0x32, f);
+    next = (f & 0x80) !== 0;
+    if (next) m.w8(ebp + 0x32, 2);
+  }
+  if (!next) return;
+  // 0x7dc1c
+  if (t === 0x22) {
+    if (m.u8(ebp + 0x32) === 0) { g.unsupported(0x7dc5d, 'type-0x22 track (FUN_0007e1fd)'); return; }
+    trackPair40(g, ebp, S(0x13c2a0));
+  } else if (t === 0x26) {
+    trackPair40(g, ebp, S(0x13c420));
+  } else {
+    g.unsupported(0x7dcae, `type 0x${t.toString(16)} tracks (FUN_0007d56c)`);
+    return;
+  }
+  // 0x7dcb3: smoke of a damaged vehicle: health +0x08 against fifths of the maximum +0x0a
+  const q = Math.floor(m.u16(edi + 0xa) / 5);
+  const hp = m.u16(edi + 8);
+  if (hp <= q) g.unsupported(0x7dcca, 'damaged vehicle smoke (FUN_0007e03b)');
+  else if (hp <= ((q << 1) & 0xffff)) g.unsupported(0x7dceb, 'damaged vehicle smoke (FUN_0007defa)');
+  else if (hp <= ((q * 3) & 0xffff)) g.unsupported(0x7dd12, 'damaged vehicle smoke (FUN_0007de64)');
+  else if (hp <= ((q << 2) & 0xffff)) g.unsupported(0x7dd37, 'damaged vehicle smoke (FUN_0007dd41)');
 }

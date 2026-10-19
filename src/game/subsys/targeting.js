@@ -8,15 +8,16 @@ const s16 = (v) => (v << 16) >> 16;
 const neg16 = (v) => s16(-v);
 const abs16 = (v) => (v < 0 ? neg16(v) : v); // NEG keeps -32768
 
-// Cone tests (AX = dx, CX = dy, signed 16-bit). Return null when the candidate fails, else
-// the AX the test leaves: the distance code after it (0x7793d / 0x777cf / 0x77b3d) shifts
-// and squares that register, so A and B measure |dx| and D -dx (SAR rounds negative values
-// down, so the sign matters).
+// Cone tests (AX = dx, CX = dy, signed 16-bit). Each returns the AX the distance code at
+// 0x7793d / 0x777cf / 0x77b3d goes on with (the variants NEG / take |AX| in place, and the
+// distance squares (AX SAR 3) low byte, so the modified AX matters: SAR rounds toward minus
+// infinity), or null when the candidate fails.
+// Variant letters follow the order of the code at 0x7799a.. / 0x77829.. / 0x77b9b..
 const CONES = {
-  A: (ax, cx) => (abs16(ax) > neg16(cx) ? null : abs16(ax)),
-  B: (ax, cx) => (abs16(ax) > cx ? null : abs16(ax)),
-  C: (ax, cx) => (ax < abs16(cx) ? null : ax),
-  D: (ax, cx) => (neg16(ax) < abs16(cx) ? null : neg16(ax)),
+  A: (ax, cx) => { const a = abs16(ax); return a > neg16(cx) ? null : a; }, // NEG CX; |AX|; CMP; JG
+  B: (ax, cx) => { const a = abs16(ax); return a > cx ? null : a; }, // |AX|; CMP AX,CX; JG
+  C: (ax, cx) => (ax < abs16(cx) ? null : ax), // |CX|; CMP AX,CX; JL
+  D: (ax, cx) => { const a = neg16(ax); return a < abs16(cx) ? null : a; }, // NEG AX; |CX|; JL
   F: (ax, cx) => (ax >= 0 && cx < 0 ? ax : null),
   G: (ax, cx) => (ax >= 0 && cx >= 0 ? ax : null),
   E: (ax, cx) => (ax < 0 && cx < 0 ? ax : null),
@@ -85,9 +86,9 @@ function scan(g, ebp, rec, skip, pos, los) {
     const [x, y] = pos(edi);
     const ax = s16(x - m.u16(ebp + 0x2c));
     const cx = s16(y - m.u16(ebp + 0x2e));
-    const ax2 = cone(ax, cx);
-    if (ax2 === null) continue;
-    const al = distance(g, ax2, cx);
+    const dx = cone(ax, cx);
+    if (dx === null) continue;
+    const al = distance(g, dx, cx);
     if (al > dl) continue;
     if (los(idx)) continue;
     dl = al;

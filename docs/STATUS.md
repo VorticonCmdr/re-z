@@ -4,17 +4,18 @@ _Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
-- `npm run dev`, then open the page: **game mode** runs the ported simulation from level 1's
-  first main-loop head in strict mode (dev only: the start state is the DOSBox capture
-  `local/captures/calls/level_start/call0.out.bin`, served by the dev server, until the boot
-  path is ported). It stops with a diagnostic at the first untranslated original path
-  (currently in pass 0: the control panel's portrait clear, being ported).
-- `?demo`: the same, non-strict. Untranslated paths are skipped and listed under the screen;
-  the state may then diverge from the original. Runs at the original pace (>= 4 ticks of
-  70 Hz per pass); mouse input reaches the game through the INT 33h contract.
-- `?viewer`: the terrain viewer (static build without the dev state also falls back to it).
-- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
-  No sound output yet (the Miles calls are answered by the reference provider).
+- Open the page (`npm run dev`, or a static build with the folder picker): the port reads the
+  user's original files (about 23 MB preloaded: the HD install and the CD's Z/ tree), runs the
+  ported boot (DOS/4GW + C runtime start, main, films skipped with the original's Esc presses,
+  menu, New Game: `bootToLevel`), the level load and start, and then the main loop in
+  **strict mode** at the original pace (>= 4 ticks of 70 Hz per pass). Mouse input reaches the
+  game through the INT 33h contract (select a squad, order a move). An untranslated original
+  path stops the game with a diagnostic under the screen.
+- `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
+- `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
+- `?viewer`: the terrain viewer.
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet. No
+  sound output yet (the Miles mixer and XMIDI sequencer run, their audio output is not played).
 
 ## Whole-pass reproduction (strongest check)
 
@@ -23,6 +24,16 @@ compares the next loop head byte for byte: passes 1, 200 and 400 of idle level 1
 200 (selection), 205 (move order, speech) and 230 (walking) of the select_move scenario are
 exact. Inputs replayed: the 70 Hz tick schedule, the mouse events, the 256 pointer save-under
 pixels (fed back, not verified).
+
+Strongest trajectory check: `tests/unit/replay.test.js` replays run capture r260 (260 passes
+of idle level 1 from the run's own pass-0 loop head, recorded tick schedule) strictly and
+compares all 31 checkpoint loop heads byte for byte, excluding only the stack in use, the
+audio output and two DMA-clock variables; this includes the Miles timer interrupt's work
+(sample positions/done status, XMIDI sequencer, trigger callback). ~1.3 s.
+`tests/unit/replay500.test.js`: run r500 replays strictly to pass 449 (the original and the
+port both reach the unported fire path 0x7a95f in pass 451); its 45 checkpoints equal the
+original except classified bytes: two clock copies from 70 Hz ticks inside step 0x170a2 and
+three loop heads with a sample the DMA clock (host time) finished earlier in the original.
 
 ## Ported game code (verified headlessly)
 
@@ -56,9 +67,11 @@ pixels (fed back, not verified).
 - DPMI allocation addresses (pool at 0x40a000).
 - Keyboard scancodes are drained between subsystems.
 - Mouse: INT 33h position and event callback.
-- Audio (src/game/ail.js): HDIGDRIVER facts installed into memory (format, HSAMPLE pool
-  0x84c038 x 16, master volume, DMA state), XMIDI answers and the .DIG driver call through
-  `g.env.audio`; the sample library itself is ported.
+- Audio (src/game/ail.js): HDIGDRIVER / HMDIDRIVER facts installed into memory, XMIDI API
+  answers, the .DIG driver call, the sound card's DMA clock (nominal 93 ms per half buffer,
+  [approx]) and MIDI output through `g.env.audio`; the sample library, the Miles timer
+  interrupt (200 Hz PIT, src/game/miles.js), the mixer's position/status logic and the XMIDI
+  sequencer (src/game/xmidi.js) are ported.
 
 Details: `docs/re/NOTES.md`.
 
@@ -99,8 +112,10 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
-- Miles: done for samples (src/game/ail.js, the linked sample library is ported; HDIGDRIVER
-  facts are environment inputs). XMIDI sequences stay environment calls.
+- Miles: samples, mixer positions and the XMIDI service are ported; the XMIDI API calls of the
+  level start (init/start/stop/end/volume) are still environment calls (a ported level start
+  does not yet write the HSEQUENCE record). Capture wanted: a capture_run variant recording
+  the slot-2 timer accumulator (live 0x342154) at every stop (docs/re/NOTES.md, Miles timer).
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and

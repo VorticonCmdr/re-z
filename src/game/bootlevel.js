@@ -1,0 +1,65 @@
+// bootToLevel: from the user's ZED.EXE and game files to the running level, as the original
+// runs it: DOS/4GW start-up and C main (boot.js), game main up to the new-game loop
+// (boot-main.js), the intro films and the menus (frontend.js, scripted input), then the level
+// set-up level_load (FUN_0005637a) and level_start (0x56018 .. main-loop head 0x14741).
+//
+// The environment answers what DOSBox answered in the reference run (docs/evidence/boot.md):
+// DOS/4GW (dos4gw.js), the DOS file system over env.fs, the VESA BIOS (screen-vesa.js), Miles
+// (sound.js), the mouse driver and the user's input (boot-input.js). Everything can be
+// overridden through `env`.
+import './level.js'; // first: screen.js and level-ext.js import each other through level.js
+import { loadLevel, startLevel } from './level.js';
+import { Game } from './core.js';
+import { buildMemory } from './image.js';
+import { bootToMain } from './boot.js';
+import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
+import { mainInit, mainLoopHead } from './boot-main.js';
+import { frontEnd } from './frontend.js';
+import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
+import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio } from './boot-input.js';
+
+// [obs] the retrace calibration word FUN_000824a7 measured in DOSBox ([0xf3d8d]): 0x1c in
+// level_load, 0x10 in level_start (docs/evidence/level-init.md)
+export const RETRACE = { load: 0x1c, start: 0x10 };
+
+// The environment of the reference run; `env` overrides any part. Required: env.fs (SyncFS).
+export function bootEnvironment(env = {}) {
+  const input = env.input || scriptedInput(env.script || BOOT_CAPTURE_SCRIPT);
+  return {
+    boot: DOS4GW_REFERENCE,
+    mouse: { int33: dosboxMouse },
+    video: { ...DOSBOX_VIDEO, vbeModeInfo: dosboxVbeModeInfo(), retraceCalibration: RETRACE.load, setDac() {} },
+    audio: bootAudio(),
+    frame: input.frame,
+    input,
+    ...env,
+  };
+}
+
+// game main (0x137b8) to the start-level call 0x55e16 (CALL 0x5637a)
+export function mainToLevelCall(g) {
+  mainInit(g);
+  mainLoopHead(g);
+  const r = frontEnd(g);
+  if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+}
+
+// env.zedExe: the bytes of ZED.EXE; env.fs: SyncFS over the game files. Returns the Game at the
+// main-loop head of level `levelNo` (only level 1, the New Game level, is reachable with the
+// reference menu input; other levels need the level-select input, not translated).
+export function bootToLevel(env, levelNo = 1) {
+  const e = bootEnvironment(env);
+  const { mem } = buildMemory(e.zedExe);
+  writeFreeMemory(mem, e.boot);
+  const g = new Game(mem, { strict: env.strict !== false, env: e });
+  bootToMain(g);
+  mainToLevelCall(g);
+  if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
+  // the level code runs with the environment of the level comparisons: its frame waits are
+  // modelled by the video environment (swapTicks), not by the boot input driver
+  g.env.frame = undefined;
+  loadLevel(g);
+  g.env.video.retraceCalibration = RETRACE.start;
+  startLevel(g);
+  return g;
+}

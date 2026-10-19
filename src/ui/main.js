@@ -9,7 +9,7 @@ import { drawTerrain } from '../render/terrain.js';
 import { Presenter } from '../render/present.js';
 import { parseOptions, DEFAULT_OPTIONS } from '../formats/options.js';
 import { gammaTable, applyGamma, PaletteFader } from '../formats/palette.js';
-import { devStartState, runGame } from './game.js';
+import { devStartState, bootStartState, runGame } from './game.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -71,11 +71,20 @@ async function main() {
   const fs = await new GameFS(provider).init();
   // Game mode (dev only until the boot path is ported): the simulation from level 1's first
   // main-loop head. Without it, the terrain viewer below.
-  const mem = new URLSearchParams(location.search).has('viewer') ? null : await devStartState(fs);
+  const params = new URLSearchParams(location.search);
+  let mem = null;
+  let sfs = null;
+  if (params.has('devstate')) mem = await devStartState(fs);
+  else if (!params.has('viewer')) {
+    const status = (t) => { const d = $('diag'); d.hidden = false; d.className = 'info'; d.textContent = t; };
+    ({ mem, sfs } = await bootStartState(fs, provider, status));
+    $('diag').hidden = true;
+  }
   if (mem) {
     const demo = new URLSearchParams(location.search).has('demo');
     const game = runGame($('screen'), mem, {
       strict: !demo,
+      fs: sfs,
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
         fail(`stopped after ${s.passes} passes at an untranslated original path:\n${err.message || err}`);

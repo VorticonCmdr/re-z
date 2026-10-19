@@ -326,7 +326,8 @@ heap pointers equal the original's.
   show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
   select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
   regression test: other subsystems of the pass are not run]
-- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), FUN_00063190
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9; since ported, see
+  "Driving vehicles" below), FUN_00063190
   beyond its member exit (0x631aa: leaders / [0x135210]), leader boarding (0x79185),
   order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3 order checks, 0x793f8
   inside a vehicle / parked / +0x34 / +0x62 bit 5, entering a vehicle or building at the end
@@ -578,6 +579,57 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
+## Boot: main to the start-level call (src/game/boot-main.js, jv.js, frontend.js; docs/evidence/boot.md)
+
+- Front end entry 0x5130d (JMP from the new-game loop head): ESP reset to [0xf4034], gamma
+  table, save-slot flags of the 10 slots (FUN_0008f8cd -> 0x140eca/0x140ed4), menu sprite groups
+  0x115e4d (FUN_00069f2a, only while [0x1d633e] = 0), sound restart at rate 0x5622 with the menu
+  sample list and tune 1, two randAlt draws into 0x1dfc81/0x1dfc85, then the menu screen
+  FUN_00055edf. [static] [reg]
+- Menu loop 0x5159c, one pass per frame: buttons FUN_0005408f, options panel FUN_00050ddb,
+  hot spots FUN_00069ae3 over table 0x13825c (11 entries: New Game 35,58..100,69 left 0x54307;
+  Scenes Off 261,110..276,120 left 0x51225; ...), inkey, fly_fade, swap [0xf4348](3). A button
+  state 2 in 0x136395/96/97/98/9c leaves the loop; [0xff312] (0xff = off) is the demo time-out.
+  [static] [reg]
+- After a key the loop compares AL with 0x2e (quick start), but AL is EAX of `MOV EAX,3;
+  CALL [0xf4348]`: the VGA swap wait FUN_00081712 keeps EAX (PUSHAD/POPAD), so in the menus'
+  VGA mode the branch never starts the game; only [0x1a4709] = 0 remains. [static]
+- FUN_0005665f draws menu text from AX,BX: font [0x13d789] (0 or 0x54), special characters
+  through the compare chains FUN_0005cb88/FUN_0005d2d7 (generated into src/game/boot-tables.js
+  by tools/gen_boot_tables.py), advance from the width table 0x10cc84 only while AL (x, signed
+  byte) < 0x7f. The last x stays in 0x10cdb6 (game-visible). [static] [reg]
+- New Game FUN_00055cec: 60 retrace waits, fade the music, sound restart at 0x2b11, SVGA
+  switch FUN_00081dbe (or VGA FUN_00081c84), FUN_00049358(2), the briefing film only with
+  Scenes on and level 1, then 0xfe948/0xfe950 = 0x03020100, CALL 0x5637a. [static] [reg]
+- The click samples (0x2b/0x2c, 0x39/0x3a, panned 0 and 0xff) are released again by the sound
+  shutdown of New Game: the channel table 0x1e47ac is zero at the start-level call. [obs]
+- FUN_00022c51 is the Miles end-of-buffer callback of the film sound: it counts loads in
+  0x11de8a, loads the next 0x4000 bytes of the ring into buffer [0x1e4870] and toggles it. The
+  mixer FUN_000bd1d0 calls [HSAMPLE+0x84c] when a buffer has played (0xbd3dd). [obs: 0x11de8a
+  = 9 in the boot capture] FUN_00022f7b (stream position) adds 0x1e4880 to AIL_sample_position
+  (FUN_000aef50: +0x18 of the buffer playing). [static] [reg]
+- Miles start-up and drivers: AIL_startup (no AIL_DEBUG variable) sets 19 default preferences
+  (FUN_000ad4ef), clears the driver list 0x1fe158 and starts the timer service FUN_000ac564
+  (tables cleared except the user data 0x14420c, slot 15 = BIOS chain at 0xd68d us, old INT 8
+  vectors at 0x14424c). AIL_install_DIG_INI then registers the DIG service 0xadd10 at
+  1e6 / pref 0 = 5000 us (slot 0), AIL_install_MDI_INI the XMIDI service 0xb0cc0 at 1e6 / pref 11
+  = 8333 us (slot 1), the game its callback 0x6e84c at 70 Hz (slot 2 = handle 8); the PIT runs
+  at the shortest period, divisor 5000 * 10000 / 0x20bc = 0x174e. AIL_register_timer returns
+  the slot offset (slot * 4). AIL_delay(n) waits n vertical retraces (port 0x3da bit 3). The
+  DIG shutdown callback 0xae4c0 stops a running DMA and waits AIL_delay(10). [static] [obs:
+  boot call0.out timer table] [reg]
+- The JV buffers in the sound region depend only on how many frames were read: with the E_intro
+  key read in frame 85 ([0x1e0f98] = 0x55 in the capture) the region 0x40a000..0x84c000 equals
+  the capture byte for byte. Two oracle runs with another key timing (frame 23) agree with each
+  other, so the region is not run-to-run noise. [obs] [reg]
+- DOSBox's mouse: a host position of 68*8 arrives as driver x 0x224 (+4), y exact. [obs]
+- 0x854ffc = 0xffffffff at the start-level call: the end sentinel of the Watcom heap segment at
+  live 0x84c000 (0x9000 bytes, grown for Miles); zero at the main entry. [obs]
+- After the boot the current directory of D: is \z (last FUN_00011cb3 switch), not D:\ as the
+  level comparisons' DOS profile assumes; no level code depends on it (the chain matches). [reg]
+- Module graph caveat: screen.js imports level.js, and level-ext.js reads screen.js exports at
+  evaluation. A module graph entered through screen.js (or screen-vesa.js) fails with a TDZ
+  error; entries import level.js first (bootlevel.js does). [static]
 ## First passes of level 1: route-graph router, face switch, fort-factory item choice
 
 - multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]
@@ -1109,7 +1161,8 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   0x77ad6): the distance code after the cone test (0x7793d / 0x777cf / 0x77b3d: AND
   EAX,0xffff; SAR AX,3; IMUL AL) squares the AX the cone code left, not the raw dx: the
   cones A and B (NEG CX / |AX|) measure |dx| and D (NEG AX) -dx; SAR rounds negative values
-  down, so e.g. dx = -9 gives 1 instead of 4. Fixed (the port measured the raw dx). [oracle:
+  down, so e.g. dx = -9 gives 1 instead of 4. Fixed (the port measured the raw dx; the same
+  fix landed independently on main as 7cf27ac, whose targeting.js was kept at the merge). [oracle:
   do_robots pass 403 of the headless run, an object scan whose candidates had negative dx:
   the port ran four extra line-of-sight checks]
 - Explosion with [0x13c940] = 0 (the debris splash on water, 0x6b2fa): 0x83207 ([0x13c966] =
@@ -1147,3 +1200,232 @@ the driver call 0x9fe91 is stubbed), compared byte for byte with the port's resu
   fight: select unit 0's squad and order it next to the team-1 squad of unit 16 (about
   (450, 360)), dumps every pass for ~200 passes, segmented first hits of 0x74020, 0x5a3f4,
   0x852b8 and state 0x42 (0x7aad8).
+## Trajectory replay (run capture r260, tools/dosbox/capture_run.py + tools/dev/replay_run.mjs)
+
+- Separate DOSBox runs of the same idle scenario diverge (RNG state differs by pass 202
+  between runs although every run shows 4 ticks per pass); likely the menu clicks landing on
+  different emulated frames. Compare a run only with itself: capture_run.py records the run's
+  own pass-0 loop head and the 70 Hz counter at every main-loop step. [obs: l1s_runC vs
+  idle_202 at 200..202]
+- Strict replay of r260 (260 passes from the level start): no gate; every checkpoint equal to
+  the original except [obs]:
+  - 0x11de8e = 1 in the original from pass ~11: set by FUN_0002314e, the XMIDI trigger
+    callback the Miles MIDI driver calls asynchronously at music markers (an environment
+    event the port does not deliver yet).
+  - from pass ~121: the port starts a sample on channel 1 (new HSAMPLE 0x84c8cc, 0x10cc06 =
+    0x1000) where the original used channel 0 (0x10cc06 = 0x10): FUN_00022780's channel
+    choice reads the sample status, and in the original the previous channel-0 sample had
+    finished playing. Sample completion (and the play-position fields 0x84c03c/0x84c050/
+    0x84c068, so far excluded as interrupt traffic) comes from the Miles mixer interrupt:
+    it needs a deterministic playback model in the environment.
+## Driving vehicles: state 0x3a, robot steps, tracks, vehicle list check (src/game/subsys/vehicles.js, walk.js, misc2.js)
+
+Evidence kinds: [reg] tests/unit/driving.test.js (idle_long whole passes 421-424, 477-480,
+579-582, 604-607, 682-685, the whole captured range against the next loop head with the
+standard segment exclusions; units 11 and 15 are type-0x22 vehicles, unit 15 drives in
+477..479); [oracle] tools/oracle/emu_call.py running FUN_0005f92f / FUN_00013614 on the same
+loop-head memory as the port's updateUnit / vehicleChecks (both parities of [0xfe91b]),
+byte-exact. Coverage that selected the ported blocks: the oracle's block list of do_robots and
+FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on passes 85..177
+(no vehicles). [obs]
+
+- State 0x3a FUN_00025124: +0x98 bit 0 cleared, FUN_00057466, then state 0x3a again (also over
+  the state 9 of 0x574c1). Types and states: 0x7ad19 sets the driving state by type (6 -> 9,
+  0x19 -> 0x36, 0x1e -> 0x37, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else
+  0x35); level 1 only has type 0x22. [static] [oracle: port state right before do_robots of
+  non-strict pass 724, unit 11 starting a move order (route, waypoints, state): 159 bytes
+  changed, byte-exact; the watch on 0x7ad19 fired]
+- Exhaust FUN_0007e1fd (type 0x22, called when the track frame +0x32 wraps to 0) is not
+  reachable while 0x13bb44[0x3a] = 2: the unit-update prologue resets +0x32 > 2 to 0 before
+  the handler, so the INC & 3 in FUN_0007db23 never yields 0. [static] [obs: byte in tick477]
+- FUN_00057466, per pass: [0x138b00] = 0; FUN_000570f1 (+0x6f bit 0: parked next to another
+  vehicle, gated 0x570fb); FUN_00057abe (stat slot +4: low nibble += signed high nibble,
+  clamped 0..2); FUN_00057b2e returns at once for types 0x22/0x20/0x1b/0x24/0x26 (others
+  gated); FUN_00057d09 (even passes, the run-over check: soldiers of other teams from the 3x3
+  sectors in the box (x-8, y-8)..(x+0x10, y+0x10) or the wider box at 0xf3eaf.. (by 0xa/6, +5
+  unless the cell class [[+0x10]] & 0x7f is 7 or 0x33), [0xf4154] = the vehicle; hits gated
+  0x57e4f / 0x57f0b); +0x66 counts down; then by stat slot +0x17: bit 1 (path pending, not
+  seen): next waypoint loop, state 9, moving; bit 0 clear: [0x138b00] = 1 (stands); else,
+  unless +0x67 bit 3, one driving step 0x574e7. [reg] [static for bit 1]
+- Driving step 0x574e7: [0xf3dbb]/[0xf3dbd] = position; near the view (FUN_00082d00) the
+  engine pan [0x11d732] = screen x clamped 0..0xff and, while [0xff35d] = 0, the engine kind by
+  type (0x1e 1, 6/0x24 2, 0x18/0x19 3, 0x22 4, 0x26 5, 0x20 7); [0xf3fd8] = 0x788d9,
+  [0x138aff] = 0, the stepper of table 0x139320; FUN_000579dc (+0x9f countdown, then a pending
+  facing +0x9e); +6 = [0xff343]; position written back, FUN_00078d78, and if it changed the
+  tracks FUN_0007db23. [reg] [oracle: engine sound with the view moved onto unit 15]
+- Turret (odd passes): +0x3c counts down; below 0 the turret facing (stat slot +0x15) turns to
+  the next allowed one (+0x12 mask, as for guns), +0x3c = 0xa. Scan FUN_00077515 with +0x39 =
+  the turret facing; no unit: FUN_000775a1 (objects 0x1b188c) with the turret facing still in
+  +0x39, then FUN_00057b13 (recoil restart). An object within 8 that is not in use (+0xd bit 0)
+  makes a unit in state 0x12 in slot +0x170 or +0x2e0 (two and four slots on) get out at the
+  vehicle and use it (FUN_00060508, +0x62 bit 5), vehicle speed nibble 1 (FUN_00057aaa)
+  [static: not reached in any capture or oracle attempt]. Even passes: +0x74 cycles and is
+  scanned without turning. Targets in range (0x57871 / 0x57927, firing), +0x67 bit 5 (0x5763c),
+  +0x31 bit 4 / +0x62 bit 3 (0x5815b, 0x577de) are gated. At the end a standing vehicle takes
+  the group order (FUN_0007b659). [reg]
+- Robot terrain callback 0x788d9: FUN_00064174 remaps +0x1c and its CF is used (set for facings
+  7/0/1, and for 3/4/5 without a match): then byte +0x42 of the remapped table and of table
+  +0x18 is 0 when the group has a move order (+0x3a = 1) into a type-0 building (FUN_00028cce),
+  else 0xff, restored after the check. Own class and 0x2d/0x35/0x36/0x37 zeroed, then 0xff (as
+  for soldiers). The position (0xf3dbb and +0x2c, 0xf3dbd and +0x2e) is moved by -7/-8 around
+  FUN_000789d4, a 2x2-cell variant of the soldier check (rows +0/+0x80/+0x100, columns +0..+2).
+  No block and [0x138afd] = 0: +0x65 = 0. [reg: 477..479] [static: blocked cases]
+- Robot arrival 0x79896: position from 0xf3dbb/0xf3dbd, +0x6f bit 6 cleared; unless parked
+  (+0x6f bit 0), FUN_0007a395 AL != 0 -> FUN_0007a2d3 (next waypoint); else leader: group +9
+  bit 5 cleared, +0x98 bit 2 cleared, stat slot +0x17 bit 0 cleared, FUN_0007b3b5 (parked:
+  FUN_000571ac gated). [oracle: port loop head 388, unit 11 reaches its target]
+- Robot blocked 0x79a35: +0x62 bit 6 -> restore and arrival; [0xff372] = 0 with [0xff359] != 0:
+  restore (with [0x13b658] the back-off 0x79af1 is gated); FUN_00063190; else FUN_00063367
+  gated (0x79a7b). [static]
+- Tracks FUN_0007db23 (not for +0x31 bit 6 / +0x6f bit 0): with randAlt & 1 FUN_0007d6ee on the
+  type's table (0x22: 0x13c2f0; 10 bytes per facing: sprite, pad, two x/y word pairs; up to two
+  marks with chance 1/2 each in free records of 0x17b520 (500 x 6), +4 = randAlt & 0x80, y
+  negated after the cell check FUN_0007d7f0, which drops marks on cells other than plane-1
+  classes 0/8/0x16/0x23/0x24/0x2d/0x35/0x36/0x37). Frame +0x32: 0x22/0x26 cycle 0..3, at each
+  wrap 0x22 with +0x32 = 0 calls FUN_0007e1fd (gated) and then FUN_0007d600 (table 0x13c2a0:
+  sprite | 0x40, +4 = 0x32, chance 3/4 each; the second record's +4/+5 are written before its
+  chance is drawn). Then smoke by health +8 against fifths of the maximum +0xa (gated, level 1
+  vehicles are undamaged). Types other than 0x22/0x26 (FUN_0007d56c) are gated. [reg: 477..479]
+- Vehicle list check 0x13628 (FUN_00013614 after FUN_00056c33): for each listed vehicle that
+  stands (stat slot +0x17 bit 0 clear) and whose group has no order (+0x3a), FUN_0001375f finds
+  another listed vehicle of its team within 8 pixels (dx^2 + dy^2 <= 0x40 from the listed
+  positions); if that one also stands without an order and is not in a type-0 building
+  (FUN_00028cce), FUN_0001368f moves it to the first of 8 spots (offset pairs 0x11c1cc, start
+  rand & 0x38, [0x1dec68]) with no vehicle within 8 and passable 2x2 cells (table 0x106ab1), by
+  FUN_0007a04e. [reg: no pair in idle_long] [oracle: tick477 with unit 15 moved next to unit 11
+  and stopped: startMove of unit 15, byte-exact]
+- Strict play from the level start now runs to pass 394 and stops at pass 395 in the order
+  0xc fire path 0x7a95f (combat/orders area). Non-strict to pass 3000 reaches no vehicle gate.
+  Port passes on the way: 368 unit 11 boards vehicle object 11, 369 first state 0x3a, 384 an
+  object (in use) within 8 of the turret scan, 388 robot arrival. Whether the original boards
+  at 368 is not verified (no dump between 177 and 421). [obs: port run]
+  (Resolved, next section: both effects are modelled; r260 replays exact at all checkpoints.)
+
+## Miles timer interrupt, sample playback and XMIDI service (src/game/miles.js, xmidi.js)
+
+- The PIT runs at 200 Hz, not 70 Hz: the Miles timer ISR 0xac376 programs it for its
+  fastest timer (divisor [0x144256] = 0x174e, period [0x14425a] = 5000 us) and keeps per
+  timer slot a callback 0x1440cc, status 0x14410c (2 = on), accumulator 0x14414c, period
+  0x14418c, due count 0x1441cc, argument 0x14420c. Each PIT interrupt adds 5000 to every
+  running slot's accumulator; reaching the period subtracts it and makes the callback due;
+  after EOI the due callbacks of slots 0..14 run (unless the API lock 0x144262 > 0), slot 15
+  chains to the BIOS clock. Reference slots: 0 = DIG service 0xadd10 (5000 us, HDIGDRIVER
+  0x19f1b8), 1 = XMIDI service 0xb0cc0 (8333 us, HMDIDRIVER 0x19f430), 2 = the game's 70 Hz
+  callback 0x6e84c (14285 us, registered by FUN_0002345d at level start), 15 = BIOS (54925 us).
+  [static] [obs: r260 start] The 70 Hz tick is a fixed subsequence of the PIT interrupts: at
+  all 31 r260 checkpoints the PIT count derived from slot 1 and from slot 2 agree, and the
+  XMIDI interval counter (HSEQUENCE +0x34) advanced by exactly the slot-1 count. [obs]
+  [reg: tests/unit/replay.test.js]
+- Port: gameTick (miles.js) delivers PIT interrupts up to the next 70 Hz callback; pass.js
+  and swap_wait use it instead of the bare callback. PIT interrupts after the last tick
+  before a step are not in the run schedule (between 0 and 2 at r260 loop heads); they come
+  with the next tick unless env.timing.pitBefore names them. The replay takes them at
+  checkpoint loop heads from the dump's slot-2 accumulator [input derived from the dump: the
+  accumulators themselves are then not independent evidence, the sequence and mixer state
+  are]. Negative control: without them HSEQUENCE is one 120 Hz period behind at loop head 20.
+- DIG service 0xadd10 (every PIT interrupt): returns while [dig+0x54] = 0 (DMA stopped);
+  reads the driver's current-half word [[dig+0x34]] into [0x1fe370]; when it differs from
+  [dig+0x38] it mixes every HSAMPLE with status 4 (FUN_000bd1d0) into the build buffer
+  [dig+0x50] (0x402038, 0x2000 bytes = 1024 stereo frames of dword accumulators), copies it
+  into the other DMA half (FUN_000bd3eb), stores the count in [dig+0x64] / [0x1fe378], and
+  after the third mix without a sample stops the DMA (driver 0x402, [dig+0x54] = 0); the next
+  AIL_start_sample restarts it (0x401). [static]
+- Mixer FUN_000bd1d0 (ported without the audio data): flags into [0x144f74] (bit 0 stereo out,
+  1 stereo source, 3 16-bit, 4 signed, 6 volume scaling, 5 resampling); step = rate * 65536 /
+  [dig+0x14] (11025), resampled when |step - 0x10000| > [0x1fe2cc] = 0x28f (so 11050 Hz plays
+  1:1): fraction [0x144f88] = step << 16, integer [0x144f8c], +1 [0x144f90]; the mixer
+  routine (table 0xbb5a4 by flags, e.g. 0xbcd67 for 0x61) advances the source per output frame
+  by the step with the fraction restarting at 0x80000000 on every call, while source < end
+  ([0x144f7c]) and build < end ([0x144f84]); position +0x18 = source - start; at the end
+  loop count 0 restarts, > 1 decrements and restarts, 1 ends: the other buffer's done flag
+  (+0x24 = 1 from AIL_init_sample) gives status 2. A 0x850-byte sample at 13000 Hz takes
+  0x4b7 source bytes per mix [obs: p000 positions 0x4b7, 0x11f (after a loop), ...]; at rest
+  [0x144f78] = start + the position where the last mix began, [0x144f74] = 0x10. [obs: r260]
+  [reg]
+- [0x144f94] is a Watcom heap variable (FUN_000b4196), not mixer state. [static]
+- The DMA clock (which half the card plays) is environment (audio.dmaHalf, advanced by
+  audio.pitInterrupt). In the breakpoint-driven DOSBox captures it follows host time, not
+  emulated time: p000 shows five mixes in six consecutive PIT interrupts (nominally one half
+  buffer = 1024 frames / 11025 Hz = 93 ms = 18.6 PIT periods), and at r260 checkpoint 130 the
+  sample started 124 PIT periods earlier had had its 7 mixes and at least one more. [obs] So
+  completion times in captures are not reproducible; the reference provider uses the nominal
+  93 ms [approx], with the half word 0 at each DMA start [?] and [dig+0x38] taken from
+  [0x1fe370]. [0x1fe370] / [0x1fe378] at rest therefore depend on the clock and are the only
+  DIG bytes the replay excludes. In r260 all samples (passes 0, 126, 241: three-loop 0x850
+  bytes at 13000 / 11025 Hz, 0x1ddc bytes at 11050 Hz) finish before the next checkpoint and
+  before the next channel choice under both clocks. [reg]
+- XMIDI service 0xb0cc0 (ported, xmidi.js): per 120 Hz period and playing sequence (8 records
+  of 0x718 bytes from 0x404040; driver facts installed by installMdiDriver): +0x34++, tempo
+  error +0x58 += tempo % (+0x48); per 100: queued note releases (+0x554 count, +0x558 channel,
+  +0x5d8 key, +0x658 time), interval countdown +0x30, at <= 0 the events up to the next delay
+  byte (meta 0x2f / 0x51 / 0x58, System Exclusive, channel messages through FUN_000b0350,
+  note-on queueing with its varlen duration), then the beat count (+0x6c += +0x68 against
+  +0x70; +0x5c beat, +0x60 measure). FUN_000b0350 logs controllers into +0xd4 (FUN_000b0180),
+  handles the XMIDI controllers (0x73 indirect, 0x74/0x75 FOR/NEXT, 0x76 beat reset, 0x77
+  trigger -> callback [seq+0x20](seq, channel, value), 0x6d branch) and sends the rest to the
+  driver (output: audio.midiMessage). AIL_branch_index FUN_000b29c0: RBRN marker lookup,
+  pointer = EVNT + 8 + offset, countdown 0, FOR counts -1 (with [0x1fe2f0] = 0). [static]
+  [reg: HSEQUENCE byte-exact at all r260 checkpoints]
+- Level 1's sequence: controller 119 every 480 intervals (4 s); value 0 except before each
+  marker definition (controller 120 = n) where it is n (branch to the next position), and at
+  the end 18 (loop back to marker 18); also 6 at 23038 and 13 at 32638. At the r260 start the
+  countdown is 101 with the pointer at EVNT + 0x3d (delays 0x7f 0x7f 0x06 follow), so the
+  first trigger is the 361st period: [0x11de8e] = 1 between checkpoints 10 (period 187) and 20
+  (period 370), as observed. [static] [obs] [reg]
+- Trigger callback FUN_0002314e (sound.js): [0x11de8e] = 1 (never read: its only relocated
+  reference is this store); a branch queued by FUN_000231a8 ([0x11de7c], marker [0x1e489a]) is
+  taken and the queue cleared, else a non-zero value is the marker. [static]
+- Not ported (gated): the end of a sequence (AIL_stop_sequence), channel locks (controller
+  0x6e), beat / prefix / end callbacks, event traps, stereo or 16-bit sample sources, sample
+  callbacks, the remaining XMIDI API (init/start/stop/end/volume stay environment calls, so a
+  ported level start does not yet write the HSEQUENCE record).
+- Captures wanted: (1) capture_run variant that also records at every stop the dword at live
+  0x342154 (slot-2 accumulator; schedule entry [tick, elapsed, acc]: tests/unit/replay.js then
+  delivers the PIT interrupts before every step exactly) and, while a sample plays, the
+  HSAMPLE status/position (live 0x84c03c + i*0x894, +0x14); (2) a run with DOSBox sound
+  output disabled / non-adaptive mixer to test whether the DMA then follows emulated time
+  (would turn the nominal DMA clock into a checked model).
+
+## Run r500: target-scan distance, in-step ticks (src/game/subsys/targeting.js, tests/unit/replay500.test.js)
+
+- Target scans (units 0x778d4, objects 0x77781, critters 0x77ad6): the cone tests reached
+  through [0xf40ac] modify AX in place before jumping to the distance code (0x7793d / 0x777cf /
+  0x77b3d): the variants at 0x7799a / 0x779af (and 0x77829 / 0x7783e, 0x77b9b / 0x77bb0) take
+  |AX|, the one at 0x779d9 (0x77868, 0x77bda) negates AX; the others leave it. The distance
+  squares the low byte of AX SAR 3 (rounding toward minus infinity) with the modified AX, while
+  dy is reloaded from the records. So a candidate a few pixels to the left gets a smaller
+  distance under the |AX| cones (e.g. dx = -4, dy = -8: (0)^2 + (-1)^2 = 1 -> sqrt table 1, the
+  raw dx would give 2). The port used the unmodified dx. [static] [oracle: do_robots (whole
+  step) under Unicorn on the port's state of r500 passes 186..189: pass 188 differed only in the
+  LOS scratch 0xf3e93/0xf3e9f/0xf3ea9/0xf3eab of the last trace (FUN_0006c9ad, unit 0x10 /
+  critter 0x13), exact after the fix] [reg: tests/unit/replay500.test.js, incl. a synthetic
+  findCritter case and its control]
+- With that fix r500 replays strictly to pass 449 and stops in pass 451 at the order-0xc fire path
+  0x7a95f, the pass in which the original executed it (watch.json); unit 10's boarding of object 11
+  by loop head 250 (divergence 3 of the earlier replay) was a consequence of the same scan
+  difference. The rest of targeting.js was audited against the listing (gathers 0x776d3 /
+  0x77728 / 0x77a7d, skip filters, LOS FUN_0006c935 / 0006c9ad / 0006ca27, FUN_0006cdcc,
+  FUN_0005f36d, line set-up 0x6caef and the three steppers): no further difference. [static]
+- Remaining r500 checkpoint differences (all classified, exact counts in the test) [reg]:
+  - S(0x129dac) (speech clock, FUN_0002cebe copies [0xf3f13] at 0x2cee9) from pass 6, and
+    S(0x10cbfe) at loop heads 250 / 370 (FUN_00036b19 copies [0x10cbfa] at 0x36b1f), one lower in
+    the port: in passes 6, 249 and 369 a 70 Hz tick fires inside step 0x170a2 (FUN_00036b19,
+    panel update; the speech start is reached from it) before those reads. The run records the
+    counter only at the CALL sites, so the tick appears at 0x17114 and the port takes it after
+    the step. Moving those ticks before the step makes both bytes exact; in passes 99 and 349 a
+    tick also fell inside the step but after the read at 0x36b1f (moving them breaks loop heads
+    100 / 350). So the position inside a step varies and is not derivable from the schedule; the
+    slot-2 accumulator (recorded by newer runs) gives the PIT phase at the step start, not the
+    instruction where the tick lands. [obs: r500 schedule; reg]
+  - Loop heads 20, 270, 360: a sample still playing in the port (HSAMPLE status 4, position
+    +0x14, mixer statics [0x144f74] / [0x144f78]) that the original had finished: the DMA clock
+    (host time in the captures, see "Miles timer interrupt" above). Not the PIT placement of
+    this pre-accumulator run (at most 2 PIT interrupts late): the original is ~0x2000 source
+    bytes (about 7 mixes) ahead; with a DMA half period of 35 ms instead of the nominal
+    92.88 ms loop heads 20 and 270 become exact, 360 still is not. [obs: replay with
+    referenceAudio({dmaHalfUs})]
+- Capture wanted for the in-step ticks: capture_run.py now logs watch hits as (pass, address,
+  [0xfe96a], slot-2 accumulator). A run with WATCH=2cee9,36b1f (plus 7a95f, 61fae as landmarks)
+  and SAMPLES=1 gives the tick count at both reads and the HSAMPLE states per stop; the port
+  would then need an env.timing hook at those two reads (ticks due before the read), since
+  step boundaries alone cannot place them.

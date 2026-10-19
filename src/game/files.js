@@ -14,7 +14,7 @@ const RDBUF = 0x1f0180;
 // --- directory selection ---------------------------------------------------------------
 
 // FUN_00011660: chdir to the path (with drive letter) and select that drive. 0 = ok.
-function chdirDrive(g, pathAddr) {
+export function chdirDrive(g, pathAddr) {
   const d = dos(g);
   g.setd(0x1dec24, 1);
   g.setd(0x1dec24, 0);
@@ -95,7 +95,7 @@ function openRetry(g, nameAddr) {
 
 // Watcom open/close keep a mode dword per handle in the table at [0x143f4c] (FUN_000a9a23;
 // table size [0x143ef8]); raw INT 21h/3Eh closes do not touch it
-function watcomMode(g, h, v) {
+export function watcomMode(g, h, v) {
   if (h <= g.d(0x143ef8)) g.m.w32(g.d(0x143f4c) + h * 4, v);
 }
 

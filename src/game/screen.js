@@ -13,6 +13,8 @@ import { fn229b5, fadeSequence, startMusic, stopMusic } from './sound.js';
 import { fn2d70e, fn5f3c9, VIDEO_TARGETS as HUD_TARGETS } from './screen-hud.js';
 import { fn35678, fn356a1, fn3581c, fn368b8, fn3f612, VIDEO_TARGETS as PANEL_TARGETS } from './screen-panel.js';
 import * as vesa from './screen-vesa.js';
+import { pointerSprite } from './pointer.js';
+import { setVideoDispatch } from './timer.js';
 
 export { fn2d70e, fn35678, fn356a1, fn3581c, fn368b8, fn3f612 };
 export const fn1abf0 = (g) => vesa.fn1abf0(g);
@@ -54,6 +56,8 @@ function int33(g, r) {
 // --- video function table ------------------------------------------------------------------
 
 const ret = () => {};
+// a vertical retrace: the environment's frame (time, ticks, input delivery), see boot-input.js
+export function envFrame(g) { if (g.env.frame) g.env.frame(g); }
 let targets = null;
 function videoTargets() {
   if (!targets) {
@@ -418,7 +422,22 @@ function fn6edc0(g, ax, bx) {
 // FUN_0006ec4c: mouse set-up (driver detected earlier: [0xfe978] != 0); returns true (CLC)
 export function fn6ec4c(g) {
   g.setb(0xfe97b, 0);
-  if (g.b(0xfe978) === 0) { g.unsupported(0x6ec5c, 'mouse driver reset (first initialisation)'); return false; }
+  if (g.b(0xfe978) === 0) {
+    // driver reset (INT 33h/0) with the BIOS mode byte 0x449 set to 3 around the call
+    const r = fn6f339(g, 0);
+    if ((r.eax | 0) === 0) return false; // no driver (STC)
+    g.setb(0xff35a, r.ebx & 0xff);
+    g.setb(0xfe978, r.ebx & 0xff);
+    g.setb(0x1d5a2a, 0);
+    const t = fn6f339(g, 0x24); // driver version, type CH, IRQ CL
+    g.setb(0x1c4c8e, (t.ecx >>> 8) & 0xff);
+    g.setb(0x1c4c8d, t.ecx & 0xff);
+    const cl = t.ecx & 0xff;
+    if (((cl << 24) >> 24) < 0x10) {
+      g.setb(0x10d52e + (cl & 0xf), 0xff);
+      if (g.b(0x10d52e + g.b(0x1363c7)) !== 0 && g.b(0x1363e4) === 0) g.unsupported(0x6ecd4, 'serial mouse set-up (FUN_0005091e)');
+    }
+  }
   g.setb(0x10d2a6, 1);
   fn64417(g);
   g.setb(0xff355, 0);
@@ -429,7 +448,13 @@ export function fn6ec4c(g) {
   fn6edc0(g, 0x98, 0x5c);
   fn6f339(g, 0xf, 2, 2);
   fn6f339(g, 0x13, 0, 0x5000);
-  if (g.b(0x1d5a2a) === 0) { g.unsupported(0x6ed5a, 'mouse event handler installation'); return false; }
+  if (g.b(0x1d5a2a) === 0) {
+    fn6f339(g, 0xc, 0x7f, S(0x11ec3)); // event handler 0x11ec3, all events
+    g.setd(0xf41c8, 0);
+    g.setw(0xf3f3d, 0);
+    g.setb(0xff375, 0);
+    g.setb(0x1d5a2a, 1);
+  }
   g.setb(0x10d361, 0);
   return true;
 }
@@ -470,9 +495,28 @@ function fn81804(g) {
 }
 
 // FUN_00080f5c: mouse pointer animation (only with [0xfe974] set)
+// (frame counter 0x1d59ea, then the pointer at the display page: background FUN_00081056 and
+// sprite [0xf42ec] with the full-screen clip, both to video memory)
 function fn80f5c(g) {
   if (g.b(0x10d361) !== 0 || g.b(0xfe974) === 0) return;
-  g.unsupported(0x80f76, 'mouse pointer animation');
+  g.setb(0x1d59ea, (g.b(0x1d59ea) + 1) & 7);
+  const { ax, bx } = pointerSprite(g); // FUN_00080dbb
+  const saved = [g.w(0xf3d89), g.d(0x131365), g.d(0xf4114), g.w(0xf4104), g.w(0xf4108)];
+  const dx = g.w(0xf3d85);
+  g.setw(0xf3d89, dx);
+  g.setd(0xf4114, dx << 4);
+  g.setd(0x131365, g.d(0x131369));
+  g.setw(0xf4104, 0x140);
+  g.setw(0xf4108, 0xc8);
+  if (g.b(0x1c51b9) !== 1 && g.b(0xff20e) !== 0 && g.b(0xff352) !== 0) {
+    g.setw(0xf4104, 0x280);
+    g.setw(0xf4108, g.d(0xf412c));
+  }
+  callPtr(g, 0xf433c, ax, bx);
+  callPtr(g, 0xf42ec, ax, bx, g.d(0x1d59eb));
+  g.setw(0xf4108, saved[4]); g.setw(0xf4104, saved[3]); g.setd(0xf4114, saved[2]); g.setd(0x131365, saved[1]);
+  g.setw(0xf3d89, saved[0]);
+  g.m.copy(S(0xd0018), S(0x138eb2), 0x10); // FUN_0005f39e
 }
 
 // FUN_00081712: VGA swap_wait (flip pages, redraw the pointer, wait for the next tick)
@@ -489,7 +533,12 @@ function fn81712(g, eax = 0) {
   const al = (eax & 0xff) || 1;
   g.setb(0x1d62f9, 1);
   g.setb(0x1d62f9, 0);
-  if (al >= g.b(0xfe96a)) { // the 70 Hz ISR advances [0xfe96a] while the original waits
+  if (g.env.frame) { // frame-driven environment: the 70 Hz ISR runs at the frame waits
+    for (let n = 0; al >= g.b(0xfe96a); n++) {
+      if (n === 1000) { g.unsupported(0x817e9, 'swap wait: the timer does not advance'); return; }
+      envFrame(g);
+    }
+  } else if (al >= g.b(0xfe96a)) { // the 70 Hz ISR advances [0xfe96a] while the original waits
     const t = videoEnv(g).swapTicks;
     g.setb(0xfe96a, t !== undefined ? t : al + 1);
   }
@@ -504,7 +553,7 @@ function fn81649(g, esi, edi) {
 }
 
 // FUN_0008162e: copy the display page to the draw page through [0xf4344]
-function fn8162e(g) {
+export function fn8162e(g) {
   callPtr(g, 0xf4344, g.w(0xf3d85) << 4, g.w(0xf3d89) << 4);
 }
 
@@ -653,9 +702,9 @@ function fn5a9cd(g, eax, ebx, ecx) {
 
 const LOCAL_TARGETS = {
   0x69ae2: ret, // FUN_00069ae2: RET
-  0x82445: ret, // FUN_00082445: VGA vertical retrace wait (ports only)
-  0x82476: ret, // FUN_00082476: SVGA vertical retrace wait (ports only)
-  0x814a5: ret, // FUN_000814a5: wait for a vertical retrace (ports only)
+  0x82445: envFrame, // FUN_00082445: VGA vertical retrace wait (ports; one frame of the environment)
+  0x82476: envFrame, // FUN_00082476: SVGA vertical retrace wait (ports; one frame of the environment)
+  0x814a5: envFrame, // FUN_000814a5: wait for a vertical retrace (ports; one frame)
   0x81513: ret, // FUN_00081513: VGA graphics controller set-up (ports only)
   0x81056: fn81056,
   0x81712: fn81712,
@@ -747,8 +796,8 @@ export function fn43b70(g, edx) {
 export function fn55c08(g, edx) {
   allocTemp(g, 0x10d0);
   g.setb(0xff31e, 0);
-  if (g.b(0x1d632e) !== 0) { g.unsupported(0x55c22, 'loading picture from directory 8'); return; }
-  if (!loadFile(g, edx, g.d(0xf4024), 3)) { g.unsupported(0x55c4f, 'loading picture missing (error exit)'); return; }
+  const dir = g.b(0x1d632e) !== 0 ? 8 : 3;
+  if (!loadFile(g, edx, g.d(0xf4024), dir)) { g.unsupported(0x55c4f, 'loading picture missing (error exit)'); return; }
   if (!fn7f630(g, g.d(0xf4024), S(0x1b3af0))) { g.unsupported(0x55c66, 'loading picture is not IFF (error exit)'); return; }
   freeTemp(g);
 }
@@ -906,3 +955,5 @@ export function fn88eb2(g) {
   g.setb(0xff352, saved);
 }
 export { fn88eb2 as loadingScreen };
+
+setVideoDispatch(callPtr);

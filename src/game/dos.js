@@ -49,6 +49,7 @@ export class Dos {
     for (const k of fs.hd.keys()) addDirs('C:', k, '');
     for (const k of fs.cd.keys()) addDirs('D:', k, '');
     this.log = [];
+    this.overlay = new Map(); // files written by the game (dirKey -> bytes)
   }
 
   // absolute 'X:' + upper-case path parts joined by '/', relative to the drive root; for C:
@@ -88,13 +89,45 @@ export class Dos {
   open(name) {
     const r = this.resolve(name);
     let data = null;
-    if (r.key !== null) data = (r.drive === 'C' ? this.fs.hd : this.fs.cd).get(r.key) || null;
+    if (r.key !== null) data = this.overlay.get(r.dirKey) || (r.drive === 'C' ? this.fs.hd : this.fs.cd).get(r.key) || null;
     this.log.push(['open', name, !!data]);
     if (!data) return -1;
     let h = 0;
     while (this.handles.has(h)) h++;
-    this.handles.set(h, { data, pos: 0, name });
+    this.handles.set(h, { data, pos: 0, name, key: r.dirKey });
     return h;
+  }
+  // a handle the environment keeps open (e.g. the AIL driver file); lowest free number
+  hold(name) {
+    let h = 0;
+    while (this.handles.has(h)) h++;
+    this.handles.set(h, { data: new Uint8Array(0), pos: 0, name });
+    this.log.push(['hold', name, h]);
+    return h;
+  }
+  // INT 21h/3Dh with write access (mode 1/2): opens an existing file whose writes go to an
+  // in-memory copy (the user's files stay unchanged; later reads see the written bytes)
+  openWrite(name) {
+    const h = this.open(name);
+    if (h === -1) return -1;
+    const f = this.handles.get(h);
+    f.writable = true;
+    return h;
+  }
+  truncate(h) { // INT 21h/40h with CX = 0 at the current position
+    const f = this.file(h);
+    f.data = f.data.slice(0, f.pos);
+    this.overlay.set(f.key, f.data);
+  }
+  write(h, bytes) { // INT 21h/40h
+    const f = this.file(h);
+    if (!f.writable) throw new Error(`DOS: write to read-only handle ${h} (${f.name})`);
+    const end = f.pos + bytes.length;
+    if (end > f.data.length) { const n = new Uint8Array(end); n.set(f.data); f.data = n; } else f.data = f.data.slice();
+    f.data.set(bytes, f.pos);
+    f.pos = end;
+    this.overlay.set(f.key, f.data);
+    return bytes.length;
   }
   file(h) {
     const f = this.handles.get(h);
@@ -103,20 +136,25 @@ export class Dos {
   }
   read(h, n) { // INT 21h/3Fh
     const f = this.file(h);
+    const pl = f.data.partialLength;
+    if (pl !== undefined && f.pos + n > f.data.length && f.data.length < pl) {
+      throw new Error(`DOS: read past the loaded part of ${f.name} (${f.pos}+${n} > ${f.data.length})`);
+    }
     const out = f.data.subarray(Math.min(f.pos, f.data.length), Math.min(f.pos + n, f.data.length));
     f.pos += out.length;
     return out;
   }
   seek(h, off, whence) { // INT 21h/42h
     const f = this.file(h);
-    f.pos = [0, f.pos, f.data.length][whence] + off;
+    f.pos = [0, f.pos, f.data.partialLength ?? f.data.length][whence] + off;
     return f.pos;
   }
-  length(h) { return this.file(h).data.length; }
+  length(h) { const d = this.file(h).data; return d.partialLength ?? d.length; }
   close(h) { this.handles.delete(h); } // INT 21h/3Eh
 
   // DPMI 0501h / 0502h
   dpmiAlloc(size) {
+    if (this.p.dpmiAllocator) return this.p.dpmiAllocator(size);
     return { addr: this.p.dpmiBlock(size), si: this.p.dpmiHandle.si, di: this.p.dpmiHandle.di };
   }
   dpmiFree(m, addr) {

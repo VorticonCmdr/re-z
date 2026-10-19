@@ -1,6 +1,6 @@
 // End of a main-loop pass: present the frame and wait for the 70 Hz timer (static addresses).
 import { register } from '../pass.js';
-import { timerTick } from '../timer.js';
+import { gameTick } from '../miles.js';
 import { presentFrame } from './present.js';
 
 // FUN_000816a4 (pointer step [0xf4348]) swap_wait. Ticks: g.env.timing.ticksElapsed(g) =
@@ -17,9 +17,9 @@ export function swapWait(g) {
     return;
   }
   const n = timing.ticksElapsed(g);
-  for (let i = 0; i < n; i++) timerTick(g);
+  for (let i = 0; i < n; i++) gameTick(g);
   if (al === 0) al = 1;
-  while (!(al < g.b(0xfe96a))) timerTick(g);
+  while (!(al < g.b(0xfe96a))) gameTick(g);
   g.setb(0x1d62f9, 0); // set to 1 and back to 0 in the loop
   g.setb(0xfe96d, g.b(0xfe96a));
   g.setb(0xfe96a, 0);

@@ -5,13 +5,16 @@ input after the menus) recorded so the port can replay it exactly:
     differ: the menu clicks land on different emulated frames, so the RNG state at the level
     start differs),
   - schedule.json: for every pass 0..N-1, at every executed main-loop call site (static
-    address) and at the next loop head, [0xfe96a, 0xfe96d] (70 Hz counter, elapsed count of
-    swap_wait): the tick schedule
+    address) and at the next loop head, [0xfe96a, 0xfe96d, acc2(, samples)] (70 Hz counter,
+    elapsed count of swap_wait, Miles slot-2 accumulator, with SAMPLES=1 the status/position of
+    playing HSAMPLEs): the tick schedule
     (ticks between steps) the port's env.timing replays,
   - dump<k>.bin at the loop heads of the checkpoint passes.
 Breakpoint stops freeze emulated time, so recording does not change the run.
 
-Usage: capture_run.py NAME N [checkpoint ...]
+Usage: [WATCH=static,static,...] capture_run.py NAME N [checkpoint ...]
+  WATCH: extra execute breakpoints; every hit is logged as (pass, address, [0xfe96a], slot-2
+  accumulator) in watch.json and does not count as a main-loop step.
 Output: local/captures/runs/NAME/. Fresh DOSBox required (bridge_start)."""
 import hashlib, json, os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -22,6 +25,8 @@ LOOP = 0x14741
 LO, HI = 0x21f000, 0x860000
 SKIP = {0x1b08c, 0x47546}
 FE96A = 0xfe96a + 0x1fe000  # live
+ACC2 = 0x342154  # live: Miles timer slot 2 accumulator (src/game/miles.js)
+SAMPLES = os.environ.get('SAMPLES') == '1'
 
 
 def wait_stop(since, timeout_ms=15000):
@@ -60,8 +65,13 @@ def main():
     stop = wait_stop(sid)
     start = z.mem(LO, HI - LO)
     open(os.path.join(out, 'start.bin'), 'wb').write(start)
-    for a in call_sites():
+    sites = call_sites()
+    for a in sites:
         z.bp_add(z.live(a, d))
+    watch = [int(x, 16) for x in os.environ.get('WATCH', '').split(',') if x]
+    for a in watch:
+        z.bp_add(z.live(a, d))
+    hits = []
     meta = {'passes': N, 'range': [hex(LO), hex(HI)], 'deltas': {k: hex(v) for k, v in d.items()},
             'start_sha256': hashlib.sha256(start).hexdigest(), 'checkpoints': {}, 'scenario':
             'idle level 1, Scenes Off, New Game, no input'}
@@ -76,7 +86,16 @@ def main():
             raise SystemExit('no stop')
         eip = stop['registers']['eip'] - d['obj1']
         t4 = z.mem(FE96A, 4)  # [0xfe96a] ticks, [0xfe96d] elapsed count of the last swap_wait
-        tick = [t4[0], t4[3]]
+        acc = int.from_bytes(z.mem(ACC2, 4), 'little')  # Miles timer slot 2 (70 Hz) accumulator
+        if eip in watch and eip not in sites and eip != LOOP:
+            # (pass, address, 70 Hz counter, slot-2 accumulator): places ticks inside a step
+            hits.append([p, hex(eip), t4[0], acc])
+            continue
+        tick = [t4[0], t4[3], acc]
+        if SAMPLES:  # HSAMPLE status / play position of the 16 records (sample playback model)
+            hs = z.mem(0x84c038, 16 * 0x894)
+            tick.append([[hs[i * 0x894 + 4], int.from_bytes(hs[i * 0x894 + 0x18:i * 0x894 + 0x1c], 'little')]
+                         for i in range(16) if hs[i * 0x894 + 4] not in (0, 1)])
         if eip == LOOP:
             cur.append([hex(LOOP), tick])
             schedule.append(cur)
@@ -91,6 +110,7 @@ def main():
         else:
             cur.append([hex(eip), tick])
     json.dump(schedule, open(os.path.join(out, 'schedule.json'), 'w'))
+    json.dump(hits, open(os.path.join(out, 'watch.json'), 'w'))
     json.dump(meta, open(os.path.join(out, 'index.json'), 'w'), indent=1)
     z.req('DELETE', '/debug/breakpoints')
     z.req('POST', '/debug/continue')
