@@ -20,9 +20,11 @@ const STEP_SITES = new Set(STEPS.map((x) => x[0]));
 // Time points inside main-loop steps where the original reads a 70 Hz counter (the port calls
 // timePoint there): a run that records a stop at one of them (capture_run.py INNER) has the
 // ticks between the step's stop and that stop delivered at the read instead of before the next
-// step. 0x36b1f panel clock, 0x2cee9 speech state start, 0x2d04f/0x2d05c and 0x2d0b8/0x2d0c5
+// step. 0x36b1f panel clock, 0x2cee9 speech state start (0x2cf42 its phrase counter reset,
+// 0x2cff0 the face's read of that counter),
+// 0x2d04f/0x2d05c and 0x2d0b8/0x2d0c5
 // the two face timers, 0x2d2d8 / 0x2d235 the scope opening / closing.
-export const INNER_POINTS = new Set([0x36b1f, 0x2cee9, 0x2d04f, 0x2d05c, 0x2d0b8, 0x2d0c5, 0x2d2d8, 0x2d235]);
+export const INNER_POINTS = new Set([0x36b1f, 0x2cee9, 0x2cf42, 0x2cff0, 0x2d04f, 0x2d05c, 0x2d0b8, 0x2d0c5, 0x2d2d8, 0x2d235]);
 const ACC70 = S(0x144154); // accumulator of the 70 Hz Miles timer (slot 2)
 const PIT_US = 5000; // [0x14425a] in the reference setup
 const SLOT2_PERIOD = 14285; // [0x144194]: period of the 70 Hz timer (slot 2) [obs: r260 start]

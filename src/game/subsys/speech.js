@@ -224,6 +224,7 @@ export function speechStart(g, eax, ebx) {
     return;
   }
   g.setd(0x129db7, p);
+  timePoint(g, 0x2cf42); // the phrase frame counter (advanced by the 70 Hz tick) is reset
   g.setd(0x129db3, 0);
   g.setd(0x129dbf, g.m.u8(edi + 1));
   g.setd(0x10cc02, g.m.u8(edi + 2));

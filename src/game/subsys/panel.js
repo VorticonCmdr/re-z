@@ -538,7 +538,9 @@ function selectionPanel(g) {
   }
   g.setb(0x10cbf6, al);
   if (al !== 0) {
-    g.unsupported(0x2e88d, `selection panel kind ${al}`);
+    // 0x2e88d: the kind's layout record (0x12ecd0 SVGA / 0x12edc0) with image 0x72
+    g.setb(0x12e9e7, 3);
+    layoutStrip(g, S(svga(g) ? 0x12ecd0 : 0x12edc0) + al * 4, panelImage(g, 0x72)); // FUN_0002e8c2
     return;
   }
   if (g.b(0x12e9e8) !== 0) {
@@ -928,6 +930,7 @@ function faceTalk(g, esi, edi) {
   g.setd(0x120840, s ? 0x4a : 0x25);
   if (g.d(0x129dbb) !== 0xffffffff) {
     const ebx = g.d(0x129dbb);
+    timePoint(g, 0x2cff0); // the phrase frame counter (advanced by the 70 Hz tick) is read
     const eax = g.d(0x129db3);
     if (eax < g.d(0x129db7)) g.setw(0x129dc3, g.m.u16((ebx + 0x28 + eax * 2) >>> 0));
     else {

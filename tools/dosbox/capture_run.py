@@ -39,7 +39,7 @@ ACC2 = 0x342154  # live: Miles timer slot 2 accumulator (src/game/miles.js)
 SAMPLES = os.environ.get('SAMPLES') == '1'
 # reads of a 70 Hz counter inside main-loop steps (tests/unit/replay.js INNER_POINTS): a stop
 # there places the ticks of a step before / after the read
-INNER = [int(x, 16) for x in os.environ.get('INNER', '36b1f,2cee9,2d04f,2d05c,2d0b8,2d0c5,2d2d8,2d235').split(',') if x]
+INNER = [int(x, 16) for x in os.environ.get('INNER', '36b1f,2cee9,2cf42,2cff0,2d04f,2d05c,2d0b8,2d0c5,2d2d8,2d235').split(',') if x]
 FLUSH = int(os.environ.get('FLUSH', '100'))  # write the metadata every FLUSH passes
 FRAMES = int(os.environ['FRAMES']) if os.environ.get('FRAMES') else None  # frames at checkpoints >= this pass
 
