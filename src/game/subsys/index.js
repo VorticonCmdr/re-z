@@ -10,6 +10,7 @@ import './speech.js';
 import './shwing.js';
 import './fort.js';
 import './weapons.js';
+import './projectiles.js';
 import './birds.js';
 import './robots.js';
 import './unitsprites.js';

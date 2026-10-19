@@ -5,7 +5,7 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS } from './fxcommon.js';
-import { spawnParticles } from './particles.js';
+import { spawnParticles, spawnDebris } from './particles.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { dropChains, leaveSlot, releaseSpot } from './movement.js';
 import { leaveGroup } from './board.js';
@@ -192,6 +192,32 @@ function statThresholds(g, ebp, edi, ax) {
 export function groupAlarm(g, esi) {
   if (g.m.u8(esi + 0x5c) === 0) return;
   g.m.w8(groupOf(g, esi) + 0x10, 0x4b);
+}
+
+// FUN_0008479d (EBP = the unit): a destroyed vehicle (+0x79 = 1, not with [0x138d9c]) by type
+// is not translated; others (FUN_00084827): the death without remains ([0x13c941], [0xff334]),
+// then a body part (debris particle with sprite 0x76f, frames 7, colour slot +0x62 & 3; its
+// landing 0x6a8dd) at the unit, [0xf4154] = the unit
+export function unitKilled(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x79) === 1 && g.b(0x138d9c) === 0) {
+    g.unsupported(0x847b0, 'vehicle destroyed (FUN_0008479d by type)');
+    return;
+  }
+  g.setb(0x13c941, 1);
+  g.setb(0xff334, 1);
+  unitDies(g, ebp); // FUN_000604cc
+  g.setb(0xff334, 0);
+  g.setb(0x13c941, 0);
+  g.setw(0xf3d47, m.u16(ebp + 0x2c) - 0x98);
+  g.setw(0xf3d49, m.u16(ebp + 0x2e) - 0x54);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x76f);
+  g.setb(0xff342, 7);
+  spawnDebris(g, 1); // FUN_0006a7f5
+  g.setd(0xf4154, ebp);
 }
 
 // FUN_000604cc -> FUN_00060a52 (EDI = EBP = the unit): the unit dies

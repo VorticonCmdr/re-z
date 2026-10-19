@@ -10,6 +10,8 @@ import { register } from '../pass.js';
 import { callCode, CODE_CALLBACKS, randEax, s16, s8 } from './fxcommon.js';
 import { putPixel } from './control.js';
 import { Draw } from './draw.js';
+import { playSample, nearView } from './sound.js';
+import { explosion } from './blast.js';
 
 const FREE = 0xfc18;
 
@@ -151,6 +153,54 @@ CODE_CALLBACKS.set(0x6a878, (g, { ebp }) => {
   m.w16(ebp + 0x12, 0xc8);
   m.w8(ebp + 0xd, 2);
   m.w8(ebp + 0xe, 1);
+});
+
+// 0x6a8dd: expiry of a body part (debris / blood with sprite 0x76f): outside the map it is just
+// freed; on water a splash (sample 9 near the view, explosion of size 0 with [0x13c96c] and
+// [0x13c967]); else a stationary remains record (FUN_0002bdfe: the first free of 150 at
+// 0x181334: position, frames [0x133088] / + 0x18, timers 2, colour slot +0x1b & 3)
+CODE_CALLBACKS.set(0x6a8dd, (g, { ebp }) => {
+  const m = g.m;
+  const ax = (m.u16(ebp + 6) + g.w(0x1398c0)) & 0xffff;
+  const bx = (m.u16(ebp + 8) + g.w(0x1398c2)) & 0xffff;
+  const cell = (S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8 + 0x4000) | 0; // FUN_0005f36d
+  if (cell <= S(0xfa910) || cell > S(0xfe910)) {
+    m.w32(ebp + 0x14, S(0x6c05a));
+    m.w16(ebp, FREE);
+    return;
+  }
+  const c = m.u8(cell) & 0x7f;
+  if ([9, 0x2a, 0x26, 0x28, 0x27].includes(c)) {
+    m.w16(ebp, FREE);
+    m.w32(ebp + 0x14, S(0x6c05a));
+    if (nearView(g, ax, bx)) {
+      g.setb(0x134471, 0xff);
+      if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 9));
+    }
+    g.setb(0x13c96c, 1);
+    g.setb(0x13c967, 1);
+    explosion(g, ax, bx, 0, ebp); // FUN_00082e0c
+    g.setb(0x13c967, 0);
+    g.setb(0x13c96c, 0);
+    return;
+  }
+  let edi = S(0x181334);
+  let n = 0x96;
+  for (; n > 0; n--, edi += 0x30) if (m.u16(edi) === 0xffff) break;
+  if (n > 0) {
+    m.w16(edi, ax);
+    m.w16(edi + 2, bx);
+    m.w8(edi + 0x26, 0);
+    m.w16(edi + 0x14, g.w(0x133088));
+    m.w16(edi + 0x16, (g.w(0x133088) + 0x18) & 0xffff);
+    m.w8(edi + 0x20, 2);
+    m.w8(edi + 0x22, 2);
+    m.w8(edi + 0x21, 0);
+    m.w8(edi + 0x1f, 0);
+    m.w8(edi + 0x29, 0);
+    m.w8(edi + 0x27, m.u8(ebp + 0x1b) & 3);
+  }
+  m.w16(ebp, FREE);
 });
 
 // FUN_0006aa34: generic spark init

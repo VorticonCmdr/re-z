@@ -1,11 +1,14 @@
 // Short-lived visual effects that append to the per-pass sprite list (0xf4978.., pointer
 // 0xf4010; chain records 0xf55fa.., pointer 0xf401c): explosions, exhaust fumes, sand
 // spurts, missile trails; and the fort door slide.
+import { damageUnit, unitKilled } from './damage.js';
+import { vehicleTarget, cpuTargetList, callForHelp } from './engage.js';
+import { spawnBlood } from './particles.js';
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { spriteRoom, s16, s8 } from './fxcommon.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
-import { drawBoundary, spawnBurning } from './particles.js';
+import { drawBoundary, spawnBurning, spawnDebris } from './particles.js';
 
 // ---------------------------------------------------------------- do_exhaust_fumes 0x7e34c
 // 20 records of 6 bytes at 0x17a9e0: +0 x (0xffff = free), +2 y (negative = rising puff),
@@ -241,11 +244,38 @@ function explosionBlast(g, st, ebp) {
     if (!(a & 4)) continue;
     if (spare !== 0xff) {
       if ((a & 3) === spare) continue;
-      if (attacker !== 0xff) g.unsupported(0x843fe, 'explosion hit credited to attacker (0x75635/0x9c181/0x9b513, unit logic)');
+      if (attacker !== 0xff) {
+        // 0x843ea: the hit unit's turret / group turn on the attacker, its CPU list and call
+        const esi = S(0x162e54) + ((0xb8 * attacker) & 0xffff);
+        g.setd(0xf4134, esi);
+        vehicleTarget(g, unit, esi); // FUN_00075635
+        cpuTargetList(g, unit, attacker); // FUN_0009c181 (DH = the attacker)
+        callForHelp(g, unit, esi); // FUN_0009b513 with EBP = the attacker
+      }
     }
-    if (m.u8(unit + 0x79) === 1) g.unsupported(0x84424, 'explosion damage to a vehicle (0x6a7f5, 0x85344, 0x845fe, 0x604cc: unit logic)');
+    // the particle counts: CX is 0 after FUN_0006381d, plus 4/8/16/32 (vehicles) or
+    // 1/2/4/8 (soldiers) by detail
+    const det = g.b(0xff36d);
+    const parts = () => {
+      g.setw(0xf3d47, m.u16(unit + 0x2c) - 0x92);
+      g.setw(0xf3d49, m.u16(unit + 0x2e) - 0x52);
+      g.setb(0xff32f, 0);
+      g.setb(0xff32d, 4);
+      g.setb(0xff32e, 0);
+      g.setw(0xf3ebf, 0xfa);
+    };
+    if (m.u8(unit + 0x79) === 1) {
+      parts();
+      spawnDebris(g, det === 0 ? 4 : det === 1 ? 8 : det === 2 ? 0x10 : 0x20); // FUN_0006a7f5
+      if (damageUnit(g, unit, m.u8(ebp + 5))) g.unsupported(0x844a5, 'vehicle destroyed by an explosion (FUN_000845fe)');
+      continue;
+    }
     if (m.u8(unit + 0x35) === 0x12) continue;
-    g.unsupported(0x844c6, 'explosion damage to a soldier (0x6a869, 0x85344, 0x8479d/0x845fe: unit logic)');
+    parts();
+    spawnBlood(g, det === 0 ? 1 : det === 1 ? 2 : det === 2 ? 4 : 8); // FUN_0006a869
+    if (!damageUnit(g, unit, m.u8(ebp + 5))) continue;
+    if (m.u8(unit + 0x79) === 2) { g.unsupported(0x8455c, 'gun destroyed by an explosion'); return; }
+    unitKilled(g, unit); // FUN_0008479d
   }
 }
 

@@ -3,7 +3,7 @@
 // objects/buildings/forts/trees, smoke, ground craters). Static addresses in comments; only
 // the paths level 1's first combat reaches are translated, the others stop with
 // g.unsupported.
-import { damageUnit, unitDies } from './damage.js';
+import { damageUnit, unitDies, unitKilled } from './damage.js';
 import { spawnBlood } from './particles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
@@ -105,7 +105,7 @@ function blastHitsUnit(g, unit, dh) {
   parts();
   spawnBlood(g, 2); // FUN_0006a869
   if (!damageUnit(g, unit, dh)) return;
-  if (g.b(0x13c96a) === 0) { g.unsupported(0x8533a, 'soldier killed by a blast (FUN_0008479d)'); return; }
+  if (g.b(0x13c96a) === 0) { unitKilled(g, unit); return; } // FUN_0008479d
   g.setb(0x1396ab, 1);
   unitDies(g, unit); // FUN_000604cc
   g.setb(0x1396ab, 0);

@@ -15,7 +15,7 @@ import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
 import { stateFire } from './combat.js';
-import { stateAimedFire, stateRapidFire } from './engage.js';
+import { stateAimedFire, stateRapidFire, stateGrenade } from './engage.js';
 import { takeGroupOrder } from './states.js';
 import { IDLE_ANIMS, stateIdleToggle, stateIdleHold } from './idle.js';
 
@@ -319,6 +319,7 @@ export const STATE_HANDLERS = new Map([
   [0xf, stateWaitPath], // FUN_00076e64 (states.js)
   [5, stateAimedFire], // FUN_0007444c (engage.js)
   [0x39, stateRapidFire], // FUN_0007432f (engage.js)
+  [0x31, stateGrenade], // FUN_00062b22 (engage.js)
 ]);
 
 register(0x5f8ad, doRobots);

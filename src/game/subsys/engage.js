@@ -16,6 +16,7 @@ import { selectedUnit, randomUnusedBit, stopUnit } from './orders.js';
 import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
+import { createProjectile } from './projectiles.js';
 import { orderDone } from './walk.js';
 import { stateIdle } from './states.js';
 
@@ -164,7 +165,7 @@ export function engage(g, ebp, dh) {
 
 // FUN_0009c181: a computer-player leader (+0x6f bit 4) adds enemy DH to the target list
 // 0x1fb3b0 (count [0x1fb134], 0xff terminated) unless its CPU record has +0x10 bit 4
-function cpuTargetList(g, ebp, dh) {
+export function cpuTargetList(g, ebp, dh) {
   const m = g.m;
   if (!(m.u8(ebp + 0x6f) & 0x10)) return;
   const rec = cpuRecord(g, ebp); // FUN_0009a641
@@ -339,9 +340,18 @@ export function targetReaction(g, ebp, esi) {
   if (m.u8(esi + 0x87) & 8) return;
   const t = m.u8(esi + 0x30);
   if (t === 0x24 || t === 0x26) return;
-  if (m.u8(esi + 0x79) === 2) { g.unsupported(0x741a2, 'attacked gun (FUN_00075635)'); return; }
+  if (m.u8(esi + 0x79) === 2) { // 0x741a2: an attacked gun turns its turret on the attacker
+    vehicleTarget(g, esi, ebp); // XCHG EBP,ESI; FUN_00075635
+    m.w8(esi + 0x3c, 0);
+    done();
+    return;
+  }
   if (!isLiveEnemy(g, esi, indexOf(ebp))) return; // FUN_0009a349 (EBP, ESI swapped)
-  if (m.u8(esi + 0x79) === 1) { g.unsupported(0x74194, 'attacked vehicle (FUN_00075635)'); return; }
+  if (m.u8(esi + 0x79) === 1) { // 0x74194: an attacked vehicle turns its turret on the attacker
+    vehicleTarget(g, esi, ebp);
+    done();
+    return;
+  }
   const gi = m.u8(esi + 0x5d);
   if (gi === 0xff) return;
   const grp = GROUPS + ((gi * 0x48) & 0xffff);
@@ -397,7 +407,7 @@ function underAttackSpeech(g, esi) {
 // FUN_0009b513 (EBP = the attacked unit, ESI = the attacker after its XCHG): a computer-player
 // unit (+0x6f bit 4) calls the idle leaders of its team in the same territory: command 5
 // (attack) on the attacker (FUN_0009b5e0)
-function callForHelp(g, ebp, esi) {
+export function callForHelp(g, ebp, esi) {
   const m = g.m;
   if (g.w(0xf3f39) === 0) return;
   if (!(m.u8(ebp + 0x6f) & 0x10)) return;
@@ -1136,4 +1146,56 @@ function fireShell(g, ebp) {
   if (rec !== 0) m.w8(rec + 0xb, m.u8(rec + 0xb) + 1);
   m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 1);
   return true;
+}
+
+// ---- grenades --------------------------------------------------------------------------
+
+// FUN_00062b22, state 0x31 (grenade throw): 3 passes per frame; frame 3 is the throw
+// (reload +0x78 = (0x64 - +0x75) * 2, FUN_00062b4d), after it the unit stands
+export function stateGrenade(g, ebp) {
+  const m = g.m;
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (c !== 0) return;
+  m.w8(ebp + 0x3c, 3);
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  if (f < 3) return;
+  if (f > 3) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x78, ((0x64 - m.u8(ebp + 0x75)) * 2) & 0xff);
+  throwGrenade(g, ebp);
+}
+
+// FUN_00062b4d: the target: with the order word 0xd80 the order point +0x52/+0x54 with a spread
+// (0x80 - accuracy) >> 1 (FUN_00063764); else the aim point +0x42/+0x44 + 8, re-aimed at unit
+// +0x46 when its high byte is 0x55 (an accurate roll; +0x46 high byte cleared); from the hand
+// (table 0x139330 [+0x39], 8-byte entries) a projectile of size [0xff] >> 3 (at least 1, the
+// unit's +0 byte), sample 0x1f; then the projectile has kind 8 and the unit one grenade less
+function throwGrenade(g, ebp) {
+  const m = g.m;
+  nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)); // only [0x13c96e]
+  let cx, dx;
+  if (m.u16(ebp + 0x50) === 0xd80) {
+    g.unsupported(0x62bad, 'grenade at the order point (+0x50 = 0xd80)');
+    return;
+  }
+  const w46 = m.u16(ebp + 0x46);
+  if (!(w46 & 0x8000)) {
+    if ((w46 >> 8) !== 0x55) return; // JNZ 0x62c25: no throw
+    m.w16(ebp + 0x46, w46 & 0xff);
+    aim(g, ebp, unitAt(w46 & 0xff)); // FUN_0007426e (+0x46 pushed and popped)
+    m.w16(ebp + 0x46, w46 & 0xff);
+  }
+  cx = (m.u16(ebp + 0x42) + 8) & 0xffff;
+  dx = (m.u16(ebp + 0x44) + 8) & 0xffff;
+  let esi = m.u8(ebp) >>> 3;
+  if (esi === 0) esi = 1;
+  const f = m.u8(ebp + 0x39);
+  const ax = (m.u16(ebp + 0x2c) + m.u32(S(0x139330) + f * 8)) & 0xffff;
+  const bx = (m.u16(ebp + 0x2e) + m.u32(S(0x139334) + f * 8)) & 0xffff;
+  g.setb(0x138da1, 0x1f);
+  const rec = createProjectile(g, ebp, ax, bx, cx, dx, esi); // FUN_00059895
+  if (rec === null) return;
+  m.w8(rec + 0x21, (m.u8(rec + 0x21) | 8) & 0xfb);
+  m.w8(ebp + 0x95, m.u8(ebp + 0x95) - 1);
 }
