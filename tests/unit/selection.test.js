@@ -156,3 +156,19 @@ test('a gun selected: its selection panel kind and the pointer equal the oracle'
   assert.notEqual(s.g.b(0xf3d6b), 4, 'a selection kind other than none / one unit');
   assert.equal(s.g.w(0xf3db7), 0xae4, 'the "no" pointer');
 });
+
+// A (all squads in the view: one selection list), then Shift + click on squad 1's unit 4
+// (159, 191) at loop head 6: the squad leaves the list (FUN_0006db17 0x6db43 -> FUN_0006db89) and the list
+// leader's leader unit is selected. [oracle] sh1: frames at loop heads 8 and 12 equal, memory at
+// 12 equal outside the timing classes.
+const SHIFT = 'L2:make:0x1e;L3:brk:0x9e;L5:make:0x2a;L6:mouse:1,0,636,764;L6:mouse:2,1,636,764;L7:mouse:4,0,636,764;L9:brk:0xaa';
+test('Shift + click takes a squad out of the selection list (oracle sh1); without Shift the list stays', async () => {
+  const want = { 8: '015abc0e3166ea7a75e298394bda9871cf67d70b3c0fc72bc196f3c915c27d02', 12: '7047e95e402efb286d0f9fa641f6459f5a78f90ac57a26bd5d36129784fecfea' };
+  const a = await run(SHIFT, 12, want);
+  for (const k of [8, 12]) assert.equal(a.frames[k], want[k], `loop head ${k}`);
+  const list = (s) => sha(s.g.m.get(0x18e804 + 0x1fe000, 0xf4 * 4));
+  const b = await run(SHIFT.replace('L5:make:0x2a;', '').replace(';L9:brk:0xaa', ''), 12, want);
+  assert.deepEqual([...a.s.g.m.get(0x18e804 + 0x1fe000, 4)], [2, 0, 0xff, 2], '[oracle] squad 1 out of the list');
+  assert.notEqual(list(b.s), list(a.s), 'negative control: a plain click leaves the list as it is');
+  assert.notEqual(b.frames[12], want[12]);
+});

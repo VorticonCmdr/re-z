@@ -753,15 +753,29 @@ function selectionListAdd(g, ebp) {
 }
 
 // FUN_0006db17: group AL already in a list? (CF clear: no.) Then it becomes that list's
-// leader (from the box selection or a plain click); a shift click is gated.
+// leader (from the box selection or a plain click); a shift click (0x6db43) takes it out of
+// the list (FUN_0006db89): the list's leader group's leader unit is selected (FUN_00069200
+// with [0x13994c] = 1); a list left empty: unlock (FUN_00067945, CF clear on its paths) and no
+// current list ([0xff370] = 0xff)
 function inListCheck(g, al) {
+  const m = g.m;
   const esi = findSelectionList(g, al);
   if (esi === null) return false;
   if (g.b(0x1396e6) !== 0 || !shiftHeld(g)) {
-    g.m.w8(esi, al);
+    m.w8(esi, al);
     return true;
   }
-  g.unsupported(0x6db43, 'shift click on a squad in a selection list (FUN_0006db89)');
+  if (selectionListRemove(g, esi, al)) return true;
+  if (m.u8(esi) === 0xff) {
+    unlock(g);
+    g.setb(0xff370, 0xff);
+    return false;
+  }
+  const lead = m.u8(S(GROUP0) + ((0x48 * m.u8(esi)) & 0xffff) + 0x13);
+  if (lead === 0xff) return true;
+  g.setb(0x13994c, 1);
+  selectUnit(g, lead + 1); // SUB AH,AH; INC EAX
+  g.setb(0x13994c, 0);
   return true;
 }
 

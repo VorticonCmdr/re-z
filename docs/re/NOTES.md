@@ -2604,3 +2604,12 @@ all equal the original with no classified byte.
   oracle outside the timing classes (the fade passes fewer ticks in the port, so the speech
   face state 0xf4164 and the portrait differ)] [approx, host: the browser does not show the
   fade's frames]
+
+## Shift + click on a squad of a selection list (src/game/subsys/orders.js inListCheck)
+
+- FUN_0006db17 with Shift held (and [0x1396e6] = 0): FUN_0006db89 removes the group from its
+  list (a list left with one group or none is freed); a list left empty: FUN_00067945 and
+  [0xff370] = 0xff (CF clear on all of FUN_00067945's paths); otherwise the leader unit
+  (+0x13) of the list's leader group is selected (FUN_00069200 with [0x13994c] = 1). [oracle sh1:
+  A, then Shift + click on squad 1: the list 02 00 ff 02, frames at loop heads 7..12 and memory
+  at 12 equal]
