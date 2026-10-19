@@ -1,7 +1,8 @@
 // Unit state handlers 2 (walking, FUN_00078f98) and 7 (walking back to the formation spot,
 // FUN_000763c7), with the line steppers (table 0x139320), the terrain check callback
 // ([0xf3fd8] = 0x63517) and the arrival / blocked continuations. Static addresses in comments.
-import { enemyInRange, memberEngage } from './engage.js';
+import { enemyInRange, memberEngage, nearestMember } from './engage.js';
+import { orderTarget } from './cpuorders.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
@@ -484,7 +485,101 @@ function robotBlocked(g, ebp) {
     return;
   }
   if (playerUnitBlocked(g, ebp)) { restorePos(g, ebp); return; } // FUN_00063190
-  g.unsupported(0x79a7b, 'blocked robot (FUN_00063367)');
+  if (!robotSlide(g, ebp)) return; // 0x79a7b: CLC = slide along the obstacle (position kept)
+  // 0x79a82: stop and ask for a path around the blocking cells
+  restorePos(g, ebp);
+  dropSecondary(g, ebp); // FUN_0007a356
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x40);
+  const off = (p) => (p === 0 ? 0 : (p - S(0xfa910)) & 0xffff);
+  m.w16(ebp + 0x56, off(g.d(0xf40d8)));
+  m.w16(ebp + 0x58, off(g.d(0xf40dc)));
+  if (ebp === S(0x16dad4)) return;
+  const edi = m.u32(ebp + 8);
+  m.w8(edi + 0x17, m.u8(edi + 0x17) | 2);
+}
+
+// FUN_0006340e: the cell at `ebx` (live, plane 1) or one of its neighbours -1, -0x7f, -0x80,
+// -0x81 (each only above its lower bound) or +1 (below 0xfe90f) has class 0x42
+function nearClass42(g, ebx) {
+  const m = g.m;
+  const is42 = (a) => (m.u8(a) & 0x7f) === 0x42;
+  if (is42(ebx)) return true;
+  if (ebx >= S(0xfa911)) {
+    if (is42(ebx - 1)) return true;
+    if (ebx >= S(0xfa98f)) {
+      if (is42(ebx - 0x7f)) return true;
+      if (ebx >= S(0xfa990)) {
+        if (is42(ebx - 0x80)) return true;
+        if (ebx >= S(0xfa991) && is42(ebx - 0x81)) return true;
+      }
+    }
+  }
+  return ebx < S(0xfe90f) && is42(ebx + 1);
+}
+
+// FUN_00063367: a blocked robot slides along the obstacle: not next to a class-0x42 cell,
+// while the slide budget +0x65 lasts (set to 8, 16 for type 0x22, on the first block; the
+// speed +0x60 is taken off on each further block until it is used up, signed), keeping the
+// snapped coordinate of each blocked axis; an enemy vehicle within 0x20 px of the new
+// position (FUN_00056e82) restores the position. Returns CF (true = stop).
+function robotSlide(g, ebp) {
+  const m = g.m;
+  const a = g.d(0xf40d8);
+  if (a !== 0 && nearClass42(g, a)) return true;
+  const b = g.d(0xf40dc);
+  if (b !== 0 && nearClass42(g, b)) return true;
+  if (m.u8(ebp + 0x65) !== 0) {
+    const v = (m.u8(ebp + 0x65) - m.u8(ebp + 0x60)) & 0xff;
+    m.w8(ebp + 0x65, v);
+    if (v === 0 || (v & 0x80)) return true;
+  } else {
+    if (m.u8(ebp + 0x9e) === 0xff) m.w8(ebp + 0x9e, m.u8(ebp + 0x39));
+    m.w8(ebp + 0x65, m.u8(ebp + 0x30) === 0x22 ? 0x10 : 8);
+  }
+  if (g.d(0xf40d8) !== 0) g.setw(0xf3dbb, m.u16(ebp + 0x2c));
+  if (g.d(0xf40dc) !== 0) g.setw(0xf3dbd, m.u16(ebp + 0x2e));
+  if (enemyVehicleNear(g, ebp)) { restorePos(g, ebp); return true; }
+  faceMove(g, ebp); // FUN_00063477
+  g.setb(0x138aff, 1);
+  return false;
+}
+
+// FUN_00056e82 (with FUN_00056c8a refreshing the positions of the vehicle list 0x17cbc8,
+// [0xff358] records of 0x14 bytes): a listed unit of another team (+0x31 & 3) within 0x20 px
+// of [0xf3dbb]/[0xf3dbd] on both axes; its record goes to [0xf4148]
+function enemyVehicleNear(g, ebp) {
+  const m = g.m;
+  if (ebp === S(0x16dad4)) return false;
+  const n = g.b(0xff358);
+  for (let i = 0, esi = S(0x17cbc8); i < n; i++, esi += 0x14) {
+    const u = m.u32(esi);
+    m.w32(esi + 4, m.u16(u + 0x2c));
+    m.w32(esi + 8, m.u16(u + 0x2e));
+  }
+  const ax = g.w(0xf3dbb);
+  const bx = g.w(0xf3dbd);
+  const ch = m.u8(ebp + 0x31) & 3;
+  for (let i = 0, esi = S(0x17cbc8); i < n; i++, esi += 0x14) {
+    const u = m.u32(esi);
+    if ((m.u8(u + 0x31) & 3) === ch || u === ebp) continue;
+    if (Math.abs((m.u32(esi + 4) | 0) - ax) >= 0x20) continue;
+    if (Math.abs((m.u32(esi + 8) | 0) - bx) >= 0x20) continue;
+    g.setd(0xf4148, esi);
+    return true;
+  }
+  return false;
+}
+
+// FUN_00063477: facing +0x39 from +0x2c/+0x2e towards [0xf3dbb]/[0xf3dbd] (signed words;
+// unchanged when equal)
+function faceMove(g, ebp) {
+  const m = g.m;
+  const sw = (v) => (v << 16) >> 16;
+  const dx = Math.sign(sw(g.w(0xf3dbb)) - sw(m.u16(ebp + 0x2c)));
+  const dy = Math.sign(sw(g.w(0xf3dbd)) - sw(m.u16(ebp + 0x2e)));
+  const F = { '0,1': 4, '0,-1': 0, '1,-1': 1, '1,0': 2, '1,1': 3, '-1,-1': 7, '-1,0': 6, '-1,1': 5 };
+  const f = F[`${dx},${dy}`];
+  if (f !== undefined) m.w8(ebp + 0x39, f);
 }
 
 // [0xf3dbb]/[0xf3dbd] = +0x2c/+0x2e (the caller copies them back)
@@ -687,9 +782,10 @@ function groupMember95(g, ebp) {
 }
 
 // FUN_0004b57b: the unit's current target point (CX, DX; ECX/EDX upper halves 0) and EDI
-// (-1, or the path node +0x14 on the node path, 0 there without a node); cf = none. The
-// +0x31 bit 3 path (FUN_000495af), the +0x31 bit 4 path (0x4b64b) and FUN_00073324 are
-// gated. EAX/EBX (member path) are not returned: no caller reads them.
+// (-1, or the path node +0x14 on the node path, 0 there without a node); cf = none. EAX / EBX
+// are returned (eax, ebx) on the paths that change them: the member path, the object path
+// (+0x31 bit 3, FUN_000495af: the object record 0x1b188c + 0x28 * +0x36; a vanished object,
+// x = 0xffff, clears +0x31 bit 3 and +0x5b) and FUN_00073324 (EAX).
 export function unitTarget(g, ebp) {
   const m = g.m;
   const none = { cf: true, cx: 0, dx: 0, edi: 0xffffffff };
@@ -698,20 +794,59 @@ export function unitTarget(g, ebp) {
     if (edi === 0) return { cf: true, cx: 0, dx: 0, edi: 0 };
     return { cf: false, cx: m.u16(edi), dx: m.u16(edi + 2), edi };
   };
-  if (m.u8(ebp + 0x31) & 8) { g.unsupported(0x4b5f0, 'unit target: +0x31 bit 3 (FUN_000495af)'); return none; }
+  if (m.u8(ebp + 0x31) & 8) { // 0x4b5f0: MOV DL,[+0x36]; FUN_000495af
+    const rec = S(0x1b188c) + 0x28 * m.u8(ebp + 0x36);
+    const ebx = m.u16(rec + 2);
+    const eax = m.u16(rec);
+    if (eax === 0xffff) { // 0x4b600
+      m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xf7);
+      m.w8(ebp + 0x5b, 0);
+      return { ...none, eax, ebx };
+    }
+    return { cf: false, cx: eax, dx: ebx, edi: 0xffffffff, eax, ebx };
+  }
   if (m.u8(ebp + 0x87) & 0xc) return node();
   if (s8(m.u8(ebp + 0x5c)) > 0) { // a member: its leader's position
     const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     const ld = S(0x162e54) + ((0xb8 * m.u8(grp + 0x13)) & 0xffff);
     return { cf: false, cx: m.u16(ld + 0x2c), dx: m.u16(ld + 0x2e), edi: 0xffffffff, eax: ld, ebx: (0x48 * m.u8(ebp + 0x5d)) & 0xffff };
   }
-  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x4b64b, 'unit target: +0x31 bit 4'); return none; }
+  if (m.u8(ebp + 0x31) & 0x10) { // 0x4b64b: an attack target (ESI pushed and popped)
+    const w = m.u16(ebp + 0x50);
+    let esi;
+    if (w === 0xfb2e) { // a group: its nearest member (FUN_000636af), unless on a path
+      if (m.u32(ebp + 0x14) !== 0) return node();
+      esi = nearestMember(g, ebp, S(0x1857a4) + m.u16(ebp + 0x52));
+      if (esi === null) return none;
+    } else if (w === 0xef1f) esi = S(0x162e54) + m.u16(ebp + 0x52); // a unit
+    else return node();
+    return { cf: false, cx: m.u16(esi + 0x2c), dx: m.u16(esi + 0x2e), edi: 0xffffffff };
+  }
   if (!(m.u8(ebp + 0x62) & 8)) return node();
   if ((m.u8(ebp + 0x98) & 0x80) && m.u32(ebp + 0x14) !== 0) return node();
   if (m.u16(ebp + 0x50) === 0xd80) return { cf: false, cx: m.u16(ebp + 0x52), dx: m.u16(ebp + 0x54), edi: 0xffffffff };
   if (m.u32(ebp + 0x14) !== 0) return node();
-  g.unsupported(0x4b636, 'unit target: FUN_00073324');
-  return none;
+  const esi = orderTarget(g, ebp); // 0x4b636: FUN_00073324 (ESI pushed and popped)
+  const a = orderTargetEax(g, ebp);
+  const eax = a !== undefined ? { eax: a } : {};
+  if (esi === null) return { ...none, ...eax };
+  return { cf: false, cx: m.u16(esi + 0x2c), dx: m.u16(esi + 0x2e), edi: 0xffffffff, ...eax };
+}
+
+// EAX as FUN_00073324 leaves it for units other than robots (the target slot times 0xb8, or
+// the values of its failure exits); robots push and pop it
+function orderTargetEax(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x79) === 1) return undefined;
+  let ax = m.u16(ebp + 0x50);
+  if (ax & 0x8000) {
+    ax = ((((-ax) & 0xff) - 1) & 0xff) * 0x48 & 0xffff; // NEG AX; DEC AL; MOV AH,0x48; MUL AH
+    const ld = m.u8(S(0x1857a4) + ax + 0x13);
+    if (ld === 0xff) return (ax & 0xff00) | ld;
+    return (ld * 0xb8) & 0xffff;
+  }
+  if (ax === 0xd80) return ax;
+  return ((ax & 0xff) * 0xb8) & 0xffff;
 }
 
 // FUN_000634d5: the blocking cell is one height class above or below (+0x61, table +0x18):

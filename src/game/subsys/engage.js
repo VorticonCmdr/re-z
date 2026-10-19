@@ -552,7 +552,7 @@ function fireContinue(g, ebp) {
 
 // FUN_000636af: the nearest live member of group ESI other than EBP (32-bit squares; the later
 // one on a tie), or null (CF)
-function nearestMember(g, ebp, grp) {
+export function nearestMember(g, ebp, grp) {
   const m = g.m;
   g.setd(0x1390b8, 0x7fffffff);
   for (let i = 0; i < 0x15; i++) {
