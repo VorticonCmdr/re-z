@@ -67,9 +67,12 @@ function spawnRoster(g, start, count) {
 // building type record) is only stored; returns false on failure (CF)
 export function spawnProduced(g, esi, eax) {
   g.setd(0x136354, esi);
-  if (g.b(0x1396e4) !== 0) {
-    g.unsupported(0x4fb49, 'produced vehicle through FUN_0004ffdb ([0x1396e4] set)');
-    return false;
+  if (g.b(0x1396e4) !== 0) { // 0x4fb49: a placed gun (FUN_000472f8): FUN_0004ffdb, +0xa5 = 0
+    selectRobotType(g, esi, 0, eax);
+    const ebp = spawnVehicle(g);
+    if (ebp === null) { g.unsupported(0x4fb53, 'placed gun: FUN_0004ffdb failed (EBP unset)'); return false; }
+    g.m.w8(ebp + 0xa5, 0);
+    return true;
   }
   selectRobotType(g, esi, 0, eax);
   return spawnSquad(g) !== false;
@@ -711,15 +714,15 @@ function spawnVehicle(g) {
   else if (bl === 5) { m.w8(ebp + 0x30, 0x16); m.w8(ebp + 0x35, 0x33); }
   else { m.w8(ebp + 0x30, 0x17); m.w8(ebp + 0x35, 0x34); }
   vehicleInit(g, ebp, cr.esi);
-  if (g.b(0xff37b) !== 0) {
-    g.unsupported(0x500ea, 'reinforcement vehicle grouping');
-    return ebp;
+  if (g.b(0xff37b) !== 0) { // 0x500ea: a produced (placed) vehicle leads a group of its own
+    if (!newGroup(g, ebp)) return null; // FUN_00076278
+  } else {
+    const unitIndex = ((ebp - S(UNITS)) / UNIT_SIZE) & 0xff;
+    const r = joinGroup(g, unitIndex, rosterIndex(g));
+    // the original writes [ESI+0x3f] with ESI as left by FUN_00076588 (group ptr on success)
+    if (r) m.w8(r.esi + 0x3f, 4);
+    else g.unsupported(0x500c7, 'vehicle group join failed (original writes through a stale ESI)');
   }
-  const unitIndex = ((ebp - S(UNITS)) / UNIT_SIZE) & 0xff;
-  const r = joinGroup(g, unitIndex, rosterIndex(g));
-  // the original writes [ESI+0x3f] with ESI as left by FUN_00076588 (group ptr on success)
-  if (r) m.w8(r.esi + 0x3f, 4);
-  else g.unsupported(0x500c7, 'vehicle group join failed (original writes through a stale ESI)');
   g.setd(0xf3fc0, 0);
   const edi = m.u32(ebp + 8);
   g.setd(0x13635c, ebp);

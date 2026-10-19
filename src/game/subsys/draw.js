@@ -11,6 +11,7 @@ import { randAltEax } from './fxcommon.js';
 import { spawnProduced } from '../spawn.js';
 import { setOrderCursor, issueCommand } from './orders.js';
 import { compMessage } from './speech.js';
+import { gunFinished } from './gunplace.js';
 import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
@@ -1065,7 +1066,7 @@ function produceUnits(g, ebp, eax, esi) {
   const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
   const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
   if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
-    g.unsupported(0x41b01, 'produced gun to be placed (FUN_000424eb)');
+    gunFinished(g, ebp, al); // FUN_000424eb (CLC: 0x41c7b, ECX = -1 inside the caller's PUSHAD)
     return;
   }
   g.setd(0xf4154, ebp);

@@ -671,8 +671,14 @@ function okClick(g) {
 function startItem(g) {
   const m = g.m;
   const ebp = g.d(0x11eab4);
-  if (m.u8(ebp + 0x4b) !== 0xff) {
-    g.unsupported(0x26888, 'building panel with a queued item (command 0xf7, FUN_000268a4)');
+  if (m.u8(ebp + 0x4b) !== 0xff) { // 0x26888: take the queued gun (command 0xf7), the panel closes
+    g.setb(0xff210, 0xf7); // FUN_000268a4
+    g.setd(0xf4048, (ebp - S(0x17c0d8)) >>> 0);
+    g.setb(0xf3e0f, g.b(0xfe91d));
+    issueCommand(g); // FUN_00046a75
+    g.setb(0x11ed93, 2);
+    g.setd(0x11eab4, 0);
+    record(g, 0x96408); // FUN_000963ff
     return;
   }
   if (m.u8(ebp + 7) !== 0xff) {

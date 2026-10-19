@@ -1182,7 +1182,7 @@ export class Playfield {
     };
     return {
       // pre-list
-      gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4, // 0x4d639
+      gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4 && !(this.drawn && this.drawn.gunGrid), // 0x4d639 (drawn by the pass: replayed)
       losDebug: () => g.b(0xff356) !== 0, // 0x6cac4 (do_robots, do_explosions, stop_gun_placement)
       // post-list
       pixelFx: () => { for (let i = 0; i < g.d(0xf41ac); i++) if (m.u16(S(0x149714) + i * 0x2c) !== 0xfc18) return true; return false; }, // 0x6c1b4
@@ -1191,7 +1191,7 @@ export class Playfield {
       projectiles: () => any(0x16db8c, 50, 0x2c), // 0x5896f
       shwing: () => { for (let i = 0; i < 64; i++) if (m.u32(S(0x1c4104) + i * 0x18) !== 0) return true; return false; }, // play_shwing 0x3eb7d
       objectName: () => g.d(0xf3f68) === 0 && g.d(0x1dfc91) !== 0 && (m.u8(m.u32(g.d(0x1dfc91) + 4) + 0x12) & 0x20) !== 0, // 0x19256
-      cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0, // draw_cursor_object 0x4d79b
+      cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0 && !(this.drawn && this.drawn.cursorObject), // draw_cursor_object 0x4d79b
       messages1: () => g.d(0x11d751) !== 0, // 0x1bfd4
       messages2: () => g.d(0x11d755) !== 0, // 0x1c0ed
       waypoints: () => g.b(0x11d633) !== 0 && g.d(0x11d648) !== 0, // display_waypoints 0x18c6a
@@ -1203,6 +1203,15 @@ export class Playfield {
       network: () => g.b(0xfe91e) !== 0, // 0x43280, sync_wait 0x46a5c, 0x8b755 (multiplayer)
       recorder: () => g.b(0x1a4709) !== 0, // show_recorder_status 0x17d93
     };
+  }
+
+  // drawing the simulation recorded in this pass (Draw.log: [0, ax, bx, cx] blits, [1, slot] colours)
+  replayDraws(fb, log) {
+    if (!log) return;
+    for (const e of log) {
+      if (e[0] === 1) this.setColour(e[1]);
+      else this.blit(fb, e[1], e[2], e[3]);
+    }
   }
 
   checkGates(names) {
@@ -1224,6 +1233,7 @@ export class Playfield {
     run('bridges', this.drawBridges);
     run('forts', this.drawForts);
     this.checkGates(['gunPlacement']);
+    run('gunGrid', () => this.replayDraws(fb, this.drawn && this.drawn.gunGrid)); // FUN_0004d639 (src/game/subsys/gunplace.js)
     run('buildings', this.drawBuildings);
     run('squashed', this.drawSquashedRobots);
     run('currentOrder', () => drawCurrentOrder(this, fb)); // show_current_order 0x4d149
@@ -1239,6 +1249,7 @@ export class Playfield {
     run('selectedName', () => drawSelectedName(this, fb)); // show_selected_name 0x19059
     run('pointedName', () => drawPointedName(this, fb, this.g.d(0x1dfc8d))); // draw_pointed_name 0x19098
     this.checkGates(['objectName', 'cursorObject', 'messages1', 'messages2', 'waypoints']);
+    run('cursorObject', () => this.replayDraws(fb, this.drawn && this.drawn.cursorObject)); // draw_cursor_object 0x4d79b
     run('confCursor', this.drawConfCursor);
     run('madeGuns', this.drawMadeGunsList);
     this.checkGates(['buildingBox', 'hardware', 'chat', 'messageBox', 'network', 'recorder']);

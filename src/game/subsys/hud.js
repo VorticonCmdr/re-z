@@ -479,18 +479,9 @@ export function drawObjectName(g) {
   g.unsupported(0x1927f, 'name of the pointed object');
 }
 
-// FUN_0004d79b draw_cursor_object: the object held at the pointer ([0xff37d + team] >= 0)
-export function drawCursorObject(g) {
-  if (g.sb(0xff37d + g.b(0xfe91d)) < 0) return;
-  g.unsupported(0x4d7af, 'held object at the pointer');
-}
-
-// FUN_0004d639: gun placement grid (0x13529f, first half of the 8-pass cycle 0xfe92e)
-export function gunPlacement(g) {
-  if (g.b(0x13529f) === 0) return;
-  if (g.sb(0xfe92e) >= 4) return;
-  g.unsupported(0x4d653, 'gun placement grid');
-}
+// FUN_0004d79b draw_cursor_object / FUN_0004d639 gun placement grid: src/game/subsys/gunplace.js
+import { drawCursorObject as gpDrawCursorObject, gunPlacementGrid as gpGrid } from './gunplace.js';
+export { gpDrawCursorObject as drawCursorObject, gpGrid as gunPlacement };
 
 // FUN_0004d149 show_current_order: clears the conf cursor sprite 0x13527c, then with a
 // selection and 0x135281 the order path of the selected unit
@@ -703,8 +694,8 @@ register(0x192e2, drawCursorType);
 register(0x19059, showSelectedName);
 register(0x19098, drawPointedName);
 register(0x19256, drawObjectName);
-register(0x4d79b, drawCursorObject);
-register(0x4d639, gunPlacement);
+register(0x4d79b, gpDrawCursorObject);
+register(0x4d639, gpGrid);
 register(0x4d149, showCurrentOrder);
 register(0x5eb6a, printLock);
 register(0x68a38, drawDragBox);

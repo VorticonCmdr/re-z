@@ -11,6 +11,7 @@ import { buildingAt as buildingAtUS } from './unitsprites.js';
 import { unitsInBox } from './dragbox.js';
 import { fn68feb } from '../territory.js';
 import { centreOnBuilding, buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
+import { takeQueuedGun, placeGun, placementClick } from './gunplace.js';
 import { followPath, advancePath } from './movement.js';
 import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
@@ -61,7 +62,7 @@ export function playfieldLeftClick(g) {
   g.setw(0x1396ca, bx + g.w(0xf3f64));
   g.setb(0xff35c, 0);
   if (g.sb(0xff37d + g.b(0xfe91d)) >= 0) {
-    g.unsupported(0x6872b, 'click with a pending placement 0xff37d[team] (0x6872b)');
+    placementClick(g, issueCommand); // 0x6872b: the held gun is placed
     return;
   }
   if (g.b(0xff37c) !== 0) {
@@ -411,6 +412,8 @@ export function executeCommand(g) {
     disbandList(g, g.b(0xf3e0f)); // 0x471c5
     return;
   }
+  if (al === 0xf7) { takeQueuedGun(g); return; } // 0x471bf FUN_00047383
+  if (al === 0xfc) { placeGun(g); return; } // 0x471b9 FUN_000472f8
   if (al >= 0xf1) {
     g.unsupported(0x46ed6, `command 0x${al.toString(16)}`);
     return;
