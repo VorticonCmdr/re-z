@@ -17,6 +17,12 @@ T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), or @ADDR#N ins
 (when static ADDR executes for the N-th time).
 In-game start (e.g. a run capture's loop-head dump): --start-mem DUMP --lo 21f000 --entry 14741
 --ingame [--expect DUMP2]; the in-game environment is a model (Miles API stubs return 0).
+Pictures (--vga): a VGA model of its own (planes, latches, map mask, write modes 0/1, CRTC start /
+offset, DAC) on Unicorn's memory hooks for 0xa0000..0xaffff and the port hooks; --vgasnap
+ADDR#N / --jvsnap SCENE:FRAME save the displayed 320x200 picture + DAC (compared with the port by
+tools/dev/menu_frame.mjs, hiscore_frame.mjs, jv_frames.mjs); OUT.vga.json lists every PC that
+wrote video memory or a VGA port. E.g. the first menu, pass 40:
+  --vga --vgasnap 515c6#40 --stop 515c6#40 --script '60:key:1;400:key:1;800:key:1'
 """
 import sys, os, json, struct, collections, argparse
 import numpy as np

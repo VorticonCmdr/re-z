@@ -196,6 +196,36 @@ try {
       selected.sel !== 0 && ordered.marker !== 0 && !after.stoppedAt && gerrors.length === 0,
       `unit at screen ${ux},${uy}; selection ${selected.sel}, marker ${ordered.marker}; ${diag}`);
   }
+  // ?devstate (dev server: the DOSBox-captured level start, no front end) and ?demo (non-strict,
+  // the front end behind Start) keep working
+  {
+    const dv = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const derr = [];
+    dv.on('pageerror', (e) => derr.push(String(e)));
+    await dv.goto('http://localhost:5199/?devstate', { waitUntil: 'load' });
+    await dv.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+    await dv.waitForTimeout(1500);
+    const d = await dv.evaluate(() => ({ mode: window.__z.mode, passes: window.__z.passes, err: window.__zError || null }));
+    check('?devstate: the captured level start runs', d.mode === 'game' && d.passes > 0 && derr.length === 0 && (!d.err || /unsupported original code path/.test(d.err)),
+      `${d.passes} passes${d.err ? ', ' + d.err.split('\n')[0] : ''}${derr.length ? ', ' + derr.join(' | ') : ''}`);
+    const dm = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const merr = [];
+    dm.on('pageerror', (e) => merr.push(String(e)));
+    await dm.goto('http://localhost:5199/?demo', { waitUntil: 'load' });
+    await dm.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+    await dm.click('#startbtn');
+    await dm.focus('#screen');
+    let menu = false;
+    for (let t0 = Date.now(); Date.now() - t0 < 120000;) {
+      menu = await dm.evaluate(() => !!window.__z.menuReady);
+      if (menu || (await dm.evaluate(() => window.__zError || null))) break;
+      await dm.keyboard.press('Escape');
+      await dm.waitForTimeout(150);
+    }
+    const mz = await dm.evaluate(() => ({ err: window.__zError || null, frames: window.__z.frontFrames }));
+    check('?demo: Start, the films skipped, the drawn menu (non-strict)', menu && !mz.err && merr.length === 0,
+      `${mz.frames} front-end frames${mz.err ? ', ' + mz.err : ''}${merr.length ? ', ' + merr.join(' | ') : ''}`);
+  }
   // Leaving the level with real key presses and starting a new one (strict), in a fresh game
   // (no orders: the walking gate after a move order stays out of it): P pauses, P continues;
   // Ctrl+Q opens the quit confirmation, Esc cancels; P, Q, Enter leaves the level; New Game

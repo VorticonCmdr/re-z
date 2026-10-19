@@ -11,11 +11,13 @@ import { S } from '../../src/game/memory.js';
 export const inMenu = (g) => g.m.u32(S(0x1b10b8) + 0xc) === 0x54307 + 0x20f000;
 export const menuReady = (g) => inMenu(g) && g.b(0xfe974) === 1 && g.w(0x1fc3dc) === 0;
 
-export async function hostBoot({ strict = true } = {}) {
+// audio: an environment audio provider (default: the boot's reference Miles answers), e.g.
+// new SoundOutput({ rate }).provider(bootAudio()) to observe the sound output
+export async function hostBoot({ strict = true, audio } = {}) {
   const input = new HostInput();
   const vga = new Vga();
   const { g, frames } = startBoot({ zedExe: await gameFile('hd:ZED.EXE'), fs: await nodeSyncFS(), console: { write() {} },
-    video: { vga }, input, mouse: { int33: input.int33 }, strict });
+    video: { vga }, input, mouse: { int33: input.int33 }, strict, ...(audio ? { audio } : {}) });
   return { g, vga, input, runner: new FrameRunner(g, frames, input) };
 }
 

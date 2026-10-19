@@ -11,6 +11,9 @@ import crypto from 'node:crypto';
 import { bootFrames } from './frontend-run.js';
 import { JvBits, decodeBlocks } from '../../src/game/jvdec.js';
 import { Memory } from '../../src/game/memory.js';
+import { SoundOutput } from '../../src/host/sound.js';
+import { bootAudio } from '../../src/game/boot-input.js';
+import { hostBoot, runUntil, press, ticks } from './hostflow.js';
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);
 
@@ -72,6 +75,33 @@ test('JV blocks: fill, 2-colour 8x8 (rows 0..3 from the second dword), 4x4 and 2
   assert.equal(px(24, 0), 7); assert.equal(px(27, 3), 7, 'first 4x4 quadrant filled');
   assert.equal(px(28, 0), 0xee); assert.equal(px(24, 4), 0xee);
   assert.equal(decodeBlocks(m, 0x100, () => {}, 320, 100), null, 'only 320x200 is decoded (FUN_00021bd8)');
+});
+
+// The film's sound stream reaches the sound output: the ported Miles mixer plays the stream sample
+// (buffers loaded by the end-of-buffer callback FUN_00022c51) into the DMA halves that
+// src/host/sound.js renders; the host front end gives the time (src/host/frontend.js).
+test('JV film sound: E_logo\'s stream is mixed into the DMA halves the sound output plays; the publisher picture is silent', async () => {
+  const sound = new SoundOutput({ rate: 22050 });
+  const h = await hostBoot({ audio: sound.provider(bootAudio()) });
+  const g = h.g;
+  const peak = (b) => { let m = 0; if (b) for (const v of b) m = Math.max(m, Math.abs(v)); return m; };
+  runUntil(h, () => g.b(0x1d632e) !== 0 || h.input.frames > 150); // the publisher picture loads
+  ticks(h, 100);
+  sound.take();
+  let w0 = sound.stats.dmaWrites;
+  ticks(h, 120); // inside its 300-frame wait
+  assert.equal(g.d(0x11de40), 0, 'no film open yet');
+  assert.equal(sound.stats.dmaWrites - w0, 0, 'negative control: no DMA halves before the film');
+  assert.equal(peak(sound.take()), 0);
+  press(h, 1);
+  runUntil(h, () => g.d(0x11de40) !== 0 && g.d(0x10cc39) === 2);
+  sound.take();
+  w0 = sound.stats.dmaWrites;
+  runUntil(h, () => g.d(0x1e0f98) >= 60);
+  const n = sound.stats.dmaWrites - w0;
+  assert.ok(n > 30, `${n} DMA halves while 60 film frames played`);
+  assert.ok(peak(sound.take()) > 0.05, 'the film\'s PCM is not silent');
+  assert.ok(g.d(0x11de8a) > 0, 'the end-of-buffer callback loaded stream buffers ([0x11de8a])');
 });
 
 test('JV films: decoded pictures and DAC equal the oracle frames of E_logo and E_intro', async () => {

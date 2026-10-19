@@ -755,7 +755,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - Film sound: the stream sample (rate from header +0x5c, double-buffered through FUN_00022c51)
   is mixed by the ported Miles mixer into the DMA halves the browser's sound output plays; the
   film clock (FUN_0001fe81) is the stream position, so the pictures follow the sound. [static]
-  [reg: boot capture JV buffers]
+  [reg: boot capture JV buffers; tests/unit/jv.test.js: while 60 frames of E_logo play the sound
+  output gets DMA halves with non-silent PCM, none during the publisher picture]
 - Frame stepping (src/game/flow.js) [host]: the publisher picture's wait, the fades of the front
   end, the films (one yield per film frame), the menu passes, New Game's 60 retrace waits, the
   High Score loop, the list dialog and the Quit tick wait are generators that yield before each
