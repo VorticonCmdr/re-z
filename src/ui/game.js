@@ -3,7 +3,10 @@
 // diagnostic (nothing is approximated silently).
 import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
 import { buildMemory } from '../game/image.js';
-import { bootToLevel } from '../game/bootlevel.js';
+import { startBoot } from '../game/bootlevel.js';
+import { Vga } from '../game/vga.js';
+import { HostInput, FrameRunner, presentVga } from '../host/frontend.js';
+import { Framebuffer } from '../render/framebuffer.js';
 import { SyncFS } from '../assets/syncfs.js';
 import { Session, TICK_MS } from '../host/session.js';
 import { Presenter } from '../render/present.js';
@@ -13,19 +16,16 @@ import { bootAudio } from '../game/boot-input.js';
 import { AudioPlayer } from './audio.js';
 import { scanCodes } from '../host/keyboard.js';
 
-// The ported boot (program start, films skipped, menu, New Game, level load and start) from
-// the user's files: returns the memory at level 1's first main-loop head and the file layer.
-// The sound output exists from the start: the boot already talks to the music driver (the
-// Miles install's channel resets, the front end's and the level's TIMB lists and MIDI), whose
-// state the level then continues with. It renders nothing until the player is enabled.
-export async function bootStartState(fs, provider, onProgress) {
+// The user's files for the ported boot: the preloaded file layer, the sound output (it exists
+// from the start: the boot already talks to the music driver, the Miles install's channel
+// resets, the front end's and the level's TIMB lists and MIDI, whose state the level then
+// continues with; it renders nothing until the player is enabled) and ZED.EXE.
+export async function bootFiles(fs, provider, onProgress) {
   if (onProgress) onProgress('Reading game files...');
   const sfs = await SyncFS.preload(fs, provider);
   const sound = new SoundOutput();
   sound.music = await musicFor(fs);
-  if (onProgress) onProgress('Starting...');
-  const g = bootToLevel({ zedExe: await fs.hd('ZED.EXE'), fs: sfs, audio: sound.provider(bootAudio()) });
-  return { mem: g.m, sfs, sound, env: g.env };
+  return { sfs, sound, zedExe: await fs.hd('ZED.EXE') };
 }
 
 // the reference setup's music driver and its timbre bank from the user's install (read as
@@ -153,4 +153,127 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
   };
   requestAnimationFrame(frame);
   return { session, sound, audio, restart, stop: () => { stopped = true; } };
+}
+
+// The whole game as the original runs it: the boot (publisher picture, films), the menus, the
+// level, and back to the menus after leaving it. The front end runs frame-stepped
+// (src/host/frontend.js: HostInput takes the host's time and input at the original's frame
+// waits) and is presented from the VGA model (src/game/vga.js, 320x200 doubled on the 640x400
+// canvas); the level runs in a Session as in runGame. `audio` must be enabled from a user
+// gesture before (the films' sound). Callbacks: onError(err, state), onStatus(state),
+// onDialog(name), onEnded(state) when the program ended (Quit to DOS).
+export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onError, onStatus, onDialog, onEnded } = {}) {
+  const input = new HostInput();
+  const vga = new Vga();
+  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input,
+    mouse: { int33: input.int33 }, strict });
+  const fb = new Framebuffer();
+  const presenter = new Presenter(canvas, fb);
+  const state = { mode: 'front', g, vga, input, session: null, runner: new FrameRunner(g, frames, input), level: null,
+    frontFrames: 0, ended: null };
+
+  // pointer -> INT 33h driver events (canvas pixel * 4, src/host/frontend.js); press/release keep order
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [Math.max(0, Math.min(639, Math.floor((e.clientX - r.left) * 640 / r.width))),
+      Math.max(0, Math.min(399, Math.floor((e.clientY - r.top) * 400 / r.height)))];
+  };
+  const target = () => (state.mode === 'level' ? state.session : input);
+  let buttons = 0;
+  canvas.addEventListener('pointermove', (e) => { const [x, y] = pos(e); target().mouseEvent(1, buttons, x, y); });
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    const [x, y] = pos(e);
+    buttons = driverButtons(e.buttons);
+    target().mouseEvent(e.button === 2 ? 8 : 2, buttons, x, y);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const [x, y] = pos(e);
+    buttons = driverButtons(e.buttons);
+    target().mouseEvent(e.button === 2 ? 16 : 4, buttons, x, y);
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  const key = (down) => (e) => {
+    const codes = scanCodes(e.code, down);
+    if (codes.length === 0) return;
+    e.preventDefault();
+    for (const c of codes) target().keyEvent(c);
+  };
+  canvas.addEventListener('keydown', key(true));
+  canvas.addEventListener('keyup', key(false));
+
+  // the front end finished: a level number (the level is set up) or the end of the program
+  const frontDone = (value) => {
+    if (typeof value !== 'number') {
+      state.mode = 'ended';
+      state.ended = value;
+      if (onEnded) onEnded(state);
+      return;
+    }
+    state.level = value;
+    if (!state.session) {
+      state.session = new Session(g.m, { strict, fs, sound, env: g.env });
+      state.session.dacFromFadeState();
+    }
+    state.mode = 'level';
+    state.session.render();
+    presenter.fb = state.session.fb;
+    presenter.present();
+  };
+
+  let last = performance.now();
+  let ticks = 0;
+  const frame = (now) => {
+    if (state.mode === 'stopped' || state.mode === 'ended') return;
+    ticks += (now - last) / TICK_MS;
+    last = now;
+    if (ticks > 12) ticks = 12; // a hidden tab: no catch-up burst
+    try {
+      if (state.mode === 'front') {
+        const n = Math.floor(ticks);
+        ticks -= n;
+        input.addTicks(n);
+        if (input.budget > 4) input.budget = 4;
+        state.runner.resume();
+        state.frontFrames = input.frames;
+        audio.pump();
+        presenter.fb = fb;
+        presentVga(fb, vga, g.env.video.dac);
+        presenter.present();
+        if (state.runner.done) frontDone(state.runner.value);
+      } else if (state.mode === 'level') {
+        const s = state.session;
+        const need = s.ticksPerPass();
+        if (ticks >= need) {
+          const n = Math.floor(ticks);
+          ticks -= n;
+          s.addTicks(n);
+          const r = s.pass();
+          audio.pump();
+          if (r === 'continue') {
+            s.render();
+            presenter.present();
+          }
+          if (onDialog) onDialog(s.inDialog ? s.g.dialog || 'dialog' : null, s);
+          if (r === 'exit') { // back to the front end: teardown, menus, the next level
+            state.exits = (state.exits || 0) + 1;
+            state.mode = 'front';
+            input.queue.length = 0;
+            input.budget = 0;
+            state.runner = new FrameRunner(s.g, s.restartFrames({ input }), input);
+            if (onDialog) onDialog(null, s);
+          }
+        }
+      }
+      if (onStatus) onStatus(state);
+    } catch (err) {
+      state.mode = 'stopped';
+      if (onError) onError(err, state);
+      return;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  return { state, sound, audio, get session() { return state.session; }, stop: () => { state.mode = 'stopped'; } };
 }

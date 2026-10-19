@@ -49,6 +49,9 @@ ap.add_argument('--ingame', action='store_true', help='start state is inside the
 ap.add_argument('--expect', default=None, help='compare the end state with this capture-range file (same --lo)')
 ap.add_argument('--vga', action='store_true', help='model VGA video memory (planes, latches, map mask, write modes 0/1, '
                 'CRTC start/offset, DAC) and log every PC that writes video memory or VGA ports (OUT.vga.json)')
+ap.add_argument('--jvsnap', default='', help='with --vga: SCENE:FRAME[,...] save the picture at the entry of FUN_00020fa3 '
+                '(read the next film frame) when [0x10cc39] = SCENE and the JV frame counter [0x1e0f98] = FRAME (FRAME frames '
+                'decoded): OUT.jv_SCENE_FRAME.bin')
 ap.add_argument('--vgasnap', default='', help='with --vga: ADDR#N[,ADDR#N...] save the displayed picture (320x200 '
                 'indices + the DAC) when static ADDR executes the N-th time: OUT.vga_ADDR_N.bin (64000 + 768 bytes)')
 args = ap.parse_args()
@@ -561,6 +564,15 @@ if vga:
         if x:
             a, _, n = x.partition('#'); a = int(a, 16)
             mu.hook_add(UC_HOOK_CODE, mkvsnap(a, int(n or 1)), None, live(a), live(a))
+    jv_want = set(tuple(int(v, 0) for v in x.split(':')) for x in args.jvsnap.split(',') if x)
+    def hook_jvsnap(uc, addr, size, ud):
+        rd = lambda a: struct.unpack('<I', mu.mem_read(live(a), 4))[0]
+        k = (rd(0x10cc39), rd(0x1e0f98))
+        if k in jv_want:
+            jv_want.discard(k)
+            open('%s.jv_%d_%d.bin' % (args.out, k[0], k[1]), 'wb').write(bytes(vga.display()) + bytes(vga.dac))
+            L('JVSNAP scene %d frame %d tick %d' % (k[0], k[1], ticks[0]))
+    if jv_want: mu.hook_add(UC_HOOK_CODE, hook_jvsnap, None, live(0x20fa3), live(0x20fa3))
 mu.hook_add(UC_HOOK_INTR, hook_intr)
 mu.hook_add(UC_HOOK_INSN, hook_in, None, 1, 0, UC_X86_INS_IN)
 mu.hook_add(UC_HOOK_INSN, hook_out, None, 1, 0, UC_X86_INS_OUT)

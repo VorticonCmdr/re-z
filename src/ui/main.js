@@ -9,7 +9,8 @@ import { drawTerrain } from '../render/terrain.js';
 import { Presenter } from '../render/present.js';
 import { parseOptions, DEFAULT_OPTIONS } from '../formats/options.js';
 import { gammaTable, applyGamma, PaletteFader } from '../formats/palette.js';
-import { devStartState, bootStartState, runGame } from './game.js';
+import { devStartState, bootFiles, runGame, runFlow } from './game.js';
+import { AudioPlayer } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -68,9 +69,13 @@ function showRecoveries(s) {
 
 // Sound: the browser allows audio only after a user gesture. First click enables it, later
 // clicks toggle mute (the game's own volumes are part of the PCM).
-function soundButton(audio) {
+function soundButton(audio, started = false) {
   const b = $('sound');
   $('controls').hidden = false;
+  if (started && audio.enabled) {
+    b.textContent = 'Mute';
+    b.setAttribute('aria-pressed', 'true');
+  }
   b.addEventListener('click', async () => {
     if (!audio.enabled) {
       b.disabled = true;
@@ -101,15 +106,8 @@ async function main() {
   // main-loop head. Without it, the terrain viewer below.
   const params = new URLSearchParams(location.search);
   let mem = null;
-  let sfs = null;
-  let sound;
-  let env = null;
   if (params.has('devstate')) mem = await devStartState(fs);
-  else if (!params.has('viewer')) {
-    const status = (t) => { const d = $('diag'); d.hidden = false; d.className = 'info'; d.textContent = t; };
-    ({ mem, sfs, sound, env } = await bootStartState(fs, provider, status));
-    $('diag').hidden = true;
-  }
+  else if (!params.has('viewer')) return startFlow(fs, provider, params);
   if (mem) {
     const demo = new URLSearchParams(location.search).has('demo');
     const hints = {
@@ -120,21 +118,10 @@ async function main() {
     };
     const game = runGame($('screen'), mem, {
       strict: !demo,
-      fs: sfs,
-      env,
-      sound,
       onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
-      onExit: (s, restart) => {
+      onExit: () => {
         window.__z.exits = (window.__z.exits || 0) + 1;
-        $('hint').textContent = '';
-        $('menu').hidden = false;
-        $('newgame').onclick = () => {
-          $('menu').hidden = true;
-          restart();
-          window.__z.restarts = (window.__z.restarts || 0) + 1;
-          $('screen').focus();
-        };
-        $('newgame').focus();
+        $('hint').textContent = 'The level was left (the dev start state has no front end to return to).';
       },
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
@@ -188,6 +175,67 @@ async function main() {
   });
   $('screen').focus();
   window.__z = { fs, level, fb, view, redraw, options, fadeDone: false, ready: true };
+}
+
+// The game from the user's files: the boot with its films, the menus, the levels. A click
+// starts it: browsers allow audio only after a user gesture, and the films have sound [host].
+async function startFlow(fs, provider, params) {
+  const demo = params.has('demo');
+  const status = (t) => { const d = $('diag'); d.hidden = false; d.className = 'info'; d.textContent = t; };
+  const files = await bootFiles(fs, provider, status);
+  $('diag').hidden = true;
+  const audio = new AudioPlayer(files.sound);
+  window.__z = { fs, mode: 'start', passes: 0, ready: true };
+  $('start').hidden = false;
+  await new Promise((resolve) => $('startbtn').addEventListener('click', resolve, { once: true }));
+  $('start').hidden = true;
+  try {
+    await audio.enable();
+  } catch (err) {
+    console.warn('audio not available:', err);
+  }
+  const hints = {
+    quit: 'Quit the level? Enter = yes, Esc = no',
+    pause: 'Paused: P = continue, Q = quit the level',
+    dialog: 'In-game dialog',
+    keys: 'P pause, Ctrl+Q or P then Q: quit the level',
+    front: 'Esc skips the films',
+  };
+  const game = runFlow($('screen'), {
+    zedExe: files.zedExe,
+    fs: files.sfs,
+    sound: files.sound,
+    audio,
+    strict: !demo,
+    onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
+    onEnded: () => {
+      window.__z.ended = true;
+      $('hint').textContent = 'The game has ended (Quit to DOS). Reload the page to start again.';
+    },
+    onError: (err, st) => {
+      window.__z.stoppedAt = { mode: st.mode, pass: st.session ? st.session.passes : 0, message: String(err.message || err) };
+      fail(`stopped (${st.mode === 'stopped' && st.session ? `after ${st.session.passes} passes` : 'in the front end'}) at an untranslated original path:\n${err.message || err}`);
+    },
+    onStatus: (st) => {
+      const z = window.__z;
+      const s = st.session;
+      z.mode = st.mode === 'level' ? 'game' : st.mode;
+      z.passes = s ? s.passes : 0;
+      z.exits = st.exits || 0;
+      z.restarts = s ? s.restarts || 0 : 0;
+      z.frontFrames = st.input.frames;
+      // the main menu is up and ready (its hot spot table active, pointer on, fade-in done)
+      const m = st.g.m;
+      z.menuReady = st.mode === 'front' && m.u32(0x1b10b8 + 0x1fe000 + 0xc) === 0x54307 + 0x20f000 &&
+        m.u8(0xfe974 + 0x1fe000) === 1 && m.u16(0x1fc3dc + 0x1fe000) === 0;
+      if (st.mode === 'front') $('hint').textContent = s ? 'Main menu' : hints.front;
+      if (demo && s) showRecoveries(s);
+    },
+  });
+  window.__z.game = game;
+  window.__z.flow = game.state;
+  soundButton(audio, true);
+  $('screen').focus();
 }
 
 main().catch(fail);
