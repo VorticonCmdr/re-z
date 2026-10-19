@@ -130,3 +130,25 @@ test('Sound Control: Esc puts the sound settings back and returns to the menu (n
   assert.equal(s.g.b(0x13446f), 0x28);
   assert.equal(s.g.b(0x134469), 1);
 });
+
+// Ctrl+R (0x1859f): the restart question FUN_0008b7d2 (box FUN_0008b955), Enter: OPTIONS.CFG,
+// the fade, the level loaded and started again (0x5637a, 0x56018). [oracle] cr1: the box frame
+// (0x8b903#3) equal; at the new level's third loop head the memory is equal outside the
+// timing classes (the restart's fade passes fewer ticks in the port: the speech face state
+// 0xf4164 / 0x129d94 and the portrait pixels follow the tick count)
+const RESTART_BOX = '533dec7f3ab76b12d2f7ddcaa252d4dffbd266ab429e8a3c492fbd9defe59273';
+
+test('Ctrl+R: the restart box drawn as in the oracle; Enter restarts the level', async () => {
+  const { f, s, r } = await frames('L2:make:0x1d;L2:make:0x13;F1:brk:0x93;F2:brk:0x9d;F5:make:0x1c;F6:brk:0x9c', 6, 20);
+  for (const n of [3, 4, 5]) assert.equal(f[`F${n}`], RESTART_BOX, `frame ${n}`);
+  assert.equal(r.r, 'exit');
+  assert.equal(s.exit.from, 'restart');
+  assert.equal(s.restart(), 1, 'level 1 again');
+  for (let i = 0; i < 3; i++) { s.addTicks(s.ticksPerPass()); assert.equal(s.pass(), 'continue'); }
+});
+
+test('Ctrl+R: Esc keeps the level (negative control)', async () => {
+  const { s, r } = await frames('L2:make:0x1d;L2:make:0x13;F1:brk:0x93;F2:brk:0x9d;F5:make:0x1;F6:brk:0x81', 4, 20);
+  assert.equal(r.r, 'continue');
+  assert.equal(s.exit, null);
+});

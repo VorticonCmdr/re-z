@@ -1159,7 +1159,15 @@ export function fn88eb2(g) {
   if (g.b(0x13d771) !== 0) {
     g.setb(0xfe974, 0);
     fn485ad(g, 3);
-    callPtr(g, 0xf433c);
+    if (g.b(0xfe976) === 0) callPtr(g, 0xf433c); // no saved pointer: AX, BX do not matter
+    else {
+      // a saved pointer (the level restarted from the game, Ctrl+R): AX = what FUN_000229b5
+      // returned, its channel count [0x11de82] when the sound runs; only a different x is safe
+      // to decide without BX (the old save-under is restored)
+      const ax = g.d(0x11de82) & 0xffff;
+      if (g.d(0x11de54) === 0 || ax === g.w(0xf3da1)) { g.unsupported(0x88f0c, 'loading screen: the pointer save-under with AX, BX unknown'); return; }
+      callPtr(g, 0xf433c, ax, 0);
+    }
     g.setb(0xfe976, 0);
     fn69f5b(g);
     g.setb(0x10d4cc, 1);

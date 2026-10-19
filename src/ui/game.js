@@ -256,7 +256,11 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
             presenter.present();
           }
           if (onDialog) onDialog(s.inDialog ? s.g.dialog || 'dialog' : null, s);
-          if (r === 'exit') { // back to the front end: teardown, menus, the next level
+          if (r === 'exit' && s.exit.from === 'restart') { // Ctrl+R: the level loaded again at once
+            s.restart(); // the fade's frames are not shown [approx, host]
+            s.render();
+            presenter.present();
+          } else if (r === 'exit') { // back to the front end: teardown, menus, the next level
             state.exits = (state.exits || 0) + 1;
             state.mode = 'front';
             input.queue.length = 0;

@@ -91,6 +91,12 @@ if (mode === 'vram') {
     if (frames > +(process.env.MAXF || 200)) break;
     s.addTicks(s.ticksPerPass());
     r = s.pass();
+    if (r === 'exit' && s.exit.from === 'restart') { // Ctrl+R: the level started again
+      s.restart();
+      r = 'continue';
+      k++;
+      continue;
+    }
     if (r === 'exit') break;
     if (r === 'modal') frames++;
     else k++;

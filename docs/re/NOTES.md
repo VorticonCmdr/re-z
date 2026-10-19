@@ -2584,3 +2584,16 @@ all equal the original with no classified byte.
 - Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
   projectiles (render/playfield.js gates; their simulation state effects are ported).
 
+
+## Ctrl+R: restart the level (src/game/subsys/leave.js restartKey, src/game/bootlevel.js)
+
+- 0x1859f (single player): FUN_000180c4, the dialog screen FUN_00017ee0, the question
+  FUN_0008b7d2 (the quit confirmation's loop with the box FUN_0008b955: 0x18c9, texts
+  [0x14134c] / [0x141350]); Enter / Ok: OPTIONS.CFG, [0x1d5f4c] = 0, the fade FUN_000825e4, CALL
+  0x5637a and JMP 0x56018 (the session's restart with exit 0x5637a); Esc: back to the main loop.
+  The loading screen FUN_00088eb2 then restores the pointer's save-under with AX = the channel
+  count FUN_000229b5 returns ([0x11de82]; another x than the saved one: BX does not matter).
+  [oracle cr1: the box frames equal; at the new level's third loop head the memory equals the
+  oracle outside the timing classes (the fade passes fewer ticks in the port, so the speech
+  face state 0xf4164 and the portrait differ)] [approx, host: the browser does not show the
+  fade's frames]

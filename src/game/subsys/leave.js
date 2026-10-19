@@ -166,16 +166,18 @@ export function* confirmQuit(g) {
     g.dialog = outer;
   }
 }
-function* confirmQuitLoop(g) {
-  timePoint(g, 0x8b317);
+// the same confirmation with another box and other waits (FUN_0008b7d2, Ctrl+R)
+const QUIT_BOX = { at: 0x8b317, box: (g) => dialogBox(g), swap1: 0x8b341, swap2: 0x8b448, yes: 0x8b47e, no: 0x8b480 };
+function* confirmQuitLoop(g, dlg = QUIT_BOX) {
+  timePoint(g, dlg.at);
   g.setb(0x140f1f, 0);
   g.setb(0x140f1e, 0);
   g.setb(0x10d4d3, 3);
   if (g.b(0x10d4d2) === 0) nameField(g); // FUN_0008e1af (from the save / load dialogs)
-  dialogBox(g);
-  yield* swap(g, 0, 0x1272 - 0x20, 0x8b341, 0x8b347); // ECX: FUN_0005bd14's font register (high word 0)
+  dlg.box(g);
+  yield* swap(g, 0, 0x1272 - 0x20, dlg.swap1, dlg.swap1 + 6); // ECX: FUN_0005bd14's font register (high word 0)
   if (g.b(0x10d4d2) === 0) nameField(g);
-  dialogBox(g);
+  dlg.box(g);
   for (;;) {
     const x = g.d(0x140f72), y = g.d(0x140f76);
     if (g.b(0x1c5186) === 0) {
@@ -201,15 +203,67 @@ function* confirmQuitLoop(g) {
     checkHotspots(g);
     // ECX: check_hotspots leaves CX = the cursor x; the high word is FUN_0005bd14's / the
     // button draws' (0)
-    yield* swap(g, 0, g.w(0xf3cdb), 0x8b448, 0x8b44e);
-    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) { timePoint(g, 0x8b47e); return true; }
+    yield* swap(g, 0, g.w(0xf3cdb), dlg.swap2, dlg.swap2 + 6);
+    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) { timePoint(g, dlg.yes); return true; }
     if (g.b(0x140f1e) === 0 || (g.b(0x140f1e) & 0xe) !== 0) continue;
-    timePoint(g, 0x8b480);
+    timePoint(g, dlg.no);
     hotspots(g, 0x140850);
     g.setb(0x140f1f, 0);
     g.setb(0x140f1e, 0);
     return false;
   }
+}
+
+// FUN_0008b955 (single player, [0x1dc99d] = 0): the box with the restart question
+function restartBox(g) {
+  fn8fdca(g);
+  if (g.b(0x1dc99d) !== 0) { g.unsupported(0x8b963, 'restart box with [0x1dc99d] (multiplayer)'); return; }
+  const x = g.d(0x140f72), y = g.d(0x140f76);
+  sprite(g, (0x48 + x) >>> 0, (0x47 + y) >>> 0, 0x18c9);
+  hotspots(g, 0x140c74);
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x8b9f4, 'restart box texts (multiplayer)'); return; }
+  text(g, (0x50 + x) >>> 0, (0x5b + y) >>> 0, g.d(0x14134c), 0x1272, 0x80);
+  text(g, (0x50 + x) >>> 0, (0x65 + y) >>> 0, g.d(0x141350), 0x1272, 0x80);
+}
+const RESTART_BOX = { at: 0x8b7d2, box: restartBox, swap1: 0x8b7fc, swap2: 0x8b903, yes: 0x8b939, no: 0x8b93b };
+
+// FUN_0008b7d2: "restart the level?" (Enter / Esc, the buttons). Returns CF (true: restart)
+function* confirmRestart(g) {
+  const outer = g.dialog;
+  g.dialog = 'restart';
+  try {
+    return yield* confirmQuitLoop(g, RESTART_BOX);
+  } finally {
+    g.dialog = outer;
+  }
+}
+
+// 0x1859f Ctrl+R: the confirmation; yes: OPTIONS.CFG, the fade and the level loaded and started
+// again (CALL 0x5637a, JMP 0x56018: the session's restart); no: back to the main loop
+function* restartKey(g) {
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x185a8, 'Ctrl+R in multiplayer (FUN_00046a75)'); return 'continue'; }
+  stopSounds(g); // FUN_000180c4
+  g.setd(0x140f72, 0);
+  g.setd(0x140f76, 0);
+  g.setw(0xf3d5f, 0);
+  g.setw(0xf3d61, 0);
+  g.setw(0xf3db7, 0);
+  dialogScreen(g); // FUN_00017ee0
+  g.setb(0x10d431, 1);
+  g.setb(0x10d4d2, 1);
+  g.setb(0x1dc99d, 0);
+  const yes = yield* confirmRestart(g);
+  g.setb(0x1d5b05, 0);
+  if (yes) {
+    g.setb(0x10d431, 0);
+    return { exit: 0x5637a, code: g.d(0x11598d), from: 'restart' };
+  }
+  g.setb(0x11566d, 0);
+  g.setb(0x10d431, 0);
+  fn69ab7(g);
+  g.setb(0x10d431, 0);
+  g.setb(0x1d5b05, 0);
+  return 'continue';
 }
 
 // the dialog box's hot spot handlers (table 0x140c74)
@@ -546,7 +600,7 @@ function* keyCommand(g, ax) {
   }
   // 0x17aaa
   if (ctrlDown(g)) {
-    if (al === 0x72 || al === 0x52) { g.unsupported(0x1859f, 'Ctrl+R: restart the level'); return 'continue'; }
+    if (al === 0x72 || al === 0x52) return yield* restartKey(g); // 0x1859f
     if (al === 0x64 || al === 0x44) { // 0x184c7 Ctrl+D: multiplayer only
       if (g.b(0xfe91e) !== 0) g.unsupported(0x184d0, 'Ctrl+D in multiplayer');
       return 'continue';
