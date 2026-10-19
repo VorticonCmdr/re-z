@@ -212,7 +212,7 @@ function* menuScreen(g) {
   screen.callPtr(g, 0xf434c);
   screen.fn6ec4c(g);
   screen.fn82682(g);
-  if (g.b(0xff36f) === 0xff) g.setb(0xff36f, (g.env.boot || {}).videoSpeed ?? 0); // CALLF 0xbec25: PIT timing of video memory
+  if (g.b(0xff36f) === 0xff) g.setb(0xff36f, screen.videoSpeedProbe(g)); // CALLF 0xbec25: PIT timing of video memory
   if (g.b(0xff36d) === 0xff) detailFromSpeed(g); // FUN_0001ae73
   fn1aecf(g);
   if (g.w(0xf3e63) !== 0) g.unsupported(0x55f45, 'menu intro film (FUN_0006dc26 with 0x13896b)');
