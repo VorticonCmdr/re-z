@@ -4,8 +4,8 @@
 // Static addresses in comments; untranslated branches stop with g.unsupported.
 import { S } from '../memory.js';
 import { calcMapPosAndSpeed } from '../units.js';
-import { findTerritory, TERR_END } from '../territory.js';
-import { vehicleFromObject, setGroupOrderWord } from '../spawn.js';
+import { findTerritory, TERR_END, removeOrder } from '../territory.js';
+import { vehicleFromObject, vehicleInit, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot } from './movement.js';
 import { teamMessage } from './flags.js';
 
@@ -39,10 +39,29 @@ export function enterObject(g, ebp, esi) {
   m.w8(ebp + 0x8a, m.u8(ebp + 0x30));
   m.w8(ebp + 0x30, q);
   if (m.u8(ebp + 0x5b) === 3) { becomeVehicle(g, ebp, esi); return; }
-  if (q === 5 || q === 0x15 || q === 0x16 || q === 0x17) {
-    g.unsupported(0x79690, 'soldier enters a building / gun object (+0x5b = 1: 0x96779, 0x62fba, 0x46428)');
-  }
+  if (q === 5 || q === 0x15 || q === 0x16 || q === 0x17) { enterGun(g, ebp, esi); return; }
   // other types: RET with +0x5b left as it is
+}
+
+// 0x79690: the soldier mans the gun object esi (types 5, 0x15, 0x16, 0x17): the queued CPU
+// order of group [0xf3f84] is dropped (FUN_00096779; EBX, ECX, ESI, EBP saved around it), the
+// unit becomes the gun (FUN_00062fba), drops its chains (FUN_0007a326), leaves its group
+// (FUN_00075d85, +0x5d restored from the saved AL afterwards), leads a new one (FUN_00076278),
+// the CPU record (FUN_0009bfab), EBP restored, speech 0x833 (FUN_00046428), +0x5b = 0.
+function enterGun(g, ebp, esi) {
+  const m = g.m;
+  removeOrder(g, g.d(0xf3f84)); // FUN_00096779
+  vehicleInit(g, ebp, esi); // FUN_00062fba
+  m.w8(ebp + 0x39, 6);
+  dropChains(g, ebp); // FUN_0007a326
+  const al = m.u8(ebp + 0x5d);
+  g.setb(0x1d5bb4, 0);
+  if (!leaveGroup(g, ebp)) return;
+  m.w8(ebp + 0x5d, al);
+  if (!newGroup(g, ebp)) return;
+  cpuRecord(g, ebp); // FUN_0009bfab
+  teamMessage(g, ebp, 0x833); // FUN_00046428
+  m.w8(ebp + 0x5b, 0);
 }
 
 // FUN_0007979d (+0x5b = 3)
@@ -171,6 +190,77 @@ function newGroup(g, ebp) {
   const src = (k === 2 || k === 1) ? g.d(0x13ad36 + m.u8(ebp + 0x30) * 4) : g.d(0x13ae6e + k * 4);
   for (let i = 0; i < 0x1a; i++) m.w8(r + 2 + i, m.u8(src + i));
   return true;
+}
+
+// FUN_00075bdb: split cl units off group eax (cl < its count, signed, else CF): each takes
+// the last member slot (FUN_000764e4), drops its chains, leaves the group (FUN_00075d85, +0x5d
+// restored), the first one leads a new group (FUN_00076278 with [0x13ad30] = 1, FUN_0009bfab;
+// [0x1f219c] = that group, [0x1f2194] = the unit), the others join it (FUN_00076588, group
+// +0x3f = 4). Returns the first split unit ([0x1f2194]) or null (CF). Gates return null too.
+export function splitGroup(g, eax, cl) {
+  const m = g.m;
+  const s8 = (v) => (v << 24) >> 24;
+  if (s8(cl) >= s8(m.u8(eax + 0x12))) return null;
+  g.setb(0x1f219c, 0xff);
+  const lead = UNITS + ((0xb8 * m.u8(eax + 0x13)) & 0xffff);
+  for (; cl > 0; cl = (cl - 1) & 0xff) {
+    // EBP pushed at 0x75bfc and popped at 0x75c84: every iteration starts from the leader
+    const ebp = lastMember(g, lead); // FUN_000764e4
+    if (ebp === null) return null;
+    dropChains(g, ebp); // FUN_0007a326
+    const al = m.u8(ebp + 0x5d);
+    g.setb(0x1d5bb4, 0);
+    if (!leaveGroup(g, ebp)) return null;
+    m.w8(ebp + 0x5d, al);
+    if (g.b(0x1f219c) !== 0xff) {
+      const idx = Math.floor(((ebp - UNITS) & 0xffff) / 0xb8);
+      if (idx > 0xff) throw new Error('ZED.EXE 0x75c38: DIV overflow');
+      const esi = joinGroup(g, idx, g.b(0x1f219c)); // FUN_00076588
+      m.w8(esi + 0x3f, 4);
+    } else {
+      g.setb(0x13ad30, 1);
+      if (!newGroup(g, ebp)) return null;
+      g.setb(0x13ad30, 0);
+      cpuRecord(g, ebp); // FUN_0009bfab
+      const bl = m.u8(ebp + 0x5d);
+      if (bl === 0xff) return null;
+      g.setb(0x1f219c, bl);
+      g.setd(0x1f2194, ebp);
+    }
+  }
+  return g.d(0x1f2194);
+}
+
+// FUN_000764e4: the unit in the last used member slot (+0x27 down to +0x14) of unit ebp's group
+function lastMember(g, ebp) {
+  const m = g.m;
+  let ebx = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff) + 0x27;
+  for (let cl = 0x14; cl > 0; cl--, ebx--) {
+    if (m.u8(ebx) !== 0xff) return UNITS + ((0xb8 * m.u8(ebx)) & 0xffff);
+  }
+  return null;
+}
+
+// FUN_00076588 (bl != 0xff): unit al joins group bl, as its leader when the group is empty
+// (joinAsLeader), else in the first free member slot when it has fewer than 0x15 units.
+// Returns ESI (the group). The CF result is not used by the callers translated here.
+function joinGroup(g, al, bl) {
+  const m = g.m;
+  const edi = GROUPS + ((0x48 * bl) & 0xffff);
+  const ebp = UNITS + ((0xb8 * al) & 0xffff);
+  m.w8(ebp + 0x5d, bl);
+  if (m.u8(edi + 0x12) === 0) { joinAsLeader(g, ebp, bl); return edi; }
+  if (((m.u8(edi + 0x12) << 24) >> 24) >= 0x15) return edi;
+  // REPNE SCASB for 0xff over +0x13.. (ECX = 0x16)
+  let cx = 0x16, p = edi + 0x13, hit = false;
+  while (cx > 0) { cx--; if (m.u8(p++) === 0xff) { hit = true; break; } }
+  if (cx === 0) return edi; // JCXZ (also taken when the match is the last byte)
+  if (!hit) return edi;
+  const c = (cx - 1) & 0xff;
+  m.w8(p - 1, al);
+  m.w8(edi + 0x12, m.u8(edi + 0x12) + 1);
+  m.w8(ebp + 0x5c, (0x14 - c) & 0xff);
+  return edi;
 }
 
 // FUN_00076588 for an empty group bl: the unit becomes its leader

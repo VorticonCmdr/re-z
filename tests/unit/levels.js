@@ -129,13 +129,13 @@ export const INGAME_CLASSES = {
   dpmiHeader: [[0x855000, 0x855008]],
   // ---- in-game passes only (tools/dev/level_pass_cmp.mjs): pixels of the displayed frame
   // (pointer save-under 0xf4870, page-copy piece 0x1a4208), the interrupted code's return address
-  // 0x13a5e2 (ISR), the mixer's last-call statics 0x144f78.., the game's sample channel table
+  // 0x13a5e2 (ISR), the mixer's last-call statics 0x144f74.. (flags, pointers, step), the game's sample channel table
   // 0x1e47ac.. (sample handles and status: the oracle stubs the sample API), the BIOS output byte
   // 0x1e6491 (INT 10h), ESPs saved by stack-walking code (0x1f23fc router, 0x1fb138 flood fill:
   // the oracle's entry ESP)
   pixels: [[0xf4870 + D3, 0xf4970 + D3]],
   isr: [[0x13a5e2 + D3, 0x13a5e6 + D3]],
-  mixer: [[0x144f78 + D3, 0x144f94 + D3], [0x1e47ac + D3, 0x1e4890 + D3],
+  mixer: [[0x144f74 + D3, 0x144f94 + D3], [0x1e47ac + D3, 0x1e4890 + D3],
     // the channels the game keeps for its looped samples (water 0x11d731, factory 0x11d73a) and
     // the XMIDI trigger callback's flag 0x11de8e (the port runs the XMIDI service)
     [0x11d731 + D3, 0x11d732 + D3], [0x11d73a + D3, 0x11d73b + D3], [0x11de8e + D3, 0x11de92 + D3],

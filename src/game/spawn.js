@@ -752,7 +752,7 @@ export function vehicleFromObject(g, ebp, esi) {
 }
 
 // FUN_00062fba (+FUN_00062f31): vehicle stat slot and state
-function vehicleInit(g, ebp, esi) {
+export function vehicleInit(g, ebp, esi) {
   const m = g.m;
   const edi = fn62f31(g, ebp, esi);
   if (edi === null) return;
