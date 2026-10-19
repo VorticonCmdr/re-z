@@ -114,7 +114,7 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 12 | arctic | exact | 400 | 400+ |
 | 13 | jungle | exact | 78 | 79: 0x5fb8d idle group gathering |
 | 14 | jungle | exact | 70 | 71: 0x77cc6 unit kind 0x24 |
-| 15 | jungle | exact | (not run) | 87: 0x79690 |
+| 15 | jungle | exact | 86 | 87: 0x79690 |
 | 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
 | 17 | city | exact | 232 | 233: 0x98b8c |
 | 18 | city | exact | 77 | 78: 0x5fb8d |
