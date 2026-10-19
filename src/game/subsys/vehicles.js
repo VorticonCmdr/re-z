@@ -2,7 +2,7 @@
 // +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
-import { vehicleFire } from './engage.js';
+import { vehicleFire, turretAttack } from './engage.js';
 import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
@@ -318,8 +318,8 @@ function vehicleUpdate(g, ebp) {
     return;
   }
   // FUN_00057a18 is TEST EBP,EBP: never zero
-  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x5815b, 'vehicle path 0x5815b (+0x31 bit 4)'); return; }
-  if ((m.u8(ebp + 0x62) & 8) && (m.u8(ebp + 0x67) & 0x80)) { g.unsupported(0x5815b, 'vehicle path 0x5815b (+0x62 bit 3, +0x67 bit 7)'); return; }
+  if (m.u8(ebp + 0x31) & 0x10) { turretAttack(g, ebp); return; } // 0x5815b
+  if ((m.u8(ebp + 0x62) & 8) && (m.u8(ebp + 0x67) & 0x80)) { turretAttack(g, ebp); return; } // 0x577b8 -> 0x5815b
   if (g.b(0xfe91b) === 0) { turretSweep(g, ebp); return; }
   if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x577de, 'vehicle aims at its record target (FUN_00074a95)'); return; }
   // 0x577fb: the turret turns to the next allowed facing when +0x3c runs out

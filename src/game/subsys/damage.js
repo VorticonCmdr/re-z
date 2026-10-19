@@ -12,6 +12,7 @@ import { leaveGroup } from './board.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
+const s8 = (v) => (v << 24) >> 24;
 
 const groupOf = (g, ebp) => GROUPS + ((0x48 * g.m.u8(ebp + 0x5d)) & 0xffff);
 
@@ -24,16 +25,41 @@ export function bulletHitsUnit(g, ebp, eax) {
   g.setd(0xf4134, eax);
   const k = m.u8(eax + 0x79);
   const t = m.u8(eax + 0x30);
-  if (k === 2) { g.unsupported(0x5a44d, 'bullet hits a gun (armour roll 0x5a44d)'); return true; }
-  if (t !== 0x20 && t !== 0x24 && t !== 0x26 && k === 1) {
-    g.unsupported(0x5a434, 'bullet hits a vehicle (armour roll 0x5a44d / 0x5a4b9)');
-    return true;
+  // 0x5a402: guns (CL = 1), vehicles of types 0x22 / 0x1b and those whose stat record +0x19
+  // is 3 (CL = 0) first roll against the shooter's accuracy (0x5a44d)
+  let roll = -1;
+  if (k === 2) roll = 1;
+  else if (t !== 0x20 && t !== 0x24 && t !== 0x26 && k === 1) {
+    if (t === 0x22 || t === 0x1b || m.u8(m.u32(eax + 8) + 0x19) === 3) roll = 0;
+  }
+  if (roll >= 0) {
+    // 0x5a44d: rand & 0x7f against the shooter's accuracy +0x2 (halved for types 0x1b / 0x18,
+    // which are only rolled from behind: the target facing + 4 = the shooter's), >> CL
+    const shooter = UNITS + ((0xb8 * m.u8(ebp + 0xd)) & 0xffff);
+    const al = rand(g, 0x5a464) & 0x7f;
+    let ah = m.u8(shooter + 2);
+    let rolled = true;
+    if (t === 0x1b || t === 0x18) {
+      ah >>= 1;
+      if (((m.u8(eax + 0x39) + 4) & 7) !== m.u8(shooter + 0x39)) rolled = false;
+    }
+    if (rolled) {
+      ah >>= roll;
+      if (s8(al) < s8(ah)) {
+        // the bullet's damage goes to the hit points directly (FUN_000853bf)
+        if (damageDirect(g, eax, m.u8(ebp + 0xa))) {
+          g.unsupported(0x5a4a3, 'unit destroyed by a bullet (FUN_0008479d)');
+        }
+        return true;
+      }
+    }
   }
   // 0x5a4b9
   let dh = m.u8(ebp + 0xa);
   if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) {
-    g.unsupported(0x5a4d4, 'bullet damage against armour [0xf3f49]');
-    return true;
+    // armour: the damage minus [0xf3f49]; none left: 1 when rand bit 9 is set, else 0
+    dh = (dh - g.b(0xf3f49)) & 0xff;
+    if (!(s8(dh) > 0)) dh = (rand(g, 0x5a4e2) & 0x200) ? 1 : 0;
   }
   const unit = eax;
   // 0x5a4ed: the hit sound (sample 0xa) near the view
@@ -98,8 +124,13 @@ export function damageUnit(g, ebp, dh) {
     }
     const edi = m.u32(ebp + 8);
     if (edi !== 0xffffffff) {
-      g.unsupported(0x85391, 'damage to a unit with a stat record (FUN_000853f5)');
-      return false;
+      // 0x85391: the stat record's health word +8 (thresholds FUN_000853f5); below 0 the hit
+      // points +0x3a go to 0 before the subtraction
+      statThresholds(g, ebp, edi, dh);
+      const w = (m.u16(edi + 8) - dh) & 0xffff;
+      m.w16(edi + 8, w);
+      if (!(w & 0x8000)) { groupAlarm(g, ebp); return false; }
+      m.w8(ebp + 0x3a, 0);
     }
     const v = (m.u8(ebp + 0x3a) - dh) & 0xff;
     m.w8(ebp + 0x3a, v);
@@ -107,6 +138,54 @@ export function damageUnit(g, ebp, dh) {
   }
   groupAlarm(g, ebp);
   return dead;
+}
+
+// FUN_000853bf: DH damage straight to the hit points +0x3a (+0x62 bit 2, +0x94 = 3; immune
+// with +0x98 & 0x14), the group alarm; returns true when the byte went below 0
+function damageDirect(g, ebp, dh) {
+  const m = g.m;
+  let dead = false;
+  if (!(m.u8(ebp + 0x98) & 0x14)) {
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 4);
+    m.w8(ebp + 0x94, 3);
+    const v = (m.u8(ebp + 0x3a) - dh) & 0xff;
+    m.w8(ebp + 0x3a, v);
+    dead = (v & 0x80) !== 0;
+  }
+  groupAlarm(g, ebp);
+  return dead;
+}
+
+// FUN_000853f5 (AX = the damage, EDI = the stat record): crossing half / a quarter / three
+// quarters of the maximum +0xa (from above, unsigned) scales the record's +7 and +0x20 and the
+// unit's +0x2 and +0x6 by 80 / 85 / 90 % (MUL / DIV by 100 in bytes; types 0x22 / 0x16 keep
+// +0x20)
+function statThresholds(g, ebp, edi, ax) {
+  const m = g.m;
+  if ((ax & 0xffff) === 0) return;
+  const half = m.u16(edi + 0xa) >>> 1;
+  const quarter = half >>> 1;
+  const three = (half + quarter) & 0xffff;
+  const now = m.u16(edi + 8);
+  const after = (now - ax) & 0xffff;
+  let pct = 0;
+  if (after <= quarter) { if (now > quarter) pct = 0x50; }
+  else if (after <= half) { if (now > half) pct = 0x55; }
+  else if (after <= three) { if (now > three) pct = 0x5a; }
+  if (pct === 0) return;
+  const scale = (a) => {
+    const p = m.u8(a) * pct;
+    const q = Math.floor(p / 0x64);
+    if (q > 0xff) g.unsupported(0x8546c, 'DIV CL overflow in FUN_000853f5');
+    m.w8(a, q);
+  };
+  scale(edi + 7);
+  const ch = m.u8(edi + 0x20);
+  scale(edi + 0x20);
+  const t = m.u8(ebp + 0x30);
+  if (t === 0x22 || t === 0x16) m.w8(edi + 0x20, ch);
+  scale(ebp + 2);
+  scale(ebp + 6);
 }
 
 // FUN_00074250: a member's group gets the alarm counter +0x10 = 0x4b

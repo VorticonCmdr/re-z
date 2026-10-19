@@ -16,6 +16,8 @@ import { selectedUnit, randomUnusedBit, stopUnit } from './orders.js';
 import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
+import { orderDone } from './walk.js';
+import { stateIdle } from './states.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -801,4 +803,337 @@ function recoilForward(g, ebp) {
   m.w8(edi + 0x1a, 1);
   m.w8(edi + 0x1b, 5);
   m.w8(edi + 4, (m.u8(edi + 4) & 0xf) | 0x10); // FUN_00057aaa: speed nibble 1
+}
+
+// ---- vehicle turret on a unit target -----------------------------------------------------
+
+// FUN_0007506b: the attack order is over: with +0x67 bit 7 that bit goes, chains are dropped
+// and the unit stands first (0x7508f, then again); +0x31 bit 4 and +0x62 bit 3 cleared, the
+// order may be complete (FUN_0007b3b5), chains dropped, the unit stands and idles
+function attackOver(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x67) & 0x80) {
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+    dropChains(g, ebp);
+    stopUnit(g, ebp);
+  }
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+  orderDone(g, ebp); // FUN_0007b3b5
+  dropChains(g, ebp);
+  stopUnit(g, ebp);
+  stateIdle(g, ebp); // FUN_00076eaf
+}
+
+// 0x74db0 / 0x7503c: the target is lost
+function targetLost(g, ebp, full) {
+  const m = g.m;
+  if (full && (m.u8(ebp + 0x67) & 0x80)) {
+    const edi = m.u32(ebp + 8);
+    m.w8(edi + 0x17, m.u8(edi + 0x17) & 0xfe);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
+    dropChains(g, ebp);
+  }
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+  m.w8(ebp + 0x5f, 2);
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+  m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+  if (!full) return;
+  if (m.u8(ebp + 0x79) === 2) { g.unsupported(0x74de8, 'gun loses its target (FUN_00057379)'); return; }
+  orderDone(g, ebp); // FUN_0007b3b5
+}
+
+// FUN_00074a95 for the unit targets of a vehicle's turret (CX = 0xfb2e: the group at offset
+// DX, its nearest live member; CX = 0xef1f: the unit at offset DX). Returns null (CF) or
+// { cx, dx } = the aim point (target + (0xc, 8)); [0x1f2180] = the target unit. Position
+// targets are not translated.
+export function turretTarget(g, ebp, cx, dx, ax, bx) {
+  const m = g.m;
+  g.setb(0x13ad0e, 0);
+  g.setb(0x1f2192, 0);
+  let esi;
+  if (cx === 0xfb2e) {
+    const grp = GROUPS + (dx & 0xffff);
+    if (m.u8(grp + 0x13) === 0xff) {
+      accuracyBoost(g, ebp); // FUN_00075810
+      attackOver(g, ebp);
+      return null;
+    }
+    m.w8(grp + 0x3b, indexOf(ebp));
+    m.w8(grp + 0x44, indexOf(ebp));
+    const leader = unitAt(m.u8(grp + 0x13));
+    if (m.u8(leader + 0x67) & 0x40) { attackOver(g, ebp); return null; }
+    if ((m.u8(leader + 0x31) & 3) === (m.u8(ebp + 0x31) & 3)) {
+      g.unsupported(0x74d7f, 'turret target group of the own team (FUN_000826f9)');
+      return null;
+    }
+    esi = nearestMember(g, ebp, grp); // FUN_000636af
+    if (esi === null || (m.u8(ebp + 0x79) === 2 && losUnitUnit(g, indexOf(esi), indexOf(ebp)))) {
+      targetLost(g, ebp, true);
+      return null;
+    }
+  } else if (cx === 0xef1f) {
+    esi = UNITS + (dx & 0xffff);
+    const eg = groupOf(g, esi);
+    m.w8(eg + 0x3b, indexOf(ebp));
+    m.w8(eg + 0x44, indexOf(ebp));
+    const live = (m.u8(esi + 0x31) & 4) !== 0;
+    if (live && (m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) {
+      g.unsupported(0x74fc2, 'turret target unit of the own team (FUN_000826f9)');
+      return null;
+    }
+    if (!live) {
+      accuracyBoost(g, ebp);
+      targetLost(g, ebp, false);
+      return null;
+    }
+  } else {
+    g.unsupported(0x74ab9, `turret target position (0x${cx.toString(16)}, FUN_00074a95)`);
+    return null;
+  }
+  // 0x74df6
+  let tx = (m.u16(esi + 0x2c) + 0xc) & 0xffff;
+  let ty = (m.u16(esi + 0x2e) + 8) & 0xffff;
+  g.setd(0x1f2180, esi);
+  if (!(m.u8(esi + 0x31) & 4)) {
+    const edi = m.u32(ebp + 8);
+    m.w16(edi + 0xe, tx);
+    m.w16(edi + 0x10, ty);
+    targetLost(g, ebp, false);
+    return null;
+  }
+  if (m.u8(ebp + 0x79) !== 1) {
+    g.unsupported(0x74fe8, 'turret target of a gun (0x74fe8)');
+    return null;
+  }
+  g.setw(0xf3e93, tx);
+  g.setw(0xf3e95, ty);
+  if (turretKeep(g, ebp, esi)) return null; // FUN_000755de CF
+  const t = m.u8(ebp + 0x30);
+  if (beyondRange(g, ebp)) { // FUN_0005885a
+    let approachIt = true;
+    if (t === 0x22 || (t === 0x20 && m.u8(ebp + 0x8b) !== 3)) {
+      if (losUnitUnit(g, indexOf(esi), indexOf(ebp))) approachIt = true; // FUN_0006ca22 CF
+      else approachIt = false;
+    } else approachIt = false;
+    if (!approachIt && (m.u8(ebp + 0x67) & 0x80) && m.u8(g.d(0xf3f84) + 0x3a) !== 0 && g.b(0x1f2192) === 0) {
+      attackOver(g, ebp);
+      return null;
+    }
+    approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_00073457
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
+    return null;
+  }
+  // 0x74e9b: FUN_0005885a again (the same point)
+  let fire = true; // to 0x74f5d
+  if (!beyondRange(g, ebp)) {
+    let los = false;
+    if (t === 0x22 || (t === 0x20 && m.u8(ebp + 0x8b) !== 3)) los = true;
+    if (!los) {
+      fire = !!(m.u8(ebp + 0x62) & 0x40);
+      if (!fire) standStill(g, ebp);
+    } else if (losUnitUnit(g, indexOf(esi), indexOf(ebp))) { // blocked
+      m.w8(ebp + 0x9a, 0);
+      if (m.u8(ebp + 0x67) & 0x80) { targetLost(g, ebp, true); return null; }
+      g.unsupported(0x74ef8, 'turret target out of sight (stat record of the target, FUN_0007483c)');
+      return null;
+    } else if (m.u8(ebp + 0x9a) >= 2) {
+      m.w8(ebp + 0x9a, 0);
+    } else {
+      standStill(g, ebp);
+    }
+  }
+  // 0x74f5d
+  vehicleHit(g, ebp, esi); // FUN_00057a42
+  [tx, ty] = leadTarget(g, ebp, esi, ax, bx, tx, ty); // FUN_0007483c (AX, BX of the caller)
+  return { cx: tx, dx: ty, esi };
+}
+
+// 0x74f30: in range: unless the group has an order and +0x67 bit 7, the vehicle stops
+// (stat record +0x17 bit 0, +0x62 bit 6, chains); [0x138b00] = 0
+function standStill(g, ebp) {
+  const m = g.m;
+  if (m.u8(g.d(0xf3f84) + 0x3a) === 0 || !(m.u8(ebp + 0x67) & 0x80)) {
+    const ebx = m.u32(ebp + 8);
+    m.w8(ebx + 0x17, m.u8(ebx + 0x17) & 0xfe);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
+    dropChains(g, ebp);
+  }
+  g.setb(0x138b00, 0);
+}
+
+// FUN_000755de: CF = an attacking vehicle (+0x67 bit 7) gives up a target that is not in
+// range (distance byte, FUN_00060098) while the group has no order, unless the target's
+// group targets this unit ([0x1f2192] = 1)
+function turretKeep(g, ebp, esi) {
+  const m = g.m;
+  if (!(m.u8(ebp + 0x67) & 0x80)) return false;
+  const quit = () => {
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+    return true;
+  };
+  const al = distanceByteCF(g, ebp, m.u16(esi + 0x2c), m.u16(esi + 0x2e));
+  if (al === null) return quit();
+  if (((al * 2) & 0xff) <= m.u8(ebp + 4)) return false;
+  if (m.u8(g.d(0xf3f84) + 0x3a) !== 0) return quit();
+  if (m.u8(groupOf(g, esi) + 0x3b) !== g.b(0xfe980)) return quit();
+  g.setb(0x1f2192, 1);
+  return false;
+}
+
+// FUN_00060098 with its CF: null beyond the table
+function distanceByteCF(g, ebp, cx, dx) {
+  const m = g.m;
+  const sqb = (a, b) => {
+    const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
+    return (v * v) & 0xffff;
+  };
+  const bx = (sqb(m.u16(ebp + 0x2c), cx) + sqb(m.u16(ebp + 0x2e), dx)) & 0xffff;
+  if (s16(bx) >= 0x400) return null;
+  return m.u8((g.d(0xf4028) + bx) >>> 0);
+}
+
+// FUN_0007483c: aim ahead of a moving target. Types 0x16 / 0x21 / 0x22 (0x7499a): when the
+// target walks (states 2 / 7), drives (stat record +0x17 bit 0) or is in state 8 and the aim
+// roll succeeds (FUN_00063613), the aim point moves along the target's facing by
+// (distance byte from (ax, bx) << 4) / [0xff302] (8 when 0) * speed / 8, the speed being
+// +0x6 >> 2 (vehicles: the record's +7 >> 2). Other types: shell prediction, not translated.
+function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
+  if (t !== 0x16 && t !== 0x21 && t !== 0x22) {
+    g.unsupported(0x7485a, 'turret shell prediction (FUN_0007483c)');
+    return [cx, dx];
+  }
+  if (esi === 0xffffffff) return [cx, dx];
+  g.setb(0xf3e93, m.u8(esi + 6) >> 2);
+  const st = m.u8(esi + 0x35);
+  if (st !== 2 && st !== 7) {
+    if (m.u8(esi + 0x79) === 1) {
+      const rec = m.u32(esi + 8);
+      g.setb(0xf3e93, m.u8(rec + 7) >> 2);
+      if (!(m.u8(rec + 0x17) & 1)) return [cx, dx];
+    } else if (st !== 8) return [cx, dx];
+  }
+  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
+  const sqb = (a, b) => {
+    const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
+    return (v * v) & 0xffff;
+  };
+  let d = (sqb(ax, cx) + sqb(bx, dx)) & 0xffff;
+  if (d > 0x3ff) d = 0x3ff;
+  let div = g.b(0xff302);
+  if (div === 0) { g.setb(0xff302, 8); div = 8; }
+  const q = Math.floor((m.u8((g.d(0xf4028) + d) >>> 0) << 4) / div);
+  if (q > 0xff) g.unsupported(0x74a3e, 'DIV overflow in the turret lead');
+  const a = (((q & 0xff) * g.b(0xf3e93)) & 0xffff) >>> 3;
+  const DX = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]][m.u8(esi + 0x39) & 7];
+  if ((m.u8(esi + 0x39) & 0xf8) !== 0) g.unsupported(0x74a54, 'turret lead: facing beyond the jump table');
+  return [(cx + DX[0] * a) & 0xffff, (dx + DX[1] * a) & 0xffff];
+}
+
+// 0x5815b (vehicle EBP with a turret target, +0x31 bit 4 or +0x62 bit 3 with +0x67 bit 7):
+// a group holding (+0x3d) drops the attack; else every +0x3c passes the turret turns one
+// step towards the target (FUN_00074a95) on [0xfe91b] passes and fires when it points at it
+// (FUN_00058255; reload +0x78 = 0x64 - the stat record's +0x20, type 0x20: - +0x75)
+export function turretAttack(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x58164, 'vehicle attack in multiplayer'); return; }
+  const grp = g.d(0xf3f84);
+  if (m.u8(grp + 0x3d) !== 0) {
+    m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+    orderDone(g, ebp); // FUN_0007b3b5
+    return;
+  }
+  const edi = m.u32(ebp + 8);
+  let v = (m.u8(edi + 0x14) - 1) & 0xff;
+  if (v & 0x80) v = 0;
+  m.w8(edi + 0x14, v);
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (!(c & 0x80)) return;
+  m.w8(ebp + 0x3c, 0);
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  g.setd(0x1f2180, 0xffffffff);
+  const t = turretTarget(g, ebp, m.u16(edi + 0xe), m.u16(edi + 0x10), m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+  if (t === null) return;
+  const ax = (m.u16(ebp + 0x2c) + 0xe) & 0xffff;
+  const bx = (m.u16(ebp + 0x2e) + 0xc) & 0xffff;
+  if (g.d(0x1f2180) !== 0xffffffff) vehicleTarget(g, g.d(0x1f2180), ebp); // XCHG EBP,ESI; FUN_00075635
+  const al = directionTo(ax, bx, t.cx, t.dx);
+  if (al !== m.u8(edi + 0x15)) {
+    if (g.b(0xfe91b) === 0) return;
+    const d = (al - m.u8(edi + 0x15)) & 0xff;
+    m.w8(edi + 0x15, ((m.u8(edi + 0x15) + (d & 4 ? -1 : 1)) & 7));
+    m.w8(ebp + 0x3c, 2);
+    return;
+  }
+  // 0x58222
+  if (m.u8(ebp + 0x78) !== 0) return;
+  if (fireShell(g, ebp)) { // FUN_00058255 CLC
+    const dl = m.u8(ebp + 0x30) === 0x20 ? (0x64 - m.u8(ebp + 0x75)) & 0xff : (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff;
+    m.w8(ebp + 0x78, dl);
+  }
+  m.w8(ebp + 0x3c, 0);
+}
+
+// FUN_00058255 for type 0x22 (the jeep's machine gun, 0x583b0): muzzle at the position +
+// the body table 0x13bd90 [+0x39] + the turret table 0x138d1c [stat +0x15]; aim at the
+// turret target again (FUN_00074a95); a second miss streak (+0x9a >= 2) only resets; the
+// target reacts (FUN_0005849f); spread DI = (0x80 - accuracy) >> 2 (FUN_00063764); engine pan
+// near the view; the bullet (range +0x71 = stat +5, +0x63 = stat +6, damage +0x76 via
+// [0xff302]); +0x98 bit 0. Returns true (CLC) when it fired.
+function fireShell(g, ebp) {
+  const m = g.m;
+  g.setb(0x138afc, 0);
+  const t = m.u8(ebp + 0x30);
+  if (t !== 0x22) { g.unsupported(0x5825c, `vehicle type 0x${t.toString(16)} fires (FUN_00058255)`); return false; }
+  const edi = m.u32(ebp + 8);
+  // FUN_0005872b (0x587a6)
+  const f = m.u8(ebp + 0x39), tu = m.u8(edi + 0x15);
+  const ax = (m.u16(ebp + 0x2c) + s8(m.u8(S(0x13bd90) + f * 2)) + m.u16(S(0x138d1c) + tu * 4)) & 0xffff;
+  const bx = (m.u16(ebp + 0x2e) + s8(m.u8(S(0x13bd91) + f * 2)) + m.u16(S(0x138d1e) + tu * 4)) & 0xffff;
+  // FUN_000587ef: no offset for type 0x22
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  const r = turretTarget(g, ebp, m.u16(edi + 0xe), m.u16(edi + 0x10), ax, bx);
+  if (r === null) return false;
+  if (m.u8(ebp + 0x9a) >= 2) {
+    m.w8(ebp + 0x9a, 0);
+    m.w8(ebp + 0x9b, 6);
+    return false;
+  }
+  // FUN_0005849f: the order target is the turret target for the check; the target reacts
+  const w50 = m.u32(ebp + 0x50);
+  m.w32(ebp + 0x50, m.u32(edi + 0xe));
+  const tgt = orderTarget(g, ebp); // FUN_00073324
+  if (tgt !== null) {
+    m.w32(ebp + 0x50, w50);
+    targetReaction(g, ebp, tgt); // FUN_00074020
+  }
+  let a = m.u8(ebp + 2);
+  if (!(m.u8(ebp + 0x67) & 0x80)) {
+    a = ((a >> 2) + a) & 0xff;
+    if (a & 0x80) a = 0x7f;
+  }
+  const di = ((0x80 - a) & 0xffff) >> 2;
+  const [cx, dx] = aimSpread(g, ebp, ax, bx, r.cx, r.dx, di);
+  // FUN_00059cd8: the direction is computed and dropped
+  const esi = g.b(0xff302);
+  g.setd(0x138d44, 0);
+  if (nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    g.setb(0x11d736, 3);
+    g.setb(0x1396b5, 1);
+    g.setw(0x11d734, g.w(0x13c96e));
+  }
+  m.w8(ebp + 0x71, m.u8(edi + 5));
+  m.w8(ebp + 0x63, m.u8(edi + 6));
+  createBullet(g, ebp, ax, bx, cx, dx, esi);
+  g.setb(0x1396b5, 0);
+  const rec = g.d(0x138d44);
+  if (rec !== 0) m.w8(rec + 0xb, m.u8(rec + 0xb) + 1);
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 1);
+  return true;
 }
