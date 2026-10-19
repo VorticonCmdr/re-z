@@ -16,7 +16,7 @@ import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
 import { mainInit, mainLoopHead } from './boot-main.js';
 import { frontEnd } from './frontend.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
-import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAil, bootAudio } from './boot-input.js';
+import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio } from './boot-input.js';
 
 // [obs] the retrace calibration word FUN_000824a7 measured in DOSBox ([0xf3d8d]): 0x1c in
 // level_load, 0x10 in level_start (docs/evidence/level-init.md)
@@ -25,16 +25,12 @@ export const RETRACE = { load: 0x1c, start: 0x10 };
 // The environment of the reference run; `env` overrides any part. Required: env.fs (SyncFS).
 export function bootEnvironment(env = {}) {
   const input = env.input || scriptedInput(env.script || BOOT_CAPTURE_SCRIPT);
-  const ail = env.ail || bootAil(input);
   return {
     boot: DOS4GW_REFERENCE,
     mouse: { int33: dosboxMouse },
     video: { ...DOSBOX_VIDEO, vbeModeInfo: dosboxVbeModeInfo(), retraceCalibration: RETRACE.load, setDac() {} },
-    ail,
-    audio: bootAudio(ail),
+    audio: bootAudio(),
     frame: input.frame,
-    startTimer: input.startTimer,
-    stopTimer: input.stopTimer,
     input,
     ...env,
   };

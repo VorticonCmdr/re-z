@@ -8,12 +8,13 @@
 import { S } from './memory.js';
 import { rand } from './core.js';
 import { allocTemp, freeTemp } from './files.js';
+import { executeCommand } from './subsys/orders.js';
 
-const TERR = S(0x17de88); // 64 territory records of 0x1e bytes
-const TERR_END = TERR + 0x40 * 0x1e; // ESI after a failed FUN_0009c1c5 scan
-const UNITS = S(0x162e54);
-const GROUPS = S(0x1857a4); // 0x48-byte group records
-const CPUGRP = S(0x17e734); // 0x16-byte per-group CPU records
+export const TERR = S(0x17de88); // 64 territory records of 0x1e bytes
+export const TERR_END = TERR + 0x40 * 0x1e; // ESI after a failed FUN_0009c1c5 scan
+export const UNITS = S(0x162e54);
+export const GROUPS = S(0x1857a4); // 0x48-byte group records
+export const CPUGRP = S(0x17e734); // 0x16-byte per-group CPU records
 const BUILD = S(0x17c0d8); // 0x23 buildings of 0x50 bytes
 const OBJS = S(0x1b188c); // 0xc8 map objects of 0x28 bytes
 const OBJTYPES = S(0xd5974); // object type records of 0x19 bytes
@@ -46,8 +47,7 @@ export function cpuPlayersInit(g, sp = g.esp) {
   g.setw(0xf3d81, g.b(0x17e72a));
   markTerritories(g);
   if (g.b(0xfe91e) !== 0) return;
-  // FUN_0009bc5c
-  g.setd(0x14382c, ((0x7f - g.b(0x1f94b0)) & 0xff) << 1);
+  fn9bc5c(g);
   g.setb(0x1fb12e, 0);
   fn9bee1(g);
   for (let i = 0; i < 0x40; i++) g.m.w16(TERR + i * 0x1e + 0x16, 0); // FUN_0009becb
@@ -59,8 +59,13 @@ export function cpuPlayersInit(g, sp = g.esp) {
 }
 export const fn9bd3a = cpuPlayersInit;
 
+// FUN_0009bc5c: reload the CPU player's countdown [0x14382c] = (0x7f - [0x1f94b0]) * 2
+export function fn9bc5c(g) {
+  g.setd(0x14382c, ((0x7f - g.b(0x1f94b0)) & 0xff) << 1);
+}
+
 // FUN_00096824: CPU difficulty factor 0x1f94b0 from the territory ownership ratio
-function fn96824(g) {
+export function fn96824(g) {
   if (g.b(0xfe91e) !== 0) return;
   const eax = fn967dc(g);
   let edx = g.b(0x17e608);
@@ -75,7 +80,7 @@ function fn96824(g) {
 }
 
 // FUN_000967dc: percentage of owned territories held by owner 1
-function fn967dc(g) {
+export function fn967dc(g) {
   const m = g.m;
   let al = 0, bl = 0;
   for (let i = 0, esi = TERR; i < 0x40; i++, esi += 0x1e) {
@@ -90,7 +95,7 @@ function fn967dc(g) {
 }
 
 // FUN_0009c1c5: territory containing pixel AX,BX; returns the record or TERR_END (CF)
-function findTerritory(g, ax, bx) {
+export function findTerritory(g, ax, bx) {
   const m = g.m;
   ax = u16(ax) >>> 4;
   bx = u16(bx) >>> 4;
@@ -135,7 +140,7 @@ function markTerritories(g) {
 const FLAG_TYPES = [0xc8, 0x271, 0x2d5, 0x307, 0x20d, 0x226, 0x23f, 0x258, 0x339, 0x36b, 0x39d, 0x7d];
 
 // FUN_0009bfd5: does territory `esi` contain a building or a flag-type object? (CF)
-function fn9bfd5(g, esi) {
+export function fn9bfd5(g, esi) {
   const m = g.m;
   let ebp = BUILD;
   g.setb(0x1fb7d4, 0);
@@ -177,7 +182,7 @@ function fn9bee1(g) {
 }
 
 // FUN_0009a681: group of CPU record `rec`: its leader unit if that belongs to team 1, else null
-function groupLeader(g, rec) {
+export function groupLeader(g, rec) {
   const m = g.m;
   const ax = (rec - CPUGRP) & 0xffff;
   const q = Math.floor(ax / 0x16);
@@ -222,7 +227,7 @@ function fn9bf23(g) {
 }
 
 // FUN_0009b988: order the group of unit `ebp` towards territory `esi` (EAX = 0 on entry)
-function fn9b988(g, ebp, esi) {
+export function fn9b988(g, ebp, esi, eax = 0) {
   const m = g.m;
   if (m.u8(ebp + 0x79) === 2) return;
   if (fn97ac6(g, esi, ebp)) {
@@ -237,7 +242,7 @@ function fn9b988(g, ebp, esi) {
   }
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 1);
-  g.setw(0xf3e13, 0);
+  g.setw(0xf3e13, eax); // AX of the caller (0x9b9aa)
   let ax = m.u8(esi + 0x12) << 4;
   let bx = m.u8(esi + 0x13) << 4;
   if (m.u8(esi + 0x18) & 1) {
@@ -258,7 +263,7 @@ function fn9b988(g, ebp, esi) {
 }
 
 // FUN_00097ac6: CF = the territory's flags forbid this unit's state
-function fn97ac6(g, esi, ebp) {
+export function fn97ac6(g, esi, ebp) {
   const m = g.m;
   const f = m.u8(esi + 0x18);
   if (f & 0x20 && m.u8(ebp + 0x79) === 1) return true;
@@ -272,7 +277,7 @@ function fn97ac6(g, esi, ebp) {
 }
 
 // FUN_0009ba50: a free target point around (0xf3e93, 0xf3e95); [ax, bx] or null (CF)
-function fn9ba50(g, ebp) {
+export function fn9ba50(g, ebp) {
   const m = g.m;
   let esi = rand(g, 0x9ba57) & 7;
   for (let ecx = 8; ecx > 0; ecx--) {
@@ -318,7 +323,7 @@ function fn9ba9a(g, ax, bx) {
 }
 
 // FUN_0009b344: CF clear when the leader `ebp` is moving: its group target -> 0x143810/12
-function fn9b344(g, ebp) {
+export function fn9b344(g, ebp) {
   const m = g.m;
   if (m.u8(ebp + 0x5c) !== 0xff) return true;
   const grp = GROUPS + 0x48 * m.u8(ebp + 0x5d);
@@ -333,19 +338,26 @@ function fn9b344(g, ebp) {
 }
 
 // FUN_00046a75: issue the order prepared in 0xf4048/0xff210/0xf3e0f.. (single-player CPU path)
-function fn46a75(g) {
+export function fn46a75(g) {
   g.setb(0x1d5abb, 0);
   if (g.b(0xff210) === 5 && g.m.u8(g.d(0xf4048) + 0x79) === 2) {
     g.unsupported(0x46b88, 'FUN_00075882 order');
     return;
   }
-  if (g.b(0x134e88) !== 0) { g.unsupported(0x46bd3, 'order path 0x46bd3'); return; }
+  // 0x46bd3: drop the group's queued order, then execute the command at once (FUN_00046e55)
+  const now = () => {
+    const e = g.d(0xf4048);
+    removeOrder(g, (GROUPS + ((0x48 * g.m.u8((e + 0x5d) >>> 0)) & 0xffff)) >>> 0);
+    executeCommand(g);
+  };
+  const later = () => { executeCommand(g); g.setb(0x1d5abb, 1); }; // 0x46bc0
+  if (g.b(0x134e88) !== 0) { now(); return; }
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x46ab1, 'multiplayer order'); return; }
-  if (g.b(0xf3f39) === 0) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
-  if (g.b(0x1436c4) !== 0) { g.unsupported(0x46bd3, 'order path 0x46bd3'); return; }
-  if (s8(g.b(0xff210)) <= -1) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
+  if (g.b(0xf3f39) === 0) { later(); return; }
+  if (g.b(0x1436c4) !== 0) { now(); return; }
+  if (s8(g.b(0xff210)) <= -1) { later(); return; }
   const ebp = g.d(0xf4048);
-  if ((g.m.u8(ebp + 0x31) & 3) !== 1) { g.unsupported(0x46bc0, 'FUN_00046e55 order'); return; }
+  if ((g.m.u8(ebp + 0x31) & 3) !== 1) { later(); return; }
   // FUN_000965f4
   if ((g.m.u8(ebp + 0x31) & 3) !== 1) { g.unsupported(0x96609, 'FUN_000967d5'); return; }
   const grp = GROUPS + 0x48 * g.m.u8(ebp + 0x5d); // FUN_00096768
@@ -354,7 +366,7 @@ function fn46a75(g) {
 }
 
 // FUN_00096779: drop the queued order of group `ebx`
-function removeOrder(g, ebx) {
+export function removeOrder(g, ebx) {
   const m = g.m;
   for (let n = 0, esi = S(0xd6a68); n < 0xf0; n++, esi += 0x10) {
     if (m.u8(esi + 0xe) !== 0xff && ebx === m.u32(esi + 4)) {
@@ -365,7 +377,7 @@ function removeOrder(g, ebx) {
 }
 
 // FUN_0009661f: queue the prepared order in the first free slot of 0xd6a68 (mirrored at 0xd0c74)
-function queueOrder(g) {
+export function queueOrder(g) {
   const m = g.m;
   let esi = S(0xd6a68), edi = S(0xd0c74), n = 0;
   for (; n < 0xf0; n++, esi += 0x10, edi += 0x10) if (m.u8(esi + 0xe) === 0xff) break;
@@ -386,7 +398,7 @@ function queueOrder(g) {
 }
 
 // FUN_00099bd5: CPU group strengths (0x1fb414) and the attack budget 0x143838..0x143848
-function fn99bd5(g) {
+export function fn99bd5(g) {
   const m = g.m;
   let esi = g.d(0x143b72);
   let edi = S(0x1fb414);
@@ -440,7 +452,7 @@ function fn99bd5(g) {
     m.w8(r + 0x10, m.u8(r + 0x10) & 0xef);
     const e = (edx + m.u32(ebx2)) >>> 0;
     if (e > eax) {
-      if (g.b(0x1fb7d7) !== 0) g.unsupported(0x99d40, 'FUN_00099efd');
+      if (g.b(0x1fb7d7) !== 0) fn99efd(g, r);
       continue;
     }
     if (m.u32(ebx2) === 0xffffffff) continue;
@@ -453,8 +465,43 @@ function fn99bd5(g) {
   g.setd(0x143840, g.d(0x143840) - edx);
 }
 
+// FUN_00099efd: a CPU record over the attack budget is recalled: its attack target's other
+// attackers fall back to state 0 (FUN_00097af9) and its group walks to territory [0x143850];
+// a record moving onto a flag territory (state 1) keeps +0x10 bit 4 instead
+function fn99efd(g, esi) {
+  const m = g.m;
+  if (m.u8(esi + 0x15) === 0) return;
+  const s = m.u8(esi + 0x11);
+  let reset = s === 3 || s === 0 || s === 2;
+  if (s === 1) {
+    if (m.u8((m.u32(esi) + 0x18) >>> 0) & 2) {
+      m.w8(esi + 0x10, m.u8(esi + 0x10) | 0x10);
+      return;
+    }
+    reset = true;
+  }
+  if (reset) {
+    const eax = m.u32(esi + 0xc);
+    if (eax !== 0 && eax !== 0xffffffff) fn97af9(g, eax);
+  }
+  const ebp = groupLeader(g, esi);
+  if (!ebp) return;
+  fn9b988(g, ebp, g.d(0x143850));
+}
+
+// FUN_00097af9: the ready, busy CPU records aiming at territory `eax` (+0xc) go to state 0
+export function fn97af9(g, eax) {
+  const m = g.m;
+  for (let n = 0, r = CPUGRP; n < 0xf0; n++, r += 0x16) {
+    if (m.u8(r + 0x15) === 0 || !(m.u8(r + 0x10) & 8) || !(m.u8(r + 0x10) & 0x10)) continue;
+    const t = m.u8(r + 0x11);
+    if (t === 0xff || t === 4 || t === 5 || m.u32(r + 0xc) !== eax) continue;
+    m.w8(r + 0x11, 0);
+  }
+}
+
 // FUN_000968d2: summed strength of the members of group `eax`; stored at CPU record +8
-function groupStrength(g, eax) {
+export function groupStrength(g, eax) {
   const m = g.m;
   let esi = eax + 0x13;
   let ebx = 0;
@@ -470,7 +517,7 @@ function groupStrength(g, eax) {
 }
 
 // FUN_0009a641: CPU record of leader `ebp` (+0x15 = 1 for an active team-1 leader), or -1
-function cpuRecord(g, ebp) {
+export function cpuRecord(g, ebp) {
   const m = g.m;
   if (g.b(0xfe91e) !== 0 || m.u8(ebp + 0x5c) === 0) return 0xffffffff;
   const eax = CPUGRP + 0x16 * m.u8(ebp + 0x5d);
@@ -496,7 +543,7 @@ class Acc {
 }
 
 // FUN_0009693c: strength value of unit `ebp` (weights from the tables at 0x143380/0x1433cc)
-function unitStrength(g, ebp) {
+export function unitStrength(g, ebp) {
   const m = g.m;
   const cls = m.u8(ebp + 0x9d);
   let ebx = m.u32(S(0x143380) + cls * 4);
@@ -537,7 +584,7 @@ function unitStrength(g, ebp) {
 
 // FUN_00096867: v +/- v*r/128 with r drawn from a stream seeded by v itself (0x1f94b0 = 0x7f:
 // no change). The RNG state 0xf3cdf is restored; both draws still log in the debug ring.
-function randomize(g, eax) {
+export function randomize(g, eax) {
   g.setb(0x1d5b02, 1);
   if (g.b(0x1f94b0) !== 0x7f) {
     const saved = g.w(0xf3cdf);
@@ -554,7 +601,7 @@ function randomize(g, eax) {
 }
 
 // FUN_0006f2ec: rand scaled into [bx, cx] (16-bit; FUN_0006f2f1)
-function randRange(g, bx, cx) {
+export function randRange(g, bx, cx) {
   let ax = rand(g, 0x6f2f1);
   if (ax === 0) ax = 1;
   if (bx >= cx) [bx, cx] = [cx, bx];
@@ -565,7 +612,7 @@ function randRange(g, bx, cx) {
 }
 
 // FUN_00096c38: per-territory unit strength of every team (+0xa words, totals 0xf3f50..)
-function fn96c38(g) {
+export function fn96c38(g) {
   const m = g.m;
   for (let i = 0, esi = TERR; i < 0x40; i++, esi += 0x1e) { // FUN_00096ce2
     m.w32(esi + 0xa, 0);
@@ -591,7 +638,7 @@ const VALUE_TYPES = [0xd59f1, 0xd5c7b, 0xd5b81, 0xd5b9a, 0xd5bb3, 0xd5bcc, 0xd5c
   0xd5a3c, 0xd5c49, 0xd5bfe].map(S);
 
 // FUN_00096d00: territory values (+0x19) from strength, size and the buildings/objects in it
-function fn96d00(g) {
+export function fn96d00(g) {
   const m = g.m;
   for (let n = 0, esi = TERR; n < 0x40; n++, esi += 0x1e) {
     if (m.s16(esi) <= 0) continue;

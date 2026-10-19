@@ -1,5 +1,10 @@
 // Unit helpers shared by spawning and the per-pass simulation.
 import { S } from './memory.js';
+import { flagCell, pickupCell } from './subsys/flags.js';
+
+const CODE = 0x20f000; // live - static for obj1
+// table 0x13b624 (classes 0x64..0x70): the translated handlers
+export const TERRAIN_HANDLERS = new Map([[0x78390, flagCell], [0x780d9, pickupCell]]);
 
 const UNIT_END = 0x16dad4; // static address of the spare record after the 240 units
 
@@ -40,14 +45,23 @@ export function calcMapPosAndSpeed(g, ebp) {
   // 0x77de7
   if (ebp === S(UNIT_END)) return;
   if (m.u8(ebp + 0x79) === 1) {
+    // FUN_00077eea: a robot covering a flag cell (any of its 2x2 cells) runs the flag handler
     const c = [0, 1, 0x80, 0x81].some((o) => (m.u8(cell + o) & 0x7f) === 0x23);
-    if (c) g.unsupported(0x77f18, 'unit on terrain type 0x23 (FUN_00078390)');
+    if (c) flagCell(g, ebp);
   }
   let al = g.b(0x1057ea + eax);
   if (al !== 0x6d) m.w16(ebp + 0x8c, 0);
-  if (al >= 0x64 && al <= 0x7f) { // JGE on the signed byte
-    g.unsupported(0x77eb7, 'terrain handler table 0x13b624');
-    return;
+  if (al >= 0x64 && al <= 0x7f) { // JGE on the signed byte: terrain handler table 0x13b624
+    m.w32(S(0x67193), S(0x77ebf));
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0xfb);
+    const fn = g.d(0x13b624 + (al - 0x64) * 4) - CODE;
+    const h = TERRAIN_HANDLERS.get(fn);
+    if (!h) {
+      g.unsupported(0x77ede, `terrain handler 0x${fn.toString(16)} (table 0x13b624, class 0x${al.toString(16)})`);
+      return;
+    }
+    h(g, ebp);
+    al = 0; // the handler returns AL = 0 (SUB AL,AL) and continues at 0x77e19
   }
   m.w32(S(0x67193), S(0x77e21));
   let bl;
@@ -101,3 +115,4 @@ function stepAnimFrame(g, ebp) {
   g.unsupported(0x7a539, 'animation script interpreter FUN_00064597');
   return 0;
 }
+

@@ -240,6 +240,15 @@ function fn36ae0(g) {
   movsb(g.m, g.d(0x129f3c), g.d(0x129f34), n);
 }
 
+// FUN_000368cc (falls through into FUN_000368ed): redraw the zone maps after a territory
+// changed owner; [0x12a960] = 0 first copies the maps to their back copies
+export function fn368cc(g) {
+  if (g.d(0x12a960) === 0) fn36ae0(g);
+  g.setd(0x12a960, ((g.d(0x12a960) & 1) | 0x22) >>> 0);
+  fn368ed(g);
+  fn368ed(g);
+}
+
 // FUN_000368b8 (falls through into FUN_000368cc and then into FUN_000368ed)
 export function fn368b8(g) {
   fn368ed(g);

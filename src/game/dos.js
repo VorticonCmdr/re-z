@@ -168,3 +168,20 @@ export function dos(g) {
   if (!g.env.dosState) g.env.dosState = new Dos(g.env.fs, g.env.dos || DOSBOX_REFERENCE);
   return g.env.dosState;
 }
+
+// Real-mode interrupt vector table at linear 0 as DOSBox sets it up (environment, not game
+// data): some effect spawns pass a pointer of 0..4 and the original reads these words
+// (src/game/subsys/critters.js lowMemoryWord) [obs: identical first 16 bytes in every full RAM
+// dump of l1s_runA/B/C and l1_ticks: 60 10 00 f0 f4 00 70 00 ...].
+export const DOSBOX_IVT_LOW = Uint8Array.of(0x60, 0x10, 0x00, 0xf0, 0xf4, 0x00, 0x70, 0x00,
+  0xf4, 0x00, 0x70, 0x00, 0xf4, 0x00, 0x70, 0x00);
+
+// g.env.lowMemory provider over the known bytes; anything else is unknown environment
+export function dosboxLowMemory() {
+  return {
+    u16(addr) {
+      if (addr < 0 || addr + 1 >= DOSBOX_IVT_LOW.length) throw new Error(`low memory 0x${addr.toString(16)} not modelled`);
+      return DOSBOX_IVT_LOW[addr] | (DOSBOX_IVT_LOW[addr + 1] << 8);
+    },
+  };
+}

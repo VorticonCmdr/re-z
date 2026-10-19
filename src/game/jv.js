@@ -335,7 +335,7 @@ function paletteStep(g) {
 // FUN_0001fe81 clock in ms: the audio position (FUN_0001fdd2) or the 70 Hz ticks (FUN_0001fe2d)
 function clock(g) {
   if (g.d(0x1e02fc) !== 0) {
-    const pos = (snd.ail(g).AIL_sample_position(g.d(0x11de86)) + g.d(0x1e4880)) | 0; // FUN_00022f7b
+    const pos = snd.streamPosition(g); // FUN_00022f7b
     let rate = g.d(0x1e02f4) | 0;
     if (g.d(0x1e02dc) !== 0) rate = (rate << 1) | 0;
     const ms = Math.trunc(Number(BigInt(pos) * BigInt(rate) / 1000n));

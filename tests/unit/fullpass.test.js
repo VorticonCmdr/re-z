@@ -3,7 +3,8 @@
 // (ticks before each step, from the counter 0xfe96a at each segment start; the ticks of
 // swap_wait from 0xfe96d at the end), the mouse events of that pass (events.json, delivered at
 // the loop head), and the 16x16 pointer save-under pixels, which come from the screen and are
-// fed back from the expected state (those 256 bytes are therefore not verified here).
+// fed back from the expected state (those 256 bytes are therefore not verified here). Audio: the
+// reference Miles environment (src/game/ail.js: HDIGDRIVER facts, XMIDI answers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,13 +17,17 @@ import { Game } from '../../src/game/core.js';
 import { S } from '../../src/game/memory.js';
 import '../../src/game/subsys/index.js';
 import { runPass, STEPS } from '../../src/game/pass.js';
+import { referenceAudio, installDigDriver } from '../../src/game/ail.js';
 
 const SM = path.join(DATA_ROOT, 'local/captures/scenarios/select_move/events.json');
 
-async function wholePass(name, passNo, perturb) {
+// opts.early: steps whose segment contains a tick that the capture shows arriving before the
+// step's own timer read (the schedule otherwise delivers it before the next step);
+// opts.strict = false: untranslated paths are skipped and recorded (g.recoveries).
+async function wholePass(name, passNo, perturb, opts = {}) {
   const p = loadPass(name);
   const n = p.index.segments.length;
-  const g = new Game(await memoryFrom(p.stateAt(0), p.lo), { strict: true });
+  const g = new Game(await memoryFrom(p.stateAt(0), p.lo), { strict: opts.strict !== false });
   const end = p.stateAt(n);
   const at = (state, a) => state[S(a) - p.lo];
   const sched = new Map();
@@ -32,6 +37,12 @@ async function wholePass(name, passNo, perturb) {
     const v = at(p.stateAt(segmentOf(p, site)), 0xfe96a);
     sched.set(site, (v - prev) & 0xff);
     prev = v;
+  }
+  for (const site of opts.early || []) {
+    const i = STEPS.findIndex((s) => s[0] === site);
+    const next = STEPS[i + 1][0];
+    sched.set(site, sched.get(site) + sched.get(next));
+    sched.set(next, 0);
   }
   const events = passNo === undefined ? [] : JSON.parse(fs.readFileSync(SM, 'utf8')).filter((e) => e.pass === passNo);
   const env = strictEnv();
@@ -45,15 +56,17 @@ async function wholePass(name, passNo, perturb) {
     const dst = g.m.u32(S(0x1a4200)) + 0x12;
     return end.slice(dst - p.lo, dst - p.lo + w * h);
   };
+  env.audio = referenceAudio();
   g.env = env;
+  installDigDriver(g);
   if (perturb) perturb(g);
   const r = runPass(g);
-  return { r, d: diffMemory(g.m, end, segmentExclusions(), p.lo) };
+  return { r, g, d: diffMemory(g.m, end, segmentExclusions(), p.lo) };
 }
 
 const show = (d) => d.runs.slice(0, 10).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
 
-for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
+for (const [name, passNo] of [['p000'], ['p001'], ['p200'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
   test(`whole pass ${name}: runPass reproduces the next loop head`, async () => {
     const { r, d } = await wholePass(name, passNo);
     assert.equal(r, 'continue');
@@ -61,13 +74,28 @@ for (const [name, passNo] of [['p200'], ['p400'], ['../scenarios/select_move/seg
   });
 }
 
-// Passes that still reach untranslated original code: they must stop exactly there.
-for (const [name, passNo, where] of [['../scenarios/select_move/seg_200', 200, 0x9979f],
-  ['../scenarios/select_move/seg_205', 205, 0x4d16e]]) {
-  test(`whole pass ${name} stops at the untranslated path 0x${where.toString(16)}`, async () => {
-    await assert.rejects(wholePass(name, passNo), new RegExp(`unsupported original code path at 0x${where.toString(16)}:`));
+// select_move passes 200 (selection) and 205 (move order), strict. The 70 Hz tick inside the
+// check_hotspots segment arrived before the speech start read the counter 0xf3f13 (as in the
+// control.test.js segment case), so that tick is delivered before the step ends ('early').
+for (const pass of [['../scenarios/select_move/seg_200', 200], ['../scenarios/select_move/seg_205', 205]]) {
+  test(`whole pass select_move ${pass[1]} (input, speech, computer turn) reproduces the next loop head`, async () => {
+    const { r, d } = await wholePass(...pass, null, { early: [0x15193] });
+    assert.equal(r, 'continue');
+    assert.equal(d.count, 0, `differing bytes ${d.count}: ${show(d)}`);
   });
 }
+
+const S205 = ['../scenarios/select_move/seg_205', 205];
+const addrsOf = (d) => {
+  const out = [];
+  for (const [a, k] of d.runs) for (let i = 0; i < k; i++) out.push(a + i);
+  return out;
+};
+
+test('negative control: without the early tick the speech start time 0x129dac differs in pass 205', async () => {
+  const { d } = await wholePass(...S205, null, {});
+  assert.ok(addrsOf(d).includes(S(0x129dac)), 'speech start time not affected');
+});
 
 test('negative control: a perturbed RNG state at the loop head is detected', async () => {
   const { d } = await wholePass('p200', undefined, (g) => g.setw(0xf3cdf, g.w(0xf3cdf) ^ 0x100));

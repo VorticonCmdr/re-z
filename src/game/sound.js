@@ -1,6 +1,6 @@
 // Sound module, game side: ZED.EXE C code 0x21c3b..0x23ba5 (sample/sequence tables and the
 // module's own allocator) and the assembly wrappers 0x45491..0x458c0. The Miles AIL API
-// (0x9f74f..0xa4000, cdecl) is environment: every call goes to g.env.ail (see referenceAil),
+// (0x9f74f..0xa4000, cdecl) goes through ../ail.js (ported sample library + g.env.audio),
 // the frame wait [0xf4350] (FUN_00082445, VGA retrace polling) to g.env.waitRetrace.
 //
 // Tables (static addresses): sequences 0x1e0fbc (8 x 12 bytes: data, size, AIL handle),
@@ -8,6 +8,9 @@
 // blocks 0x1e3efc (0x116 x 8 bytes: address, size; sorted, dense) over the region
 // [0x11de68]..+[0x11de6c].
 import { S } from './memory.js';
+import { ail } from './ail.js';
+import { registerSequenceCallback } from './xmidi.js';
+import { registerSampleCallback } from './miles.js';
 import { cstr } from './crt.js';
 import { selectDir } from './files.js';
 import { fopen, fclose, fseek, ftell, fread, fgets, sscanf } from './stdio.js';
@@ -21,66 +24,6 @@ const NBLK = 0x116;
 const seq = (i) => SEQ + Math.imul(i, 0xc);
 const smp = (i) => SMP + Math.imul(i, 0x30);
 const blk = (i) => BLK + i * 8;
-
-// Values the reference setup's AIL returned (SBPRO2.MDI, digital driver installed):
-// AIL_allocate_sequence_handle -> 0x404040 [obs: static 0x1e0fc4 in the level_load and
-// level_start captures], AIL_MDI_driver_type -> 2 [obs: the sequence names carry the prefix
-// 'C' = 'A' + 2, 0x13456e "Cbattle.xmi"]; every other call's result is unused or 0.
-export const AIL_REFERENCE = { sequenceHandle: 0x404040, mdiDriverType: 2, digDriver: 0x19f1b8,
-  mdiDriver: 0x19f430, timer: 8, divisor: 0x174e, sampleHandle: 0x84c100 };
-
-export function referenceAil(p = AIL_REFERENCE) {
-  const zero = () => 0;
-  return {
-    AIL_allocate_sequence_handle: () => p.sequenceHandle, // 0xa29bd (mdi)
-    AIL_release_sequence_handle: zero, // 0xa2aa2 (seq)
-    AIL_init_sequence: zero, // 0xa2b0f (seq, data, track) -> status, unused
-    AIL_start_sequence: zero, // 0xa2c08 (seq)
-    AIL_stop_sequence: zero, // 0xa2c75 (seq)
-    AIL_end_sequence: zero, // 0xa2d4f (seq)
-    AIL_set_sequence_volume: zero, // 0xa2e3e (seq, volume, ms)
-    AIL_set_XMIDI_master_volume: zero, // 0xa32ca (mdi, volume)
-    AIL_MDI_driver_type: () => p.mdiDriverType, // 0xa351e (mdi)
-    AIL_branch_index: zero, // 0xa3d39 (seq, marker)
-    AIL_register_trigger_callback: zero, // 0xa3e9c (seq, callback live address)
-    AIL_end_sample: zero, // 0xa149c (sample)
-    AIL_release_sample_handle: zero, // 0xa1071 (sample)
-    AIL_set_digital_master_volume: zero, // 0xa1b5a (dig, volume)
-    // start-up (FUN_0002345d) and shutdown (FUN_000235ef); [obs] the handles the game stored in
-    // the boot capture: DIG 0x19f1b8 (0x1e4888), MDI 0x19f430 (0x1e4890), timer 8 (0x1e488c),
-    // interrupt divisor 0x174e (0x1e4894). Installing the drivers leaves one DOS file open
-    // (handle 6 from the first start-up on [obs: the loaders after it get 7]).
-    AIL_startup: zero, // 0x9f909
-    AIL_shutdown: zero, // 0x9fa85
-    AIL_set_preference: zero, // 0x9fb18 (number, value)
-    AIL_install_DIG_INI: () => ({ status: 0, driver: p.digDriver }), // 0xa0c42 (&dig)
-    AIL_install_MDI_INI: () => ({ status: 0, driver: p.mdiDriver }), // 0xa277e (&mdi)
-    AIL_register_timer: () => p.timer, // 0xa0372 (callback)
-    AIL_set_timer_frequency: zero, // 0xa05c6 (timer, hz)
-    AIL_start_timer: zero, // 0xa0790 (timer)
-    AIL_interrupt_divisor: () => p.divisor, // 0xa06b2
-    AIL_release_timer_handle: zero, // 0xa092e (timer)
-    // streamed cutscene audio (FUN_00022d21 ..): the sample handle is released before any
-    // capture point (not observable); a free buffer is always available; the play position
-    // is the environment's time (see boot-input.js)
-    AIL_allocate_sample_handle: () => p.sampleHandle, // 0xa0e8d (dig)
-    AIL_init_sample: zero, // 0xa10de
-    AIL_set_sample_type: zero, // 0xa12d3
-    AIL_set_sample_playback_rate: zero, // 0xa1509
-    AIL_set_sample_pan: zero, // 0xa15f5
-    AIL_set_sample_volume: zero, // 0xa157f
-    AIL_register_EOB_callback: zero, // 0xa2263
-    AIL_sample_buffer_ready: () => 0, // 0xa1ea7
-    AIL_load_sample_buffer: zero, // 0xa1f8c
-    AIL_sample_position: zero, // 0xa2091
-    heldDosFile: true,
-  };
-}
-
-export function ail(g) {
-  if (!g.env.ail) g.env.ail = referenceAil();
-  return g.env.ail;
-}
 
 // CALL [0xf4350] = FUN_00082445: wait for the VGA retrace; no memory effect
 function frame(g) {
@@ -193,7 +136,7 @@ function loadBlob(g, name, putSize) {
 // --- samples -----------------------------------------------------------------------------
 
 // FUN_000221ba: release sample `i` (the data only when not shared with another entry)
-function releaseSample(g, i) {
+export function releaseSample(g, i) {
   if (g.d(0x11de54) === 0 || g.d(smp(i) + 0xc) === 0) return;
   if (g.d(smp(i) + 0x10) === 0) free(g, g.d(smp(i) + 0xc));
   g.setd(smp(i) + 0xc, 0);
@@ -249,7 +192,7 @@ function strnieq(a, b, n) {
 }
 
 // FUN_00022282: define sample `i` from file `name`; 0, or -1 (bad index), -4 (load failed)
-function defineSample(g, i, name, prio, stereo, count, freq, vol) {
+export function defineSample(g, i, name, prio, stereo, count, freq, vol) {
   if (g.d(0x11de54) === 0) return 0;
   if (i < 0 || i >= 0xfa) return -1;
   releaseSample(g, i);
@@ -344,8 +287,8 @@ function releaseChannel(g, i) {
   if ((i | 0) < 0 || (i | 0) >= (g.d(0x11de82) | 0)) return;
   const h = g.d(CHN + Math.imul(i, 0xc));
   if (h === 0) return;
-  ail(g).AIL_end_sample(h);
-  ail(g).AIL_release_sample_handle(g.d(CHN + Math.imul(i, 0xc)));
+  ail(g, 'AIL_end_sample', h);
+  ail(g, 'AIL_release_sample_handle', g.d(CHN + Math.imul(i, 0xc)));
   g.setd(CHN + Math.imul(i, 0xc), 0);
   g.setd(CHN + Math.imul(i, 0xc) + 4, 0);
 }
@@ -362,7 +305,7 @@ export function fn229b5(g) {
 
 // FUN_00022c1c
 export function digitalVolume(g, v) {
-  if (g.d(0x11de54) !== 0) ail(g).AIL_set_digital_master_volume(g.d(0x1e4888), v);
+  if (g.d(0x11de54) !== 0) ail(g, 'AIL_set_digital_master_volume', g.d(0x1e4888), v);
 }
 
 // --- sequences ---------------------------------------------------------------------------
@@ -373,7 +316,7 @@ const seqLoaded = (g, i) => g.d(0x11de5c) !== 0 && g.d(seq(i)) !== 0;
 export function stopSequence(g, i) {
   if (!seqLoaded(g, i)) return;
   if (g.d(0x11de64) !== 0) fn229b5(g);
-  ail(g).AIL_stop_sequence(g.d(seq(i) + 8));
+  ail(g, 'AIL_stop_sequence', g.d(seq(i) + 8));
 }
 
 // FUN_000232ed
@@ -384,8 +327,8 @@ export function stopSequences(g) {
 // FUN_00022fae: end the sequence, release its handle, free its data (the handle stays stored)
 function releaseSequence(g, i) {
   if (!seqLoaded(g, i)) return;
-  ail(g).AIL_end_sequence(g.d(seq(i) + 8));
-  ail(g).AIL_release_sequence_handle(g.d(seq(i) + 8));
+  ail(g, 'AIL_end_sequence', g.d(seq(i) + 8));
+  ail(g, 'AIL_release_sequence_handle', g.d(seq(i) + 8));
   free(g, g.d(seq(i)));
   g.setd(seq(i), 0);
   g.setd(seq(i) + 4, 0);
@@ -398,7 +341,7 @@ export function releaseSequences(g) {
 
 // FUN_000239f8: the MIDI driver letter that prefixes sequence file names ('A' + type)
 function driverLetter(g) {
-  let t = ail(g).AIL_MDI_driver_type(g.d(0x1e4890)) & 0xff;
+  let t = ail(g, 'AIL_MDI_driver_type', g.d(0x1e4890)) & 0xff;
   if (t === 3) t = 5;
   if (t === 0) {
     g.unsupported(0x23a27, 'MDI driver type 0: FUN_00023a68 reads MDI.INI (AIL_read_INI 0xa0019)');
@@ -420,12 +363,12 @@ function loadSequence(g, i, name) {
   const p = loadBlob(g, cstr(g.m, name), (v) => g.setd(seq(i) + 4, v));
   g.setd(seq(i), p);
   if (p === 0) return -2;
-  const h = ail(g).AIL_allocate_sequence_handle(g.d(0x1e4890)) >>> 0;
+  const h = ail(g, 'AIL_allocate_sequence_handle', g.d(0x1e4890)) >>> 0;
   if (h === 0) {
     g.unsupported(0x2310d, 'no AIL sequence handle (fatal error FUN_0002364c)');
     return -2;
   }
-  ail(g).AIL_init_sequence(h, g.d(seq(i)), 0);
+  ail(g, 'AIL_init_sequence', h, g.d(seq(i)), 0);
   g.setd(seq(i) + 8, h);
   return 0;
 }
@@ -434,10 +377,23 @@ function loadSequence(g, i, name) {
 function startSequence(g, i) {
   if (!seqLoaded(g, i)) return 0;
   g.setd(0x11de7c, 0);
-  ail(g).AIL_register_trigger_callback(g.d(seq(i) + 8), S(0x2314e));
-  ail(g).AIL_start_sequence(g.d(seq(i) + 8));
+  ail(g, 'AIL_register_trigger_callback', g.d(seq(i) + 8), S(0x2314e));
+  ail(g, 'AIL_start_sequence', g.d(seq(i) + 8));
   return 0;
 }
+
+// FUN_0002314e: the XMIDI trigger callback (seq, channel, value), run by the Miles XMIDI
+// service at a controller-119 event (src/game/xmidi.js, from the timer interrupt). [0x11de8e]
+// is never read (tools/xref.py: this store is its only reference). A branch queued by
+// FUN_000231a8 is taken now; otherwise a non-zero trigger value is itself the marker.
+export function triggerCallback(g, sq, channel, value) {
+  g.setd(0x11de8e, 1);
+  if (g.d(0x11de7c) !== 0) {
+    ail(g, 'AIL_branch_index', sq, g.b(0x1e489a));
+    g.setd(0x11de7c, 0);
+  } else if (value !== 0) ail(g, 'AIL_branch_index', sq, value);
+}
+registerSequenceCallback(0x2314e, triggerCallback);
 
 // FUN_000231a8: branch sequence `eax` to marker `edx` now (ebx != 0) or at the next trigger
 export function fn231a8(g, eax, ebx, edx) {
@@ -445,7 +401,7 @@ export function fn231a8(g, eax, ebx, edx) {
   g.setd(0x11de7c, 0);
   if ((edx | 0) < 0 || (edx | 0) > 0x7f) return;
   if (ebx !== 0) {
-    ail(g).AIL_branch_index(g.d(seq(eax) + 8), edx);
+    ail(g, 'AIL_branch_index', g.d(seq(eax) + 8), edx);
     return;
   }
   g.setb(0x1e489a, edx);
@@ -454,13 +410,13 @@ export function fn231a8(g, eax, ebx, edx) {
 
 // FUN_000233d9
 function midiVolume(g, v) {
-  if (g.d(0x11de5c) !== 0) ail(g).AIL_set_XMIDI_master_volume(g.d(0x1e4890), v);
+  if (g.d(0x11de5c) !== 0) ail(g, 'AIL_set_XMIDI_master_volume', g.d(0x1e4890), v);
 }
 
 // FUN_0002340e: fade sequence `eax` to volume 0 over `edx` seconds
 export function fadeSequence(g, eax, edx) {
   if (!seqLoaded(g, eax)) return;
-  ail(g).AIL_set_sequence_volume(g.d(seq(eax) + 8), 0, Math.imul(edx, 1000));
+  ail(g, 'AIL_set_sequence_volume', g.d(seq(eax) + 8), 0, Math.imul(edx, 1000));
 }
 
 // --- assembly wrappers -------------------------------------------------------------------
@@ -556,9 +512,9 @@ export function setRegion(g, addr, size) {
   clearBlocks(g);
 }
 
-// DOS file kept open by the installed AIL drivers (environment: g.env.ail.heldDosFile)
+// DOS file kept open by the installed AIL drivers (environment: audio.heldDosFile)
 function holdDriverFile(g, on) {
-  if (!ail(g).heldDosFile) return;
+  if (!(g.env.audio && g.env.audio.heldDosFile)) return;
   const d = dos(g);
   if (on && g.env.ailHandle === undefined) g.env.ailHandle = d.hold('AIL driver file');
   if (!on && g.env.ailHandle !== undefined) { d.close(g.env.ailHandle); g.env.ailHandle = undefined; }
@@ -575,29 +531,25 @@ export function soundStartup(g, eax, edx, ebx) {
   for (let i = 0; i < 0xc0; i++) g.setb(CHN + i, 0);
   for (let i = 0; i < 0x10; i++) { g.setd(CHN + i * 0xc, 0); g.setd(CHN + i * 0xc + 4, 0); }
   for (let i = 0; i < 8; i++) g.setd(seq(i), 0); // FUN_0002217c
-  const a = ail(g);
-  a.AIL_startup();
+  ail(g, 'AIL_startup');
   g.setd(0x11de58, 1);
-  a.AIL_set_preference(1, (eax << 16) >> 16);
-  a.AIL_set_preference(7, 1);
-  const dig = a.AIL_install_DIG_INI();
+  ail(g, 'AIL_set_preference', 1, (eax << 16) >> 16);
+  ail(g, 'AIL_set_preference', 7, 1);
+  const ds = ail(g, 'AIL_install_DIG_INI', S(0x1e4888));
   holdDriverFile(g, true);
-  g.setd(0x1e4888, dig.driver);
-  if (dig.status === 0) { g.setd(0x11de54, 1); g.setb(0x115e5b, 1); }
-  else if (dig.status === 1) { g.setd(0x11de54, 0); g.setb(0x115e5b, 0); }
-  else { a.AIL_shutdown(); g.setd(0x11de58, 0); return -6; }
-  const mdi = a.AIL_install_MDI_INI();
-  g.setd(0x1e4890, mdi.driver);
-  if (mdi.status === 0) { g.setd(0x11de5c, 1); g.setb(0x115e5c, 1); }
-  else if (mdi.status === 1) { g.setd(0x11de5c, 0); g.setb(0x115e5c, 0); }
-  else { a.AIL_shutdown(); g.setd(0x11de58, 0); return -7; }
+  if (ds === 0) { g.setd(0x11de54, 1); g.setb(0x115e5b, 1); }
+  else if (ds === 1) { g.setd(0x11de54, 0); g.setb(0x115e5b, 0); }
+  else { ail(g, 'AIL_shutdown'); g.setd(0x11de58, 0); return -6; }
+  const ms = ail(g, 'AIL_install_MDI_INI', S(0x1e4890));
+  if (ms === 0) { g.setd(0x11de5c, 1); g.setb(0x115e5c, 1); }
+  else if (ms === 1) { g.setd(0x11de5c, 0); g.setb(0x115e5c, 0); }
+  else { ail(g, 'AIL_shutdown'); g.setd(0x11de58, 0); return -7; }
   if (ebx !== 0) {
-    g.setd(0x1e488c, a.AIL_register_timer(ebx));
-    a.AIL_set_timer_frequency(g.d(0x1e488c), (edx << 16) >> 16);
-    a.AIL_start_timer(g.d(0x1e488c));
-    if (g.env.startTimer) g.env.startTimer(ebx);
+    g.setd(0x1e488c, ail(g, 'AIL_register_timer', ebx));
+    ail(g, 'AIL_set_timer_frequency', g.d(0x1e488c), (edx << 16) >> 16);
+    ail(g, 'AIL_start_timer', g.d(0x1e488c));
     g.setd(0x11de60, 1);
-    g.setd(0x1e4894, a.AIL_interrupt_divisor());
+    g.setd(0x1e4894, ail(g, 'AIL_interrupt_divisor'));
   }
   return 0;
 }
@@ -607,11 +559,10 @@ export function soundShutdown(g) {
   stopSequences(g);
   fn229b5(g);
   if (g.d(0x11de60) !== 0) {
-    ail(g).AIL_release_timer_handle(g.d(0x1e488c));
-    if (g.env.stopTimer) g.env.stopTimer();
+    ail(g, 'AIL_release_timer_handle', g.d(0x1e488c));
     g.setd(0x11de60, 0);
   }
-  if (g.d(0x11de58) === 1) { ail(g).AIL_shutdown(); holdDriverFile(g, false); }
+  if (g.d(0x11de58) === 1) { ail(g, 'AIL_shutdown'); holdDriverFile(g, false); }
   releaseSequences(g);
   releaseSamples(g);
   clearBlocks(g);
@@ -635,7 +586,7 @@ export function streamSetup(g, eax, edx) {
 function streamReady(g) {
   if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return true;
   if (g.d(0x1e4870) !== 0xffffffff) return true;
-  const b = ail(g).AIL_sample_buffer_ready(g.d(0x11de86));
+  const b = ail(g, 'AIL_sample_buffer_ready', g.d(0x11de86));
   g.setd(0x1e4870, b);
   return (b | 0) !== -1;
 }
@@ -643,31 +594,50 @@ function streamReady(g) {
 // FUN_00022d21: start streaming the ring `eax` .. `edx` (EOB callback 0x22c51)
 export function streamStart(g, eax, edx) {
   if (g.d(0x11de54) === 0 || eax === 0 || edx === 0) return;
-  const a = ail(g);
-  const s = a.AIL_allocate_sample_handle(g.d(0x1e4888)) >>> 0;
+  const s = ail(g, 'AIL_allocate_sample_handle', g.d(0x1e4888));
   g.setd(0x11de86, s);
   if (s === 0) { g.unsupported(0x22d6c, 'no AIL sample handle (fatal error FUN_0002364c)'); return; }
-  a.AIL_init_sample(s);
-  a.AIL_set_sample_type(s, g.d(0x1e486c) === 0 ? 0 : 2, 0);
-  a.AIL_set_sample_playback_rate(s, g.d(0x1e4884));
-  a.AIL_set_sample_pan(s, 0x40);
-  a.AIL_set_sample_volume(s, 0x7f);
-  a.AIL_register_EOB_callback(s, S(0x22c51));
+  ail(g, 'AIL_init_sample', s);
+  ail(g, 'AIL_set_sample_type', s, g.d(0x1e486c) === 0 ? 0 : 2, 0);
+  ail(g, 'AIL_set_sample_playback_rate', s, g.d(0x1e4884));
+  ail(g, 'AIL_set_sample_pan', s, 0x40);
+  ail(g, 'AIL_set_sample_volume', s, 0x7f);
+  ail(g, 'AIL_register_EOB_callback', s, S(0x22c51));
   g.setd(0x1e4874, eax);
   g.setd(0x1e4878, eax);
   g.setd(0x1e487c, edx);
   g.setd(0x1e4870, 0xffffffff);
-  while (!streamReady(g)) { /* the environment answers immediately */ }
-  a.AIL_load_sample_buffer(s, g.d(0x1e4870), g.d(0x1e4878), 0x4000);
+  for (let n = 0; !streamReady(g); n++) {
+    if (n === 4) { g.unsupported(0x22df5, 'no free stream buffer at the start'); return; }
+  }
+  ail(g, 'AIL_load_sample_buffer', s, g.d(0x1e4870), g.d(0x1e4878), 0x4000);
   g.setd(0x1e4880, 0);
   g.setd(0x1e4878, (g.d(0x1e4878) + 0x4000) >>> 0);
+}
+
+// FUN_00022c51: the end-of-buffer callback of the streamed sample (run by the Miles mixer at
+// interrupt time): queue the next 0x4000 bytes of the ring into the other buffer
+function streamEob(g) {
+  g.setd(0x11de8a, g.d(0x11de8a) + 1);
+  ail(g, 'AIL_load_sample_buffer', g.d(0x11de86), g.d(0x1e4870), g.d(0x1e4878), 0x4000);
+  g.setd(0x1e4880, (g.d(0x1e4880) + 0x4000) >>> 0);
+  g.setd(0x1e4878, (g.d(0x1e4878) + 0x4000) >>> 0);
+  if (g.d(0x1e4878) === g.d(0x1e487c)) g.setd(0x1e4878, g.d(0x1e4874));
+  g.setd(0x1e4870, (1 - g.d(0x1e4870)) >>> 0);
+}
+registerSampleCallback(0x22c51, streamEob);
+
+// FUN_00022f7b: play position of the stream (bytes queued before the playing buffer + the
+// position in it)
+export function streamPosition(g) {
+  return (ail(g, 'AIL_sample_position', g.d(0x11de86)) + g.d(0x1e4880)) | 0;
 }
 
 // FUN_00022e61: stop and release the streamed sample
 export function streamStop(g) {
   if (g.d(0x11de54) === 0 || g.d(0x11de86) === 0) return;
-  ail(g).AIL_register_EOB_callback(g.d(0x11de86), 0);
-  ail(g).AIL_release_sample_handle(g.d(0x11de86));
+  ail(g, 'AIL_register_EOB_callback', g.d(0x11de86), 0);
+  ail(g, 'AIL_release_sample_handle', g.d(0x11de86));
   g.setd(0x11de86, 0);
   g.setd(0x1e4870, 0xffffffff);
 }

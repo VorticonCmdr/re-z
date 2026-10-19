@@ -20,7 +20,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await page.goto('http://localhost:5199/?viewer', { waitUntil: 'load' }); // terrain viewer (game mode: see the game test)
   await page.waitForFunction(() => (window.__z && window.__z.ready) || window.__zError, null, { timeout: 30000 });
   await page.waitForFunction(() => window.__zError || (window.__z && window.__z.fadeDone), null, { timeout: 10000 });
   const zerr = await page.evaluate(() => window.__zError || null);
@@ -63,6 +63,20 @@ try {
   await page.keyboard.press('ArrowUp');
   const after = await page.evaluate(() => ({ ...window.__z.view }));
   check('keyboard input reaches the game view', after.y === before.y - 16, `${before.y} -> ${after.y}`);
+
+  // Game mode (dev start state from local/): the simulation runs in strict mode; it must
+  // either keep running or stop with the untranslated-path diagnostic, never crash.
+  const game = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  const gerrors = [];
+  game.on('pageerror', (e) => gerrors.push(String(e)));
+  await game.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await game.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+  await game.waitForTimeout(3000);
+  const gz = await game.evaluate(() => ({ mode: window.__z && window.__z.mode, passes: window.__z && window.__z.passes,
+    stoppedAt: window.__z && window.__z.stoppedAt, err: window.__zError || null }));
+  const diagOnly = !gz.err || (gz.stoppedAt && /unsupported original code path at 0x[0-9a-f]+/.test(gz.stoppedAt.message));
+  check('game mode runs or stops with a diagnostic', gz.mode === 'game' && diagOnly && gerrors.length === 0,
+    gz.stoppedAt ? `stopped after ${gz.stoppedAt.pass} passes: ${gz.stoppedAt.message}` : `${gz.passes} passes, running`);
 } catch (e) {
   check('browser run', false, String(e));
 } finally {

@@ -97,9 +97,9 @@ levels stop with `g.unsupported`.
 | start-level call | boot `call0.in` (main entry) | boot `call0.out` (CALL 0x5637a) | 0 |
 | chain | ZED.EXE (buildMemory) | `level_start/call0.out` (main-loop head 0x14741) | 0 |
 
-Bytes hidden per class, start-level call: crt 11, stack 669, heap 20617, timer 29, eob 5,
-ail 274, ailheap 1654, univbe 0. Chain: univbe 248, crt 164, stack 2170, heap 13567, timer 33,
-eob 5, ail 282, ailheap 1654, and only by the level comparisons' `chain` ranges: 21 bytes of
+Bytes hidden per class, start-level call: crt 10, stack 669, heap 20617, timer 49, eob 3,
+ail 178, ailheap 37, univbe 0. Chain: univbe 248, crt 163, stack 2170, heap 13567, timer 52,
+eob 3, ail 186, ailheap 37, and only by the level comparisons' `chain` ranges: 21 bytes of
 the JV player state 0x1e0f68 (the level_start capture's run read its last film to another
 frame) and 2 bytes of the start-up time 0x1fe14c. The test also
 asserts the DOS model at the start-level call: handles 0..6 busy, SPRITES.RSC on 5, the AIL
@@ -125,26 +125,43 @@ Two runs with different key timing (r3/r5) separate timing from logic.
 | clock() at main = RNG seed | 0xc0 [obs] | `DOS4GW_REFERENCE.clockAtMain` |
 | VBE ModeInfoBlock of mode 0x100 | 44 non-zero bytes [obs], identical in boot and level_start captures | `dosboxVbeModeInfo()` (screen-vesa.js) |
 | retrace calibration | 0x1c (level_load), 0x10 (level_start) [obs] | `RETRACE` (bootlevel.js) |
-| Miles answers | DIG 0x19f1b8, MDI 0x19f430, timer 8, divisor 0x174e, sequence 0x404040, sample 0x84c100 [obs] | `AIL_REFERENCE` (sound.js) |
-| film sound position | follows the frames (rate/70 bytes per frame) | `bootAil` (boot-input.js) |
-| sample status | SMP_PLAYING (4) after start until released | `bootAudio` (boot-input.js) |
+| Miles driver loaders | status 0; HDIGDRIVER 0x19f1b8 (descriptor 0x19f188), HMDIDRIVER 0x19f430 (descriptor 0x19f248); the drivers keep one DOS file open [obs] | `bootAudio`, `BOOT_DRIVERS` (boot-input.js) |
+| Miles driver facts, XMIDI answers, DMA clock | as for the level code | `REFERENCE_DIG`, `REFERENCE_MDI`, `referenceAudio` (ail.js) |
+| INT 8 vectors saved by the Miles timer | 0080:0D49, real mode 0188:0000; DS 0x168 [obs: 0x14424c..0x144266] | `DOS4GW_REFERENCE` (dos4gw.js) |
 | mouse driver | INT 33h/0: BX = 0xFFFF; 24h: CH = 4; x reported +4 driver units [obs: 0xf3ef9 = 0x224 for 68*8] | `dosboxMouse`, `click` |
 | key timing | Esc after 16 E_logo frames, after 84 E_intro frames [obs: JV frame counter 0x1e0f98 = 0x55] | `captureScript` |
 | click timing | after the menu fade-in ([0x1fc3dc] = 0) [obs: 0xff30a = 0] | `menuReady` |
 
 Frame contract: `g.env.frame(g)` runs at every retrace wait and clock poll of the boot path
 (`screen.envFrame`, the VGA swap wait FUN_00081712 until [0xfe96a] passes AL, the DAC upload
-FUN_00082640). Each frame is one 70 Hz tick once the game has started its Miles timer; input is
-delivered at frames (keys only when the previous key word was read).
+FUN_00082640, AIL_delay). Each frame is one 70 Hz game tick once the game's callback runs as a
+Miles timer: `miles.gameTick` delivers the PIT interrupts up to it, with the DIG service (the
+mixer, which plays the film stream and calls its end-of-buffer callback FUN_00022c51) and the
+XMIDI service in between. Input is delivered at frames (keys only when the previous key word was
+read).
+
+Miles library (src/game/ail.js LIB, ported from the binary): the timer API (register, user,
+period/frequency with the PIT recalculation FUN_000ac4ff and the divisor 0x144256, start,
+release), AIL_set_preference, AIL_startup (FUN_000ad4ef: default preferences, driver list,
+timer service FUN_000ac564) and AIL_shutdown (driver uninstall FUN_000ad3db with the DIG/MDI
+shutdown callbacks 0xae4c0/0xb1550, release of all timers), the library side of
+AIL_install_DIG_INI/MDI_INI (sample records freed, service timer at DIG_SERVICE_RATE /
+MDI_SERVICE_RATE, descriptor callbacks), AIL_delay (retrace waits = frames) and the stream
+functions (AIL_register_EOB_callback, AIL_sample_position, AIL_load_sample_buffer,
+AIL_sample_buffer_ready). The driver loaders themselves, the PIT ports and the INT 8 vector
+are environment (`audio.installDriver`, `uninstallDriver`, `setTimerVector`,
+`restoreTimerVector`). With this the timer table 0x1440cc.., the preferences 0x1fe2b4, the
+driver list 0x1fe158 and the 16 HSAMPLE records at 0x84c038 (except their play positions)
+equal the capture.
 
 ### Exclusion classes added for the start-level call (BOOT_LEVEL_EXCLUSIONS)
 
 | class | ranges | reason |
 |---|---|---|
-| timer | 20 counters (0xd6a5c, 0xf3f13, 0xfe96a.., 0x10cbfa, 0x129db3, 0x1d59ea, 0x1e02e0, 0x1f242c, ...) | how many 70 Hz ticks fall into the boot (the port runs synchronously) |
-| eob | 0x11de8a, 0x1e4878, 0x1e4880 | written only by the Miles end-of-buffer callback FUN_00022c51 at driver interrupt time; read again only by the film code |
-| ail | 0x143cd2+0x18, 0x143f14+0xc, 0x1440cc+0x1a4, 0x144b94+0xfc, 0x144d08, 0x144d94, 0x144f74+0x20, 0x1fe158+0x292 | Miles library data; no fixup site below 0x9cf00 targets these ranges |
-| ailheap | live 0x84c000..0x855000 | second Watcom heap segment: AIL structures, heap end sentinel at 0x854ffc |
+| timer | 20 counters (0xd6a5c, 0xf3f13, 0xfe96a.., 0x10cbfa, 0x129db3, 0x1d59ea, 0x1e02e0, 0x1f242c, ...), the Miles timer accumulators 0x14414c+0x40, the mixer state 0x144f74+0x20 and 0x1fe364+0x18, the HSAMPLE play positions (+0x18, +0x1c) | how many 70 Hz ticks and PIT interrupts fall into the boot (the port runs synchronously) |
+| eob | 0x11de8a, 0x1e4878, 0x1e4880 | queued by the end-of-buffer callback FUN_00022c51, which the mixer runs: depends on the DMA period (an approximation); read again only by the film code |
+| ail | 0x143cd2+0x18, 0x143f14+0xc, 0x144b94+0xfc, 0x144d08, 0x144d94, 0x1fe298+0x18, 0x1fe380+0x6a | Miles data written by the driver loaders or AIL_init_sequence (environment); no fixup site below 0x9cf00 targets these ranges |
+| ailheap | live 0x84c000..0x84c038, 0x854900..0x855000 | heap bookkeeping of the Watcom heap segment grown for Miles, heap end sentinel at 0x854ffc |
 | crt | + 0x143c18, 0x143c24 (near heap), 0x1fe5b4 (FUN_000b4ca4) | run-time internal |
 
 ### Captures that would tighten the evidence (for the DOSBox owner)

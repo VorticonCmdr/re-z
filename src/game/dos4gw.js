@@ -43,10 +43,14 @@ export const DOS4GW_REFERENCE = {
   pspEbxHigh: 0x0027,
   // [obs] clock() at 0x1386c = 0xc0 hundredths since startup (the RNG seed)
   clockAtMain: 0xc0,
+  // [obs] the program's data selector (DS = SS = 0x168 at main entry; the Miles timer keeps it
+  // at 0x144266)
+  dataSelector: 0x168,
   // [obs] DOS/4GW protected-mode vectors the game saves: INT 2 / 9 at 0080:0D49 (0x144fa0,
-  // 0x1d59f4), INT 24h at 0080:5D36 (0x1c543f); real-mode INT 9 at 0188:0020 (0x1d5a0c)
-  pmVectors: { 0x02: [0x80, 0xd49], 0x09: [0x80, 0xd49], 0x24: [0x80, 0x5d36] },
-  rmVectors: { 0x09: [0x0188, 0x0020] },
+  // 0x1d59f4), INT 24h at 0080:5D36 (0x1c543f); real-mode INT 9 at 0188:0020 (0x1d5a0c);
+  // INT 8 at 0080:0D49 / real mode 0188:0000 (the Miles timer's saved vectors 0x14424c..)
+  pmVectors: { 0x02: [0x80, 0xd49], 0x08: [0x80, 0xd49], 0x09: [0x80, 0xd49], 0x24: [0x80, 0x5d36] },
+  rmVectors: { 0x08: [0x0188, 0x0000], 0x09: [0x0188, 0x0020] },
   // [obs] DPMI 0100h BX=FFFFh fails with BX = 0x924b paragraphs (local/traces/dpmi.json #7)
   dosLargestBlock: 0x924b,
   // [obs] DPMI 0500h: 0xbf6 free pages before the pool, 0xe90 linear pages (0x10cc53 in the

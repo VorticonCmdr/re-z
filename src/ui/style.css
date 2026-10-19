@@ -19,4 +19,4 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   cursor: pointer; border-radius: 4px; }
 #diag { max-width: 100%; white-space: pre-wrap; color: var(--err); background: #200; padding: 8px;
   border: 1px solid var(--err); }
-#diag.info { color: var(--fg); background: #222; border-color: #444; }
+#diag.info, #diag.demo { color: var(--fg); background: #222; border-color: #444; }

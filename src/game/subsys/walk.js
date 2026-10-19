@@ -4,9 +4,10 @@
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { findEnemyObject, findEnemyUnit } from './targeting.js';
-import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint } from './movement.js';
-import { randRange } from './unitsprites.js';
+import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint, dropChains, dropSecondary } from './movement.js';
+import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
+import { enterObject } from './board.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -17,18 +18,21 @@ const UNIT = 0xb8;
 // FUN_00064174: while facing 3/4/5 (resp. 7/0/1), a unit whose terrain table +0x1c is one
 // of the 15 base tables uses the variant 0x154 (resp. 0x2a8) bytes further. Every key of
 // the first chain is also in the second, so the fall-through of the first chain into the
-// second (0x642cf -> 0x642f9) never matches. CF (set for the second chain) is unused.
+// second (0x642cf -> 0x642f9) never matches. Returns CF: set by the second chain (0x64407),
+// i.e. for facings 7/0/1 and for 3/4/5 without a match; the robot callback 0x788d9 uses it.
 const MASK_KEYS = [0x1066b6, 0x1066fa, 0x10673e, 0x106782, 0x1067c6, 0x105f96, 0x105fda, 0x10601e,
   0x106062, 0x1060a6, 0x106d50, 0x106d94, 0x106dd8, 0x106e1c, 0x106e60];
-function remapTerrainTable(g, ebp) {
+export function remapTerrainTable(g, ebp) {
   const m = g.m;
   const dir = m.u8(ebp + 0x39);
   let delta;
   if (dir === 4 || dir === 3 || dir === 5) delta = 0x154;
   else if (dir === 7 || dir === 0 || dir === 1) delta = 0x2a8;
-  else return;
+  else return false;
   const t = m.u32(ebp + 0x1c);
-  if (MASK_KEYS.some((k) => S(k) === t)) m.w32(ebp + 0x1c, t + delta);
+  const hit = MASK_KEYS.some((k) => S(k) === t);
+  if (hit) m.w32(ebp + 0x1c, t + delta);
+  return delta === 0x2a8 || !hit;
 }
 
 // FUN_00063571 and the edge checks 0x79c92.. : test the map cells (plane 1, 0xfa910) the
@@ -133,10 +137,147 @@ function terrainCheck(g, ebp, dl, dh) {
   return r;
 }
 
+// FUN_000789d4: the robot variant of the cell check (a 2x2-cell footprint; the caller has
+// moved the position 7/8 pixels up-left). Edge tests FUN_00078a46 (up), 0x78a98 (down),
+// FUN_00078ac5 (right), 0x78b48 (left); the diagonals test x then y and restore +0x2c/+0x2e.
+// Returns {cf, cl} like cellCheck.
+function robotCellCheck(g, ebp, dl, dh) {
+  const m = g.m;
+  const st = { cl: 0 };
+  g.setd(0xf40d8, 0);
+  g.setd(0xf40dc, 0);
+  const tbl = m.u32(ebp + 0x1c);
+  const x = () => g.b(0xf3dbb);
+  const y = () => g.b(0xf3dbd);
+  const xl = (edi) => m.u8((tbl + (m.u8(edi) & 0x7f)) >>> 0); // XLAT (AL only)
+  const hitY = (edi) => { // 0x78a75
+    if (!(dh & 0x80)) {
+      m.w16(ebp + 0x2e, m.u16(ebp + 0x2e) + 8);
+      m.w8(ebp + 0x2e, m.u8(ebp + 0x2e) & 0xf0);
+    } else m.w8(ebp + 0x2e, (m.u8(ebp + 0x2e) & 0xf0) | 8);
+    st.cl |= 2;
+    g.setd(0xf40dc, edi);
+    return true;
+  };
+  const yThird = (edi) => { // 0x78a62
+    if (!(x() & 0xf)) return false;
+    edi++;
+    if (xl(edi) === 0) return false;
+    return hitY(edi);
+  };
+  const up = (edi) => { // FUN_00078a46
+    if (y() & 8) return false;
+    if (xl(edi) & 0x80) return hitY(edi);
+    edi++;
+    if (xl(edi) & 0x80) return hitY(edi);
+    return yThird(edi);
+  };
+  const down = (edi) => { // 0x78a98
+    if (y() & 8) return false;
+    if (!(y() & 7)) return false;
+    edi += 0x100;
+    if (xl(edi) & 0x80) return hitY(edi);
+    edi++;
+    if (xl(edi) & 0x80) return hitY(edi);
+    return yThird(edi);
+  };
+  const hitX = (edi) => { // 0x78b2c
+    if (!(dl & 0x80)) m.w16(ebp + 0x2c, m.u16(ebp + 0x2c) + 8);
+    m.w8(ebp + 0x2c, m.u8(ebp + 0x2c) & 0xf0);
+    st.cl |= 1;
+    g.setd(0xf40d8, edi);
+    return true;
+  };
+  const xThird = (edi) => { // 0x78b0c
+    if (!(y() & 0xf)) return false;
+    edi += 0x80;
+    if (xl(edi) === 0) return false;
+    return hitX(edi);
+  };
+  const side = (edi) => { // common tail of 0x78ac5 / 0x78b48 (EDI = the row-1 cell)
+    if (xl(edi) & 0x80) return hitX(edi);
+    if (!(y() & 8)) {
+      if (xl(edi - 0x80) & 0x80) return hitX(edi - 0x80);
+    }
+    return xThird(edi);
+  };
+  const right = (edi) => { // FUN_00078ac5
+    if (x() & 8) return false;
+    if (!(x() & 7)) return false;
+    return side(edi + 0x82);
+  };
+  const left = (edi) => { // 0x78b48
+    if (!(x() & 8)) return false;
+    return side(edi + 0x80);
+  };
+  const diag = (edi, fx, fy) => { // 0x78b84 / 0x78ba8 / 0x78bcc / 0x78bf0
+    const sx = m.u16(ebp + 0x2c);
+    const sy = m.u16(ebp + 0x2e);
+    fx(edi);
+    fy(edi);
+    m.w16(ebp + 0x2e, sy);
+    m.w16(ebp + 0x2c, sx);
+    return st.cl !== 0;
+  };
+  const edi = S(0xfa910) + (g.w(0xf3dbb) >> 4) + (((g.w(0xf3dbd) & 0xfff0) << 3) & 0xffff);
+  let cf;
+  if (dl === 0) cf = dh === 0 ? false : (dh & 0x80) ? up(edi) : down(edi);
+  else if (!(dl & 0x80)) cf = dh === 0 ? right(edi) : (dh & 0x80) ? diag(edi, right, up) : diag(edi, right, down);
+  else cf = dh === 0 ? left(edi) : (dh & 0x80) ? diag(edi, left, up) : diag(edi, left, down);
+  return { cf, cl: st.cl };
+}
+
+// 0x788d9 (callback [0xf3fd8] of robots, set by FUN_00057466): FUN_00064174 remaps +0x1c;
+// with its CF the byte +0x42 of the (remapped) table +0x1c and of table +0x18 becomes 0 when
+// the group has a move order (+0x3a = 1) into a type-0 building (FUN_00028cce), else 0xff;
+// both are restored afterwards. The own class and 0x2d/0x35/0x36/0x37 are passable during the
+// check (then set to 0xff, not restored). Without a block and [0x138afd] = 0, +0x65 = 0.
+function robotTerrainCheck(g, ebp, dl, dh) {
+  const m = g.m;
+  g.setb(0xff359, 0);
+  g.setb(0x138afd, 0);
+  const saved1c = m.u32(ebp + 0x1c);
+  const cf = remapTerrainTable(g, ebp);
+  const t1 = m.u32(ebp + 0x1c);
+  const v1 = m.u8(t1 + 0x42);
+  const t2 = m.u32(ebp + 0x18);
+  const v2 = m.u8(t2 + 0x42);
+  if (cf) {
+    const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+    let v = 0xff;
+    if (m.u8(grp + 0x3a) === 1) {
+      const r = buildingAt(g, m.u16(grp + 0x2c), m.u16(grp + 0x2e), false); // FUN_00028cce
+      if (r && m.u8(g.d(0xf4154) + 4) === 0) v = 0;
+    }
+    m.w8(t1 + 0x42, v);
+    m.w8(t2 + 0x42, v);
+  }
+  const ebx = (m.u8(ebp + 0x61) + m.u32(ebp + 0x1c)) >>> 0;
+  const OFFS = [0, 0x2d, 0x35, 0x36, 0x37];
+  for (const o of OFFS) m.w8(ebx + o, 0);
+  g.setw(0xf3dbb, g.w(0xf3dbb) - 7);
+  m.w16(ebp + 0x2c, m.u16(ebp + 0x2c) - 7);
+  g.setw(0xf3dbd, g.w(0xf3dbd) - 8);
+  m.w16(ebp + 0x2e, m.u16(ebp + 0x2e) - 8);
+  const r = robotCellCheck(g, ebp, dl, dh);
+  g.setw(0xf3dbb, g.w(0xf3dbb) + 7);
+  m.w16(ebp + 0x2c, m.u16(ebp + 0x2c) + 7);
+  g.setw(0xf3dbd, g.w(0xf3dbd) + 8);
+  m.w16(ebp + 0x2e, m.u16(ebp + 0x2e) + 8);
+  for (const o of OFFS) m.w8(ebx + o, 0xff);
+  m.w8(t2 + 0x42, v2);
+  m.w8(t1 + 0x42, v1);
+  m.w32(ebp + 0x1c, saved1c);
+  if (r.cf) return r;
+  if (g.b(0x138afd) === 0) m.w8(ebp + 0x65, 0);
+  return r;
+}
+
 function stepCallback(g, ebp, dl, dh) {
   const fn = g.d(0xf3fd8) - CODE;
   if (fn === 0x63517) return terrainCheck(g, ebp, dl, dh);
-  g.unsupported(fn, 'stepper callback [0xf3fd8] (robots: 0x788d9)');
+  if (fn === 0x788d9) return robotTerrainCheck(g, ebp, dl, dh);
+  g.unsupported(fn, 'stepper callback [0xf3fd8]');
   return { cf: false, cl: 0 };
 }
 
@@ -185,7 +326,7 @@ function step(g, ebp, xMajor, sx) {
   if (m.u16(ebp + 0x48) === 0) arrived(g, ebp);
 }
 
-function callStepper(g, ebp) {
+export function callStepper(g, ebp) {
   const kind = g.m.u8(ebp + 0x7e);
   if (kind & 1) {
     g.unsupported(0x7a2a9, `stepper with odd kind ${kind} (unaligned table read)`);
@@ -213,7 +354,7 @@ function animate(g, ebp) {
 }
 
 // FUN_00078d78: 128-pixel sector byte +0x38
-function updateSector(g, ebp) {
+export function updateSector(g, ebp) {
   const m = g.m;
   const ax = m.u16(ebp + 0x2c) >> 7;
   const bx = m.u16(ebp + 0x2e) >> 7;
@@ -228,7 +369,7 @@ function arrived(g, ebp) {
   if (k === 2) return;
   g.setb(0xff379, 1);
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
-  if (k === 1) { g.unsupported(0x79896, 'robot arrival (0x79896)'); return; }
+  if (k === 1) { robotArrived(g, ebp); return; }
   m.w8(ebp + 0x35, 0);
   m.w16(ebp + 0x32, 0);
   m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) & 0xfb);
@@ -240,9 +381,31 @@ function arrived(g, ebp) {
   orderDone(g, ebp);
 }
 
+// 0x79896: a robot reached the end of its line: next waypoint (FUN_0007a395 AL != 0:
+// FUN_0007a2d3), else it stops (stat slot +0x17 bit 0 cleared) and the order may be complete
+function robotArrived(g, ebp) {
+  const m = g.m;
+  m.w16(ebp + 0x2c, g.w(0xf3dbb));
+  m.w16(ebp + 0x2e, g.w(0xf3dbd));
+  m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) & 0xbf);
+  if (!(m.u8(ebp + 0x6f) & 1)) {
+    if (advancePath(g, ebp).al !== 0) { followPath(g, ebp); return; }
+  }
+  if (m.u8(ebp + 0x5c) & 0x80) {
+    const eax = g.d(0xf3f84);
+    m.w8(eax + 9, m.u8(eax + 9) & 0xdf);
+  }
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xfb);
+  if (ebp === S(0x16dad4)) { m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x40); return; }
+  const edi = m.u32(ebp + 8);
+  m.w8(edi + 0x17, m.u8(edi + 0x17) & 0xfe);
+  if (m.u8(ebp + 0x6f) & 1) { g.unsupported(0x798f0, 'parked robot arrival (FUN_000571ac)'); return; }
+  orderDone(g, ebp);
+}
+
 // FUN_0007b3b5: an order (+0x5a, sign = pending/active) may be complete; a leader then
 // takes over the group's order (+0x3a).
-function orderDone(g, ebp) {
+export function orderDone(g, ebp) {
   const m = g.m;
   const ebx = g.d(0xf3f84);
   let al = m.u8(ebp + 0x5a);
@@ -287,14 +450,167 @@ function blocked(g, ebp, count, cl, dl, dh) {
   g.setb(0xff379, 1);
   m.w8(ebp + 0x7b, m.u8(ebp + 0x7b) | 0x80);
   g.setb(0x13b990, 0xff);
-  if (m.u8(ebp + 0x79) === 1) { g.unsupported(0x79a35, 'robot blocked (0x79a35)'); return; }
+  if (m.u8(ebp + 0x79) === 1) { robotBlocked(g, ebp); return; }
   animate(g, ebp);
   const r = stepUpDown(g, ebp, dl, dh);
   if (r.cf) {
     m.w8(ebp + 0x64, 0);
     return;
   }
-  g.unsupported(0x7993a, `blocked step not resolved by a height change (cl ${r.cl ?? cl}, count ${count})`);
+  blockedStill(g, ebp, count, r.cl ?? cl);
+}
+
+// 0x79a35: a robot's step was blocked
+function robotBlocked(g, ebp) {
+  const m = g.m;
+  if (ebp === S(0x16dad4)) { m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x40); return; }
+  if (m.u8(ebp + 0x62) & 0x40) {
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
+    restorePos(g, ebp);
+    arrived(g, ebp);
+    return;
+  }
+  if (g.b(0xff372) === 0 && g.b(0xff359) !== 0) { // 0x79ad3
+    restorePos(g, ebp);
+    if (g.b(0x13b658) !== 0) g.unsupported(0x79af1, 'blocked robot backs off (0x79af1)');
+    return;
+  }
+  if (playerUnitBlocked(g, ebp)) { restorePos(g, ebp); return; } // FUN_00063190
+  g.unsupported(0x79a7b, 'blocked robot (FUN_00063367)');
+}
+
+// [0xf3dbb]/[0xf3dbd] = +0x2c/+0x2e (the caller copies them back)
+function restorePos(g, ebp) {
+  g.setw(0xf3dbb, g.m.u16(ebp + 0x2c));
+  g.setw(0xf3dbd, g.m.u16(ebp + 0x2e));
+}
+
+// 0x7993a: still blocked (no height change helped). cl = blocked axes (bit 0 x, bit 1 y),
+// count = pixels stepped this pass (SI).
+function blockedStill(g, ebp, count, cl) {
+  const m = g.m;
+  if (ebp === S(0x16dad4) || g.b(0xff359) !== 0) { restorePos(g, ebp); arrived(g, ebp); return; }
+  if (playerUnitBlocked(g, ebp)) { restorePos(g, ebp); return; } // FUN_00063190
+  if (m.u8(ebp + 0x62) & 0x40) { // 0x7996b
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
+    restorePos(g, ebp);
+    arrived(g, ebp);
+    return;
+  }
+  const c5c = m.u8(ebp + 0x5c);
+  if (c5c === 0 || (c5c & 0x80) || (m.u8(ebp + 0x31) & 8) || (m.u8(ebp + 0x87) & 8)) { giveUp(g, ebp); return; }
+  if (m.u8(ebp + 0x64) === 8) { blockedMember(g, ebp); return; }
+  // a member slides along the obstacle: keep the snapped coordinate of each blocked axis
+  if (cl & 1) g.setw(0xf3dbb, m.u16(ebp + 0x2c));
+  if (cl & 2) g.setw(0xf3dbd, m.u16(ebp + 0x2e));
+  const rest = w16(m.u16(ebp + 0x48) - count);
+  m.w16(ebp + 0x48, rest);
+  if (rest === 0) { dropChains(g, ebp); arrived(g, ebp); return; }
+  m.w8(ebp + 0x64, m.u8(ebp + 0x64) + 1);
+}
+
+// 0x799e7: stop walking; without a group hold (+0x3f) the unit goes out of play (+0x31 bit
+// 6) with the blocking cells (plane-1 offsets) in +0x56/+0x58 and state 0xf, which the
+// arrival (0x79855) then overwrites with state 0 for soldiers
+function giveUp(g, ebp) {
+  const m = g.m;
+  if (m.u8((g.d(0xf3f84) + 0x3f) >>> 0) === 0) {
+    dropSecondary(g, ebp);
+    m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x40);
+    const off = (p) => (p === 0 ? 0 : (p - S(0xfa910)) & 0xffff);
+    m.w16(ebp + 0x56, off(g.d(0xf40d8)));
+    m.w16(ebp + 0x58, off(g.d(0xf40dc)));
+    m.w8(ebp + 0x35, 0xf);
+    const ebx = g.d(0xf3f84);
+    if (m.u8(ebp + 0x5c) & 0x80) m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
+  }
+  restorePos(g, ebp);
+  arrived(g, ebp);
+}
+
+// 0x79b31: a member blocked for 8 passes: if the leader is within 0x60 pixels on both axes
+// and the straight line to it is free (height table +0x18), it stops there (arrival);
+// otherwise it regroups (0x79c78) and gives up
+function blockedMember(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x64, 0);
+  if (m.u8(ebp + 0x87) & 4) { giveUp(g, ebp); return; }
+  g.setd(0xf415c, m.u32(ebp + 0x18));
+  const ebx = g.d(0xf3f84);
+  const edi = S(0x162e54) + ((0xb8 * m.u8(ebx + 0x13)) & 0xffff);
+  const cx = m.u16(edi + 0x2c);
+  const dx = m.u16(edi + 0x2e);
+  const abs16 = (v) => ((v & 0x8000) ? w16(-v) : v);
+  if (abs16(w16(cx - m.u16(ebp + 0x2c))) < 0x60 && abs16(w16(dx - m.u16(ebp + 0x2e))) < 0x60) {
+    if (lineBlocked(g, ebp, cx, dx)) { giveUp(g, ebp); return; }
+    dropChains(g, ebp);
+    restorePos(g, ebp);
+    arrived(g, ebp);
+    return;
+  }
+  // 0x79c78
+  if (!(m.u8(ebp + 0x5c) & 0x80)) {
+    dropChains(g, ebp);
+    regroup(g, ebp);
+  }
+  giveUp(g, ebp);
+}
+
+// FUN_0004b870 + the loop 0x79bc2: walk the line from the unit to (cx, dx) in 16-pixel steps
+// (cell-aligned ends, Bresenham through the callbacks 0x4b94a / 0x4b92b) and test each cell
+// (plane 1) in the table [0xf415c]; true (CF) = a non-zero class on the way. The globals the
+// walker uses (0xf3e49..0xf3e4f, 0xf3dc1, 0xf3fcc) are pushed before and popped after, so
+// only the stack sees them.
+function lineBlocked(g, ebp, cx, dx) {
+  const m = g.m;
+  let ax = w16(m.u16(ebp + 0x2c) + 8);
+  let bx = w16(m.u16(ebp + 0x2e) + 8);
+  cx = w16(cx + 8);
+  dx = w16(dx + 8);
+  if (m.u8(ebp + 0x79) === 1 && m.u8(ebp + 0xae) !== 0) {
+    ax = w16(ax - 0xf);
+    bx = w16(bx - 0x10);
+  }
+  ax &= 0xfff0; bx &= 0xfff0; cx &= 0xfff0; dx &= 0xfff0;
+  let x = ax;
+  let y = bx;
+  let sx = 1;
+  if (s16(ax) > s16(cx)) { [ax, cx] = [cx, ax]; [bx, dx] = [dx, bx]; sx = 0xffff; }
+  cx = w16(cx - ax);
+  let si = 1;
+  dx = w16(dx - bx);
+  if (dx & 0x8000) { dx = w16(-dx); si = 0xffff; }
+  if (sx === 0xffff) si = w16(-si);
+  const xMajor = cx >= dx;
+  let bp = (xMajor ? cx : dx) >> 1;
+  let n = xMajor ? cx : dx;
+  const tbl = g.d(0xf415c);
+  for (;;) {
+    const edi = (w16(x + 8) >> 4) + ((((w16(y + 8)) & 0xfff0) << 3) & 0xffff);
+    if (m.u8((tbl + (m.u8(S(0xfa910) + edi) & 0x7f)) >>> 0) !== 0) return true;
+    if (n === 0) return false;
+    for (let i = 0; i < 0x10; i++) {
+      if (xMajor) {
+        x = w16(x + sx);
+        bp = w16(bp - dx);
+        if (bp & 0x8000) { bp = w16(bp + cx); y = w16(y + si); }
+      } else {
+        y = w16(y + si);
+        bp = w16(bp - cx);
+        if (bp & 0x8000) { x = w16(x + sx); bp = w16(bp + dx); }
+      }
+    }
+    n = w16(n - 0x10);
+  }
+}
+
+// FUN_00063190: CF = a player-controlled unit asks for help around the obstacle (command
+// 0xc). Only the CLC exit of members without [0x135210] is translated.
+function playerUnitBlocked(g, ebp) {
+  g.setb(0x1d5f49, 0);
+  if (g.b(0x135210) === 0 && !(g.m.u8(ebp + 0x5c) & 0x80)) return false;
+  g.unsupported(0x631aa, 'blocked leader / [0x135210] set (FUN_00063190: 0x73a58, command 0xc via 0x46a75)');
+  return false;
 }
 
 // FUN_000634d5: the blocking cell is one height class above or below (+0x61, table +0x18):
@@ -363,7 +679,7 @@ function pointInObject(g, dh, ax, bx) {
 // FUN_0002b70a: the first of the 0x40 six-byte records at 0x17fbd4 (x, y, id; x = 0xffff
 // unused) whose point (x + 4, y + 8) lies within 8 pixels of (ax, bx). The loop counter
 // [0xf4140] is a global. Returns the id byte (and [0xd6a48] = record) or null.
-function markerNear(g, ax, bx) {
+export function markerNear(g, ax, bx) {
   const m = g.m;
   let ebp = S(0x17fbd4);
   g.setd(0xf4140, 0x40);
@@ -418,19 +734,38 @@ function typeIndex(g, p) {
   return q & 0xff;
 }
 
-// FUN_00079145: a leader whose group order is 1 may board a vehicle (+0x5b/+0x36). The
-// result (CF) is not used by state 2.
-function boarding(g, ebp) {
+// FUN_00079145: a leader whose group order is 1 may board a vehicle (+0x5b/+0x36). Returns
+// CF (true with +0x87 bit 4 set; the move order handler then does not check completion).
+// The result is not used by state 2.
+export function boarding(g, ebp) {
   const m = g.m;
-  if (m.u8(ebp + 0x87) & 0x10) return;
-  if (m.u8(ebp + 0x5c) !== 0xff) return;
+  if (m.u8(ebp + 0x87) & 0x10) return true;
+  if (m.u8(ebp + 0x5c) !== 0xff) return false;
   const dh = m.u8(ebp + 0x36);
   g.setb(0x1c51a5, dh);
   const r = objectAtGroupTarget(g, ebp, dh);
-  if (!r.cf) return;
-  if (m.u8(ebp + 0x5b) === 0) return;
-  if ((r.eax & 0xff) !== dh) return;
-  g.unsupported(0x79185, 'leader boarding the vehicle at the group target');
+  if (!r.cf) return false;
+  if (m.u8(ebp + 0x5b) === 0) return false;
+  if ((r.eax & 0xff) !== dh) return false;
+  // 0x79185: only an object of type word 0x1435 at the group target is taken over here
+  const esi = S(0x1b188c) + ((0x28 * dh) & 0xffff);
+  if (m.u16(m.u32(esi + 4)) !== 0x1435) return false;
+  g.unsupported(0x791a0, 'leader taking over the type-0x1435 object at the group target (0x79749, 0x63f27, 0x57379, 0x792ed)');
+  return true;
+}
+
+// FUN_00078d2a: sum of the byte +0x95 over the 0x15 member slots (+0x13..) of the unit's
+// group +0x5d (0xff = empty slot)
+export function groupSum95(g, ebp) {
+  const m = g.m;
+  const ebx = S(0x1857b7) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  let esi = 0;
+  for (let i = 0; i < 0x15; i++) {
+    const idx = m.u8(ebx + i);
+    if (idx === 0xff) continue;
+    esi += m.u8(S(0x162ee9) + ((0xb8 * idx) & 0xffff));
+  }
+  return esi >>> 0;
 }
 
 // FUN_00060508: walk into / onto object dh (vehicle, gun, building...) found in range.
@@ -472,8 +807,13 @@ export function useObject(g, ebp, dh) {
     g.setb(0x10d65c, 1);
     m.w8(ebp + 0x5b, 3);
   } else if (t === 0x15e || t === 0x15f) {
-    g.unsupported(0x60601, 'use object type 0x15e/0x15f (FUN_00078d2a)');
-    return fail();
+    // 0x60601: only when no group member has +0x95 set, and only soldiers (+0x79 0, 0xf,
+    // 0x10); +0x5b is left as it is
+    if (groupSum95(g, ebp) !== 0) return fail();
+    const k = m.u8(ebp + 0x79);
+    if (k !== 0xf && k !== 0x10 && k !== 0) return fail();
+    ax = 0;
+    bx = 0;
   } else {
     if (m.u8(ebp + 0x30) !== 0xff || t !== 0x15d) return fail();
     ax = 0xfffc;
@@ -592,8 +932,55 @@ export function stateWalk(g, ebp) {
   g.unsupported(0x79111, 'walking unit: enemy unit in range (FUN_0006304b)');
 }
 
+// 0x79516: the walk ended while heading for object +0x36 (+0x5b = what to do there).
+// Returns true when handled, false to continue with the path (0x79467: still more than
+// 20 pixels away).
+function boardingEnded(g, ebp) {
+  const m = g.m;
+  const w36 = m.u16(ebp + 0x36);
+  if (w36 === 0xffff) { g.unsupported(0x7951e, 'walk ended, +0x36 = 0xffff (state 0x19)'); return true; }
+  if (w36 === 0xfffe) { g.unsupported(0x7955b, 'walk ended, +0x36 = 0xfffe (FUN_000629ac)'); return true; }
+  const esi = S(0x1b188c) + 0x28 * m.u8(ebp + 0x36);
+  if (m.u8(esi + 0x1f) !== 0) return true;
+  const dx = s16(m.u16(esi) - m.u16(ebp + 0x2c));
+  const dy = s16(m.u16(esi + 2) - m.u16(ebp + 0x2e));
+  if ((((dx * dx) >>> 0) + ((dy * dy) >>> 0)) >>> 0 > 0x190) return false;
+  const k = m.u8(ebp + 0x5b);
+  if (k === 4) { // 0x79828
+    if (m.u8(ebp + 0x31) & 0x60) return true;
+    if (followPath(g, ebp)) {
+      leaveSlot(g, ebp);
+      m.w8(ebp + 0x35, 0x10);
+      m.w8(ebp + 0x32, 0);
+      m.w8(ebp + 0x39, 0);
+      m.w8(ebp + 0x3c, 2);
+    }
+    return true;
+  }
+  if (k === 5) { releaseObject(g, ebp, esi); return true; }
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xf7);
+  if (k === 2) { // 0x79788
+    m.w8(ebp + 0x35, 6);
+    m.w8(ebp + 0x39, 4);
+    m.w8(ebp + 0x32, 0);
+    m.w8(ebp + 0x3c, 3);
+    m.w8(ebp + 0x5b, 0);
+    return true;
+  }
+  enterObject(g, ebp, esi); // 0x795d0 (board.js)
+  return true;
+}
+
+// FUN_0007977b: let go of object esi; it is not usable for 0x55 (+0x1f, counted elsewhere)
+export function releaseObject(g, ebp, esi) {
+  const m = g.m;
+  m.w8(esi + 0xd, m.u8(esi + 0xd) & 0xfe);
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xf7);
+  m.w8(esi + 0x1f, 0x55);
+}
+
 // 0x793f8: the walk ended this pass (the state is no longer 2)
-function walkEnded(g, ebp) {
+export function walkEnded(g, ebp) {
   const m = g.m;
   if (m.u8(ebp + 0x31) & 0x40) return;
   const st = m.s8(ebp + 0x35);
@@ -604,9 +991,12 @@ function walkEnded(g, ebp) {
   }
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
   if (m.u8(ebp + 0x87) & 0x10) { g.unsupported(0x794d0, 'walk ended inside a vehicle (+0x87 bit 4)'); return; }
-  if (m.u8(ebp + 0x5b) !== 0) { g.unsupported(0x79516, 'walk ended while boarding (+0x5b)'); return; }
-  if (m.u8(ebp + 0x6f) & 1) { g.unsupported(0x796d9, 'walk ended: park (FUN_000571ac)'); return; }
-  if (m.u8(ebp + 0x5a) === 0xfb) {
+  if (m.u8(ebp + 0x5b) !== 0) {
+    if (boardingEnded(g, ebp)) return;
+  } else if (m.u8(ebp + 0x6f) & 1) {
+    g.unsupported(0x796d9, 'walk ended: park (FUN_000571ac)');
+    return;
+  } else if (m.u8(ebp + 0x5a) === 0xfb) {
     if (!(m.u8(ebp + 0x31) & 0x20) && m.u32(ebp + 0x14) === 0) {
       m.w8(ebp + 0x5a, 5); // NEG 0xfb
       return;

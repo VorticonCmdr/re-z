@@ -324,12 +324,15 @@ heap pointers equal the original's.
   show the state-2/7 units of l1s_runC 200 and 400 (unit 6 arrives: state 2 -> 0) and of
   select_move 199..201 equal except +0x87 bit 7, which a later subsystem sets. [obs, not a
   regression test: other subsystems of the pass are not run]
-- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9), the blocked
-  step when no height change resolves it (0x7993a: 0x63190 / regroup / state 0xf), leader
-  boarding (0x79185), order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3
-  order checks, 0x793f8 inside a vehicle / boarding / parked / +0x34 / +0x62 bit 5, enemy
-  units in range (0x6304b, 0x9a349, 0x747ca), object types 0x15e/0x15f (0x78d2a), a
-  pending order after the walk back (0x7765c).
+- Gated (g.unsupported): robot paths (0x79896, 0x79a35, callback 0x788d9; since ported, see
+  "Driving vehicles" below), FUN_00063190
+  beyond its member exit (0x631aa: leaders / [0x135210]), leader boarding (0x79185),
+  order-2 target reached (0x7a568), FUN_0007b492 / 0x7b546 / 0x69da3 order checks, 0x793f8
+  inside a vehicle / parked / +0x34 / +0x62 bit 5, entering a vehicle or building at the end
+  of the walk (0x795d0, +0x5b 1/3), +0x36 = 0xffff / 0xfffe (0x7951e / 0x7955b), enemy units
+  in range (0x6304b, 0x9a349, 0x747ca), a pending order after the walk back (0x7765c). The
+  blocked step, the boarding end and object types 0x15e/0x15f are ported, see "Blocked
+  steps, boarding end, flags and crates" below.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 
@@ -400,13 +403,15 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   The vertical-retrace loops (0x3c439/0x3c43e) only read port 0x3da. [static; exploratory
   check: p200, select_move 200/205 segment 123 byte-exact with the buffer given as input]
 - Gated (g.unsupported) here: radar/scroll none; building rebuild (0x25682, 0x3f715),
-  production completion and the choice of the next item (0x41710, 0x41aa6, 0x9c3f7,
-  0x9c451, 0x26ace), 0x4106f in view (its drawing calls the RNG), building damage effect
+  production completion (0x41710, 0x41aa6, the next item after it) and the computer
+  player's later item choice (0x9c478 / 0x9c41e; the first choice is translated, see the
+  last section), 0x4106f in view (its drawing calls the RNG), building damage effect
   spawns (0x82e0c, 0x2c251), animated objects wrapping (0x49f6f), object death (0x838df),
   bridge destruction (0x2a881), sprite > 0x1c2a in a puff (fatal error), small-font special
   characters and fonts 0x12ea/0x1aeb, the pointer over a unit with other selection states,
-  the move/attack pointer with a selection (0x19539, path preview 0x5eefa), the current
-  order path (0x4d16e), the gun placement grid (0x4d639), the held object (0x4d79b), names
+  the other pointer shapes with a selection (0x19579, 0x19659, 0x1977b, 0x19d0c, 0x19d6e, 0x19b4f;
+  the move pointer and path preview are ported, see below), drawing the current order path
+  (0x4d1f7), the gun placement grid (0x4d639), the held object (0x4d79b), names
   of objects, the drag box, the building panel (0x25974), the waypoint debug display, the
   debug value displays (0x1aeea, 0x2bce2, 0xff376 bars, display_sprmem), show_resource (VGA).
 ## Player input, selection and orders (src/game/input.js, subsys/control.js, orders.js, unitorders.js, route.js)
@@ -469,8 +474,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   0x144f78.. and the playing HSAMPLE (0x84c000..). It does this inside segments of routines
   without Miles calls, e.g. cancel_goto_or_attack. These bytes are counted exactly per case
   (tests/unit/control.test.js), not excluded. The speech sample start itself (FUN_0002ce3d ->
-  FUN_0002375e: sprintf of the file name, file load into sample slot 0, AIL calls; 1035 bytes in
-  seg_205) is gated at 0x2ce77 and tolerated in that one case. [obs]
+  FUN_0002375e) is ported and byte-exact, see "Miles sample API" below. [reg]
 - speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
   check_hotspots segment before the read, so that case runs with the segment-end timer
   counters. [obs]
@@ -568,9 +572,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
     the 70 Hz counter 0xf3f13, and 0x4a scope rows (0x2c532) with 16-bit LCGs
     (x * 0x5e5 + 0x29) at 0x120a24..0x120a2c. [reg: select_move 205/230]
 - Gated in the panel: the selected-unit panel redraw 0x2ea06 (reached in select_move
-  seg_200), selection kinds other than 0 and 4, digit and bar drawers (0x300ee, 0x30124,
-  0x3286f, glyph blitters 0x30155/0x314e2), portrait clear 0x2ec99, face states 1/2
-  (0x2d2d3/0x2d230), the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
 
@@ -599,9 +601,20 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - The click samples (0x2b/0x2c, 0x39/0x3a, panned 0 and 0xff) are released again by the sound
   shutdown of New Game: the channel table 0x1e47ac is zero at the start-level call. [obs]
 - FUN_00022c51 is the Miles end-of-buffer callback of the film sound: it counts loads in
-  0x11de8a and advances 0x1e4878/0x1e4880 by 0x4000. [obs: 0x11de8a = 9 in the boot capture]
-  It runs at driver interrupt time; FUN_00022f7b (stream position) adds 0x1e4880 to
-  AIL_sample_position. [static]
+  0x11de8a, loads the next 0x4000 bytes of the ring into buffer [0x1e4870] and toggles it. The
+  mixer FUN_000bd1d0 calls [HSAMPLE+0x84c] when a buffer has played (0xbd3dd). [obs: 0x11de8a
+  = 9 in the boot capture] FUN_00022f7b (stream position) adds 0x1e4880 to AIL_sample_position
+  (FUN_000aef50: +0x18 of the buffer playing). [static] [reg]
+- Miles start-up and drivers: AIL_startup (no AIL_DEBUG variable) sets 19 default preferences
+  (FUN_000ad4ef), clears the driver list 0x1fe158 and starts the timer service FUN_000ac564
+  (tables cleared except the user data 0x14420c, slot 15 = BIOS chain at 0xd68d us, old INT 8
+  vectors at 0x14424c). AIL_install_DIG_INI then registers the DIG service 0xadd10 at
+  1e6 / pref 0 = 5000 us (slot 0), AIL_install_MDI_INI the XMIDI service 0xb0cc0 at 1e6 / pref 11
+  = 8333 us (slot 1), the game its callback 0x6e84c at 70 Hz (slot 2 = handle 8); the PIT runs
+  at the shortest period, divisor 5000 * 10000 / 0x20bc = 0x174e. AIL_register_timer returns
+  the slot offset (slot * 4). AIL_delay(n) waits n vertical retraces (port 0x3da bit 3). The
+  DIG shutdown callback 0xae4c0 stops a running DMA and waits AIL_delay(10). [static] [obs:
+  boot call0.out timer table] [reg]
 - The JV buffers in the sound region depend only on how many frames were read: with the E_intro
   key read in frame 85 ([0x1e0f98] = 0x55 in the capture) the region 0x40a000..0x84c000 equals
   the capture byte for byte. Two oracle runs with another key timing (frame 23) agree with each
@@ -614,3 +627,619 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - Module graph caveat: screen.js imports level.js, and level-ext.js reads screen.js exports at
   evaluation. A module graph entered through screen.js (or screen-vesa.js) fails with a TDZ
   error; entries import level.js first (bootlevel.js does). [static]
+## First passes of level 1: route-graph router, face switch, fort-factory item choice
+
+- multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]
+  over several passes. 0x60 nodes of 0x88 bytes: +0..+6 a rectangle (x0, y0, x1, y1 words;
+  +0 = 0: unused), +8 the centre cell (y*128 + x), +0xa neighbour indices (0xff-terminated),
+  +0x19 neighbour distances, +0x28 the next hop to each node (0xff = none). [static]
+  - [0x1f21bc] = 1 (level start 0x13e75, bridge/building changes 0x2a881, 0x2ae01, 0x2b0d5,
+    play_shwing, 0x1dd41): copy the graph into the work buffer [0x1f2408] (0x3310 bytes),
+    clear the hops (0x94878), relink (0x946b7: touching rectangles by FUN_00094797, distance
+    = byte [[0xf4028] + min((dx/2)^2 + (dy/2)^2, 0x3ff)] of the centre cells), state 2.
+  - State 2: one row per pass ([0x1f2400] row, [0x1f2404] its node): FUN_000944dd per target.
+    The first call of a row runs, per neighbour of the row node, the depth-first relaxation
+    FUN_0009463d, which uses the CPU stack as its work list (12 bytes per entry, entry ESP
+    saved in 0x1f23fc = [0xf4034] - 0x1c); distances 0x1f21fc, first hops 0x1f237c; then
+    [0x1f21ba] = 1 and the other targets read the first-hop table. Quirks: target distance
+    initialised to 0xffffff (so the -1 test after a search never fires); equal or unused nodes
+    return the stale low byte of [0x1f23f4]. After row 0x5f the buffer is copied back,
+    [0x1f21bc] = 0, [0x1f21bd] = 1 (pass 97 in level 1). [static]
+  - The router globals 0x1f21b8..0x1f2410 lie inside the harness STACK_RANGE.
+  [reg: tests/unit/router.test.js: 14 loop-head pass pairs of l1s_runA/B/C (start, rows 0..4,
+  row 0x3b, idle) incl. globals; full recompute from loop head 0 with wiped links equals the
+  graph of loop head 200; p000 (start) and p001 (row 0) segments 0x15ad2 byte-exact incl. the
+  globals]
+- Face frame drawer states 1 / 2 (0x2d2d3 / 0x2d230): the scope switching on / off. t =
+  [0xf3f13] - [0x129dac] (16-bit) into 0x129d98; three runs of flat rows from the table
+  0x1210a6 (SVGA 0x1210d6, 16 entries summing to 0x26 / 0x4c rows): blank, colour 0x50 +
+  min(t, 15) (off: 0x5f - min(t, 15)), blank; entry t & 15 (off: 15 - t, 0 when negative).
+  EBX of FUN_0002c532 is the run's remaining count (only an unused phase). FUN_0002cebe then
+  sets state 3 at t >= 0x10 (on) or state 0 at t >= 0x11 (off) and restarts 0x129dac.
+  Level 1 runs state 1 in pass 0 (t = 0x107 from the level-start value), state 3 in pass 1,
+  where monitor_speech sets state 2 before the panel; state 2 from pass 1 on. [static]
+  [reg: tests/unit/face.test.js: passes 2..4 of runs A/B exact (scope rows, speech block,
+  LCGs, no other writes); pass 0 exact with the counter taken from loop head 1's 0x129dac
+  (circular for the clock, the rows still check t); p000: the drawer alone on the state before
+  0x170a2 with the real counter gives the segment's face regions (state 1 -> 3); p001 segment
+  0x170a2 byte-exact]
+  The 2 -> 0 completion (t >= 0x11, around passes 6..8) is not covered by any capture.
+  The tickpairs regions "static 0x5a2000.." (live 0x79ff00..0x7a1900, the tool subtracts
+  0x1fe000 from a heap address) were these scope rows in the main panel buffer [0x129f10]
+  (+0xfc2, 0x4c rows of 0x60): after the port, tickpairs l1s_runA 1-2/2-3/3-4/4-5 went from
+  2870/6291/5546/3881 to 22/2/289/0 differing bytes (the rest: computer player turn and group
+  timer gates of other agents). [obs]
+- draw_buildings, a factory without an item (0x4145a fort / 0x411a9 factory): single-player
+  team 1 asks the computer player (fort FUN_0009c451, factory FUN_0009c3f7 after clearing
+  [0x1fb7d8]); other teams take the item [0xf3d79] the first time (FUN_00026ace is CLC; RET,
+  so it always accepts; [0x1ebe00] = 4), or with +6 bit 0 already set keep 0xff. Then
+  FUN_00041710 (+0x26 = value * 0xdd (32-bit) / [0xf3d81], +0x22 = |+0x26 - +0x2a| or 1,
+  +0xa = 0; item 0xff uses 0x11111111), +6 |= 1, [0x1ebe00] = 5, and production continues in
+  the same pass (0x414c8 -> 0x4151e). [static] [reg: tests/unit/factory.test.js: loop heads
+  of runs A/B/C; p000 segment 0x14f24 byte-exact incl. the RNG ring and 0x1fb390]
+  p000 has one extra executed call site, 0x14808 (133 segments), not in p001. [obs]
+  - Computer player first choice (+6 bit 1 clear, then set): FUN_00096c38 + FUN_000964ac
+    (team strength sums 0xd6a60 / 0xd6a64; 0x143858 = 100 * ((t1 - t0) / 2) / t1 when
+    t1 > t0), candidates FUN_0009c896 into 0x1fb390 (items 0..31 whose tier byte +0x4b
+    (fort) / +0x4a (factory) * 1000 runs up to the building's +0xc, first unit's weapon class
+    in the list 0x1437de / 0x1437d1; FUN_0009c940 swaps the last two by value after each
+    append), fort only: full bubble sort by value (FUN_0009c991, values at 0x1a4208); pick
+    index n * t1 / (t0 + t1), + itself / 4, clamped to n - 1. [static]
+  - FUN_00097028 item value: per unit kind of the item, the weighted attribute average of
+    the kind (weights 0x143380[class]) plus the weapon's weighted average (weights
+    0x1433cc[class]) times weight +0xa, DIV before MUL (unlike FUN_0009693c), low 32 bits;
+    globals 0x1dc5b8 / 0x1dc5bc / 0x1dc5c0 / 0x14368c. [static]
+  - Level 1 pass 0: team 1 fort chooses item 0x0b (candidates 02 0b, t0 = t1 = 0x12ee), team
+    0 item 2 ([0xf3d79]); +0x26 = 0x6be9 / 0x5bae. [obs: l1s_runA/B/C loop head 1; reg]
+  - Gated: the computer player's later choice (+6 bit 1 set, +0xc > 1000: FUN_00097f41,
+    FUN_00027779, FUN_00027748, list 0x1437ea / FUN_0009c791), production completion
+    (0x41710 + 0x41aa6 unit creation, unchanged gate). [static]
+## Computer player turn (FUN_00099740; src/game/subsys/cpuplayer.js, cpuplan.js, cpuorders.js)
+
+Evidence tag **[oracle]**: the Unicorn development oracle (tools/oracle, run on a pass-capture
+state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capture.
+
+- Frequency: the turn runs when `animation` left 0xfe91b = 0, i.e. every second pass (single
+  player, [0xf3f39] = 1, [0xfe91e] = 0). It runs in p001 and select_move seg_200/seg_205, not in
+  p200, p400, seg_230. [obs] [reg]
+- Countdown [0x14382c]: reloaded by FUN_0009bc5c to (0x7f - [0x1f94b0]) * 2 = 0x90 in level 1
+  (0x1f94b0 = 0x37), decremented once per turn; the planning block 0x99885.. runs when the DEC
+  goes negative, i.e. every 0x91 turns = 290 passes. First firing at loop-head pass 289 (loop
+  head with [0x14382c] = 0 and 0xfe91b = 0xff). Consistent with l1s_runC: tick201 -> tick400
+  [0x14382c] 0x2c -> 0x59, [0x143b86] 1 -> 0 (toggled once per planning), [0x1f94ac] 0x90 -> 0.
+  No existing capture contains a planning pass (select_move ends at 260). [obs]
+- Every turn: FUN_0009bb0f (per active CPU record 0x17e734: +0 = the territory of its team-1
+  leader, -1 without one, unchanged outside every territory; +0x10 bit 3 = leader not boarded),
+  FUN_000975e2 (flag territories, FUN_00097625 / FUN_00098019), FUN_00099d72 (+0x13 countdown;
+  a leader within 0x80 px of a foreign territory's flag cell walks there, FUN_0007a04e), and
+  with [0x1437ce] FUN_00099f59 (radar range marks +0x1d bit 0), 96c38, 96d00.
+  [reg: p001 (bb0f writes records 120..122), seg_200/205 (rewrites; overwrite controls)]
+- Planning block: FUN_00096509 (difficulty-weighted strength of the 0x80-flagged territories),
+  964ac (team totals 0xd6a60/4, lead percent 0x143858), 99bd5 (attack budget), 972b4 (list of
+  target territories by value / distance weight table [0xf4028], attack launch when the
+  nearest idle records reach 2*strength+value, reinforcement of threatened CPU territories,
+  regroup, give-up, building attack with command 5, flag-object fetching with an RNG coin
+  flip for territories outside radar), then 9aae9..9b671 (engineer jobs, intruder defence,
+  retreats, vehicle repair, releases). 9a372 returning CF skips the rest. [oracle: seg_200,
+  seg_205, seg_230 (0xfe91b forced 0), p001 with [0x14382c] forced 0, and ~45 perturbed record
+  and territory states; final 0x67193 marker equal]
+- CPU record states (+0x11): 0xff idle, 0 attack, 1/3 moving to the target, 2 gather, 4
+  reinforce, 5 fetch a flag object, 6 attack a building, 7/9 engineer jobs, 8 sent home,
+  0xa defend, 0xb repair. [static]
+- Quirks [static unless noted]:
+  - Soldiers have unit +8 = -1, so FUN_0007a04e (0x7a0a3) and FUN_0007a326 (0x7a341) write
+    linear 0x16 (+8 + 0x17 wrapping). The port wraps these addresses. [oracle]
+  - FUN_00099f59 steps the 0x50-byte building table by 0x1e and only handles entries whose
+    offset is a multiple of 0x50 (DIV DL remainder).
+  - FUN_00098682 calls FUN_00078d2a with a stale EBP (gated, 0x9870d).
+  - FUN_00098583 loops ECX = count times starting from DEC to 0: count 0 would run 2^32 times
+    (never reached: callers check the count).
+  - FUN_0009a372 tests [EBP+0x5c] with the EBP FUN_0009aa4e leaves (end of the CPU record
+    table, 0x17fc30 = 0xff in level 1). [oracle]
+  - 9b0ba, 9b3a5, 9a164, 9a101, 9748e and 982a9 ignore the CF of FUN_0009c1c5 and use
+    TERR_END (0x17e608) as a territory.
+  - FUN_0009af0a's four cell-0x2b probes 0x9af79..0x9afd4 are dead (PUSHAD/POPAD, both
+    outcomes reach 0x9afd9). 0x9ad71 writes [EAX+0x11] = 8 even when FUN_0009a641 failed
+    (EAX = -1: linear 0x10, then a DIV overflow).
+  - FUN_0009b1df passes AX = 1 into FUN_0009b988 (0xf3e13 = 1); other callers pass 0.
+  - FUN_00046a75: 0x46b88 calls FUN_00075882 and falls through; with [0x134e88] or
+    [0x1436c4] set the group's queued order is dropped and the command executes at once
+    (0x46bd3); otherwise team-1 commands are queued (FUN_000965f4).
+- Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9870d, 0x9b2ec (retreat
+  without own territory), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch),
+  0x9a153 (group +0xc = -1), 0x9b6b7 (FUN_0009b6c2, list 0x1fb3b0 is empty in level 1).
+  Translated but not oracle-executed (static only): parts of 9bb7a (0x9bc06), state-2
+  gathering and regroupAttack (0x97c1d, 0x97cd9), defence reinforcement 0x976eb, 972f1/973a7
+  (front defence), 98d5d building attack, 978db/98483, 97720 timeout.
+- FUN_00099efd (records over the attack budget in FUN_00099bd5 are recalled to [0x143850])
+  is translated (was gated at 0x99d40). [oracle: states K2, G]
+- Exploratory oracle runs on real dumps (planning forced): select_move tick260 and l1s_runC
+  tick401 (about 110 passes after the real planning at pass 289; [0x143b86] = 0 phase), the
+  latter also with the countdown not forced: 0 differing bytes, no gate reached. [oracle]
+- Capture wanted: idle level 1 (scenes off, New Game, no input), the pass whose loop head has
+  [0x14382c] = 0 and [0xfe91b] = 0xff ([0xf3f78] = 0x121) segmented, plus loop-head dumps of
+  that pass and the next; optionally the second planning ([0xf3f78] = 0x243, other phase of
+  [0x143b86], read by FUN_00096d00).
+- Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the radar line list 0xf41ec, the
+  radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
+  low-res panel copy 0x2dc69, multiplayer parts.
+## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
+
+- The AIL API is linked into ZED.EXE: one wrapper per AIL_* name (0x9f74f..0xa4000; +1/-1 on
+  the nesting counter 0x1fc5e4, a trace line only with 0x1fc5d4 set) calling the library at
+  0xad9f0..0xaf1ee. The sample functions only touch memory: allocate 0xaed10 (first HSAMPLE
+  with status +4 = 1 among [dig+0x60] records of 0x894 bytes from [dig+0x5c], then
+  AIL_init_sample through its wrapper; none free: "Out of sample handles\n" (0x148c30, 23
+  bytes) to the AIL error text 0x1fe198 and 0), release 0xaed80 (+4 = 1), init 0xaed90 (status
+  2, volume [0x1fe2c8] = 0x64, rate 0x2b11, pan 0 or 0x40 by the driver format [dig+0x18],
+  loop count 1, +0x2c = -2), status 0xaee60, address 0xaee70, type 0xaeea0, rate 0xaeee0,
+  volume 0xaef00, pan 0xaef30, loop count 0xaefb0, start 0xaefc0 (status 4; with [dig+0x54] = 0
+  the .DIG driver is called with function 0x401 through INT 66h, FUN_000ac9fb), end 0xaf0c0,
+  master volume 0xaf1b0 (writes [dig+0x68], rebuilds every non-free sample). [static] [reg]
+- FUN_000ad9f0 builds the scale tables of a sample: t = vol * [dig+0x68] / 127 (0..0x7f; +1
+  when not 0 for 8-bit data), +0x48 / +0x448 = 256 dwords ((c >> 7) * pan[0x7f - p] >> 7 and
+  ... * pan[p] >> 7) from c = -t * 0x8000 in steps of t << 8 (with flag bit 0 the first 128
+  entries start at 0); one table on the mono path; 16-bit types store one dword each. The
+  pan table 0x144c84 is 0, 2, .., 124, 128, 128, ... [static] [obs: seg_205 tables] [reg]
+- HDIGDRIVER ([0x1e4888] = 0x19f1b8) lies in the Watcom DPMI block 0x19f000 that no capture
+  covers, so its fields are environment facts (installDigDriver): sample pool 0x84c038 x 16
+  (the 16 records carry the driver pointer at +0, the next one does not) [obs: seg_205 entry];
+  format 2 (both pan tables written for a mono sample; 3 would behave the same here) [obs];
+  master volume 0x28 = [0x13446f] & 0x7f, which the game itself sets at level start
+  (FUN_0004589b), and the only value that reproduces the tables (old sample: volume 0x0a ->
+  step 8 = 2 * (10 * M / 127 + 1) * 128 >> 7; new: volume 0x7f -> step 0x52) [obs]; DMA
+  state +0x54: not observable in captured memory, 1 assumed [?].
+- Speech start FUN_0002ce3d -> FUN_0002375e (EAX = 0, EDX = [0x129dbf]): unless cached
+  ([0x1e1028] != 0, [0x11de70] = EAX, [0x11de74] = EDX; the only relocated references to
+  these two are the reads in FUN_0002375e [static: tools/xref.py], both -1 in seg_205, so the
+  cache never hits unless something unrelocated writes them [?]) slot 0 is released and defined from "rob%2.2i.raw"
+  (0x14693c; [0x10d44b] - 2 = 0..3 selects fob/gob/sob/iob, jump table 0x237c3) with priority
+  0xff, mono, rate 0x2b11, volume 0x7f; then sample 0 is played. The return value is 0 even
+  when FUN_00022780 fails (its channel is discarded), or the FUN_00022282 error; AL goes to
+  0x129e12 and clears the playing flags 0x11d73b/0x11d631/0x11d630/0x11d737 whose channel
+  byte equals it. [static] [reg]
+- select_move seg_205: speech 19 ("rob19") is already loaded as slot 146 by the level's
+  sample list, so FUN_00022282 shares its data (slot 0 +0x10 = 1); no file is read in this
+  capture (the file branch is the level-init loader, verified there). Channel 0's HSAMPLE
+  0x84c038 (status 2, done) is ended, released and allocated again. [obs] [reg: control.test
+  check_hotspots byte-exact, negative controls master volume / format / channel busy]
+- show_current_order 0x4d149 with a selection and [0x135281]: point list from 0x1a43fc
+  downwards (dword pairs, -1 -1 first), the chain +0x14 (or +0xc with +0x31 bit 5, then
+  [0x115670] = 1); empty in seg_205 (+0x14 = 0). Drawing the path (0x804c2, 0x80516,
+  0x4d424) is gated at 0x4d1f7. [reg]
+- draw_cursor_type with a selection, pointer over open ground (0x1952b -> 0x19a2b -> 0x19b09
+  -> 0x19bcd -> 0x19d9f -> 0x19dda): group sum FUN_00078d2a = 0, no marker (0x1bf29 with the
+  dword scroll sums), no enemy unit, no object, corners not blocked (FUN_00068fff leaves ECX =
+  7: the dx of its last probe), not in the own fort area, no type-0 building (0x28cce, CL =
+  7 never equals a team): move pointer 3 with the path preview FUN_0005eefa: route planner on
+  the preview records 0x139394 (0x1e records of -1; [0x10cbe3] = 1 lets FUN_0004bd84 continue
+  past the order pool up to 0x139484; [0x1d5bb5] = 1 around the call), point list 0xf41ec
+  (unit, route, -1 -1), [0xf41d0] = CL + 4 with CL as FUN_000676b2 leaves it (((+0x62 & 3) <<
+  4) + 0x14). [obs: Unicorn oracle path trace on seg_205] [reg: seg_205 0x1512a]
+- Whole pass select_move 205: with the computer player turn skipped (non-strict) everything is
+  reproduced except 0x14382c (written by that turn, FUN_00099740) and five Miles mixer bytes
+  0x144f78..0x144f7f, provided the tick of the check_hotspots segment is delivered before that
+  step: the ISR fired before the speech start copied 0xf3f13 into 0x129dac (the same fact as
+  the segment case's end timers). Delivering it before the next step instead changes 0x129dac
+  and, through the face timers, the face buffer. [reg: fullpass.test.js]
+- Idle level-1 pass 0 (p000): random_atmosphere (step 0x16942, armed by the loop head because
+  [0xf3f78] = [0x11d76a] = 0) starts an ambient sample on channel 0 / HSAMPLE 0x84c038 with
+  the same library path; byte-exact with REFERENCE_DIG. Its sample volume does not separate
+  master volumes 0x27 and 0x28 (seg_205 does). No sample starts in p001. [reg: control.test]
+- Control panel, now translated (src/game/subsys/panel.js) [reg: select_move seg_200 0x170a2
+  byte-exact, negative controls; whole pass 200 below]:
+  - 0x2ea06 selected-unit panel: layout record [0xf3d6c] * 4 + 0x12ed70 (SVGA) / 0x12ee60,
+    strip FUN_0002e8c2 (source image 0x73 / 0x72 up to width +2, middle image +1 for width +3,
+    rest up to 0x4e / 0x27, second image +0 at [0x129e7e]; widths from the word tables
+    0x12ef2c / 0x12efe6 in dwords and 0x12eeb0 / 0x12efa8 in bytes), background image 6 (20 x
+    24 / 10 x 12 bytes), then the number [0xf3d67] in colour 0x57. Quirk: when [0x10cbf7] !=
+    [0xf3d67] the stored kind 0x10cbf6 is 4 (AL still holds the selection kind), not
+    [0xf3d6c] | 0x80. [static]
+  - Digit glyphs FUN_00030155 = FUN_000314e2 (identical bytes): image digit + 0x34, 16 rows x
+    12 pixels (VGA 8 x 6), colour 0 -> BL except the last pixel of a row (transparent),
+    destination stride 0x60 / 0x30 only when ECX is exactly that, else 0x220 / 0x110. The
+    listing collapses them; decoded from the raw bytes with capstone. FUN_000300ee: tens, then
+    units 10 / 5 px right with the glyph source shifted by one byte unless the digit is 4;
+    FUN_00030124: units only. Used by the clock (0x32b56) and the gun counters. [static]
+  - Speech states 1/2 (0x2d2d3 / 0x2d230): phrase end, t = 16-bit ticks since 0x129dac into
+    0x129d98, three bands of flat scope rows (colour 0, 0x50 + min(t, 15) resp. 0x5f -
+    min(t, 15), colour 0) with row counts from 0x1210d6 / 0x1210a6 (3 bytes per step t & 0xf,
+    resp. 15 - t); state 3 after t >= 0x10, state 0 after t >= 0x11. [static] [reg]
+- Whole pass select_move 200 with the computer player turn skipped (non-strict, early
+  check_hotspots tick): only 0x14382c differs. [reg: fullpass.test.js]
+- p000 / p001 (non-strict) still reach: factory next item 0x4151e, the multi-frame router
+  0x943bf / 0x94419, portrait clear 0x300e1, selection panel clear 0x2e9c5, the gun counter
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs] (Superseded: the panel
+  clears and the bar are ported, see "Panel clears and gun bar" below; p000 and p001 are
+  exact whole passes.)
+
+## Panel clears and gun bar (src/game/subsys/panel.js)
+
+- The listing collapses the unrolled MOVSD / REP MOVSB runs; decoded from the raw bytes of
+  ZED.flat with capstone (file offset = static - 0x10000). [static]
+- FUN_0002ec99 (portrait clear, 0x300e1): image 0x2d of [0x129f20] copied as one block to
+  [0x129f10] + [0x129e86]: 336 dwords SVGA (0x2ecc9..0x2ee19, JMP 0x2ee6f) / 84 (0x2ee1b).
+  Same as the portrait images of FUN_0002fe7c. No PUSHAD. [static] [reg: p000]
+- 0x2e9c5 (selection panel clear, kind 0 after a non-zero kind with 0x12e9e8 set):
+  FUN_0002f047 (PUSHAD/POPAD) image 0x73 to [0x129f10] + [0x129e82], 1872 dwords SVGA
+  (0x2f076..0x2f7c6) / 468 (0x2f7cb..0x2f99f), one contiguous block; then FUN_0002ee70 image
+  0x2e to [0x129f10] + [0x129e7e], 336 / 84 dwords. [static] [reg: p000]
+- FUN_0003286f (gun counter bar, called at 0x32cd0 / 0x32d85 after the digits): EAX image of
+  the filled part (0x45 team 0, 0x46 team 1), EBX image of the rest (0x47), ECX filled length
+  = byte table [count + 0x12ea12] SVGA / [+ 0x12ea45] low-res (multiplayer 0x12eba4 /
+  0x12ea78), EBP width 0x50 / 0x28, EDI = [0x129e8a] / [0x129e8e] + [0x129f14] (lower panel).
+  Filled part: columns 0..ECX-1 of image EAX; rest: columns ECX..EBP-1 of image EBX (source
+  and destination both offset by ECX); each part skipped when its length is 0. One REP
+  MOVSB per row, destination stride 0x220 / 0x110. Source rows (units of EBP), SVGA 16 rows:
+  filled 0, 1, 2 x 12, 4, 4; rest 0, 1, 2 x 12, 3, 5 (0x3296b + 0x329c4 add EBP twice to
+  ESI; 0x32add + 0x32b36 add it once to EDX, once to ESI; then EDX += 2 EBP). Low-res 8 rows:
+  0, 1 x 6, 2 for both parts. The odd SVGA rows are confirmed on p000: a perturbed byte of
+  image 0x45 row 4 / image 0x47 row 5 shows in two destination rows, image 0x45 row 3 / image
+  0x47 row 4 in none. [static] [reg: segments.test.js p000 controls]
+- p000 panel segment (0x170a2): the first update after the level load takes all four paths
+  (portrait cache 0x12e9b2 -1 -> -2, 0x12e9e8 = 1 with 0x10cbf6 = 0xff, gun caches -1 -> 4):
+  0 differing bytes; a no-op differs in 27129. The whole pass p000 (strict runPass) is now
+  byte-exact. [reg: segments.test.js, fullpass.test.js]
+  bar 0x32c82 / 0x32d37 and (p001) the computer player turn. [obs]
+
+## Blocked steps, boarding end, flags and crates (src/game/subsys/walk.js, flags.js, units.js)
+
+Evidence kinds here: [static] listing; [oracle] tools/oracle/emu_call.py running the original
+routine from a loop-head dump (an idle_long dump or a port dump, optionally patched) compared
+byte for byte with the port's function on the same input (stack excluded); not a test.
+[reg] tests/unit/flags.test.js on idle_long loop-head pairs.
+
+- Headless non-strict level 1 from its start (tools/dev/headless.mjs) before this work:
+  0x7993a first at pass 109 (unit 7, a member, blocked on its walk back, ~200 hits), 0x60601
+  at 422 (crate object 7, type word 0x15f), 0x79516 at 478 (unit 11, +0x5b = 3 at vehicle
+  object 11 / unit 12, +0x5b = 5 at object 0 type 0x1e0), 0x77eb7 at 605 (class 0x6a = map
+  cell 0x23, the flag; ~4900 hits). After: none of these; new first gates are 0x795d0 (470,
+  vehicle entry) and, from the captures it now performs, the CPU side 0x98b8c (579). [obs]
+- Blocked step 0x7993a (FUN_000634d5 returned CF clear; CL = blocked axes, SI = pixels
+  stepped): EBP = 0x16dad4 or [0xff359] != 0 -> restore [0xf3dbb]/[0xf3dbd] from +0x2c/+0x2e
+  and arrive (0x79855). FUN_00063190 is CLC at once for members with [0x135210] = 0 (else
+  gated). +0x62 bit 6: clear it, restore, arrive. Leaders, +0x5c = 0, +0x31 bit 3 or +0x87 bit
+  3 give up (0x799e7). Otherwise a member slides: the blocked axes keep the snapped
+  coordinate, +0x48 -= SI (0: FUN_0007a326 + arrival), else +0x64 += 1. At +0x64 = 8
+  (0x79b31): +0x64 = 0; with +0x87 bit 2 give up; [0xf415c] = +0x18; leader within 0x60 px
+  on both axes and the line to it free (FUN_0004b870 + loop 0x79bc2: cell-aligned ends +8,
+  16-pixel steps through the Bresenham callbacks 0x4b94a / 0x4b92b, every cell incl. the last
+  tested with XLAT in [0xf415c]) -> FUN_0007a326, restore, arrive; line blocked -> give up;
+  leader farther -> FUN_0007a326 + regroup FUN_00077331 (members), then give up. Give up
+  0x799e7: with group +0x3f = 0: FUN_0007a356, +0x31 |= 0x40, +0x56/+0x58 = blocking cells
+  as plane-1 offsets (0 stays 0), state 0xf, leader clears group +9 bit 0; then restore and
+  arrive, and the arrival sets state 0 again for soldiers (state 0 then turns into 0xf via
+  +0x31 bit 6 in FUN_00076e10). The walker's globals 0xf3e49..0xf3e4f, 0xf3dc1, 0xf3fcc are
+  pushed and popped around the line test (no net change). [static] [oracle: port dump of
+  pass 109, unit 7: slide; +0x64 = 8 with the line free / blocked (patched cell) / leader
+  moved away: all byte-exact]
+- Walk end with +0x5b != 0 (0x79516): +0x36 word 0xffff / 0xfffe gated; object +0x1f != 0:
+  nothing; distance^2 (16-bit IMUL pairs, 32-bit sum) > 0x190: continue with the path
+  (0x79467); +0x5b 4: unless +0x31 bits 5/6, FUN_0007a2d3 and on CF leave the slot, state
+  0x10; 5: FUN_0007977b (object +0xd bit 0 and unit +0x31 bit 3 cleared, object +0x1f =
+  0x55); then +0x31 bit 3 cleared; 2: state 6 (+0x39 4, +0x3c 3, +0x5b 0); 1/3: vehicle /
+  building entry 0x795d0 (unit becomes the vehicle: FUN_00075d85 leaves the group, 0x7979d,
+  messages 0x833/0x834) gated. [static] [oracle: 5, 2, 4 and the far case byte-exact]
+- Object types 0x15e/0x15f in FUN_00060508: FUN_00078d2a sums +0x95 of the group's 0x15
+  member slots; non-zero, or +0x79 not in {0, 0xf, 0x10}: refuse (+0x34 = 0xff); else walk to
+  the object position itself (AX = BX = 0, +0x5b unchanged). [static] [oracle: tick85, unit
+  14 and crate 7]
+- Terrain handler table 0x13b624 (FUN_00077c48, classes 0x64..0x70 from 0x1057ea: cells
+  0x14 0x15 0x1a 0x1b 0x21..0x25 0x28 0x29 0x3c 0x3d): +0x67 bit 2 cleared, handler called,
+  then the speed code continues at 0x77e19 with AL = 0 (SUB AL,AL in the handlers). Ported:
+  0x78390 (class 0x6a, cell 0x23, flag) and 0x780d9 (class 0x6b, cell 0x24, crate); others
+  gated at 0x77ede. Robots (+0x79 = 1) covering a flag cell with any of their 2x2 cells run
+  0x78390 first (FUN_00077eea). [static]
+- Flag FUN_00078390: +0x67 |= 4; FUN_000784bb (same-team units with +0x87 bit 2 in the same
+  territory lose the bit; FUN_000982f3 gated); territory FUN_0009c1c5 of the position; +0x16
+  > 0x1d3 (signed) or owner = team: done ([0x10cc46] = old owner). Capture 0x783da:
+  [0x11d5d2] = 1; FUN_000279e0 (owner set; queued items FUN_00027985 before/after; over the
+  limit [0x17e730] (0x63 with [0xfe91e]) the queues +0x4b..+0x4e of the team's buildings in
+  the territory shift; idle buildings there start items [0xf3d7b] (kind 1, FUN_000416a1) /
+  [0xf3d79] (kinds 2/4, FUN_00041710; both routines are identical)); local player's capture:
+  speech 4/0x831 (FUN_00046324); else [0x1fb12e] = 1 and the local player's loss
+  (FUN_00046364 -> 0x463b2 sample) is gated; +0x16 = 0x1fe; FUN_00098003 (CPU records with
+  +0x11 = 1 targeting it: +0x11 = 0), FUN_0009bb0f, FUN_0002b533 (in game 0x1e58ed = 1: no new
+  flag objects), FUN_0002b263, FUN_000368cc (zone maps; [0x12a960] = 0 copies them back
+  first), FUN_00099e45 (objects of 12 listed types in the territory: +0x1a bit 0 cleared),
+  FUN_00062350 (salute: not on cells 9/0x26/0x27/0x2a; a leader passes it to its first
+  member in state 0/1; kinds 0/3/0xf..0x12: state 0x2a towards 4 then 0x21), and with +0x5b =
+  5 FUN_0007977b. [static] [oracle: tick604 with territory 0 made neutral (unit 10, team 1:
+  705 bytes) and with unit 0 (local team 0) moved onto that flag (1248 bytes, speech
+  start): byte-exact]
+- State 0x21 FUN_00061fae (salute): nothing while [0xfe91b] != 0; FUN_0006149e (with [0x115728] = 1)
+  CF -> FUN_000775fd and, for members, regroup with [0x13b5dd] = 1; else frame +0x32 + 1 & 3,
+  at 0 the rounds +0x7b & 7 count down. FUN_0006149e stores DX of FUN_00077515 in [0xf3e99];
+  no hit gives DH 0xff, DL 0x7f; on the scan's early exits DL is the caller's (unknown),
+  gated at 0x614f1. [static] [oracle: port dump of pass 570, leader / member, continuing,
+  round count, end: byte-exact]
+- Crate FUN_000780d9: soldiers within 16 px (robots 24 from position - 8; signed compare of
+  the absolute 16-bit difference) of an object with +0xd bit 7 and type 0xd5a55 / 0xd5a6e
+  (type word 0x15e / 0x15f) take it if FUN_00078d2a = 0: FUN_0007819e shares 10 (0xd5a6e: 20)
+  / group size +0x12 into +0x95 of each member slot, the remainder to the first slot (clamp
+  0x7f), speech 0x835 (FUN_000464a8); map cell (plane 1) = object +0x14, object x = 0xffff.
+  Quirk: EDI (the distance limit) is overwritten with the type pointer of the first object in
+  range, later objects compare with its low word. In idle_long the original's group 121 holds
+  8/6/6 at tick 421 after crate 7 vanished (20 / 3). [static] [obs] [oracle: tick421 with
+  unit 14 moved next to crate 15 and the group's +0x95 cleared]
+- idle_long loop-head pairs 580-582, 604-607: units 10 (soldier) and 11/15 (vehicles, state
+  0x3a gated elsewhere) stand on captured flags; with the handler the unit table,
+  territories, waypoints and groups differ only in five / two bytes of units 11 and 15 left by
+  the state 0x3a gate. Before: +0x20/+0x60/+0xa6/+0xb2 of units 10, 11, 15 differed. [reg]
+- FUN_00079145 (leader on the way to its group target, state 2 and the move-order check):
+  past the object/marker test, 0x79185 continues only for an object of type word 0x1435;
+  otherwise CLC. Level 1's case (pass 259 of the headless run: leader 10 heading for vehicle
+  object 11, type word 0x145e) is the CLC exit. The 0x1435 takeover (0x791a0: FUN_00079749,
+  0x63f27 direction search, FUN_00057379, FUN_000792ed) is gated. [static] [oracle: port
+  state of pass 259, byte-exact]
+- Vehicle entry 0x795d0 (+0x5b = 3 or 1, within 20 px): (type pointer - 0xd5974) DIV 0x19,
+  AX (quotient and remainder) in [0xf3e93]; object gone or [0x10746f + type] = 0: +0x5b = 0.
+  Else the unit moves to the object position + word table 0x13b6c0[[0xf3e93]] (+2 for y),
+  FUN_00078d78, FUN_00077c48, object x = 0xffff, +0x8a = old +0x30, +0x30 = type index. +0x5b
+  = 3 (FUN_0007979d): FUN_00062c6e (stat slot FUN_00062f31 filled from the object record,
+  class set-up by type: 0x21 -> FUN_00062e81 = state 0x3a, +0x30 0x22, kind 1), +0x39 = 6,
+  slot +0x15 = 6, [0x1d5bb4] = 0, FUN_00075d85 (leave the group; member path translated:
+  FUN_000760f9, slot, group list/count, +9 |= 0x40; last unit 0x75e2c and leader 0x75e1c
+  gated), FUN_00076278 (lead a free group: the team's block of 0x78 groups with [0x10d567 +
+  group] = 0, then all groups; FUN_00076588, FUN_0009bfab, +0x3f = 4, group +0 = a free
+  0x52-byte record at 0x189b24 with 13 words from table 0x13ad36 / 0x13ae6e; quirk: [0xf4138]
+  is read from group 0xff, i.e. 0x1857a4 + 0x47b8), FUN_0009bfab, then [0xf3f84] = the new
+  group, FUN_00069da3, +0x5a = 0, FUN_0007a326, speech 0x834, +0x5b = 0. +0x5b = 1 with a
+  building/gun type (5, 0x15..0x17) is gated (0x79690). [static] [oracle: port state of pass
+  368, unit 11 into vehicle object 11: the unit update FUN_0005f92f byte-exact, 180 bytes]
+  Strict play from the level start then stops at pass 368 in the vehicle proximity loop
+  0x13628; non-strict reaches state 0x3a (0x25124) next. [obs]
+- The original captured territories 0, 1, 2 (team 1) between ticks 177 and 421; unit 11 had
+  become vehicle type 0x22 by 421 and unit 15 between 421 and 477 (+0x5b = 3 at object 0x14).
+  [obs: idle_long dumps]
+
+## Idle level 1 up to pass 177: idle animations, route-graph order step, queued CPU orders (src/game/subsys/idle.js, unitorders.js, upkeep.js, route.js)
+
+Evidence: scenario idle_long (51 loop-head dumps, docs/evidence/scenarios/idle_long.json).
+`tools/dev/scenpairs.mjs` runs whole passes between consecutive dumps (non-strict, recoveries
+listed). Run from the level start (`call0.out.bin`), the port's unit table, groups, RNG word and
+waypoint pool equal the original's at every dump from 85 to 177; 4341..5545 other bytes differ
+(mostly static 0x64e4xx..0x64eexx = live 0x84c4xx.., the HSAMPLE pool, and heap 0x7d5700 /
+0x7d6800), not classified. A strict session started from loop head 85 runs to pass 258 and
+stops at pass 259 at 0x79185. [obs]
+
+- Idle animation (FUN_0005fa8e -> table 0x1395eb, 5 rows of 4 starters, row = group +0x41,
+  column = rand & 3): every level-1 squad has +0x41 = 2, so only row 2 runs (0x6288d / 0x628dd).
+  The starters check FUN_000622c6 (feet on a water / bridge cell: plane-1 classes 9, 0x26, 0x27,
+  0x2a; shared with the select salute), then mostly start state 0x2a (turn to facing 4) with
+  +0x85 = the animation state: 0x6288d -> 0x22, 0x628dd -> 0x26 (+0x7d = rand in [0x64, 0x96]),
+  0x623f8 -> 0x2d, 0x62803 -> 0x1d, 0x62568 -> 0x1c, 0x6252c -> 0x1b, 0x624e4 -> 0x1a; 0x6284b
+  starts state 0x1f directly, 0x62979 state 0x2b (if FUN_0006149e allows). Quirk: the `JS
+  0x625bc` in 0x62568 follows `AND AX,0xff` and is dead (the 0x1e variant never starts there).
+  [reg: idle_long pass 86 whole pass] [static: rows 0, 3, 4; follow-up states 0x1a..0x1f, 0x2b,
+  0x2d not translated (generic state-handler gate); 0x5fb8d (row 1, group gathering, state
+  0x19) gated]
+- State 0x22 FUN_0006200e (FUN_00062047 = state 0x23 has the same bytes): on passes with
+  0xfe91b = 0, frame +0x32 toggles 0/1; each full cycle counts +0x7b bits 0-2 down, at 0 the
+  unit stands (FUN_000775fd). State 0x26 FUN_00062116: frame up to 3, held for +0x7d passes.
+  Both stop at once when FUN_0006149e returns CF. [reg: passes 88, 89]
+- FUN_0006149e: CF for leaders / units without a group, group +9 bit 0, +0x3d, +0x3a (unless
+  [0x115728]), +0x10 with members, or an enemy unit (FUN_00077515, AL = 0) within twice +4. It
+  stores DX of FUN_00077515 at 0xf3e99 (0xff7f with no enemy) [static: the word is rewritten
+  later in the same pass (0x248 / 0x24a at loop heads 89 / 90), so the store is not observable
+  in loop-head pairs]. On FUN_00077515's early exits DL is the caller's register: gated
+  (0x614f1). [reg: pass 89 runs the scan; units / RNG byte-exact]
+- Order step FUN_0007a5c4 without a new order, with [0x1f21bd] set (the pass the route graph
+  rebuild completes, cleared by do_robots): FUN_0007b659 (leader takes the group order +0x3a),
+  then the whole step again if +0x5a > 0 (0x7a652 JG 0x7a5c4). FUN_0007b659 also runs after the
+  state handler when +0x67 bit 5 was set (0x5fa84). [reg: pass 98: all 20 units, no order
+  pending; negative control with a pending group order]
+- check_CPU_queue FUN_00096693 / FUN_000966c1: a due entry (dword +0 < 0) runs command +0xe for
+  the leader of group +4 with x/y dword +8 -> [0xf3e0f] and FUN_00046e55 directly. The copy at
+  0xd0c74 must match (+0xe, +4, +8) and the leader must be on team 1, else FUN_000967d5 ->
+  FUN_000648c9 (stack switch out of the main loop; gated). Quirk: `MOV AX,[ESI+c]; MOV
+  AX,[EDI+c]; JZ` tests the flags of the +8 comparison, so the +0xc check is dead and
+  [0xf3e13] is the copy's word. [reg: pass 144 (command 1), copy/main perturbation controls]
+- Route smoothing FUN_0004bc51 (end of the route planner unless [0x135211]): point list at
+  0x134f90 (unit, waypoints, -1); cost FUN_00027b7c (sum over segments of FUN_00027bce, total
+  0x1e5880) of the route against the straight line unit -> target. Straight line cost <= route
+  cost: the chain is freed and the first record is the only waypoint (FUN_0004bd84); else +0x98
+  bit 7 (outside the path preview). Level 5: >= 2 cells of class 0x34 / 0x28 on the line ->
+  0xfffffff. FUN_00027bce: 3D Bresenham over cells (FUN_00027cd9 set-up, z always 0 here, start
+  = lower-x end, steps 0x27e59 / 0x27ed3 / 0x27f4d through [0xf4070]), cost byte [[0xf41e8] +
+  class] per cell before the end, from 0xa on halved after another such cell ([0x1e5884]);
+  a negative coordinate returns the stale [0x1e587c]. [reg: pass 144; control [0x135211] = 1]
+- Translated, not yet seen in the original's captured passes [static]:
+  - FUN_00068f92 (state 1 look-around 0x7702d, a critter within range): order 0xc at the
+    critter's position issued at once ([0x1436c4] = [0x134e88] = 1: FUN_00046a75 -> 0x46bd3,
+    release the group's CPU queue entry, FUN_00046e55; 0x1d5abb stays 0), then +0x98 bit 3.
+    Order handler 0xc FUN_0007ab06: type-4 units (all level-1 squads) go to 0x7a95f (members
+    turn to the target, FUN_0007a9f7: states 0x14 / 0x42, FUN_00059cd8, FUN_00078d2a): gated;
+    others set +0x67 bit 5 and FUN_0007b3b5 clears the order.
+  - Move order with nothing to follow (0x7acfe): FUN_00079145 (now returns CF; STC with +0x87
+    bit 4), on CLC FUN_0007b3b5; +0x5a stays positive.
+- Next blocker in the headless run from the level start (non-strict): 0x79185 (leader boarding
+  the vehicle at the group target, FUN_00079145) at pass 259, then the walk/terrain gates of
+  the movement port. No dump between 177 and 421 exists, so whether the original takes 0x79185
+  at pass 259 is not verified. [obs: port run]
+
+## Trajectory replay (run capture r260, tools/dosbox/capture_run.py + tools/dev/replay_run.mjs)
+
+- Separate DOSBox runs of the same idle scenario diverge (RNG state differs by pass 202
+  between runs although every run shows 4 ticks per pass); likely the menu clicks landing on
+  different emulated frames. Compare a run only with itself: capture_run.py records the run's
+  own pass-0 loop head and the 70 Hz counter at every main-loop step. [obs: l1s_runC vs
+  idle_202 at 200..202]
+- Strict replay of r260 (260 passes from the level start): no gate; every checkpoint equal to
+  the original except [obs]:
+  - 0x11de8e = 1 in the original from pass ~11: set by FUN_0002314e, the XMIDI trigger
+    callback the Miles MIDI driver calls asynchronously at music markers (an environment
+    event the port does not deliver yet).
+  - from pass ~121: the port starts a sample on channel 1 (new HSAMPLE 0x84c8cc, 0x10cc06 =
+    0x1000) where the original used channel 0 (0x10cc06 = 0x10): FUN_00022780's channel
+    choice reads the sample status, and in the original the previous channel-0 sample had
+    finished playing. Sample completion (and the play-position fields 0x84c03c/0x84c050/
+    0x84c068, so far excluded as interrupt traffic) comes from the Miles mixer interrupt:
+    it needs a deterministic playback model in the environment.
+## Driving vehicles: state 0x3a, robot steps, tracks, vehicle list check (src/game/subsys/vehicles.js, walk.js, misc2.js)
+
+Evidence kinds: [reg] tests/unit/driving.test.js (idle_long whole passes 421-424, 477-480,
+579-582, 604-607, 682-685, the whole captured range against the next loop head with the
+standard segment exclusions; units 11 and 15 are type-0x22 vehicles, unit 15 drives in
+477..479); [oracle] tools/oracle/emu_call.py running FUN_0005f92f / FUN_00013614 on the same
+loop-head memory as the port's updateUnit / vehicleChecks (both parities of [0xfe91b]),
+byte-exact. Coverage that selected the ported blocks: the oracle's block list of do_robots and
+FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on passes 85..177
+(no vehicles). [obs]
+
+- State 0x3a FUN_00025124: +0x98 bit 0 cleared, FUN_00057466, then state 0x3a again (also over
+  the state 9 of 0x574c1). Types and states: 0x7ad19 sets the driving state by type (6 -> 9,
+  0x19 -> 0x36, 0x1e -> 0x37, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else
+  0x35); level 1 only has type 0x22. [static] [oracle: port state right before do_robots of
+  non-strict pass 724, unit 11 starting a move order (route, waypoints, state): 159 bytes
+  changed, byte-exact; the watch on 0x7ad19 fired]
+- Exhaust FUN_0007e1fd (type 0x22, called when the track frame +0x32 wraps to 0) is not
+  reachable while 0x13bb44[0x3a] = 2: the unit-update prologue resets +0x32 > 2 to 0 before
+  the handler, so the INC & 3 in FUN_0007db23 never yields 0. [static] [obs: byte in tick477]
+- FUN_00057466, per pass: [0x138b00] = 0; FUN_000570f1 (+0x6f bit 0: parked next to another
+  vehicle, gated 0x570fb); FUN_00057abe (stat slot +4: low nibble += signed high nibble,
+  clamped 0..2); FUN_00057b2e returns at once for types 0x22/0x20/0x1b/0x24/0x26 (others
+  gated); FUN_00057d09 (even passes, the run-over check: soldiers of other teams from the 3x3
+  sectors in the box (x-8, y-8)..(x+0x10, y+0x10) or the wider box at 0xf3eaf.. (by 0xa/6, +5
+  unless the cell class [[+0x10]] & 0x7f is 7 or 0x33), [0xf4154] = the vehicle; hits gated
+  0x57e4f / 0x57f0b); +0x66 counts down; then by stat slot +0x17: bit 1 (path pending, not
+  seen): next waypoint loop, state 9, moving; bit 0 clear: [0x138b00] = 1 (stands); else,
+  unless +0x67 bit 3, one driving step 0x574e7. [reg] [static for bit 1]
+- Driving step 0x574e7: [0xf3dbb]/[0xf3dbd] = position; near the view (FUN_00082d00) the
+  engine pan [0x11d732] = screen x clamped 0..0xff and, while [0xff35d] = 0, the engine kind by
+  type (0x1e 1, 6/0x24 2, 0x18/0x19 3, 0x22 4, 0x26 5, 0x20 7); [0xf3fd8] = 0x788d9,
+  [0x138aff] = 0, the stepper of table 0x139320; FUN_000579dc (+0x9f countdown, then a pending
+  facing +0x9e); +6 = [0xff343]; position written back, FUN_00078d78, and if it changed the
+  tracks FUN_0007db23. [reg] [oracle: engine sound with the view moved onto unit 15]
+- Turret (odd passes): +0x3c counts down; below 0 the turret facing (stat slot +0x15) turns to
+  the next allowed one (+0x12 mask, as for guns), +0x3c = 0xa. Scan FUN_00077515 with +0x39 =
+  the turret facing; no unit: FUN_000775a1 (objects 0x1b188c) with the turret facing still in
+  +0x39, then FUN_00057b13 (recoil restart). An object within 8 that is not in use (+0xd bit 0)
+  makes a unit in state 0x12 in slot +0x170 or +0x2e0 (two and four slots on) get out at the
+  vehicle and use it (FUN_00060508, +0x62 bit 5), vehicle speed nibble 1 (FUN_00057aaa)
+  [static: not reached in any capture or oracle attempt]. Even passes: +0x74 cycles and is
+  scanned without turning. Targets in range (0x57871 / 0x57927, firing), +0x67 bit 5 (0x5763c),
+  +0x31 bit 4 / +0x62 bit 3 (0x5815b, 0x577de) are gated. At the end a standing vehicle takes
+  the group order (FUN_0007b659). [reg]
+- Robot terrain callback 0x788d9: FUN_00064174 remaps +0x1c and its CF is used (set for facings
+  7/0/1, and for 3/4/5 without a match): then byte +0x42 of the remapped table and of table
+  +0x18 is 0 when the group has a move order (+0x3a = 1) into a type-0 building (FUN_00028cce),
+  else 0xff, restored after the check. Own class and 0x2d/0x35/0x36/0x37 zeroed, then 0xff (as
+  for soldiers). The position (0xf3dbb and +0x2c, 0xf3dbd and +0x2e) is moved by -7/-8 around
+  FUN_000789d4, a 2x2-cell variant of the soldier check (rows +0/+0x80/+0x100, columns +0..+2).
+  No block and [0x138afd] = 0: +0x65 = 0. [reg: 477..479] [static: blocked cases]
+- Robot arrival 0x79896: position from 0xf3dbb/0xf3dbd, +0x6f bit 6 cleared; unless parked
+  (+0x6f bit 0), FUN_0007a395 AL != 0 -> FUN_0007a2d3 (next waypoint); else leader: group +9
+  bit 5 cleared, +0x98 bit 2 cleared, stat slot +0x17 bit 0 cleared, FUN_0007b3b5 (parked:
+  FUN_000571ac gated). [oracle: port loop head 388, unit 11 reaches its target]
+- Robot blocked 0x79a35: +0x62 bit 6 -> restore and arrival; [0xff372] = 0 with [0xff359] != 0:
+  restore (with [0x13b658] the back-off 0x79af1 is gated); FUN_00063190; else FUN_00063367
+  gated (0x79a7b). [static]
+- Tracks FUN_0007db23 (not for +0x31 bit 6 / +0x6f bit 0): with randAlt & 1 FUN_0007d6ee on the
+  type's table (0x22: 0x13c2f0; 10 bytes per facing: sprite, pad, two x/y word pairs; up to two
+  marks with chance 1/2 each in free records of 0x17b520 (500 x 6), +4 = randAlt & 0x80, y
+  negated after the cell check FUN_0007d7f0, which drops marks on cells other than plane-1
+  classes 0/8/0x16/0x23/0x24/0x2d/0x35/0x36/0x37). Frame +0x32: 0x22/0x26 cycle 0..3, at each
+  wrap 0x22 with +0x32 = 0 calls FUN_0007e1fd (gated) and then FUN_0007d600 (table 0x13c2a0:
+  sprite | 0x40, +4 = 0x32, chance 3/4 each; the second record's +4/+5 are written before its
+  chance is drawn). Then smoke by health +8 against fifths of the maximum +0xa (gated, level 1
+  vehicles are undamaged). Types other than 0x22/0x26 (FUN_0007d56c) are gated. [reg: 477..479]
+- Vehicle list check 0x13628 (FUN_00013614 after FUN_00056c33): for each listed vehicle that
+  stands (stat slot +0x17 bit 0 clear) and whose group has no order (+0x3a), FUN_0001375f finds
+  another listed vehicle of its team within 8 pixels (dx^2 + dy^2 <= 0x40 from the listed
+  positions); if that one also stands without an order and is not in a type-0 building
+  (FUN_00028cce), FUN_0001368f moves it to the first of 8 spots (offset pairs 0x11c1cc, start
+  rand & 0x38, [0x1dec68]) with no vehicle within 8 and passable 2x2 cells (table 0x106ab1), by
+  FUN_0007a04e. [reg: no pair in idle_long] [oracle: tick477 with unit 15 moved next to unit 11
+  and stopped: startMove of unit 15, byte-exact]
+- Strict play from the level start now runs to pass 394 and stops at pass 395 in the order
+  0xc fire path 0x7a95f (combat/orders area). Non-strict to pass 3000 reaches no vehicle gate.
+  Port passes on the way: 368 unit 11 boards vehicle object 11, 369 first state 0x3a, 384 an
+  object (in use) within 8 of the turret scan, 388 robot arrival. Whether the original boards
+  at 368 is not verified (no dump between 177 and 421). [obs: port run]
+  (Resolved, next section: both effects are modelled; r260 replays exact at all checkpoints.)
+
+## Miles timer interrupt, sample playback and XMIDI service (src/game/miles.js, xmidi.js)
+
+- The PIT runs at 200 Hz, not 70 Hz: the Miles timer ISR 0xac376 programs it for its
+  fastest timer (divisor [0x144256] = 0x174e, period [0x14425a] = 5000 us) and keeps per
+  timer slot a callback 0x1440cc, status 0x14410c (2 = on), accumulator 0x14414c, period
+  0x14418c, due count 0x1441cc, argument 0x14420c. Each PIT interrupt adds 5000 to every
+  running slot's accumulator; reaching the period subtracts it and makes the callback due;
+  after EOI the due callbacks of slots 0..14 run (unless the API lock 0x144262 > 0), slot 15
+  chains to the BIOS clock. Reference slots: 0 = DIG service 0xadd10 (5000 us, HDIGDRIVER
+  0x19f1b8), 1 = XMIDI service 0xb0cc0 (8333 us, HMDIDRIVER 0x19f430), 2 = the game's 70 Hz
+  callback 0x6e84c (14285 us, registered by FUN_0002345d at level start), 15 = BIOS (54925 us).
+  [static] [obs: r260 start] The 70 Hz tick is a fixed subsequence of the PIT interrupts: at
+  all 31 r260 checkpoints the PIT count derived from slot 1 and from slot 2 agree, and the
+  XMIDI interval counter (HSEQUENCE +0x34) advanced by exactly the slot-1 count. [obs]
+  [reg: tests/unit/replay.test.js]
+- Port: gameTick (miles.js) delivers PIT interrupts up to the next 70 Hz callback; pass.js
+  and swap_wait use it instead of the bare callback. PIT interrupts after the last tick
+  before a step are not in the run schedule (between 0 and 2 at r260 loop heads); they come
+  with the next tick unless env.timing.pitBefore names them. The replay takes them at
+  checkpoint loop heads from the dump's slot-2 accumulator [input derived from the dump: the
+  accumulators themselves are then not independent evidence, the sequence and mixer state
+  are]. Negative control: without them HSEQUENCE is one 120 Hz period behind at loop head 20.
+- DIG service 0xadd10 (every PIT interrupt): returns while [dig+0x54] = 0 (DMA stopped);
+  reads the driver's current-half word [[dig+0x34]] into [0x1fe370]; when it differs from
+  [dig+0x38] it mixes every HSAMPLE with status 4 (FUN_000bd1d0) into the build buffer
+  [dig+0x50] (0x402038, 0x2000 bytes = 1024 stereo frames of dword accumulators), copies it
+  into the other DMA half (FUN_000bd3eb), stores the count in [dig+0x64] / [0x1fe378], and
+  after the third mix without a sample stops the DMA (driver 0x402, [dig+0x54] = 0); the next
+  AIL_start_sample restarts it (0x401). [static]
+- Mixer FUN_000bd1d0 (ported without the audio data): flags into [0x144f74] (bit 0 stereo out,
+  1 stereo source, 3 16-bit, 4 signed, 6 volume scaling, 5 resampling); step = rate * 65536 /
+  [dig+0x14] (11025), resampled when |step - 0x10000| > [0x1fe2cc] = 0x28f (so 11050 Hz plays
+  1:1): fraction [0x144f88] = step << 16, integer [0x144f8c], +1 [0x144f90]; the mixer
+  routine (table 0xbb5a4 by flags, e.g. 0xbcd67 for 0x61) advances the source per output frame
+  by the step with the fraction restarting at 0x80000000 on every call, while source < end
+  ([0x144f7c]) and build < end ([0x144f84]); position +0x18 = source - start; at the end
+  loop count 0 restarts, > 1 decrements and restarts, 1 ends: the other buffer's done flag
+  (+0x24 = 1 from AIL_init_sample) gives status 2. A 0x850-byte sample at 13000 Hz takes
+  0x4b7 source bytes per mix [obs: p000 positions 0x4b7, 0x11f (after a loop), ...]; at rest
+  [0x144f78] = start + the position where the last mix began, [0x144f74] = 0x10. [obs: r260]
+  [reg]
+- [0x144f94] is a Watcom heap variable (FUN_000b4196), not mixer state. [static]
+- The DMA clock (which half the card plays) is environment (audio.dmaHalf, advanced by
+  audio.pitInterrupt). In the breakpoint-driven DOSBox captures it follows host time, not
+  emulated time: p000 shows five mixes in six consecutive PIT interrupts (nominally one half
+  buffer = 1024 frames / 11025 Hz = 93 ms = 18.6 PIT periods), and at r260 checkpoint 130 the
+  sample started 124 PIT periods earlier had had its 7 mixes and at least one more. [obs] So
+  completion times in captures are not reproducible; the reference provider uses the nominal
+  93 ms [approx], with the half word 0 at each DMA start [?] and [dig+0x38] taken from
+  [0x1fe370]. [0x1fe370] / [0x1fe378] at rest therefore depend on the clock and are the only
+  DIG bytes the replay excludes. In r260 all samples (passes 0, 126, 241: three-loop 0x850
+  bytes at 13000 / 11025 Hz, 0x1ddc bytes at 11050 Hz) finish before the next checkpoint and
+  before the next channel choice under both clocks. [reg]
+- XMIDI service 0xb0cc0 (ported, xmidi.js): per 120 Hz period and playing sequence (8 records
+  of 0x718 bytes from 0x404040; driver facts installed by installMdiDriver): +0x34++, tempo
+  error +0x58 += tempo % (+0x48); per 100: queued note releases (+0x554 count, +0x558 channel,
+  +0x5d8 key, +0x658 time), interval countdown +0x30, at <= 0 the events up to the next delay
+  byte (meta 0x2f / 0x51 / 0x58, System Exclusive, channel messages through FUN_000b0350,
+  note-on queueing with its varlen duration), then the beat count (+0x6c += +0x68 against
+  +0x70; +0x5c beat, +0x60 measure). FUN_000b0350 logs controllers into +0xd4 (FUN_000b0180),
+  handles the XMIDI controllers (0x73 indirect, 0x74/0x75 FOR/NEXT, 0x76 beat reset, 0x77
+  trigger -> callback [seq+0x20](seq, channel, value), 0x6d branch) and sends the rest to the
+  driver (output: audio.midiMessage). AIL_branch_index FUN_000b29c0: RBRN marker lookup,
+  pointer = EVNT + 8 + offset, countdown 0, FOR counts -1 (with [0x1fe2f0] = 0). [static]
+  [reg: HSEQUENCE byte-exact at all r260 checkpoints]
+- Level 1's sequence: controller 119 every 480 intervals (4 s); value 0 except before each
+  marker definition (controller 120 = n) where it is n (branch to the next position), and at
+  the end 18 (loop back to marker 18); also 6 at 23038 and 13 at 32638. At the r260 start the
+  countdown is 101 with the pointer at EVNT + 0x3d (delays 0x7f 0x7f 0x06 follow), so the
+  first trigger is the 361st period: [0x11de8e] = 1 between checkpoints 10 (period 187) and 20
+  (period 370), as observed. [static] [obs] [reg]
+- Trigger callback FUN_0002314e (sound.js): [0x11de8e] = 1 (never read: its only relocated
+  reference is this store); a branch queued by FUN_000231a8 ([0x11de7c], marker [0x1e489a]) is
+  taken and the queue cleared, else a non-zero value is the marker. [static]
+- Not ported (gated): the end of a sequence (AIL_stop_sequence), channel locks (controller
+  0x6e), beat / prefix / end callbacks, event traps, stereo or 16-bit sample sources, sample
+  callbacks, the remaining XMIDI API (init/start/stop/end/volume stay environment calls, so a
+  ported level start does not yet write the HSEQUENCE record).
+- Captures wanted: (1) capture_run variant that also records at every stop the dword at live
+  0x342154 (slot-2 accumulator; schedule entry [tick, elapsed, acc]: tests/unit/replay.js then
+  delivers the PIT interrupts before every step exactly) and, while a sample plays, the
+  HSAMPLE status/position (live 0x84c03c + i*0x894, +0x14); (2) a run with DOSBox sound
+  output disabled / non-adaptive mixer to test whether the DMA then follows emulated time
+  (would turn the nominal DMA clock into a checked model).

@@ -6,7 +6,7 @@
 // Subsystems are looked up in `IMPL` by static address; anything missing stops in strict mode.
 import { S } from './memory.js';
 import { randAlt } from './core.js';
-import { timerTick } from './timer.js';
+import { gameTick, pitInterruptsWithoutTick } from './miles.js';
 import { applyPendingInput } from './input.js';
 
 // [site, fn (negative = indirect through that pointer variable), marker, namePtr, drain]
@@ -278,8 +278,10 @@ export function runPass(g) {
   const timing = g.env && g.env.timing;
   for (const [site, fn, mk, namePtr, drain] of STEPS) {
     // 70 Hz ticks that fall before this step (environment input; the original takes them
-    // asynchronously, possibly inside a subsystem; this models them between subsystems)
-    if (timing && timing.ticksBefore) for (let n = timing.ticksBefore(g, site); n > 0; n--) timerTick(g);
+    // asynchronously, possibly inside a subsystem; this models them between subsystems).
+    // Each tick brings the PIT interrupts before it (src/game/miles.js); pitBefore names
+    // further PIT interrupts after the last tick (default: none, they come with the next tick).
+    timeBefore(g, timing, site);
     if (mk) marker(g, mk, namePtr, site);
     callFn(g, fn, site);
     if (drain) keyboardDrain(g);
@@ -290,7 +292,16 @@ export function runPass(g) {
       g.setd(0xf3f78, g.d(0xf3f78) + 1);
     }
   }
-  return tail(g);
+  const r = tail(g);
+  // ticks of the tail (after the last step, before the next loop head 0x14741)
+  timeBefore(g, timing, 0x14741);
+  return r;
+}
+
+function timeBefore(g, timing, site) {
+  if (!timing) return;
+  if (timing.ticksBefore) for (let n = timing.ticksBefore(g, site); n > 0; n--) gameTick(g);
+  if (timing.pitBefore) pitInterruptsWithoutTick(g, timing.pitBefore(g, site));
 }
 
 // 0x1772f..: post-swap bookkeeping, end-of-level checks, keyboard commands

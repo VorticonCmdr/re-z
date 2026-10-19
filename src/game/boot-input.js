@@ -3,8 +3,9 @@
 // synchronously at the frame waits of the translated code (retrace waits, timer waits).
 //
 // Contract: g.env.frame(g) is called once per frame wait. Each frame advances
-// `ticksPerFrame` 70 Hz ticks (timerTick, once the game has started its Miles timer) and
-// then delivers the next scripted input:
+// `ticksPerFrame` 70 Hz ticks once the game's callback runs as a Miles timer (miles.gameTick:
+// the PIT interrupts up to the next game tick, with the Miles services in between: the sample
+// mixer and the XMIDI sequencer) and then delivers the next scripted input:
 //   { key: scan }        key press (make code), released at the next frame; it is delivered
 //                        only when the game has read the previous key (the key word in the
 //                        obj2 copy is 0), i.e. at the game's next key check
@@ -12,9 +13,9 @@
 //   { frames: n }        let n frames pass
 // The reference script of the boot capture is BOOT_CAPTURE_SCRIPT (docs/evidence/boot.md).
 import { S } from './memory.js';
-import { timerTick } from './timer.js';
+import { gameTick } from './miles.js';
 import { keyEvent, mouseEvent } from './input.js';
-import { referenceAil } from './sound.js';
+import { referenceAudio, AIL_REFERENCE } from './ail.js';
 
 // The boot capture's input (tools/dosbox/capture_boot.py): Esc presses until the menu, then the
 // menu clicks Scenes Off (267,118) and New Game (68,62) in menu coordinates (driver units / 8).
@@ -52,14 +53,12 @@ export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = 
   const queue = script.map((e) => ({ ...e }));
   let release = null;
   let idle = 0;
-  const st = { timer: false, frames: 0, ticks: 0, log: [] };
+  const st = { frames: 0, ticks: 0, log: [] };
   return {
     state: st,
-    startTimer() { st.timer = true; },
-    stopTimer() { st.timer = false; },
     frame(g) {
       st.frames++;
-      if (st.timer) for (let i = 0; i < ticksPerFrame; i++) { timerTick(g); st.ticks++; }
+      if (tickRunning(g)) for (let i = 0; i < ticksPerFrame; i++) { gameTick(g); st.ticks++; }
       if (release !== null) { keyEvent(g, release | 0x80); release = null; return; }
       if (++idle > idleLimit) {
         throw new Error(`scripted input: ${idleLimit} frames without delivering an event (${queue.length} pending)`);
@@ -90,34 +89,31 @@ export function scriptedInput(script, { ticksPerFrame = 1, idleLimit = 2000 } = 
   };
 }
 
-// Miles AIL as seen by the boot path: the reference answers (sound.js) with the streamed
-// sample's play position following the environment's frames (rate / 70 bytes per frame from
-// the last buffer load).
-export function bootAil(input) {
-  const a = referenceAil();
-  let start = 0;
-  let rate = 22050;
-  a.AIL_set_sample_playback_rate = (s, r) => { rate = r; return 0; };
-  a.AIL_load_sample_buffer = () => { start = input.state.frames; return 0; };
-  a.AIL_sample_position = () => Math.trunc(((input.state.frames - start) * rate) / 70);
-  return a;
+// the game's 70 Hz callback 0x6e84c is a running Miles timer (timer table 0x1440cc/0x14410c)
+function tickRunning(g) {
+  for (let o = 0; o < 0x3c; o += 4) {
+    if (g.d(0x1440cc + o) === S(0x6e84c) && g.d(0x14410c + o) === 2) return true;
+  }
+  return false;
 }
 
-// The same driver for the sample layer (subsys/sound.js, g.env.audio): the menu click sounds.
-// [obs] the handle is the one AIL_allocate_sample_handle returns (AIL_REFERENCE.sampleHandle);
-// a started sample reports SMP_PLAYING (4) until released, so a second click sound takes the
-// next channel. Every channel is released again by the sound shutdown of the New Game path
-// (the channel table 0x1e47ac is zero at the start-level call in the capture).
-export function bootAudio(a) {
-  const playing = new Set();
+// The Miles environment of the boot path: referenceAudio (XMIDI answers, the sound card's DMA
+// clock, driver call sinks) plus the driver loaders and the INT 8 hooks.
+//   installDriver(kind): what AIL_install_DIG_INI / AIL_install_MDI_INI's loaders built in the
+//     reference run [obs: boot call0.out]: status 0, HDIGDRIVER 0x19f1b8 ([0x1e4888]) with
+//     descriptor 0x19f188, HMDIDRIVER 0x19f430 ([0x1e4890]) with descriptor 0x19f248 (the
+//     driver list 0x1fe158); the structures' facts are ail.js REFERENCE_DIG / REFERENCE_MDI.
+//   heldDosFile: the installed drivers keep one DOS file open (handle 6 from the first start-up
+//     on [obs: the loaders after it get 7]).
+export const BOOT_DRIVERS = { dig: { driver: 0x19f1b8, descriptor: 0x19f188 }, mdi: { driver: 0x19f430, descriptor: 0x19f248 } };
+export function bootAudio(p = AIL_REFERENCE, drivers = BOOT_DRIVERS) {
   const zero = () => 0;
   return {
-    allocateSampleHandle: (dig) => a.AIL_allocate_sample_handle(dig),
-    releaseSampleHandle: (h) => { playing.delete(h); return 0; },
-    endSample: (h) => { playing.delete(h); return 0; },
-    startSample: (h) => { playing.add(h); return 0; },
-    sampleStatus: (h) => (playing.has(h) ? 4 : 2),
-    initSample: zero, setSampleAddress: zero, setSampleLoopCount: zero, setSamplePan: zero,
-    setSamplePlaybackRate: zero, setSampleType: zero, setSampleVolume: zero,
+    ...referenceAudio(p),
+    installDriver: (kind) => ({ status: 0, ...drivers[kind] }),
+    uninstallDriver: zero,
+    setTimerVector: zero,
+    restoreTimerVector: zero,
+    heldDosFile: true,
   };
 }

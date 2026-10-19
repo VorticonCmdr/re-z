@@ -1,8 +1,11 @@
 // Ambient/looped sounds and unit speech: do_repeated_sounds, random_atmosphere,
 // monitor_speech, monitor_box_speech and the speech request/start routines they use.
-// Samples go through ./sound.js (Miles boundary, g.env.audio). Loading a speech file into
-// sample slot 0 (FUN_0002375e: file I/O into the sample buffer) is not ported: it stops.
+// Samples go through ./sound.js (Miles boundary ../ail.js). A speech file is defined as sample
+// slot 0 with the level-init sample loader (../sound.js FUN_00022282: shared with an already
+// loaded sample of the same name, or read through the synchronous file layer).
 import { S } from '../memory.js';
+import { cstr } from '../crt.js';
+import { releaseSample, defineSample } from '../sound.js';
 import { randAlt } from '../core.js';
 import { register } from '../pass.js';
 import { randAltRange } from './fxcommon.js';
@@ -146,7 +149,40 @@ const speechOn = (g) => { // FUN_0002cbf7
   }
 };
 
-// FUN_0002ce3d: play the current speech sample (loads the file: not ported)
+// %2.2i of the speech file name formats (the only conversion in 0x146908..0x14693c)
+function speechFileName(g, fmt, n) {
+  const f = cstr(g.m, S(fmt));
+  const i = f.indexOf('%2.2i');
+  if (i < 0 || f.indexOf('%', i + 1) >= 0) {
+    g.unsupported(0x23807, `speech name format ${JSON.stringify(f)}`);
+    return f;
+  }
+  n |= 0;
+  const digits = String(Math.abs(n)).padStart(2, '0');
+  return f.slice(0, i) + (n < 0 ? '-' : '') + digits + f.slice(i + 5);
+}
+
+// FUN_0002375e: define sample slot 0 as speech file `edx` ("rob%2.2i.raw", or the f/g/s/i
+// language variant by [0x10d44b] - 2 = 0..3, jump table 0x237c3) unless it is cached
+// ([0x11de70] = eax and [0x11de74] = edx with slot 0 loaded), then play sample 0. Returns 0
+// (whatever channel FUN_00022780 chose, even on failure) or the error of FUN_00022282. The
+// sprintf output goes to a stack buffer (not modelled).
+function playSpeechSample(g, eax, edx) {
+  if (g.d(0x11de54) === 0) return 0;
+  if (g.b(0x13446b) === 0) return 0;
+  const cached = g.d(0x1e1028) !== 0 && g.d(0x11de70) === eax >>> 0 && g.d(0x11de74) === edx >>> 0;
+  if (!cached) {
+    releaseSample(g, 0);
+    const k = (g.b(0x10d44b) - 2) & 0xff;
+    const fmt = k <= 3 ? [0x146908, 0x146915, 0x146922, 0x14692f][k] : 0x14693c;
+    const r = defineSample(g, 0, speechFileName(g, fmt, edx), 0xff, 0, 0, 0x2b11, 0x7f);
+    if (r !== 0) return r;
+  }
+  playSample(g, 0);
+  return 0;
+}
+
+// FUN_0002ce3d: play the current speech sample [0x129dbf]
 function playSpeech(g) {
   if (g.d(0x129d8c) !== 1) return;
   const ch = g.b(0x129e12);
@@ -155,7 +191,13 @@ function playSpeech(g) {
     stopChannel(g, ch);
     g.setb(0x129e12, 0xff);
   }
-  g.unsupported(0x2ce77, `speech file load and play FUN_0002375e (speech 0x${g.d(0x129dbf).toString(16)})`);
+  const al = playSpeechSample(g, 0, g.d(0x129dbf)) & 0xff; // EAX = 0 (XOR after the load)
+  g.setb(0x129e12, al);
+  // a looped ambient sample whose channel byte equals AL is marked as not playing
+  if (al === g.b(0x11d73a)) g.setb(0x11d73b, 0);
+  if (al === g.b(0x11d731)) g.setb(0x11d631, 0);
+  if (al === g.b(0x11d730)) g.setb(0x11d630, 0);
+  if (al === g.b(0x11d738)) g.setb(0x11d737, 0);
 }
 
 // FUN_0002cebe: start speech state EAX (4 = phrase EBX of table 0x10cef1)

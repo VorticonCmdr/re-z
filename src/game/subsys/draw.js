@@ -7,6 +7,7 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randAlt } from '../core.js';
+import { fn96c38 } from '../territory.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 
@@ -679,8 +680,9 @@ function bridgeDigits(g, esi) {
 // production, team bookkeeping). Translated: the preamble (0x56bb0, 0x41d3a, 0x4259d), the
 // per-building bookkeeping of single-player passes, the handlers 0x40c02 (type 8), 0x413ca
 // (type 2, fort factory) and 0x4106f (type 4, factory) on their production-running and idle
-// paths, the timer digits. Gated: production completion / choice of the next item (0x41710,
-// 0x41aa6, 0x9c3f7, 0x9c451, 0x26ace), the destroyed-building rebuild (0x25682, 0x3f715),
+// paths and the first choice of an item (0x4145a / 0x411a9), the timer digits. Gated:
+// production completion (0x41710 + 0x41aa6, next item), the computer player's later item
+// choice (0x9c478 / 0x9c41e), the destroyed-building rebuild (0x25682, 0x3f715),
 // multiplayer repair, active damage effects (0x82b15 records), 0x4106f in view, the debug bars.
 
 // FUN_00056bb0: per team, units with a weapon record (0x1857a4, 0x48 bytes per unit) by kind
@@ -741,7 +743,7 @@ function repairRate(g) {
 }
 
 // FUN_00041c81 / FUN_00041ca9: production rate of building EBP
-function productionRate(g, ebp, site) {
+export function productionRate(g, ebp, site) {
   const m = g.m;
   const div = m.u16(ebp + 0x1a);
   if (div === 0) { g.unsupported(site, 'DIV by zero'); return 0; }
@@ -972,6 +974,188 @@ function productionStep(g, ebp, site) {
   return 'done';
 }
 
+// ---- choice of the next item and its production time ----------------------------------
+// Item records: [0xf3f94] + 0x4650 + 0x52 * item (+0 used, +0x1c 0x15 words: unit kinds,
+// 0xffff = none, +0x4a / +0x4b the computer player's tier for a factory / fort); unit kind
+// records [0xf3f94] + 0x2c * kind (+0x22 weapon); weapon records [0xf3f94] + 0x55f0 + 0x2a * n
+// (+1 class: weight tables 0x143380 / 0x1433cc, as in FUN_0009693c).
+const itemRecord = (g, al) => (((0x52 * (al & 0xff)) & 0xffff) + g.d(0xf3f94) + 0x4650) >>> 0;
+
+// FUN_00097028: value of item record ESI: per unit kind, the weighted average of the kind's
+// attributes (globals 0x1dc5b8 sum / 0x1dc5bc count / 0x1dc5c0 first average) plus the
+// weapon's average times weight +0xa (DIV first, then MUL, low 32 bits), summed in 0x14368c
+function itemValue(g, esi) {
+  const m = g.m;
+  if (m.u8(esi) === 0) return 0;
+  const base = g.d(0xf3f94);
+  g.setd(0x14368c, 0);
+  let p = (esi + 0x1c) >>> 0;
+  for (let c = 0x15; c > 0; c--, p += 2) {
+    if (m.u16(p) === 0xffff) continue;
+    const ebx = (((0x2c * m.u8(p)) & 0xffff) + base) >>> 0;
+    const edi = (((0x2a * m.u8(ebx + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
+    const cls = m.u8(edi + 1);
+    let s = 0, n = 0;
+    const add = (v) => { s = (s + v) >>> 0; n = (n + 1) >>> 0; g.setd(0x1dc5b8, s); g.setd(0x1dc5bc, n); };
+    g.setd(0x1dc5b8, 0);
+    g.setd(0x1dc5bc, 0);
+    let w = m.u32(S(0x143380) + cls * 4);
+    for (const [k, off] of [[0, 0x1c], [1, 0x1d], [2, 0x1e], [3, 0x1f], [4, 0x20], [5, 0x21], [6, 0x24]]) {
+      const a = m.u8(w + k);
+      if (a !== 0xff) add((a * m.u8(ebx + off)) & 0xffff);
+    }
+    g.setd(0x1dc5c0, s === 0 ? 0 : Math.floor(s / n));
+    w = m.u32(S(0x1433cc) + cls * 4);
+    s = 0; n = 0;
+    g.setd(0x1dc5b8, 0);
+    g.setd(0x1dc5bc, 0);
+    for (const [k, off] of [[1, 4], [3, 0x20], [4, 0x22], [5, 0x23], [7, 0x25], [8, 0x26], [9, 0x27]]) {
+      const a = m.u8(w + k);
+      if (a !== 0xff) add((a * m.u8(edi + off)) & 0xffff);
+    }
+    if (m.u8(w) !== 0xff) add((m.u8(w) * m.u16(edi + 2)) >>> 0); // MUL word: DX:AX
+    if (m.u8(w + 6) !== 0xff) add((((m.u8(w + 6) * m.u8(edi + 0x24)) & 0xffff) << 3) >>> 0);
+    if (m.u8(w + 2) !== 0xff) add((((0x19 * m.u8(edi + 5)) & 0xffff) * m.u8(w + 2)) >>> 0);
+    const avg = s === 0 ? 0 : Math.floor(s / n);
+    const v = (Math.imul(avg, m.u8(w + 0xa)) + g.d(0x1dc5c0)) >>> 0;
+    g.setd(0x14368c, g.d(0x14368c) + v);
+  }
+  return g.d(0x14368c);
+}
+
+// FUN_00041710: production time of the item +7 (0xff: 0x11111111): +0x26 = value * 0xdd
+// (low 32 bits) / [0xf3d81], +0x22 = |+0x26 - +0x2a| (at least 1), the wobble +0xa = 0
+export function productionTime(g, ebp) {
+  const m = g.m;
+  const al = m.u8(ebp + 7);
+  let eax = al === 0xff ? 0x11111111 : itemValue(g, itemRecord(g, al));
+  eax = Math.imul(eax, 0xdd) >>> 0;
+  const div = g.d(0xf3d81);
+  if (div === 0) { g.unsupported(0x41741, 'DIV by zero (production time divisor [0xf3d81])'); return; }
+  eax = Math.floor(eax / div);
+  m.w32(ebp + 0x26, eax);
+  let d = (eax - m.u32(ebp + 0x2a)) | 0;
+  d = (d < 0 ? -d : d) >>> 0;
+  m.w32(ebp + 0x22, d === 0 ? 1 : d);
+  m.w16(ebp + 0xa, 0);
+}
+
+// FUN_000964ac: strength sums of teams 0 / 1 over the territories (0xd6a60 / 0xd6a64) and the
+// computer player's advantage in percent of its own strength (0x143858; half the difference
+// in 0x143378)
+function teamStrengthTotals(g) {
+  const m = g.m;
+  let ebx = 0, edx = 0;
+  for (let n = 0, esi = S(0x17de88); n < 0x40; n++, esi += 0x1e) {
+    if (m.s16(esi) < 0) continue;
+    ebx = (ebx + m.u16(esi + 0xa)) >>> 0;
+    edx = (edx + m.u16(esi + 0xc)) >>> 0;
+  }
+  g.setd(0xd6a60, ebx);
+  g.setd(0xd6a64, edx);
+  const eax = (edx - ebx) | 0;
+  if (eax < 0 || edx === 0) { g.setd(0x143858, 0); return; }
+  const h = eax >> 1;
+  g.setd(0x143378, h);
+  g.setd(0x143858, Math.trunc(Math.imul(h, 100) / (edx | 0)));
+}
+
+// FUN_0009c940: after appending a candidate, swap the last two if the last is worth less
+function candidateBubble(g, edi) {
+  const m = g.m;
+  if (g.d(0xf4138) <= 1) return;
+  const last = itemValue(g, itemRecord(g, m.u8(edi - 1)));
+  const prev = itemValue(g, itemRecord(g, m.u8(edi - 2)));
+  if (last >= prev) return;
+  const t = m.u8(edi - 1);
+  m.w8(edi - 1, m.u8(edi - 2));
+  m.w8(edi - 2, t);
+}
+
+// FUN_0009c896: candidate items into 0x1fb390 (count [0xf4138], a byte increment): tier by
+// tier (1000 * tier byte +EBX of the item record) up to the building's +0xc, items 0..31
+// whose first unit's weapon class is in the 0xff-terminated list ESI (FUN_0009c9f9)
+function candidates(g, ebp, off, list) {
+  const m = g.m;
+  const base = g.d(0xf3f94);
+  let edi = S(0x1fb390);
+  g.setd(0xf4138, 0);
+  let edx = 1000;
+  do {
+    for (let ch = 0; ch < 0x20; ch++) {
+      const rec = ((0x52 * ch) + base + 0x4650) >>> 0;
+      const al = m.u8((rec + off) >>> 0);
+      if (al === 0 || al * 1000 !== edx) continue;
+      if (m.u8(rec) === 0 || m.u16(rec + 0x1c) === 0xffff) continue;
+      const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
+      const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
+      const cls = m.u8(wpn + 1);
+      let p = list;
+      while (m.u8(p) !== 0xff && m.u8(p) !== cls) p++;
+      if (m.u8(p) === 0xff) continue;
+      m.w8(edi, ch);
+      edi++;
+      g.setb(0xf4138, g.b(0xf4138) + 1);
+      candidateBubble(g, edi);
+    }
+    edx = (edx + 1000) >>> 0;
+  } while (edx <= m.u32(ebp + 0xc));
+  return g.d(0xf4138);
+}
+
+// FUN_0009c991: sort the CL candidates by value (bubble sort on the values at 0x1a4208)
+function sortCandidates(g, cl) {
+  const m = g.m;
+  if (((cl << 24) >> 24) <= 1) return;
+  const vals = S(0x1a4208), items = S(0x1fb390);
+  for (let i = 0; i < cl; i++) m.w32(vals + i * 4, itemValue(g, itemRecord(g, m.u8(items + i))));
+  for (let outer = cl; outer > 0; outer--) {
+    for (let i = 0; i < ((cl - 1) & 0xff); i++) {
+      const a = vals + i * 4;
+      if (m.u32(a + 4) >= m.u32(a)) continue;
+      const t = m.u32(a);
+      m.w32(a, m.u32(a + 4));
+      m.w32(a + 4, t);
+      const b = m.u8(items + i);
+      m.w8(items + i, m.u8(items + i + 1));
+      m.w8(items + i + 1, b);
+    }
+  }
+}
+
+// FUN_0009c851 (fort, sorted) / FUN_0009c811 (factory): territory strengths (FUN_00096c38,
+// FUN_000964ac), the candidates, then the one at count * team1 / (team0 + team1) * 5/4
+// (clamped to the last)
+function cpuPick(g, ebp, off, list, sort) {
+  const m = g.m;
+  fn96c38(g);
+  teamStrengthTotals(g);
+  let ecx = candidates(g, ebp, off, list);
+  if (sort) sortCandidates(g, ecx & 0xff);
+  ecx &= 0xff;
+  const ebx = (g.d(0xd6a60) + g.d(0xd6a64)) >>> 0;
+  if (ebx === 0) { g.unsupported(sort ? 0x9c881 : 0x9c83c, 'DIV by zero (no strength on the map)'); return 0xff; }
+  let eax = Math.floor((g.d(0xd6a64) * ecx) / ebx); // MUL ECX (64-bit) / EBX
+  if (eax > 0xffffffff) { g.unsupported(sort ? 0x9c881 : 0x9c83c, 'DIV overflow'); return 0xff; }
+  eax = (eax + (eax >>> 2)) >>> 0;
+  if (eax >= ecx) eax = (ecx - 1) >>> 0;
+  return m.u8((eax + S(0x1fb390)) >>> 0);
+}
+
+// FUN_0009c451 (fort) / FUN_0009c3f7 (factory): computer player's next item. First choice
+// (+6 bit 1 clear, or [0x1fb7d8] set): from the tier lists 0x1437de / 0x1437d1. The later
+// choice for a building with +0xc > 1000 (FUN_00097f41, guns in the region FUN_00027779 /
+// FUN_00027748, list 0x1437ea) is not translated.
+function cpuChooseItem(g, ebp, fort) {
+  const m = g.m;
+  if (g.b(0x1fb7d8) === 0 && (m.u8(ebp + 6) & 2) && m.u32(ebp + 0xc) > 1000) {
+    g.unsupported(fort ? 0x9c478 : 0x9c41e, 'computer player: later item choice (0x97f41, 0x27779, 0x9c791)');
+    return 0xff;
+  }
+  m.w8(ebp + 6, m.u8(ebp + 6) | 2);
+  return fort ? cpuPick(g, ebp, 0x4b, S(0x1437de), true) : cpuPick(g, ebp, 0x4a, S(0x1437d1), false);
+}
+
 // 0x40c02: type 8 (power station in level 1)
 function building40c02(g, d, ebp) {
   const m = g.m;
@@ -1095,8 +1279,20 @@ function factoryProduction(g, d, ebp, ax, bx, site, fort = false) {
   if (m.u16(ebp + 0x34) !== 0) {
     m.w16(ebp + 0xa, 0);
   } else if (m.u8(ebp + 7) === 0xff) {
-    g.unsupported(site, 'factory without an item: choose the next one (0x9c3f7/0x9c451/0x26ace, 0x41710)');
-    return;
+    // 0x4145a / 0x411a9: no item. A computer player's factory chooses one (0x9c451 for the
+    // fort, 0x9c3f7 after clearing [0x1fb7d8] for a factory); otherwise, first time, the
+    // item [0xf3d79] (FUN_00026ace = CLC: always accepted); then its production time
+    if (g.b(0xfe91e) === 0 && m.u8(m.u32(ebp + 0x1e) + 8) === 1) {
+      if (!fort) g.setb(0x1fb7d8, 0);
+      m.w8(ebp + 7, cpuChooseItem(g, ebp, fort));
+    } else if (!(m.u8(ebp + 6) & 1)) {
+      m.w8(ebp + 7, g.w(0xf3d79) & 0xff);
+      if (fort) g.setd(0x1ebe00, 4);
+    }
+    productionTime(g, ebp);
+    m.w8(ebp + 6, m.u8(ebp + 6) | 1);
+    if (fort) g.setd(0x1ebe00, 5);
+    if (m.u8(ebp + 7) === 0xff) return;
   }
   if (m.u16(ebp + 0x34) !== 0) {
     if (fort) g.setd(0x1ebe00, 6);

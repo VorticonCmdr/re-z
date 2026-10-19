@@ -4,18 +4,31 @@ _Last updated: 2026-10-18 (session 1, later)._
 
 ## Working route in the browser
 
-Load the original files, then show level 1 ("Virgin Soldiers"): the terrain at the original's
-level-start scroll position (208, 924), with the level palette after the gamma table and the
-fade from black. Arrow keys move the view in 16 px steps. This is a **debug binding**, not
-the original's scrolling.
+- `npm run dev`, then open the page: **game mode** runs the ported simulation from level 1's
+  first main-loop head in strict mode (dev only: the start state is the DOSBox capture
+  `local/captures/calls/level_start/call0.out.bin`, served by the dev server, until the boot
+  path is ported). It stops with a diagnostic at the first untranslated original path
+  (currently in pass 0: the control panel's portrait clear, being ported).
+- `?demo`: the same, non-strict. Untranslated paths are skipped and listed under the screen;
+  the state may then diverge from the original. Runs at the original pace (>= 4 ticks of
+  70 Hz per pass); mouse input reaches the game through the INT 33h contract.
+- `?viewer`: the terrain viewer (static build without the dev state also falls back to it).
+- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet.
+  No sound output yet (the Miles calls are answered by the reference provider).
 
-Playfield renderer (`src/render/playfield.js`, not yet wired into the browser route): draws
-the 544×368 viewport (terrain, markers, forts, buildings, objects, the sprite list with
-units, the mouse pointer) from a game state in memory, pixel-exact against DOSBox
-captures (`docs/evidence/playfield.md`). Untranslated drawers (combat effects, selection
-UI, messages) are gated with `unsupported`.
+## Whole-pass reproduction (strongest check)
 
-Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
+`tests/unit/fullpass.test.js` runs `runPass` in strict mode from a captured loop head and
+compares the next loop head byte for byte: passes 1, 200 and 400 of idle level 1, and passes
+200 (selection), 205 (move order, speech) and 230 (walking) of the select_move scenario are
+exact. Inputs replayed: the 70 Hz tick schedule, the mouse events, the 256 pointer save-under
+pixels (fed back, not verified).
+
+Strongest trajectory check: `tests/unit/replay.test.js` replays run capture r260 (260 passes
+of idle level 1 from the run's own pass-0 loop head, recorded tick schedule) strictly and
+compares all 31 checkpoint loop heads byte for byte, excluding only the stack in use, the
+audio output and two DMA-clock variables; this includes the Miles timer interrupt's work
+(sample positions/done status, XMIDI sequencer, trigger callback). ~1.3 s.
 
 ## Ported game code (verified headlessly)
 
@@ -29,7 +42,9 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
+| computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
 | 70 Hz timer tick (injected) | 0x6e84c | byte-exact on 11 captured calls incl. the level-clock second | `tests/unit/timer.test.js` |
+| idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
 
 ## Supported build
@@ -46,6 +61,11 @@ Not yet ported: HUD panels, the simulation, input semantics, audio, menus.
 - DPMI allocation addresses (pool at 0x40a000).
 - Keyboard scancodes are drained between subsystems.
 - Mouse: INT 33h position and event callback.
+- Audio (src/game/ail.js): HDIGDRIVER / HMDIDRIVER facts installed into memory, XMIDI API
+  answers, the .DIG driver call, the sound card's DMA clock (nominal 93 ms per half buffer,
+  [approx]) and MIDI output through `g.env.audio`; the sample library, the Miles timer
+  interrupt (200 Hz PIT, src/game/miles.js), the mixer's position/status logic and the XMIDI
+  sequencer (src/game/xmidi.js) are ported.
 
 Details: `docs/re/NOTES.md`.
 
@@ -86,11 +106,18 @@ and pathfinder), and a flag capture changes territory, all in the browser.
 
 - Real-mode interrupt table (linear 0..0x400) should become an environment fact in the
   memory image (now `g.env.lowMemory`); needs a formal capture.
-- Miles sample structures at 0x84c000.. change when a sample starts: model via `g.env.audio`
-  return values and handle these bytes in captures.
+- Miles: samples, mixer positions and the XMIDI service are ported; the XMIDI API calls of the
+  level start (init/start/stop/end/volume) are still environment calls (a ported level start
+  does not yet write the HSEQUENCE record). Capture wanted: a capture_run variant recording
+  the slot-2 timer accumulator (live 0x342154) at every stop (docs/re/NOTES.md, Miles timer).
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
 - Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
   rotozoom scratch 0x1e6898) is gated in particles/trails/bullets/shwing.
-- Captures wanted: p201 segmented; a start_random spawn; combat (explosions, bullets, sand
+- Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.
+- Captures before 2026-10-18 (and still capture_call/capture_scenario) start at 0x2ce000, so the
+  code object (obj1 at live 0x21f000) is neither an input nor checked: e.g. random_atmosphere's
+  flag 0x466a7 (set by the loop head) is unknown at a segment start. capture_pass.py now starts
+  at 0x21f000; recapture p000/p001/p200 with it when segment-level evidence for code-object
+  state is needed, and extend calls.js/scenario readers to honour the recorded range.

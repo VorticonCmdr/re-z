@@ -6,6 +6,7 @@
 // page). Static addresses in comments; buffer pointers are live.
 import { S } from '../memory.js';
 import { register } from '../pass.js';
+import { speechStart } from './speech.js';
 
 const svga = (g) => g.b(0xff352) !== 0;
 
@@ -148,7 +149,7 @@ function portrait(g) {
     eax = 0xfffffffe;
     if (g.d(0x12e9b2) === eax) return;
     g.setd(0x12e9b2, eax);
-    g.unsupported(0x300e1, 'portrait clear FUN_0002ec99');
+    panelCopy(g, 0x2d, 0x129e86, svga(g) ? 336 : 84); // FUN_0002ec99
     g.setb(0x12e9ea, 3);
     return;
   }
@@ -159,8 +160,17 @@ function portrait(g) {
   if (g.d(0x12e9b2) === eax) return;
   g.setd(0x12e9b2, eax);
   g.setb(0x12e9ea, 3);
-  const n = svga(g) ? 336 : 84; // unrolled MOVSD runs: 0x2ff28 (SVGA, then JMP 0x300ce), 0x3007a
-  g.m.copy((g.d(0x129f10) + g.d(0x129e86)) >>> 0, panelImage(g, eax), n * 4);
+  // unrolled MOVSD runs: 0x2ff28 (SVGA, then JMP 0x300ce), 0x3007a
+  panelCopy(g, eax, 0x129e86, svga(g) ? 336 : 84);
+}
+
+// panel image `eax` copied as one block of `n` dwords (unrolled MOVSD) into the main panel at
+// the offset held in `pos`. FUN_0002ec99: image 0x2d to [0x129e86], 336 / 84 dwords (runs at
+// 0x2ecc9 / 0x2ee1b); FUN_0002ee70: image 0x2e to [0x129e7e], 336 / 84 (0x2eea0 / 0x2eff2);
+// FUN_0002f047: image 0x73 to [0x129e82], 1872 / 468 (0x2f076..0x2f7c6 / 0x2f7cb..0x2f99f).
+// [static: raw bytes decoded with capstone; the listing collapses the runs]
+function panelCopy(g, eax, pos, n) {
+  g.m.copy((g.d(0x129f10) + g.d(pos)) >>> 0, panelImage(g, eax), n * 4);
 }
 
 
@@ -371,11 +381,17 @@ function selectionPanel(g) {
     // 0x2e9e5: one selected unit: redraw when its kind [0xf3d6c] (| 0x80 in 0x10cbf6) or
     // [0xf3d67] (in 0x10cbf7) changed
     const ah = g.b(0xf3d67);
-    if (g.b(0x10cbf7) === ah && (g.b(0xf3d6c) | 0x80) === g.b(0x10cbf6)) {
-      g.setb(0x12e9e8, 1);
-      return;
+    // AL is only loaded with the kind | 0x80 when AH matched; otherwise it is still 4 (the
+    // selection kind loaded at 0x2e860)
+    let al = 4;
+    if (g.b(0x10cbf7) === ah) {
+      al = (g.b(0xf3d6c) | 0x80) & 0xff;
+      if (al === g.b(0x10cbf6)) {
+        g.setb(0x12e9e8, 1);
+        return;
+      }
     }
-    g.unsupported(0x2ea06, 'selected unit panel redraw (0x2e8c2, FUN_000300ee)');
+    selectedUnitPanel(g, ah, al);
     return;
   }
   g.setb(0x10cbf7, 0xff);
@@ -390,16 +406,108 @@ function selectionPanel(g) {
   }
   if (g.b(0x12e9e8) !== 0) {
     g.setb(0x12e9e8, 0);
-    g.unsupported(0x2e9c5, 'selection panel clear (FUN_0002f047, FUN_0002ee70)');
+    panelCopy(g, 0x73, 0x129e82, svga(g) ? 1872 : 468); // FUN_0002f047
+    panelCopy(g, 0x2e, 0x129e7e, svga(g) ? 336 : 84); // FUN_0002ee70
     g.setb(0x12e9e7, 3);
   }
   g.setb(0x10cbf6, 0xff);
   g.setb(0x10cbf7, 0xff);
 }
 
+// 0x2ea06: redraw the panel of one selected unit: the kind's layout record (4 bytes at 0x12ed70
+// SVGA / 0x12ee60, index [0xf3d6c]) with image 0x73, then (unless the record's width byte is
+// 0x13, or 0x26 in SVGA) the background image 6 and the number [0xf3d67] in colour 0x57
+function selectedUnitPanel(g, ah, al) {
+  const m = g.m;
+  g.setb(0x12e9e7, 3);
+  g.setb(0x10cbf7, ah);
+  g.setb(0x10cbf6, al);
+  const ebp = S(svga(g) ? 0x12ed70 : 0x12ee60) + g.b(0xf3d6c) * 4;
+  layoutStrip(g, ebp, panelImage(g, 0x73));
+  const cl = m.u8(ebp + 3);
+  if (cl === 0x13 || (svga(g) && cl === 0x26)) {
+    g.setb(0x12e9e8, 1);
+    return;
+  }
+  // unrolled MOVSD runs: 20 rows of 6 dwords (SVGA, row skip 0x48) / 10 rows of 3 (skip 0x24)
+  const [rows, n] = svga(g) ? [20, 24] : [10, 12];
+  const src = panelImage(g, 6);
+  const dst = (g.d(0x129f10) + g.d(0x129e7a)) >>> 0;
+  for (let r = 0; r < rows; r++) m.copy(dst + r * (n + (svga(g) ? 0x48 : 0x24)), src + r * n, n);
+  g.setb(0x12e9fd, 0x57);
+  twoDigits(g, g.b(0xf3d67), (g.d(0x129f10) + g.d(0x129e76)) >>> 0, g.d(0x12a954));
+  g.setb(0x12e9e8, 1);
+}
+
+// FUN_0002e8c2: one panel strip from a 4-byte layout record (+0 image of the second part, +1
+// image of the middle, +2 / +3 widths in table units): the source ESI up to width +2, the
+// middle image for width +3 (ESI skips it), the rest of ESI up to the full width (0x4e SVGA /
+// 0x27), then the second part image ([0x129e7e], 0x150 / 0x54 dwords). Widths are byte counts
+// from the word tables 0x12ef2c (SVGA) / 0x12efe6 (dwords) and 0x12eeb0 / 0x12efa8 (bytes).
+function layoutStrip(g, ebp, esi) {
+  const m = g.m;
+  const s = svga(g);
+  const dl = m.u8(ebp);
+  if (dl === 0) {
+    g.setb(0x12e9e8, 1);
+    return;
+  }
+  const dwords = (i) => g.w((s ? 0x12ef2c : 0x12efe6) + i * 2);
+  const bytes = (i) => g.w((s ? 0x12eeb0 : 0x12efa8) + i * 2);
+  let edi = (g.d(0x129f10) + g.d(0x129e82)) >>> 0;
+  const movsd = (src, n) => {
+    m.copy(edi, src, n * 4);
+    edi += n * 4;
+    return (src + n * 4) >>> 0;
+  };
+  esi = movsd(esi, dwords(m.u8(ebp + 2)));
+  const b3 = m.u8(ebp + 3);
+  esi = (esi + bytes(b3)) >>> 0;
+  movsd(panelImage(g, m.u8(ebp + 1)), dwords(b3));
+  const bl = ((s ? 0x4e : 0x27) - b3 - m.u8(ebp + 2)) & 0xff;
+  if (bl !== 0 && !(bl & 0x80)) movsd(esi, dwords(bl));
+  m.copy((g.d(0x129f10) + g.d(0x129e7e)) >>> 0, panelImage(g, dl), (s ? 0x150 : 0x54) * 4);
+  g.setb(0x12e9e8, 1);
+}
+
+// FUN_00030155 (and its identical copy FUN_000314e2): digit glyph `eax` (image eax + 0x34,
+// source offset `edx`) at `edi`: 16 rows of 12 pixels (SVGA) / 8 of 6, the first 11 / 5
+// pixels of a row with colour 0 replaced by BL, the last one with colour 0 transparent. The
+// destination stride is 0x60 / 0x30 when ECX is exactly that, else 0x220 / 0x110.
+// [static: raw bytes 0x30155..0x314e2 decoded with capstone; the listing collapses them]
+function glyph(g, eax, edx, ecx, edi, bl) {
+  const m = g.m;
+  const s = svga(g);
+  const [rows, w] = s ? [16, 12] : [8, 6];
+  const stride = s ? (ecx === 0x60 ? 0x60 : 0x220) : (ecx === 0x30 ? 0x30 : 0x110);
+  let esi = (panelImage(g, (eax + 0x34) >>> 0) + edx) >>> 0;
+  for (let r = 0; r < rows; r++, edi += stride) {
+    for (let x = 0; x < w; x++) {
+      const al = m.u8(esi++);
+      if (al !== 0) m.w8(edi + x, al);
+      else if (x < w - 1) m.w8(edi + x, bl);
+    }
+  }
+}
+
+// FUN_000300ee: two decimal digits of `eax` at `edi` in colour [0x12e9fd]; the units digit
+// 10 / 5 pixels to the right, its glyph source shifted by one byte unless it is a 4
+function twoDigits(g, eax, edi, ecx) {
+  const bl = g.b(0x12e9fd);
+  const q = Math.floor((eax >>> 0) / 10), r = (eax >>> 0) % 10;
+  glyph(g, q, 0, ecx, edi, bl);
+  glyph(g, r, r === 4 ? 0 : 1, ecx, (edi + (svga(g) ? 10 : 5)) >>> 0, bl);
+}
+
+// FUN_00030124: the units digit of `eax` only, at the units position of FUN_000300ee
+function oneDigit(g, eax, edi, ecx) {
+  const r = (eax >>> 0) % 10;
+  glyph(g, r, r === 4 ? 0 : 1, ecx, (edi + (svga(g) ? 10 : 5)) >>> 0, g.b(0x12e9fd));
+}
+
 // FUN_00027985: number of gun slots (+0x4b..+0x4e != 0xff) of the live buildings of team
 // `dl`, plus one when [0xff37d + team] is not negative
-function gunCount(g, edx) {
+export function gunCount(g, edx) {
   const m = g.m;
   let eax = 0;
   let ebp = S(0x17c0d8);
@@ -413,16 +521,43 @@ function gunCount(g, edx) {
   return eax;
 }
 
-// FUN_00032b56: counters (dirty-checked; the digit/bar drawers are not translated)
+// FUN_0003286f: bar of width EBP at lower-panel offset EDI: the first ECX columns from image
+// EAX, the remaining EBP - ECX from image EBX (same columns of its rows). Rows (REP MOVSB per
+// row, destination stride 0x220 SVGA / 0x110) take the source rows listed below (in units of
+// EBP); the SVGA row lists of the two parts differ in rows 14/15 (0x3296b + 0x329c4 add EBP
+// twice to ESI, 0x32add + 0x32b36 add it once to EDX and once to ESI).
+const BAR_ROWS = {
+  svga: [[0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4], [0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 5]],
+  vga: [[0, 1, 1, 1, 1, 1, 1, 2], [0, 1, 1, 1, 1, 1, 1, 2]],
+};
+function gunBar(g, eax, ebx, ecx, ebp, edi) {
+  const m = g.m;
+  const s = svga(g);
+  const stride = s ? 0x220 : 0x110;
+  const rows = BAR_ROWS[s ? 'svga' : 'vga'];
+  edi = (edi + g.d(0x129f14)) >>> 0;
+  const rest = (ebp - ecx) >>> 0;
+  if (ecx > ebp) g.unsupported(0x32886, `gun bar length ${ecx} > width ${ebp} (REP MOVSB count wraps)`);
+  const part = (img, off, n, list) => {
+    const src = (panelImage(g, img) + off) >>> 0;
+    list.forEach((k, r) => m.copy((edi + off + r * stride) >>> 0, (src + k * ebp) >>> 0, n));
+  };
+  if (ecx !== 0) part(eax, 0, ecx, rows[0]);
+  if (rest !== 0) part(ebx, ecx, rest, rows[1]);
+}
+
+// FUN_00032b56: counters (dirty-checked)
 function counters(g) {
-  const digits = [[0xf3d68, 0x12e9b6, 0x32b83, 'FUN_00030124'], [0xf3d69, 0x12e9ba, 0x32bbc, 'FUN_000300ee'],
-    [0xf3d6a, 0x12e9be, 0x32bee, 'FUN_000300ee']];
-  for (const [src, cache, at, what] of digits) {
+  // the clock: hours (one digit), minutes, seconds into the main panel
+  const digits = [[0xf3d68, 0x12e9b6, 0x129e6a, oneDigit], [0xf3d69, 0x12e9ba, 0x129e6e, twoDigits],
+    [0xf3d6a, 0x12e9be, 0x129e72, twoDigits]];
+  for (const [src, cache, pos, draw] of digits) {
+    const edi = (g.d(0x129f10) + g.d(pos)) >>> 0;
     if (src === 0xf3d68 || src === 0xf3d69) g.setb(0x12e9fd, 0x5a);
     const eax = g.b(src);
     if (g.d(cache) === eax) continue;
     g.setd(cache, eax);
-    g.unsupported(at, `panel digits ${what}`);
+    draw(g, eax, edi, g.d(0x12a954));
     g.setb(0x12e9eb, 3);
   }
   if (g.b(0xfe91e) !== 0) {
@@ -430,15 +565,24 @@ function counters(g) {
     if (n === 4 || n === 3) g.unsupported(0x32c03, `multiplayer counters (${n} players)`);
   }
   // guns of team 0 / 1 plus the bought ones (0xfe934 / 0xfe935), capped at 50
-  const teams = [[0, 0xfe934, 0x12e9c2, 0x32c6d], [1, 0xfe935, 0x12e9c6, 0x32d22]];
-  for (const [team, extra, cache, at] of teams) {
+  const teams = [[0, 0xfe934, 0x12e9c2, 0x32c82, 0x129e46, 0x16], [1, 0xfe935, 0x12e9c6, 0x32d37, 0x129e4a, 0x26]];
+  for (const [team, extra, cache, at, pos, colour] of teams) {
     let eax = gunCount(g, team);
     eax = ((eax & ~0xff) | ((eax + g.b(extra)) & 0xff)) >>> 0; // ADD AL
     const cap = g.b(0xfe91e) !== 0 ? 0x63 : 0x32;
     if (eax >= cap) eax = cap;
     if (g.d(cache) === eax) continue;
     g.setd(cache, eax);
-    g.unsupported(at, 'panel gun counter digits and bar (FUN_000300ee, FUN_0003286f)');
+    // lower panel; ECX = [0x12a958] for team 0, 0x110 for team 1 (both 0x110 here)
+    g.setb(0x12e9fd, colour);
+    twoDigits(g, eax, (g.d(0x129f14) + g.d(pos)) >>> 0, team === 0 ? g.d(0x12a958) : 0x110);
+    g.setb(0x12e9e6, 3);
+    // 0x32c82 / 0x32d37: filled length from the byte tables by count (multiplayer 0x12eba4 /
+    // 0x12ea78, else 0x12ea12 / 0x12ea45; SVGA / low-res), width 0x50 / 0x28
+    const multi = g.b(0xfe91e) !== 0;
+    const s = svga(g);
+    const ecx = g.b((s ? (multi ? 0x12eba4 : 0x12ea12) : (multi ? 0x12ea78 : 0x12ea45)) + eax);
+    gunBar(g, team === 0 ? 0x45 : 0x46, 0x47, ecx, s ? 0x50 : 0x28, g.d(team === 0 ? 0x129e8a : 0x129e8e));
   }
 }
 
@@ -675,6 +819,9 @@ function faceTalk(g, esi, edi) {
   }
 }
 
+// FUN_0002cd6f on its own (tests)
+export function faceFrame(g) { return face(g); }
+
 // FUN_0002cd6f: talking face (state block [0x129d8c]; frame drawer by speech state [0x129d94]
 // from the jump table 0x2ce0a, entry 0 = 0x2ce09 = RET)
 function face(g) {
@@ -694,7 +841,49 @@ function face(g) {
   const target = g.m.u32(S(0x2ce0a) + st * 4) - (S(0x10000) - 0x10000);
   if (target === 0x2ce09) return; // RET
   if (target === 0x2cfc4) return faceTalk(g, esi, edi);
+  if (target === 0x2d2d3) return scopeOpen(g, esi, edi);
+  if (target === 0x2d230) return scopeClose(g, esi, edi);
   g.unsupported(target, `face frame drawer (speech state ${st})`);
+}
+
+// ticks since the speech state started (16-bit difference of the 70 Hz counter) -> 0x129d98
+function speechTicks(g) {
+  const t = ((g.d(0xf3f13) & 0xffff) - g.w(0x129dac)) & 0xffff;
+  g.setd(0x129d98, t);
+  return t;
+}
+
+// FUN_0002d287: the scope as three bands of flat rows: colour 0, colour `eax`, colour 0, with
+// the row counts from the table 0x1210d6 (SVGA) / 0x1210a6 by step `ebp` & 0xf (3 bytes each)
+function scopeBands(g, eax, ebp, esi, edi) {
+  const t = S(svga(g) ? 0x1210d6 : 0x1210a6) + (ebp & 0xf) * 3;
+  for (const [k, colour] of [[0, 0], [1, eax], [2, 0]]) {
+    const n = g.m.u8(t + k);
+    if (n === 0) {
+      g.unsupported(0x2d2ac, 'scope band of 0 rows (DEC EBX / JNZ wraps)');
+      return;
+    }
+    // EBX (the phase index of FUN_0002c532) is the remaining count; flat rows do not use ESI
+    for (let ebx = n; ebx > 0; ebx--) edi = scopeRow(g, colour, ebx, esi, edi);
+  }
+}
+
+// 0x2d2d3, speech state 1: the scope opens over 16 ticks (colour 0x50 + t), then state 3
+function scopeOpen(g, esi, edi) {
+  phraseEnd(g);
+  const t = speechTicks(g);
+  scopeBands(g, (t >= 0x10 ? 0xf : t) + 0x50, t, esi, edi);
+  if (g.d(0x129d98) >= 0x10) speechStart(g, 3, 0);
+}
+
+// 0x2d230, speech state 2: the scope closes (colour 0x5f - t, step 0xf - t), then state 0
+function scopeClose(g, esi, edi) {
+  phraseEnd(g);
+  const t = speechTicks(g);
+  let ebp = (0xf - t) | 0;
+  if (ebp < 0) ebp = 0;
+  scopeBands(g, 0x5f - (t >= 0x10 ? 0xf : t), ebp, esi, edi);
+  if (g.d(0x129d98) >= 0x11) speechStart(g, 0, 0);
 }
 
 // FUN_0004cb0c: production rings of the player's type-8 buildings on the radar

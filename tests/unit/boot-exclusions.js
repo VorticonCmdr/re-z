@@ -75,18 +75,30 @@ export const BOOT_LEVEL_EXCLUSIONS = [
   // stream state of the game's film sound (FUN_00022c51 is the Miles end-of-buffer callback: the
   // driver runs it at interrupt time when a buffer has played; the port's environment does not
   // call it). Read again only by the film code (FUN_00022d21, FUN_00022f7b), not by the level.
-  { lo: 0x11de8a + D, hi: 0x11de8e + D, cls: 'eob', reason: 'buffers loaded by the Miles end-of-buffer callback FUN_00022c51 (driver timing)' },
-  { lo: 0x1e4878 + D, hi: 0x1e487c + D, cls: 'eob', reason: 'next stream buffer pointer advanced by FUN_00022c51 (driver timing)' },
-  { lo: 0x1e4880 + D, hi: 0x1e4884 + D, cls: 'eob', reason: 'bytes queued by FUN_00022c51 (driver timing)' },
+  // stream state of the game's film sound: FUN_00022c51 is the end-of-buffer callback the Miles
+  // mixer runs at interrupt time (src/game/miles.js); how many buffers it has queued depends on
+  // the sound card's DMA period, an approximation of the environment (ail.js dmaHalfUs). Read
+  // again only by the film code (FUN_00022d21, FUN_00022f7b), not by the level.
+  { lo: 0x11de8a + D, hi: 0x11de8e + D, cls: 'eob', reason: 'buffers queued by the end-of-buffer callback FUN_00022c51 (mixer timing)' },
+  { lo: 0x1e4878 + D, hi: 0x1e487c + D, cls: 'eob', reason: 'next stream buffer pointer advanced by FUN_00022c51 (mixer timing)' },
+  { lo: 0x1e4880 + D, hi: 0x1e4884 + D, cls: 'eob', reason: 'bytes queued by FUN_00022c51 (mixer timing)' },
+  // Miles timer and mixer state that follows the PIT time (src/game/miles.js)
+  isr(0x14414c, 0x40, 'Miles timer accumulators (PIT time since each timer last ran)'),
+  isr(0x144f74, 0x20, 'Miles mixer statics of the last mix (FUN_000bd1d0)'),
+  isr(0x1fe364, 0x18, 'Miles DIG service state of the last mix (0x1fe364..0x1fe37b)'),
+  // the HSAMPLE records 0x84c038 + i * 0x894 are checked, except the play positions of the two
+  // buffers (+0x18, +0x1c): how far the mixer got before the sound shutdown
+  ...Array.from({ length: 16 }, (_, i) => ({ lo: 0x84c038 + i * 0x894 + 0x18, hi: 0x84c038 + i * 0x894 + 0x20, cls: 'timer',
+    reason: `70 Hz timer ISR or timer driven: play positions of HSAMPLE ${i} (Miles mixer)` })),
   ail(0x143cd2, 0x18, 'C library / AIL data after the FILE table (0 game references)'),
   ail(0x143f14, 0xc, '0 references (written by library code)'),
-  ail(0x1440cc, 0x1a4, 'AIL globals (FUN_000ac369 .. FUN_000bd4aa)'),
-  ail(0x144b94, 0xfc, 'AIL driver state (0 references)'),
-  ail(0x144d08, 4, 'AIL globals'),
-  ail(0x144d94, 4, 'AIL globals'),
-  ail(0x144f74, 0x20, 'AIL globals'),
-  ail(0x1fe158, 0x292, 'AIL globals and the XMIDI sequence state (FUN_000acd53 .. FUN_000ad601, AIL_init_sequence)'),
-  { lo: 0x84c000, hi: 0x855000, cls: 'ailheap', reason: 'second Watcom C heap segment (DPMI block grown by malloc for Miles): AIL driver and sample structures, and the heap end sentinel 0xffffffff at 0x854ffc' },
+  ail(0x144b94, 0xfc, 'AIL driver state (0 references; written by the driver loaders)'),
+  ail(0x144d08, 4, 'lock-once flag of the mixer data (FUN_000ad8b0 family)'),
+  ail(0x144d94, 4, 'lock-once flag (driver loader)'),
+  ail(0x1fe298, 0x18, 'AIL data locked with the start-up data (FUN_000acd53), written by the driver loaders'),
+  ail(0x1fe380, 0x6a, 'XMIDI sequence state (TIMB chunk copy of the last sequence; AIL_init_sequence is environment)'),
+  { lo: 0x84c000, hi: 0x84c038, cls: 'ailheap', reason: 'Watcom heap segment for Miles (DPMI block grown by malloc): heap and allocation headers before the sample records' },
+  { lo: 0x854900, hi: 0x855000, cls: 'ailheap', reason: 'end of the Miles heap segment: allocation bookkeeping and the heap end sentinel 0xffffffff at 0x854ffc' },
 ];
 
 export function bootMask(lo, len, classes = null, list = BOOT_EXCLUSIONS) {

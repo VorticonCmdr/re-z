@@ -5,7 +5,7 @@ Modules in `src/game/subsys/` (all registered from `index.js`):
 | module | content |
 |---|---|
 | `effects.js` | animation, background_animation, change_cycled_colours, destroy_forts, play_delayed_effects |
-| `sound.js` | sample layer 0x22780.. and the Miles (AIL) boundary `g.env.audio` |
+| `sound.js` | sample layer 0x22780..; every Miles call goes through `src/game/ail.js` |
 | `fxcommon.js` | RNG call forms (0x6f2ec, 0x6f329, full-EAX results), code-pointer callbacks, sprite-list room check, sector unit list 0x776ce |
 | `critters.js` | do_animals, critter spawn 0x85c8b (+ dust callbacks), stationary effects (spawn 0x2c3ab, do_stationary_effects) |
 | `random.js` | start_random with every tileset spawn chain and its critter callbacks |
@@ -95,7 +95,6 @@ completion), colour cycling, destroy_forts.
 | bird scares soldiers 0x8885f (0x62979) | unit logic |
 | play_shwing gun completion 0x2589d (`[type table 0xd6120 + 0x36]`) | per-type building routine |
 | play_shwing with >= 0x28 parts | JMP 0x646b7 |
-| speech file load 0x2ce77 (FUN_0002375e) | file I/O into sample slot 0, then Miles |
 | draws (particles, missile trails, bullets, shwing parts) | draw-time memory effects not modelled: SVGA bank variable 0x1e6652 (FUN_00037bb1), colour slot remap 0xd0008/0xff324, rotozoom scratch 0x1e6898, 0xd052c/0xf4130 consumers |
 | missile trail angle from the caller's EBP+0x18 | register leaked from the previous subsystem |
 | particle expiry routines other than 0x6c05a (0x6a8dd, 0x6b2fa, 0x6b734, ...) | not ported (call 0x82e0c / 0x85003) |
@@ -105,13 +104,11 @@ completion), colour cycling, destroy_forts.
 
 ## Environment interfaces
 
-- `g.env.audio`: the Miles API, one method per AIL call the game makes
-  (`allocateSampleHandle(dig)`, `initSample`, `setSampleAddress`, `setSampleType`,
-  `setSamplePan`, `setSampleVolume`, `setSamplePlaybackRate`, `setSampleLoopCount`,
-  `startSample`, `endSample`, `releaseSampleHandle`, `sampleStatus(h)`). Inputs the game
-  reads: the HSAMPLE (stored in the channel table 0x1e47ac; reference value e.g. 0x84c038)
-  and the sample status (2 = done). The API nesting counter 0x1fc5e4 is incremented and
-  decremented as by the wrappers; the debug log flag 0x1fc5d4 must be 0.
+- Miles: `src/game/ail.js` (`ail(g, 'AIL_name', ...args)`). The sample functions of the
+  Miles library linked into ZED.EXE are ported (they write the HSAMPLE records at 0x84c038..);
+  the HDIGDRIVER fields they read are environment facts installed into memory with
+  `installDigDriver(g, REFERENCE_DIG)`; XMIDI calls and the .DIG driver call go to
+  `g.env.audio` (`referenceAudio()`). See docs/re/NOTES.md "Miles sample API".
 - `g.env.video.setDac(index, r, g, b)`: DAC writes of change_cycled_colours (output only).
 - `g.env.lowMemory.u16(addr)`: spawn sites that pass EDI/ESI = 0..4 read the real-mode IVT at
   linear 0. Reference setup: word 0x1060 at linear 0 (INT 0 vector F000:1060), identical in

@@ -32,7 +32,7 @@ async function toLevelCall(over = {}) {
 const levelCallDiff = (c) => diffMasked(c.mem, c.out, bootMask(LO, c.out.length, null, BOOT_LEVEL_EXCLUSIONS), LO);
 
 // exact counts of capture bytes hidden per exclusion class at the start-level call
-const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 11, stack: 669, heap: 20617, timer: 29, eob: 5, ail: 274, ailheap: 1654 };
+const HIDDEN_LEVEL_CALL = { univbe: 0, crt: 10, stack: 669, heap: 20617, timer: 49, eob: 3, ail: 178, ailheap: 37 };
 
 test('boot main entry -> start-level call (0x55e16): byte-exact outside the documented exclusions', async () => {
   const { c, g } = await toLevelCall();
@@ -72,13 +72,13 @@ test('boot negative controls: RNG seed, click position and film key timing are c
   // an event whose condition never comes true (e.g. a film key after the film's end): the input
   // driver stops instead of waiting forever
   const stuck = scriptedInput([{ key: 1, when: () => false }], { idleLimit: 10 });
-  assert.throws(() => { for (let i = 0; i < 11; i++) stuck.frame({}); }, /frames without delivering/);
+  assert.throws(() => { for (let i = 0; i < 11; i++) stuck.frame({ d: () => 0 }); }, /frames without delivering/);
 });
 
 // level_start exit: the start-level classes plus those of the level comparisons (chain); the
 // counts are of the boot classes (the univbe, crt, stack and heap differences of the main entry
 // are still there at the level's start)
-const HIDDEN_CHAIN = { univbe: 248, crt: 164, stack: 2170, heap: 13567, timer: 33, eob: 5, ail: 282, ailheap: 1654 };
+const HIDDEN_CHAIN = { univbe: 248, crt: 163, stack: 2170, heap: 13567, timer: 52, eob: 3, ail: 186, ailheap: 37 };
 
 // bytes hidden only by the level comparisons' chain ranges (live start address -> count): the
 // level_start capture comes from another DOSBox run with its own film key timing and clock

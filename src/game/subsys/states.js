@@ -5,6 +5,7 @@ import { randRange } from './fxcommon.js';
 import { useObject, ignoreObject } from './walk.js';
 import { findEnemyObject, findCritter, findEnemyUnit } from './targeting.js';
 import { newWaypoint, followPath, startMove, leaveSlot, regroup } from './movement.js';
+import { issueCommand } from './orders.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -17,10 +18,11 @@ const roll3e = (g, ebp) => g.m.u8(ebp + 0x3e) < (rand(g, 0x63646) & 0x7f);
 const inRange = (g, ebp, r) => r.dh !== 0xff && ((r.dl * 2) & 0xff) <= g.m.u8(ebp + 4);
 
 // FUN_0007b659: a leader picks up the group's pending order (+0x3a) into +0x5a/+0x50..
-function takeGroupOrder(g, ebp) {
+// [0xf3f84] is -1 for a unit without a group: the first read is then at linear 0x39.
+export function takeGroupOrder(g, ebp) {
   const m = g.m;
   const ebx = g.d(0xf3f84);
-  if (m.u8(ebx + 0x3a) === 0 || m.u8(ebp + 0x5c) !== 0xff) return;
+  if (m.u8((ebx + 0x3a) >>> 0) === 0 || m.u8(ebp + 0x5c) !== 0xff) return;
   if (m.u8(ebp + 0x5a) !== 0xc && (m.u8(ebp + 0x67) & 0x80)) return;
   // +0x31 bit 4: FUN_00057a18 is TEST EBP,EBP, never zero here
   const al = m.u8(ebx + 0x3a); // FUN_0007586c only executes a NOP for vehicles
@@ -107,7 +109,7 @@ function lookAround(g, ebp) {
     if (inRange(g, ebp, r) && !ignoreObject(g, ebp, r.dh) && !useObject(g, ebp, r.dh)) return;
   }
   const r = findCritter(g, ebp, 0);
-  if (inRange(g, ebp, r)) { g.unsupported(0x7702d, 'critter target in range (FUN_00068f92)'); return; }
+  if (inRange(g, ebp, r)) { critterOrder(g, ebp, r.dh); return; } // 0x7702d, then 0x7707e -> 0x771ae RET
   const esi = S(0x13b5de) + al * 4;
   const ax = w16(m.u16(esi) + m.u16(ebp + 0x2c));
   const bx = w16(m.u16(esi + 2) + m.u16(ebp + 0x2e));
@@ -118,6 +120,24 @@ function lookAround(g, ebp) {
     const ebx = g.d(0xf3f84);
     m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
   }
+}
+
+// FUN_00068f92: order 0xc at critter DH (record 0x182f54 + 0x40 * DH, 8-bit MUL) for this
+// unit, issued at once ([0x1436c4] = [0x134e88] = 1 around FUN_00046a75), then +0x98 bit 3
+function critterOrder(g, ebp, dh) {
+  const m = g.m;
+  const esi = S(0x182f54) + ((0x40 * dh) & 0xffff);
+  g.setd(0xf4048, ebp);
+  g.setw(0xf3e0f, m.u16(esi));
+  g.setw(0xf3e11, m.u16(esi + 2));
+  g.setw(0xf3e13, g.b(0xff357));
+  g.setb(0xff210, 0xc);
+  g.setb(0x1436c4, 1);
+  g.setb(0x134e88, 1);
+  issueCommand(g);
+  g.setb(0x134e88, 0);
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 8);
+  g.setb(0x1436c4, 0);
 }
 
 // 0x77087: facing the wanted direction: count down, sometimes pick a new direction
