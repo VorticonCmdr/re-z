@@ -44,7 +44,7 @@ ap.add_argument('--maxins', type=int, default=20_000_000_000)
 ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70 Hz tick')
 ap.add_argument('--swapticks', type=int, default=None, help='in-game tick model of the port (src/game/subsys/frame.js): '
                 'no ticks by instructions or polls; N ticks when the swap wait FUN_000816a4 reaches its wait (0x816dc), then '
-                'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7)')
+                'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7); the VGA swap wait 0x817e9 sets [0xfe96a] = AL + 1')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
@@ -695,8 +695,16 @@ for e in args.script.split(';'):
     when, kind, val = e.split(':', 2)
     events.append([when, kind, val, False])
 hits = collections.Counter()
+want_deliver = [False]
+skip_hit = [None]
 def mkhit(a):
-    def h(uc, addr, size, ud): hits[a] += 1
+    def h(uc, addr, size, ud):
+        if skip_hit[0] == addr: skip_hit[0] = None; return  # the restart after the stop below
+        hits[a] += 1
+        # --swapticks: no regular ticks deliver the events, so an event due at this hit stops here
+        # (before the instruction) and the harness delivers it
+        if args.swapticks is not None and any(not ev[3] and ev[0].startswith('@') and due(ev[0]) for ev in events):
+            want_deliver[0] = True; skip_hit[0] = addr; mu.emu_stop()
     return h
 for ev in events:
     if ev[0].startswith('@'):
@@ -761,6 +769,12 @@ if args.swapticks is not None:
     mu.hook_add(UC_HOOK_CODE, hook_swap_entry, None, live(0x816a4), live(0x816a4))
     mu.hook_add(UC_HOOK_CODE, hook_swap_wait, None, live(0x816dc), live(0x816dc))
     mu.hook_add(UC_HOOK_CODE, hook_swap_loop, None, live(0x816f7), live(0x816f7))
+    # the VGA swap wait FUN_00081712 (results screen, front end): as the port without a frame
+    # environment (src/game/screen.js fn81712), [0xfe96a] = AL + 1 without ticks
+    def hook_vga_swap_loop(uc, addr, size, ud):
+        al = mu.reg_read(UC_X86_REG_EAX) & 0xff
+        if al >= mu.mem_read(live(0xfe96a), 1)[0]: mu.mem_write(live(0xfe96a), bytes([(al + 1) & 0xff]))
+    mu.hook_add(UC_HOOK_CODE, hook_vga_swap_loop, None, live(0x817e9), live(0x817e9))
 
 # ---------------- run ----------------
 pc = start
@@ -778,6 +792,7 @@ while True:
     if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
     if args.swapticks is not None:
         while swap_pending[0] > 0: swap_pending[0] -= 1; tick()
+        if want_deliver[0]: want_deliver[0] = False; deliver()
     else:
         if want_tick[0]: want_tick[0] = False
         tick()

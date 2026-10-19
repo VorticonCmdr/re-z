@@ -75,3 +75,59 @@ FUN_0003f612:
 | 4 | FUN_00040ff3 | | (before) |
 | 7 | FUN_00042611 RET | | translated |
 | 8 | FUN_00040b4e | | (before) |
+
+## Next level (src/game/levelend.js, src/game/bootlevel.js nextLevelFrames)
+
+The end of a level by the game, 0x1a3a5 (entered from do_fort_sequence's last step 0x126d8:
+ESP = [0xf4034], [0x1d5b05] = 1), single-player branches [static]:
+- common: [0x1d5f4c] = 0, music fade FUN_0002340e(0, 2), samples stopped FUN_000229b5,
+  FUN_000485ad(3), the pointer save-under CALL [0xf433c] (AX = the channel count, as at
+  FUN_00017ee0), FUN_00069f5b;
+- [0xfe933] = [0xfe91d] + 1 (own fort): the defeat film and the mission report FUN_0008967a:
+  **gated** at 0x1a432;
+- otherwise (0x1a4f7): fade out, [0x1d6300] = -1; below level 20 the film between levels
+  FUN_0008a630 (planet change: EAX 0 / ECX 3, else EAX = [0x1dfc85] + 1 & 3 / ECX 1; EBX = the
+  old planet), [0x10cdd5] + 1 when a level was replayed; music 3; the results screen
+  FUN_000894d8; fade out; level 20: the end films (1, 2, 3) and (3, 3, 3), code 0x2f, JMP
+  0x13ae4; [0x10d40e] or no [0xff381]: code 0x30, JMP 0x13ae4; else [0xf3d63] + 1, the second
+  film (same planet: EAX = (level - 1) & 3, ECX 2; else EAX 1, ECX 3) and JMP 0x55cec (New Game:
+  sound restart, SVGA, then CALL 0x5637a / 0x56018 as at the first start). The demo branch
+  (0x1a717) and multiplayer (0x1a3ec) are gated.
+- The results screen FUN_000894d8: VGA (FUN_00056359, FUN_00081c84), the score FUN_0008a2d6
+  (level * 1000 + max(kills - losses, 0) * ((par << 8) / max(time, 1)) >> 8, par
+  [0x140200 + level * 4]) into [0xd6a5a], the planet's results picture FUN_00088c12, the rank
+  FUN_0008a252 ([0x115e60] += 100 (kills - losses) / kills + 100 (par - time) / par, clamped
+  0..100; the name [0x141184 + rank * 4]), the title (quirk: REP STOSB fills 0x13d772 with the
+  low byte of 0xf0 * level instead of copying the level name), the lines 0x1410f0 and numbers
+  0x11901c in the big font FUN_00089d65 (special characters FUN_0005def5), the time "h:mm:ss"
+  FUN_00089a2f, swap, fade in, then a loop until a key or a mouse button (FUN_00048d64, inkey,
+  FUN_0006edff) without a frame wait (the port yields one host frame per iteration), OPTIONS.CFG,
+  the best result per level in \hiscore\hisc.dat (FUN_0008a5cc, written back when better).
+- Films are skipped with Scenes Off ([0x1402ac] = 0, the reference state); with Scenes On they
+  are the ported JV player (not covered by the comparison: the oracle's film clock needs ticks).
+
+Test `tests/unit/nextlevel.test.js` [oracle]: from the first loop head of levels 1, 4 (planet
+change), 12 (planet change), 19 and 20 (set up as above) with [0xfe933] = 2, Enter at the third
+iteration of the results screen's wait; the port (nextLevelFrames) and the oracle
+(tools/oracle/emu_m2.py --entry 1a3a5 --ingame --swapticks 4, fixtures
+`local/captures/oracle/nextlevel/NN.emu.bin` with sha256 in meta.json) end at the next level's
+main-loop head (level 20: the new-game loop head 0x13ae4 with code 0x2f) with **0** differing
+bytes over live 0x21f000..0x860000 outside these classes (counts asserted per level): the 10 LE
+selector fixup words, the retrace word, INT 33h function 3's position (level 20), Watcom stdio /
+heap data (0x143c00..0x143d40, 0x1fc600..0x1fca20, 0x1fe14c..), Miles (driver state, XMIDI / TIMB
+copy 0x1fe380..0x1fe5b0, the C heap 0x402000..0x40a000, the heap segment 0x84c000..0x855000), the
+stack below [0xf4034], the DPMI block header. Negative controls: the kill count, a replayed level
+([0x10cdd5]) and the RNG word.
+
+Found by the comparison: the level start's CALL 0x43e70 gets EBX = the radar builder's XLAT
+base with BX replaced by the y of the last unit FUN_0009c10d handles (written to [0xf41bc] when
+the speech state [0x129d8c] is set, as after a level); src/game/levelstart.js models it.
+
+Oracle setup (tools/oracle/emu_m2.py, new options): `--swapticks N` is the port's in-game tick
+model (N ticks at the swap wait 0x816dc, one per wait-loop iteration at 0x816f7; the VGA swap
+wait 0x817e9 sets [0xfe96a] = AL + 1 without ticks; no ticks by instructions or polls) and
+`@ADDR#N` script events are delivered at that hit. Start state: tools/dev/level_run.mjs NN 0 1 0
+DUMP; then
+`emu_m2.py --image IMAGE --start-mem DUMP --lo 21f000 --entry 1a3a5 --esp 4015ac --ingame
+--swapticks 4 --tickins 2000000 --poke fe933=2,1d5b05=1 --script "@89617#3:make:0x1c;@89617#3:brk:0x9c"
+--stop 14741 --out NN` (`--stop 13ae4` for level 20).

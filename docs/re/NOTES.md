@@ -602,6 +602,22 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   synthetic start state (level_load capture entry, [0xf3d63] = level) in every byte of live
   0x2ce000..0x860000 outside six classified environment classes, counted per level. [oracle]
   [reg]
+- Unit table entry 4 (FUN_0007674c, the gun body of state 0x33) is a state of its own for the
+  guns of +0x30 = 5 that levels 2+ place in state 4; state 0x34 (FUN_00027b4f, guns of +0x30 =
+  0x17) is FUN_0007674c wrapped as 0x33 is; 0x35 / 0x36 / 0x37 (0x25143 / 0x25151 / 0x25135)
+  run the vehicle update FUN_00057466 in state 9 and restore their state, 0x3a (FUN_00025124)
+  without setting 9 first. [static: table 0x1391f4]
+- Level end and the next level (src/game/levelend.js, docs/evidence/levels.md "Next level"):
+  0x1a3a5's victory branch, the results screen FUN_000894d8 (score, rank, best result in
+  \hiscore\hisc.dat), the level advance and JMP 0x55cec; the defeat branch (FUN_0008967a), the
+  demo and multiplayer branches gated. From the first loop head of levels 1, 4, 12, 19, 20 the
+  port equals the oracle at the next level's loop head (level 20: 0x13ae4, code 0x2f) outside
+  classified environment bytes. [oracle] [reg: tests/unit/nextlevel.test.js] The fort
+  sequence's jump to it (0x126d8) stays gated in src/game/subsys/fort.js; nextLevelFrames is
+  the entry (src/game/bootlevel.js).
+- The level start's CALL 0x43e70 receives EBX = 0x1073a6 (the radar builder's XLAT base) with BX
+  = the y of the last unit FUN_0009c10d handles; it reaches [0xf41bc] when the speech state
+  [0x129d8c] is set (after a level). [oracle] [reg]
 
 ## Music mood, control panel, small steps (src/game/subsys/music.js, misc2.js, panel.js)
 

@@ -125,15 +125,17 @@ function levelStartTail(g) {
   levelCallback(g);
   X.fn4e7f7(g);
   X.fn85548(g);
-  X.fn9c10d(g);
+  // EBX at the CALL 0x43e70 below: left by the radar builder FUN_0005b809 (MOV EBX,0x1073a6 for
+  // its XLAT), then BX = the y of the last unit FUN_0009c10d handles, if any (the start of the
+  // next level after a level end [oracle: tools/dev/nextlevel_cmp.mjs, 0xf41bc])
+  const ebx = X.fn9c10d(g, S(0x1073a6));
   X.fn854a6(g);
   g.setd(0xf41a8, 0xffffffff);
   g.setb(0xff370, 0xff);
   g.setb(0xfe91c, 1);
   g.setb(0xd6876, 0);
   g.setd(0xf4174, 0);
-  // EAX = 2; EBX is left by the radar builder FUN_0005b809 (XLAT base 0x1073a6)
-  X.fn43e70(g, 2, S(0x1073a6));
+  X.fn43e70(g, 2, ebx); // EAX = 2
   X.fn18e85(g);
   X.cpuPlayersInit(g);
   g.setb(0xff351, 0);
