@@ -390,11 +390,14 @@ heap pointers equal the original's.
 - State 0xf (FUN_00076e64, waiting for a path): +0x32 = [0xfe92e] >> 2; with +0x31 bit 6
   clear the unit follows the path (FUN_0007a2d3; +0x62 bit 3: state 8) or becomes idle
   (FUN_00076e31). [static] [reg: fight700 passes 256..]
-- fight700 has no fight between units: the order (screen (450, 360), scroll (0xd0, 0x39c), map
-  about (658, 1284)) lies south of the squad, far from team 1; the shots (0x7a95f at 341,
-  483, 611, 637; shooters 5/3, 13/14) hit critters. Unit damage (0x852b8 / 0x85086), death and
-  state 0x42 remain unobserved. [obs: dumps] A capture for them must order the squad next to
-  the team-1 squad of unit 16 at **map** (450, 360), e.g. after scrolling the view there.
+- fight700 has no fight between units: the order at screen (450, 360) became the group target
+  (646, 1236) (group 0 +0x2c/+0x2e at loop head 208), away from team 1; the nearest team-0 and
+  team-1 units are 661 px apart over all 70 dumps. The shots (0x7a95f at 341, 483, 611, 637;
+  shooters 5/3, 13/14) hit critters. Damage subtracts from unit +0x3a (0x85344 / 0x853bf;
+  0x1e for every level-1 unit) and the stat record's word +8 (0x8539a; 0x32): both unchanged in
+  every dump, no unit dies. Unit damage (0x852b8 / 0x85086), death and state 0x42 remain
+  unobserved. [obs: dumps] [reg: replayfight.test.js] A capture for them must order the squad
+  next to the team-1 squad of unit 16 at **map** (448, 316), after scrolling the view there.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 

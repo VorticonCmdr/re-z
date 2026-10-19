@@ -165,8 +165,9 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and
   particles are modelled, docs/re/NOTES.md "Combat orders").
 - Unit combat capture wanted: as fight700 but with the squad ordered next to the team-1 squad of
-  unit 16 at map (450, 360) (scroll there first), dumps every 10 passes and watches at 0x852b8,
-  0x85086, 0x74020, 0x5a3f4, 0x7aad8 (state 0x42): docs/re/NOTES.md "Pathfinder" (last item).
+  unit 16 at map (448, 316) (scroll there first), dumps every 10 passes and watches at 0x852b8,
+  0x85086, 0x74020, 0x5a3f4, 0x7aad8 (state 0x42), 0x4a2ba, 0x4a388: docs/re/NOTES.md
+  "Pathfinder" (last item).
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.

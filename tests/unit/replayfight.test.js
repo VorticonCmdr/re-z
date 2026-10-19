@@ -10,8 +10,8 @@
 // the original except S(0x10cbfe) at loop heads 80, 170, 199, 308, 428: a 70 Hz tick inside
 // step 0x170a2 before its read at 0x36b1f (the schedule only has values at the step
 // boundaries), as in replay500b.test.js; moving those ticks before the step makes them exact.
-// Note: the move target lies south of the squad (the scroll was (0xd0, 0x39c)), so this
-// capture holds no fight between units: no unit loses hit points or dies in it.
+// Note: the move target (646, 1236) lies away from team 1, so this capture holds no fight
+// between units: no unit loses hit points or dies in it (asserted below).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadRun, replayRun } from './replay.js';
@@ -81,6 +81,24 @@ test('fight700: the original ran the pathfinder and the fire orders (dumps)', ()
   // no unit died: all 20 level-1 units still active (+0x31 bit 2) at the end
   const d698 = run.dump(698);
   for (let i = 0; i < 20; i++) assert.ok(u8(d698, UNIT0 + i * 0xb8 + 0x31) & 4, `unit ${i} active`);
+});
+
+// The damage routines subtract from the unit's +0x3a byte (FUN_000852b8 / FUN_00085086 via
+// 0x85344, also 0x853bf) and, for units with a stat record +8, from its word +8 (0x8539a).
+// Neither changes in this capture: the move target (group 0 +0x2c/+0x2e = (646, 1236) at loop
+// head 208) lies away from team 1; the nearest team-0 and team-1 units are 661 px apart.
+test('fight700: no unit takes damage in the capture (hit points +0x3a and stat record +8)', () => {
+  for (const k of run.checkpoints) {
+    const d = run.dump(k);
+    for (let i = 0; i < 20; i++) {
+      const u = UNIT0 + i * 0xb8;
+      assert.equal(u8(d, u + 0x3a), 0x1e, `loop head ${k} unit ${i}`);
+      const st = u32(d, u + 8);
+      if (st > run.lo && st < run.hi) assert.equal(u16(d, st + 8), 0x32, `loop head ${k} unit ${i} record`);
+    }
+  }
+  const d208 = run.dump(208);
+  assert.deepEqual([u16(d208, S(0x1857a4) + 0x2c), u16(d208, S(0x1857a4) + 0x2e)], [646, 1236]);
 });
 
 test('negative control: without the move order (events of passes 202..204) loop head 208 differs in unit 0', async () => {
