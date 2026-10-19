@@ -17,6 +17,7 @@
 //                0x1c8: 0x9b00 (the library's DOS block, allocated at boot)}
 //   retraceCalibration  the value FUN_000824a7 measures into [0xf3d8d]; default 0x1c (oracle;
 //                DOSBox measured 0x10 [obs: level_start exit capture]); null = no retrace found
+import { vgaOf } from './vga.js';
 import { S } from './memory.js';
 import { strcpy } from './crt.js';
 import { convertAllSprites } from './sprites.js';
@@ -432,19 +433,32 @@ function vgaInit(g) {
     int10Env(g)(r);
     g.setb(0xfe969, r.eax & 0xff);
   }
-  // FUN_00082737: INT 10h mode 13h, calibrate, clear the palette, unchain (registers: hardware)
+  // FUN_00082737: INT 10h mode 13h, calibrate, clear the palette, unchain: chain-4 off (sequencer
+  // 4: AND 0xf7, OR 4), odd/even off (graphics 5 AND 0xef, 6 AND 0xfd), byte addressing (CRTC
+  // 0x14 AND 0xbf, 0x17 OR 0x40)
   int10Env(g)({ eax: 0x13, ebx: 0, ecx: 0, edx: 0, esi: 0, edi: 0 });
+  const vga = vgaOf(g);
+  if (vga) vga.setMode(0x13);
   fn824a7(g);
   ext(g, 'fn82682', 0x82682)(g);
+  if (vga) {
+    const rmw = (port, i, f) => { vga.out(port, i); vga.out(port + 1, f(vga.in(port + 1))); };
+    rmw(0x3c4, 4, (al) => (al & 0xf7) | 4);
+    rmw(0x3ce, 5, (al) => al & 0xef);
+    rmw(0x3ce, 6, (al) => al & 0xfd);
+    rmw(0x3d4, 0x14, (al) => al & 0xbf);
+    rmw(0x3d4, 0x17, (al) => al | 0x40);
+  }
   g.setw(0xf3d85, 0xa001);
   g.setw(0xf3d89, 0xa402);
   g.setd(0xf4114, 0xa402 << 4);
-  // FUN_0006ec25: FUN_0008185e on both pages (CALL [0xf436c], then a video-memory fill)
+  // FUN_0006ec25: FUN_0008185e (CALL [0xf436c], fill with colour 3) on both pages
   const saved = g.w(0xf3d89);
   g.setw(0xf3d89, g.w(0xf3d85));
-  screen.callPtr(g, 0xf436c);
+  ext(g, 'fn8185e', 0x8185e)(g);
   g.setw(0xf3d89, saved);
-  screen.callPtr(g, 0xf436c);
+  ext(g, 'fn8185e', 0x8185e)(g);
+  if (vga) vga.out(0x3d4, 0x2913, 2); // CRTC offset 0x29: 82 bytes per row
   g.setd(0xf417c, 0);
   g.setd(0xf4180, 0);
   g.setd(0x1396cc, 0x34);
@@ -560,5 +574,4 @@ export const VIDEO_TARGETS = {
   0x81a30: svgaInit,
   0x8226a: vgaInit,
   0x3c638: vgaConvert,
-  0x81513: () => {}, // FUN_00081513: graphics-controller writes only (hardware)
 };

@@ -6,8 +6,11 @@
 // do_sprite_list (src/game/subsys/unitsprites.js).
 import { S } from '../memory.js';
 import { register } from '../pass.js';
-import { randAlt } from '../core.js';
+import { randAlt, rand } from '../core.js';
+import { stampTerrain } from '../screen-panel.js';
+import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
+import { smoke } from './fort.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 
@@ -31,6 +34,7 @@ export class Draw {
     this.g = g;
     const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
     pf.g = g;
+    pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite core (0x3cf67)
     pf.initState();
     this.pf = pf;
   }
@@ -41,6 +45,7 @@ export class Draw {
       this.g.unsupported(ptr, `video driver entry -> 0x${t.toString(16)}`);
       return;
     }
+    if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
     this.pf.blit(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
@@ -125,6 +130,7 @@ export class Draw {
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
+    if (this.log) this.log.push([1, slot]);
     this.pf.setColour(slot);
   }
   done() {
@@ -1260,8 +1266,11 @@ function building4106f(g, d, ebp) {
   const ax = s16((m.u16(ebp) - g.w(0xf3f60)) & 0xffff);
   const bx = s16((m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff);
   if (!(ax > s16(g.w(0xf4104)) || bx > s16(g.w(0xf4108)) || ax <= -0x40 || bx <= -0x70)) {
-    g.unsupported(0x410c1, 'factory 0x4106f in view');
-    return;
+    if (!baseSprite(g, d, ebp, ax, bx, 0x1328a8, 0x1330c5, 0x10, 0x40)) {
+      buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); // 0x4139b
+      return;
+    }
+    factoryParts(g, d, ebp);
   }
   if (g.b(0x1dc2b7) === 0) {
     if (m.u16(ebp + 0x1c) === 0) {
@@ -1271,6 +1280,198 @@ function building4106f(g, d, ebp) {
     if (m.u8(m.u32(ebp + 0x1e) + 8) < 4) factoryProduction(g, d, ebp, 0x23, 0x3a, 0x41249);
   }
   buildingEffects(g, m.u32(ebp + 0x16), (m.u16(ebp + 0x1a) - m.u16(ebp + 0x1c)) & 0xffff);
+}
+
+// 0x4113a..0x41173: the factory's parts in view (after the base sprite and the flag)
+function factoryParts(g, d, ebp) {
+  const m = g.m;
+  // FUN_000419aa: +0x10 counts 0..15 first; sprite 0x83b + (bit 3 clear)
+  m.w8(ebp + 0x10, (m.u8(ebp + 0x10) + 1) & 0xf);
+  partAt(g, d, ebp, 0x10, 0x30, 0x83b + (m.u8(ebp + 0x10) & 8 ? 0 : 1));
+  counterSprite3f5b3(g, d, ebp);
+  // FUN_00041957: sprite 0x82b + [+0x14]; while +0xa is neither 0 nor 0xff and the unit limit
+  // allows, the smoke FUN_000419e9 and +0x14 = +0x14 + 1 & 7
+  partAt(g, d, ebp, 0xa, -2, 0x82b + m.u8(ebp + 0x14));
+  const a = m.u8(ebp + 0xa);
+  if (a !== 0 && a !== 0xff && !unitLimit(g, ebp)) {
+    smoke419e9(g, ebp);
+    m.w8(ebp + 0x14, (m.u8(ebp + 0x14) + 1) & 7);
+  }
+  const lit = ownedByPlayer(m, ebp) && m.u16(ebp + 0x1c) > partLimit(m, ebp, 3);
+  // FUN_0004180e
+  if (partInView(g, d, g.w(0x132f8c) + 0xd, g.w(0x132f8e) + 0xd, 0xb38 + m.u8(ebp + 0x11)) && lit && g.b(0xfe91b) !== 0) {
+    m.w8(ebp + 0x11, m.u8(ebp + 0x11) + 1);
+    if (m.u8(ebp + 0x11) === 0xc) m.w8(ebp + 0x11, 0);
+  }
+  // FUN_00041764: six lights from the bits of +0x13 (1 if 0), 4 pixels apart
+  if (m.u8(ebp + 0x13) === 0) m.w8(ebp + 0x13, 1);
+  let x = (g.w(0x132f8c) + 0x22) & 0xffff;
+  const y = (g.w(0x132f8e) + 0xe) & 0xffff;
+  let dx = m.u8(ebp + 0x13);
+  for (let n = 6; n > 0; n--) {
+    partInView(g, d, x, y, 0xb57 + (dx & 1));
+    dx >>= 1;
+    x = (x + 4) & 0xffff;
+  }
+  if (lit && g.b(0xfe91b) !== 0) {
+    m.w8(ebp + 0x13, (m.u8(ebp + 0x13) << 1) & 0xff);
+    if (m.u8(ebp + 0x13) === 0x40) m.w8(ebp + 0x13, 1);
+  }
+  // FUN_000418fd
+  if (ownedByPlayer(m, ebp) && m.u16(ebp + 0x1c) > partLimit(m, ebp, 4)) partAt(g, d, ebp, 0x10, 0x1f, 0x84a);
+  // FUN_00041898
+  if (partInView(g, d, g.w(0x132f8c) + 0x26, g.w(0x132f8e) + 0x27, 0xb51 + m.u8(ebp + 0x12)) && m.u8(ebp + 0xa) !== 0 && g.b(0xfe91b) !== 0) {
+    m.w8(ebp + 0x12, m.u8(ebp + 0x12) + 1);
+    if (m.u8(ebp + 0x12) === 6) m.w8(ebp + 0x12, 0);
+  }
+  // 0x4115d: a new random +0x3b when +0x10 is 0; FUN_00041a1f with AX = AH : [+0x3b]. AH is the
+  // random word's high byte, else what the sprite core 0x3cf5a left in EAX: 0 [oracle: level 2,
+  // loop heads 0..40, EAX = 0 after the core calls at 0x41149 / 0x41158 / 0x4116b]
+  let ah = 0;
+  if (m.u8(ebp + 0x10) === 0) {
+    const v = randAlt(g);
+    m.w8(ebp + 0x3b, v & 0xff);
+    ah = (v >> 8) & 0xff;
+  }
+  // FUN_00041a1f: [0xf3e93] = AX; six lights from its bits 0..5 at x + 0x1a - 3n, y + 0x44
+  g.setw(0xf3e93, (ah << 8) | m.u8(ebp + 0x3b));
+  if (!lit) return;
+  let ax = g.w(0xf3e93);
+  let wx = (m.u16(ebp) + 0x1a) & 0xffff;
+  const by = (m.u16(ebp + 2) + 0x44 - g.w(0xf3f64)) & 0xffff;
+  for (let n = 6; n > 0; n--) {
+    const cx = 0x84b + (ax & 1);
+    ax >>= 1;
+    d.sprite(0xf42ec, (wx - g.w(0xf3f60)) & 0xffff, by, cx);
+    wx = (wx - 3) & 0xffff;
+  }
+}
+
+// FUN_000419e9: smoke from the factory (+0x15 counts down; at 0 reloaded with (randAlt & 3) + 8)
+function smoke419e9(g, ebp) {
+  const m = g.m;
+  if (m.u16(ebp + 0x1c) === 0) return;
+  if (m.u8(ebp + 0x15) !== 0) { m.w8(ebp + 0x15, m.u8(ebp + 0x15) - 1); return; }
+  m.w8(ebp + 0x15, ((randAlt(g) & 3) + 8) & 0xff);
+  smoke(g, (m.u16(ebp) + 0x23) & 0xffff, (m.u16(ebp + 2) - 0xa) & 0xffff); // FUN_0002c251
+}
+
+// 0x403fe: type 0 (vehicle repair facility): the terrain under a player's facility restamped
+// once (FUN_00040880: +0x41 5 -> 4), +0x3b counts passes; in view the base sprite 0x132894, the
+// parts FUN_000408ab / 40927 / 409aa, the flag (+0, +0x30, [0x1330cb]) and the door FUN_0004077f;
+// while a vehicle is being repaired (+0x22): the clock (+0x1a, +0x29), the smoke FUN_000407cc, the
+// part FUN_00040a43 and every 0x11 passes the repair step (the vehicle's hit points; when +0x22 runs
+// out the vehicle is sent off: gated)
+function building403fe(g, d, ebp) {
+  const m = g.m;
+  g.setb(0x1c4c78, 0);
+  let ax = s16((m.u16(ebp) - g.w(0xf3f60)) & 0xffff);
+  let bx = s16((m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff);
+  g.setw(0x132f8c, ax);
+  g.setw(0x132f8e, bx);
+  if (ownedByPlayer(m, ebp) && m.u8(ebp + 0x41) === 5) { // FUN_00040880
+    m.w8(ebp + 0x41, 4);
+    restamp3f75b(g, m.u16(ebp), m.u16(ebp + 2));
+  }
+  m.w8(ebp + 0x3b, m.u8(ebp + 0x3b) + 1);
+  if (!(ax > s16(g.w(0xf4104)) || bx > s16(g.w(0xf4108)) || ax <= -0x50 || bx <= -0x40)) {
+    const tbl = S(0x132894) + g.w(0x1078bc) * 4;
+    const team = m.u8(m.u32(ebp + 0x1e) + 8);
+    if (m.u16(ebp + 0x1c) === 0) { // 0x40714
+      d.sprite(0xf42ec, ax, bx, m.u16(tbl + 2));
+      if (team < 4) {
+        const col = g.b(0xfe950 + team);
+        d.colour(col);
+        if (col < 4) d.sprite(0xf42ec, ax, bx + 0x30, g.w(0x1330cb) + 1);
+      }
+      buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); // 0x40767
+      return;
+    }
+    // (with +0x22 running on a 0xfe91b pass FUN_00040af5 is called first: a RET)
+    d.sprite(0xf42ec, ax, bx, m.u16(tbl));
+    const lit3 = () => m.u16(ebp + 0x1c) > partLimit(m, ebp, 3);
+    // FUN_000408ab
+    if (partInView(g, d, g.w(0x132f8c) + 0x12, g.w(0x132f8e) + 5, 0xb59 + m.u8(ebp + 0x12))) {
+      m.w8(ebp + 0x12, 0);
+      if (ownedByPlayer(m, ebp) && lit3()) m.w8(ebp + 0x12, 1);
+    }
+    // FUN_00040927
+    if (partInView(g, d, g.w(0x132f8c) + 0x10, g.w(0x132f8e) + 0x20, 0xb5b + m.u8(ebp + 0x13))) {
+      if (!lit3()) m.w8(ebp + 0x13, 0);
+      else if (g.b(0xfe91b) !== 0) {
+        m.w8(ebp + 0x13, m.u8(ebp + 0x13) + 1);
+        if (m.u8(ebp + 0x13) === 3) m.w8(ebp + 0x13, 0);
+      }
+    }
+    // FUN_000409aa
+    if (partInView(g, d, g.w(0x132f8c) + 6, g.w(0x132f8e) + 0x10, 0xb5e + m.u8(ebp + 0x14))) {
+      m.w8(ebp + 0x14, 0);
+      if (ownedByPlayer(m, ebp) && lit3()) {
+        m.w8(ebp + 0x14, 1);
+        if (m.u8(ebp + 0x41) === 5) {
+          m.w8(ebp + 0x41, 4);
+          restamp3f75b(g, m.u16(ebp), m.u16(ebp + 2));
+        }
+      }
+    }
+    if (team < 4) {
+      d.colour(g.b(0xfe950 + team));
+      d.sprite(0xf42ec, ax, bx + 0x30, g.w(0x1330cb));
+    }
+    // FUN_0004077f: the door (+0x41 1..4: sprite 0x762 + 5 - +0x41; opening on 0xfe91b = 0 passes)
+    const door = m.u8(ebp + 0x41);
+    if (door !== 0) {
+      if (door !== 1) d.sprite(0xf42ec, g.w(0x132f8c) + 0x10, g.w(0x132f8e) + 0x31, 0x762 + 5 - door);
+      if (door !== 5 && g.b(0xfe91b) === 0) m.w8(ebp + 0x41, door - 1);
+    }
+  }
+  if (m.u16(ebp + 0x1c) === 0) { buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); return; }
+  buildingEffects(g, m.u32(ebp + 0x16), (m.u16(ebp + 0x1a) - m.u16(ebp + 0x1c)) & 0xffff);
+  if (m.u8(m.u32(ebp + 0x1e) + 8) >= 4 || g.b(0x1dc2b7) !== 0 || m.u32(ebp + 0x22) === 0) return;
+  productionClock(g, d, ebp, 0x1a, 0x29);
+  repairSmoke407cc(g, ebp);
+  // FUN_00040a43
+  if (partInView(g, d, g.w(0x132f8c) + 0x20, g.w(0x132f8e), 0xb60 + m.u8(ebp + 0x15)) && g.b(0xfe91b) !== 0) {
+    m.w8(ebp + 0x15, (m.u8(ebp + 0x15) + 1) & 1);
+  }
+  const rate = productionRate(g, ebp, 0x41c8a); // FUN_00041c81
+  g.setd(0xf4138, rate);
+  if (rate === 0) return;
+  if (m.s8(ebp + 0x3b) >= 0x11) {
+    m.w8(ebp + 0x3b, 0);
+    g.unsupported(0x40587, 'repair facility: the repair step of the vehicle +8 (0x40587..0x4061d)');
+    return;
+  }
+  const v = (m.u32(ebp + 0x22) - rate) | 0;
+  m.w32(ebp + 0x22, v >>> 0);
+  if (v > 0) return;
+  g.unsupported(0x40629, 'repair facility: the repaired vehicle is sent off (0x40629: FUN_00057379, 0x7a326, FUN_00046a75)');
+}
+
+// FUN_0003f75b: the type 0 terrain pattern 0x1328f8 stamped at (AX, BX) (size from 0xd6150/51)
+function restamp3f75b(g, ax, bx) {
+  stampTerrain(g, ax, bx, g.b(0xd6150), g.b(0xd6151), S(0x1328f8));
+}
+
+// FUN_000407cc: two smoke columns while repairing, on 0xfe91b = 0 passes: the low nibble of +0x11
+// counts down, at 0 smoke at (+0x3a, -1) and (rand & 3) + 8; the high nibble likewise, (+0x38, +7)
+function repairSmoke407cc(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  const lo = m.u8(ebp + 0x11) & 0xf;
+  if (lo !== 0) {
+    m.w8(ebp + 0x11, (m.u8(ebp + 0x11) & 0xf0) | (lo - 1));
+  } else {
+    smoke(g, (g.w(0x132f8c) + g.w(0xf3f60) + 0x3a) & 0xffff, (g.w(0x132f8e) + g.w(0xf3f64) - 1) & 0xffff);
+    m.w8(ebp + 0x11, (m.u8(ebp + 0x11) & 0xf0) | (((rand(g, 0x40816) & 3) + 8) & 0xff));
+  }
+  const hi = m.u8(ebp + 0x11) & 0xf0;
+  if (hi !== 0) {
+    m.w8(ebp + 0x11, (m.u8(ebp + 0x11) & 0xf) | ((((hi >> 4) - 1) << 4) & 0xff));
+  } else {
+    smoke(g, (g.w(0x132f8c) + g.w(0xf3f60) + 0x38) & 0xffff, (g.w(0x132f8e) + g.w(0xf3f64) + 7) & 0xffff);
+    m.w8(ebp + 0x11, (m.u8(ebp + 0x11) & 0xf) | ((((rand(g, 0x40870) & 3) + 8) << 4) & 0xff));
+  }
 }
 
 // 0x41199.. / 0x4144a..: production state of a factory; the clock at (ax, bx)
@@ -1316,6 +1517,182 @@ function factoryProduction(g, d, ebp, ax, bx, site, fort = false) {
   if (fort) g.setd(0x1ebe00, r === 'idle' ? 9 : r === 'blocked' ? 0xa : 0xb);
 }
 
+// ---- building handlers of levels 2..20 (types 1 and 4 in view) ----------------------------
+
+// FUN_0004258d: CF = the building's owner team is a player (0..3)
+const ownedByPlayer = (m, ebp) => m.u8(m.u32(ebp + 0x1e) + 8) <= 3;
+
+// FUN_0003f5b3: the counter sprite of a building with hit points: ([+0xc] low word / 1000 (DIV BX
+// with DX = 0) + [0x1330c2] - 1) at the type's offset (0x132fc5 / 0x132fc7 + type * 4; y -1:
+// none)
+function counterSprite3f5b3(g, d, ebp) {
+  const m = g.m;
+  if (m.u16(ebp + 0x1c) === 0) return;
+  const cx = (Math.floor(m.u16(ebp + 0xc) / 1000) + g.w(0x1330c2) - 1) & 0xffff;
+  const type = m.u8(ebp + 4);
+  const by = g.w(0x132fc7 + type * 4);
+  if (by === 0xffff) return;
+  const ax = (g.w(0x132fc5 + type * 4) + m.u16(ebp) - g.w(0xf3f60)) & 0xffff;
+  const bx = (by + m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff;
+  d.sprite(0xf42ec, ax, bx, cx);
+}
+
+// a sprite at the building's position + (dx, dy) - the scroll
+function partAt(g, d, ebp, dx, dy, cx) {
+  const m = g.m;
+  d.sprite(0xf42ec, (m.u16(ebp) + dx - g.w(0xf3f60)) & 0xffff, (m.u16(ebp + 2) + dy - g.w(0xf3f64)) & 0xffff, cx & 0xffff);
+}
+
+// a part relative to the base position [0x132f8c] / [0x132f8e] with the 16-bit view test of
+// 0x4180e / 0x41764 / 0x41898 (x <= [0xf4104], y <= [0xf4108], x > -0x10, y > -0x20)
+function partInView(g, d, ax, bx, cx) {
+  ax &= 0xffff;
+  bx &= 0xffff;
+  if (s16(ax) > s16(g.w(0xf4104)) || s16(bx) > s16(g.w(0xf4108))) return false;
+  if (s16(ax) <= -0x10 || s16(bx) <= -0x20) return false;
+  d.sprite(0xf42ec, ax, bx, cx);
+  return true;
+}
+
+// the base sprite of a building in view (table `tbl` + [0x1078bc] * 4: +0 standing, +2 destroyed)
+// and the owner's flag (colour routine [0xf44dc + colour * 4], sprite [flag] at +(fx, fy));
+// false for a destroyed building (drawn as such)
+function baseSprite(g, d, ebp, ax, bx, tbl, flag, fx, fy) {
+  const m = g.m;
+  const t = S(tbl) + g.w(0x1078bc) * 4;
+  const team = m.u8(m.u32(ebp + 0x1e) + 8);
+  if (m.u16(ebp + 0x1c) === 0) {
+    d.sprite(0xf42ec, ax, bx, m.u16(t + 2));
+    if (team < 4) {
+      const col = g.b(0xfe950 + team);
+      d.colour(col);
+      // CMP EBX,4 after the call: the colour routines (0x5f3c9..) keep EBX = the colour
+      if (col < 4) d.sprite(0xf42ec, ax + fx, bx + fy, g.w(flag) + 1);
+    }
+    return false;
+  }
+  g.setb(0x133000, 1);
+  g.setw(0x132f8c, ax);
+  g.setw(0x132f8e, bx);
+  d.sprite(0xf42ec, ax, bx, m.u16(t));
+  if (team < 4) {
+    d.colour(g.b(0xfe950 + team));
+    d.sprite(0xf42ec, g.w(0x132f8c) + fx, g.w(0x132f8e) + fy, g.w(flag));
+  }
+  return true;
+}
+
+// FUN_000276bf: CF = the unit limit (the first part of FUN_0002776f)
+function unitLimit(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x276ec, 'multiplayer unit limit'); return true; }
+  const team = m.u8(m.u32(ebp + 0x1e) + 8);
+  const dl = (g.b(0xfe934 + team) + queuedItems(g, team)) & 0xff;
+  if (!(dl < g.b(0x17e730))) return true;
+  let free = 0;
+  for (let i = 0, u = S(0x162e54); i < 0xf0; i++, u += 0xb8) {
+    if (m.u8(u + 0x31) & 4) continue;
+    if (++free === 7) return false;
+  }
+  return true;
+}
+
+// 0x41ded: type 1 (vehicle factory)
+function building41ded(g, d, ebp) {
+  const m = g.m;
+  g.setb(0x133000, 0);
+  const ax = s16((m.u16(ebp) - g.w(0xf3f60)) & 0xffff);
+  const bx = s16((m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff);
+  if (!(ax > s16(g.w(0xf4104)) || bx > s16(g.w(0xf4108)) || ax <= -0x40 || bx <= -0x70)) {
+    if (!baseSprite(g, d, ebp, ax, bx, 0x1328bc, 0x1330c7, 0x20, 0x30)) {
+      buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); // 0x4215e
+      return;
+    }
+    counterSprite3f5b3(g, d, ebp);
+    m.w8(ebp + 0x10, (m.u8(ebp + 0x10) + 1) & 0xf); // FUN_00042222
+    partAt(g, d, ebp, 0x10, 0x30, 0x847 + ((m.u8(ebp + 0x10) >> 2) & 1));
+    partAt(g, d, ebp, 0xe, 0x20, 0x83d + m.u8(ebp + 0x11)); // FUN_00042261
+    if (ownedByPlayer(m, ebp)) m.w8(ebp + 0x11, (m.u8(ebp + 0x11) + 1) & 3);
+    partAt(g, d, ebp, 0x17, 0x27, 0x841 + (m.s16(ebp + 0xa) < 0 ? 1 : 0)); // FUN_00042305
+    partAt(g, d, ebp, 0xa, -1, 0x833 + m.u8(ebp + 0x12));
+    // 0x41ec1: above 2/5 of the hit points only two dead loads of AX; above 1/5 FUN_000422d4 with
+    // AX = 0x100 and 0x101 (x + AL * 0x1d + 0xd, y + 0x2f, sprite 0x843 + AH)
+    if (ownedByPlayer(m, ebp) && m.u16(ebp + 0x1c) > partLimit(m, ebp, 4)) {
+      partAt(g, d, ebp, 0xd, 0x2f, 0x844);
+      partAt(g, d, ebp, 0x2a, 0x2f, 0x844);
+    }
+  }
+  if (g.b(0x1dc2b7) === 0) {
+    if (m.u16(ebp + 0x1c) === 0) { buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); return; }
+    if (m.u8(m.u32(ebp + 0x1e) + 8) < 4) factory41ded(g, d, ebp);
+  }
+  buildingEffects(g, m.u32(ebp + 0x16), (m.u16(ebp + 0x1a) - m.u16(ebp + 0x1c)) & 0xffff);
+}
+
+// 0x41f52..0x420f2: as FUN_0004106f's production with the player's item [0xf3d7b], the computer
+// player's FUN_0009c3a6, the clock at (+0x20, +0x39), [0x11d739] = 2 and the chimney smoke
+// FUN_000421f4 while the unit limit allows
+function factory41ded(g, d, ebp) {
+  const m = g.m;
+  if (m.u16(ebp + 0x34) !== 0) {
+    m.w16(ebp + 0xa, 0);
+  } else if (m.u8(ebp + 7) === 0xff) {
+    if (g.b(0xfe91e) === 0 && m.u8(m.u32(ebp + 0x1e) + 8) === 1) {
+      g.setb(0x1fb7d8, 0);
+      m.w8(ebp + 7, cpuChooseItem9c3a6(g, ebp));
+    } else if (!(m.u8(ebp + 6) & 1)) {
+      m.w8(ebp + 7, g.w(0xf3d7b) & 0xff); // FUN_00026ace = CLC
+    }
+    productionTime(g, ebp); // FUN_000416a1: the instructions of FUN_00041710
+    m.w8(ebp + 6, m.u8(ebp + 6) | 1);
+    if (m.u8(ebp + 7) === 0xff) return;
+  }
+  if (m.u16(ebp + 0x34) !== 0) {
+    if ((g.w(0xf3d07) & 2) === 0) return;
+    clockText(g, d, ebp, 0x20, 0x39, 0);
+    return;
+  }
+  m.w8(ebp + 6, m.u8(ebp + 6) | 1);
+  if (g.b(0x133000) !== 0) g.setb(0x11d739, 2);
+  productionClock(g, d, ebp, 0x20, 0x39);
+  if (!unitLimit(g, ebp)) smoke421f4(g, ebp);
+  const rate = productionRate(g, ebp, 0x41ca9);
+  g.setd(0xf4138, rate);
+  if (rate === 0) return;
+  if (g.b(0xfe91b) !== 0) m.w8(ebp + 0x12, (m.u8(ebp + 0x12) + 1) & 7);
+  const bx = (rate - 0x1b) & 0xffff;
+  m.w16(ebp + 0xa, m.u16(ebp + 0xa) - 1);
+  if (!(s16(bx) < m.s16(ebp + 0xa))) m.w16(ebp + 0xa, -m.u16(ebp + 0xa));
+  const saved = g.d(0xf4138);
+  const blocked = productionBlocked(g, ebp, m.u8(ebp + 7));
+  g.setd(0xf4138, saved);
+  if (blocked) return;
+  const v = (m.u32(ebp + 0x22) - g.d(0xf4138)) | 0;
+  m.w32(ebp + 0x22, v >>> 0);
+  if (v >= 0) return;
+  g.unsupported(0x42078, 'vehicle factory: production complete (0x416a1, 0x4236f, next item)');
+}
+
+// FUN_000421f4: chimney smoke (+0x13 counts down; at 0 reloaded with (randAlt & 3) + 8)
+function smoke421f4(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x13) !== 0) { m.w8(ebp + 0x13, m.u8(ebp + 0x13) - 1); return; }
+  m.w8(ebp + 0x13, ((randAlt(g) & 3) + 8) & 0xff);
+  smoke(g, (m.u16(ebp) + 0x22) & 0xffff, (m.u16(ebp + 2) - 0xd) & 0xffff); // FUN_0002c251
+}
+
+// FUN_0009c3a6 (type 1): as FUN_0009c3f7 without its +0xc > 1000 test; the first choice from the
+// tier byte +0x49 and the class list 0x1437d8 (FUN_0009c7d1)
+function cpuChooseItem9c3a6(g, ebp) {
+  const m = g.m;
+  if (g.b(0x1fb7d8) === 0 && (m.u8(ebp + 6) & 2)) {
+    g.unsupported(0x9c3c4, 'computer player: later item choice (0x97f41, 0x27779, 0x9c791)');
+    return 0xff;
+  }
+  m.w8(ebp + 6, m.u8(ebp + 6) | 2);
+  return cpuPick(g, ebp, 0x49, S(0x1437d8), false);
+}
+
 // 0x413ca: type 2, the fort's factory record
 function building413ca(g, d, ebp) {
   const m = g.m;
@@ -1346,15 +1723,20 @@ function building413ca(g, d, ebp) {
   factoryProduction(g, d, ebp, 0x4a, 0x4a, 0x4151e, true);
 }
 
+export const REPLAYED = new Set([0x41ded, 0x403fe, 0x4106f]);
 export function drawBuildings(g) {
   const m = g.m;
   countArmedUnits(g);
   for (let t = 0; t < 4; t++) g.setb(0x133001 + t, regionShare(g, t));
   resetBuildingLists(g);
   const d = new Draw(g);
+  // the draw calls of the handlers the renderer replays (src/render/playfield.js drawBuildings):
+  // building index -> [[0, AX, BX, CX] sprite | [1, slot] colour], in the order drawn this pass
+  g.buildingDraws = new Map();
   for (let i = 0; i < 0x23; i++) {
     const ebp = S(0x17c0d8) + i * 0x50;
     if (m.u8(ebp + 4) === 0xff) continue;
+    d.log = null;
     if (m.u16(ebp + 0x1c) === 0 && m.u32(ebp + 0x45) !== 0xffffffff) {
       const rate = repairRate(g);
       if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) g.unsupported(0x3f153, 'rebuild effect FUN_00025682');
@@ -1383,10 +1765,15 @@ export function drawBuildings(g) {
     const c = (m.u16(ebp + 0x34) - 1) & 0xffff;
     m.w16(ebp + 0x34, c & 0x8000 ? 0 : c);
     const h = (m.u32(S(0xd6120) + ((m.u8(ebp + 4) * 0x4a) & 0xffff) + 0x3a) - S(0x10000) + 0x10000) >>> 0;
+    if (REPLAYED.has(h)) { d.log = []; g.buildingDraws.set(i, d.log); }
     switch (h) {
       case 0x40c02: building40c02(g, d, ebp); break;
       case 0x413ca: building413ca(g, d, ebp); break;
       case 0x4106f: building4106f(g, d, ebp); break;
+      case 0x41ded: building41ded(g, d, ebp); break;
+      case 0x403fe: building403fe(g, d, ebp); break;
+      case 0x69ae2: break; // types 3, 5, 6: RET
+      case 0x42612: break; // type 7: RET
       default: g.unsupported(h, `building type ${m.u8(ebp + 4)} handler`);
     }
     buildingDigits(g, ebp);

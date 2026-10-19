@@ -1,0 +1,221 @@
+// Unit states that levels 2..20 reach (table 0x1391f4 entries; static addresses): the wrappers of
+// the vehicle update FUN_00057466 and of the gun body FUN_0007674c for the vehicle and gun types
+// level 1 does not have (the bodies are src/game/subsys/vehicles.js), and the idle animation
+// states of the group types other than level 1's.
+import { S } from '../memory.js';
+import { rand } from '../core.js';
+import { STATE_HANDLERS } from './robots.js';
+import { vehicleGuard, vehicleUpdate } from './vehicles.js';
+import { idleBlocked, feetOnWater } from './idle.js';
+import { stopUnit } from './orders.js';
+import { findEnemyUnit } from './targeting.js';
+import { directionTo } from './movement.js';
+
+function addState(st, f) {
+  if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
+  STATE_HANDLERS.set(st, f);
+}
+
+// entries 9 and 0xa: FUN_00057466 itself (vehicles of +0x30 = 6 start in state 9)
+addState(9, vehicleUpdate);
+addState(0xa, vehicleUpdate);
+
+// FUN_00027b4f: state 0x34 (guns of +0x30 = 0x17), as FUN_00027b24 (0x33) with 0x34
+addState(0x34, (g, ebp) => {
+  const m = g.m;
+  m.w8(ebp + 0x35, 4);
+  vehicleGuard(g, ebp);
+  if (m.u8(ebp + 0x35) !== 4) return;
+  m.w8(ebp + 0x35, 0x34);
+  const dl = (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff;
+  m.w8(ebp + 0x32, m.u8(ebp + 0x78) === dl ? 1 : 0);
+});
+
+// FUN_00027b10: state 0x32 (FUN_0007674c in state 4, then 0x32 again if it is still 4)
+addState(0x32, (g, ebp) => {
+  const m = g.m;
+  m.w8(ebp + 0x35, 4);
+  vehicleGuard(g, ebp);
+  if (m.u8(ebp + 0x35) === 4) m.w8(ebp + 0x35, 0x32);
+});
+
+// 0x25143 / 0x25151 / 0x25135: states 0x35 / 0x36 / 0x37 (vehicles of +0x30 = 0x19, 0x1e, ...):
+// state 9 during FUN_00057466, then the state again (also over what the update set)
+for (const st of [0x35, 0x36, 0x37]) {
+  addState(st, (g, ebp) => {
+    g.m.w8(ebp + 0x35, 9);
+    vehicleUpdate(g, ebp);
+    g.m.w8(ebp + 0x35, st);
+  });
+}
+
+// ---- idle animation states of the group types 1..4 (rows of the starter table 0x1395eb,
+// src/game/subsys/idle.js); each ends with FUN_000775fd (stand) when FUN_0006149e objects or
+// its repeat count +0x7b bits 0..2 runs out
+
+// repeat count +0x7b bits 0..2: false (stand) when 0, else counted down
+function repeat(m, ebp) {
+  const c = m.u8(ebp + 0x7b) & 7;
+  if (c === 0) return false;
+  m.w8(ebp + 0x7b, (m.u8(ebp + 0x7b) & 0xf8) | ((c - 1) & 0xff));
+  return true;
+}
+
+// FUN_0006154b: state 0x1a. While +0x7f runs (1..7) an overlay sprite 0x164 + n is listed at
+// (x - 1, y + 1 - 2n) in the object list [0xf4010] (full: [0x1c4c6c] = 1); on 0xfe91b = 0 passes
+// the frame +0x32 runs to 0xa (at 6 the overlay starts), then +0x7d counts down, reloaded with
+// (rand & 0xf) + 0x19, and the animation repeats
+addState(0x1a, (g, ebp) => {
+  const m = g.m;
+  const n = m.u16(ebp + 0x7f);
+  if (n !== 0) {
+    const ax = (m.u16(ebp + 0x2c) - 1 - g.w(0xf3f60)) & 0xffff;
+    const bx = (m.u16(ebp + 0x2e) + 1 - n - n - g.w(0xf3f64)) & 0xffff;
+    const cx = (n + 0x164) & 0xffff;
+    if (g.b(0x1c4c6c) !== 0 || (g.d(0xf4010) | 0) >= S(0xf55f8) || !((g.d(0xf401c) | 0) < S(0xf68ba))) {
+      g.setb(0x1c4c6c, 1);
+    } else {
+      const edi = g.d(0xf4010);
+      m.w16(edi, ax);
+      m.w16(edi + 2, bx);
+      m.w16(edi + 4, cx);
+      m.w16(edi + 6, 0);
+      g.setd(0xf4010, edi + 8);
+      const v = (n + 1) & 0xffff;
+      m.w16(ebp + 0x7f, v === 8 ? 0 : v);
+    }
+  }
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  if (m.u8(ebp + 0x32) === 6 && m.u16(ebp + 0x7f) === 0) m.w16(ebp + 0x7f, 1);
+  if (m.u8(ebp + 0x32) !== 0xa) { m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1); return; }
+  m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+  if (m.u8(ebp + 0x7d) !== 0) return;
+  m.w8(ebp + 0x7d, ((rand(g, 0x61621) & 0xf) + 0x19) & 0xff);
+  if (!repeat(m, ebp)) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x32, 0);
+});
+
+// FUN_0006164c: state 0x1b (frames to 9, then +0x7d from (rand & 0xf) + 0x14; repeats from 6)
+addState(0x1b, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  if (m.u8(ebp + 0x7d) === 0) {
+    m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1);
+    if (m.u8(ebp + 0x32) !== 9) return;
+    m.w8(ebp + 0x7d, ((rand(g, 0x61670) & 0xf) + 0x14) & 0xff);
+  }
+  m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+  if (m.u8(ebp + 0x7d) !== 0) return;
+  if (!repeat(m, ebp)) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x32, 6);
+});
+
+// FUN_0006169c: state 0x1c (frames 0/1 wait +0x7d, reloaded (rand & 0xf) + 0xa; up to 5)
+addState(0x1c, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  const f = m.u8(ebp + 0x32);
+  if (f === 0 || f === 1) {
+    m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+    if (m.u8(ebp + 0x7d) !== 0) return;
+    m.w8(ebp + 0x7d, ((rand(g, 0x616c4) & 0xf) + 0xa) & 0xff);
+  }
+  m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1);
+  if (m.s8(ebp + 0x32) < 5) return;
+  if (!repeat(m, ebp)) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x32, 0);
+  m.w8(ebp + 0x7d, 0xa);
+});
+
+// FUN_00061959: state 0x1d (frames to 3, then +0x7d from (rand & 0xf) + 0xa; repeats from 2)
+addState(0x1d, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  if (m.u8(ebp + 0x32) !== 3) { m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1); return; }
+  m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+  if (m.u8(ebp + 0x7d) !== 0) return;
+  m.w8(ebp + 0x7d, ((rand(g, 0x6197e) & 0xf) + 0xa) & 0xff);
+  if (!repeat(m, ebp)) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x32, 2);
+});
+
+// FUN_00061ea6: state 0x1f (looking around: +0x7f steps 0..3, the frame = facing & 6 times 1.5
+// plus the step; with +0x7d <= 0xa an enemy unit in the looked-at direction within range +4 makes
+// the unit turn to it, FUN_00062935)
+addState(0x1f, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (m.u8(ebp + 0x7d) <= 0xa) {
+    let al = m.u8(ebp + 0x7f);
+    if (al === 3) al = 1;
+    al = (al - 1) & 0xff;
+    const cl = m.u8(ebp + 0x6f);
+    m.w8(ebp + 0x6f, cl | 8);
+    const r = findEnemyUnit(g, ebp, al);
+    m.w8(ebp + 0x6f, cl);
+    if (r.dh !== 0xff) {
+      if (r.dl === null) { g.unsupported(0x61eda, 'DL of an early exit of FUN_00077515 compared (unknown)'); return; }
+      if (!(r.dl > m.u8(ebp + 4))) {
+        const esi = S(0x162e54) + ((0xb8 * r.dh) & 0xffff);
+        const dir = directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), m.u16(esi + 0x2c), m.u16(esi + 0x2e));
+        turnToEnemy62935(g, ebp, dir);
+        return;
+      }
+    }
+  }
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  if (m.u8(ebp + 0x7d) !== 0) { m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1); return; }
+  const f = m.u8(ebp + 0x39) & 6;
+  m.w8(ebp + 0x39, f);
+  let al = (f + (f >> 1)) & 0xff;
+  const step = (m.u8(ebp + 0x7f) + 1) & 3;
+  m.w8(ebp + 0x7f, step);
+  if (step === 0 || step === 2) m.w8(ebp + 0x7d, 0x14);
+  al = (al + (step === 3 ? 1 : step)) & 0xff;
+  m.w8(ebp + 0x32, al);
+  if (step !== 0) return;
+  if (!repeat(m, ebp)) stopUnit(g, ebp);
+});
+
+// FUN_00062935: turn towards direction AL (state 0x2a to [0x139556 + AL], then 0x29), unless the
+// unit stands on water or is a gun / vehicle (+0x79 = 2 / 1)
+function turnToEnemy62935(g, ebp, eax) {
+  const m = g.m;
+  if (feetOnWater(g, ebp)) return;
+  const k = m.u8(ebp + 0x79);
+  if (k === 2 || k === 1) return;
+  const al = eax & 7;
+  m.w8(ebp + 0x7f, al);
+  m.w8(ebp + 0x86, g.b(0x139556 + al));
+  m.w8(ebp + 0x7c, 0);
+  m.w8(ebp + 0x32, 0);
+  m.w8(ebp + 0x85, 0x29);
+  m.w8(ebp + 0x35, 0x2a);
+  m.w8(ebp + 0x7d, 0x14);
+}
+
+// FUN_00062200: state 0x2b (frames up to (facing & 0xe) * 1.5 + 2, then +0x7d counts to 0)
+addState(0x2b, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  const a = m.u8(ebp + 0x39) & 0xe;
+  const bl = (a + (a >> 1) + 2) & 0xff;
+  if (m.u8(ebp + 0x32) !== bl) { m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1); return; }
+  if (m.u8(ebp + 0x7d) === 0) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x7d, m.u8(ebp + 0x7d) - 1);
+});
+
+// FUN_000621b3: state 0x2d (frame toggles 0/1; stands when (rand & 0xff) <= 0x10)
+addState(0x2d, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  if (idleBlocked(g, ebp)) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x32, (m.u8(ebp + 0x32) + 1) & 1);
+  if ((rand(g, 0x621cf) & 0xff) > 0x10) return;
+  stopUnit(g, ebp);
+});

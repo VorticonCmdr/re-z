@@ -1,26 +1,34 @@
 # Current status
 
-_Last updated: 2026-10-19 (pathfinder and fight700 replay; leaving a level verified against DOSBox)._
+_Last updated: 2026-10-19 (the front end on the screen: VGA model, interactive menus, films; pathfinder and fight700 replay; leaving a level verified against DOSBox)._
 
 ## Working route in the browser
 
 - Open the page (`npm run dev`, or a static build with the folder picker): the port reads the
-  user's original files (about 23 MB preloaded: the HD install and the CD's Z/ tree), runs the
-  ported boot (DOS/4GW + C runtime start, main, films skipped with the original's Esc presses,
-  menu, New Game: `bootToLevel`), the level load and start, and then the main loop in
-  **strict mode** at the original pace (>= 4 ticks of 70 Hz per pass). Mouse input reaches the
-  game through the INT 33h contract (select a squad, order a move), the keyboard through the
-  INT 9 contract (scan codes). P pauses (P continues), Ctrl+Q or P then Q asks to quit (Enter /
-  Esc); after leaving the level, "New Game" runs the teardown, the front end and the level
-  set-up again (the menu and the dialog boxes are not drawn: a hint and a button stand in). An
-  untranslated original path stops the game with a diagnostic under the screen.
+  user's original files (about 60 MB preloaded: the HD install, the CD's Z/ tree and the three
+  front-end films), and a Start click (the user gesture browsers need for sound) runs the ported
+  boot as the original shows it: DOS/4GW + C run-time start, main, the publisher picture, the
+  films E_logo and E_intro with their sound (Esc skips, as in the original), the main menu drawn
+  from the original code into a modelled VGA (320x200 doubled on the 640x400 canvas, with the
+  palette fades) and played with the real mouse and keys, then the level load and start and the
+  main loop in **strict mode** at the original pace (>= 4 ticks of 70 Hz per pass). Menu: New
+  Game (with Scenes on the briefing film E_intro2 plays), Scenes and SVGA On/Off, the gamma bar,
+  High Score (the table screen), Replay Level (the level list dialog; level 1 starts), Load Game
+  (off without saved games, as in the original; the slot list is translated), Quit to Dos (the
+  countdown, OPTIONS.CFG written, the program ends); Multi-Player stops at its set-up screen
+  (0x519b1). In the level, mouse input reaches the game through the INT 33h contract (select a
+  squad, order a move), the keyboard through the INT 9 contract (scan codes). P pauses (P
+  continues), Ctrl+Q or P then Q asks to quit (Enter / Esc); after leaving the level the teardown
+  runs and the drawn menu comes back (New Game starts the level again; the in-game dialog boxes
+  are not drawn: a hint stands in). An untranslated original path stops the game with a
+  diagnostic under the screen.
 - `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
 - `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
 - `?viewer`: the terrain viewer.
 - The whole 640x400 screen is drawn: the playfield, the control panel (radar, face/scope,
   buttons, clock, portrait, selection panel) and the bottom bar (team buttons, gun counters and
   bars, menu button), then the pointer.
-- Sound ("Enable sound" button): the digital samples play, mixed bit-exactly as the original's
+- Sound (enabled by the Start click; the button mutes): the digital samples and the films' sound play, mixed bit-exactly as the original's
   Miles mixer writes its build buffer (tests/unit/mixer.test.js), through Web Audio at the
   reference DMA clock (src/host/sound.js, output only). Music: the XMIDI sequence API is
   ported, so the level music starts; its MIDI goes through a translation of the install's own
@@ -69,7 +77,7 @@ The capture holds no fight between units (the order lies away from team 1).
 | palette (gamma table + 15-step fade) | FUN_00024856, 0008259c, 0009cb2a/cdf7 | done | byte-equal to the DAC on 2 captures |
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
-| level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
+| level load / level start init | 0x5637a, 0x56018..0x14741 | done for all campaign levels 1..20 (all five planets; building types 0..8) | captures `level_load`, `level_start` (level 1, DOSBox); levels 1..20 equal the oracle outside classified bytes (tests/unit/levels.test.js, docs/evidence/levels.md) |
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes and a selected squad / move order (lock brackets, range circle, names, order marker, select/move pointers); combat drawers, drag box, order path (0x4d1f7) gated | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
 | panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
@@ -80,7 +88,46 @@ The capture holds no fight between units (the order lies away from team 1).
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut | strict r500 replay through the first fight (passes 451..500) game-state exact; oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders" |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
+| front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
+
+## Campaign levels (docs/evidence/levels.md)
+
+Set-up: every level equals the oracle outside classified bytes (tests/unit/levels.test.js).
+Play: strict headless passes (no input) equal to the oracle at the listed pass
+(tests/unit/levelplay.test.js), then the first untranslated path. Level end: the victory branch
+and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/unit/nextlevel.test.js).
+
+| level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
+|---|---|---|---|---|
+| 1 | desert | exact | (DOSBox replays) | 400+ |
+| 2 | desert | exact | 54 | 55: 0x79690 soldier enters a gun object |
+| 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
+| 4 | desert | exact | 307 | 308: 0x4cb2f production ring (panel) |
+| 5 | volcanic | exact | 228 | 229: 0x98b8c CPU group split |
+| 6 | volcanic | exact | 316 | 320: 0x79a7b |
+| 7 | volcanic | exact | 319 | 320: 0x79a7b |
+| 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
+| 9 | arctic | exact | 0 | 0: 0x4cb2f |
+| 10 | arctic | exact | 87 | 88: unit state 0x45 |
+| 11 | arctic | exact | 195 | 196: 0x79a7b |
+| 12 | arctic | exact | 400 | 400+ |
+| 13 | jungle | exact | 78 | 79: 0x5fb8d idle group gathering |
+| 14 | jungle | exact | 70 | 71: 0x77cc6 unit kind 0x24 |
+| 15 | jungle | exact | 86 | 87: 0x79690 |
+| 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
+| 17 | city | exact | 232 | 233: 0x98b8c |
+| 18 | city | exact | 77 | 78: 0x5fb8d |
+| 19 | city | exact | 86 | 87: 0x5fb8d |
+| 20 | city | exact | 0 | 0: 0x77cc6 |
+
+"exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
+starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
+reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
+are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
+simulation; before the first pass they are not drawn [approx]). Gated: the defeat branch of the
+level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
+completion, the repair step, vehicle gun fire.
 
 ## Supported build
 
@@ -111,8 +158,8 @@ Details: `docs/re/NOTES.md`.
 
 | Command | Level | What it checks |
 |---|---|---|
-| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes |
-| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view |
+| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes, the front end (first menu = menu.png pixel for pixel, every menu button with host input, film frames = oracle hashes, the VGA model changes no game memory) |
+| `npm run test:browser` | browser acceptance | Vite dev server + Chromium: Replay Level starts level 12 and runs strictly; boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
 ## Verified scenarios
@@ -133,9 +180,11 @@ Details: `docs/re/NOTES.md`.
   button (control panel pages), Delete, A (all units in the view, next pass), Space with a
   selection, Ctrl+R, Ctrl+D, L/S (load/save), M and the bottom-bar menu button (in-game menu
   0x8a832). P, Ctrl+Q, Enter, Esc, F and Space without a selection work.
-- Leaving a level (host session only; the DOSBox replays are exact): the dialog boxes and the
-  menu are not drawn (hint and New Game button); the time spent in the menu is not modelled
-  (New Game at the first menu-ready frame); the ticks of a dialog frame are taken at its swap
+- Front end in the browser: a frame wait of the original (retrace, swap, film clock) takes one
+  70 Hz tick of host time [approx]; the loading screen of the level load and the teardown's
+  picture run in one go (only their last picture is shown) [approx, host]; Start is a host click.
+- Leaving a level (host session only; the DOSBox replays are exact): the in-game dialog boxes
+  are not drawn (a hint stands in); the ticks of a dialog frame are taken at its swap
   (in the pause this loses the page copy's ticks to the level clock, 2 in pause120); the pixel
   inputs of the pointer save-under and the page copy come from the last rendered frame; the MIDI
   driver's heap image (withMdiImage) is not passed, so the front end's restart leaves the old
@@ -154,6 +203,11 @@ playfield with units and forts. Then select a squad, order a move, robots walk (
 and pathfinder), and a flag capture changes territory, all in the browser.
 
 ## Open follow-ups (from merged work)
+
+- Front end: DOSBox captures wanted to replace oracle-only evidence (docs/re/NOTES.md "Front end
+  on the screen"): screenshots + DAC of the High Score screen, the Replay Level dialog, a film
+  frame at a known JV frame counter, the menu with pressed buttons, the loading screen; a run with
+  a real saved game (save in the level, then Load Game) for the save format and the load path.
 
 - Leaving a level: captures not made yet: Ctrl+Q from the pause (exit code 0x2b), quitting
   while a sample plays, the in-game menu (gated). tools/dosbox/capture_quit.py takes a variant

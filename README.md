@@ -37,3 +37,22 @@ are read locally through the browser File API and never uploaded.
 
 Z is © The Bitmap Brothers. This project contains no original code or data, and you need your
 own copy of the game.
+
+## Asset library
+
+Open `/assets.html` on the development server to browse the original assets.
+The viewer is also included in the static build; use **Open folder** to select the folder
+containing `Z/` and `cd/`. Files are read locally.
+
+- Searchable sprite, image, tile, map and palette previews; palette/team controls, zoom,
+  expanded view, saved assets and PNG/original-file exports.
+- RAW sound audition with configurable sample rate/encoding and WAV export.
+- XMIDI audition through the existing SBPRO2/OPL3 implementation in a background worker
+  (requires `SBPRO2.MDI` and `SAMPLE.AD`). This is the first sequence, one traversal, capped
+  at two minutes; interactive branches/loops are omitted and synthesis is approximate.
+- JV cutscenes with synchronized audio, play/pause, seeking, mute, expanded previews and
+  current-frame PNG exports. Uses the game’s shared JV decoder; shows source palettes
+  without the game’s entrance/exit fades. Original JV downloads remain available.
+
+Shortcuts: `/` focuses search; left/right arrows browse the filtered collection. Saved
+assets stay in browser storage. The viewer never modifies the original game files.

@@ -16,6 +16,8 @@ import * as vesa from './screen-vesa.js';
 import { pointerSprite } from './pointer.js';
 import { setVideoDispatch } from './timer.js';
 import { timePoint } from './timepoint.js';
+import { drive } from './flow.js';
+import { vgaOf } from './vga.js';
 
 export { fn2d70e, fn35678, fn356a1, fn3581c, fn368b8, fn3f612 };
 export const fn1abf0 = (g) => vesa.fn1abf0(g);
@@ -181,14 +183,17 @@ function fn82640(g) {
   for (let i = 0; i < 256; i++) for (let c = 0; c < 3; c++) dac[i * 3 + c] = (g.m.u16(fe(i) + c * 2) >> 7) & 0xff;
 }
 
-// FUN_000825e4: fade to black in 15 steps and wait for it (AH: unused speed)
-export function fn825e4(g, eax = 0) {
+// FUN_000825e4: fade to black in 15 steps and wait for it (AH: unused speed); frame-stepped
+// (src/game/flow.js), fn825e4 runs it to the end
+export function* fn825e4Frames(g, eax = 0) {
   fn9cb2a(g, 0xf, 0, 2);
   while (fn9cdf7(g) & 0xffff) {
+    yield 'retrace';
     callPtr(g, 0xf4350);
     fn82640(g);
   }
 }
+export const fn825e4 = (g, eax = 0) => drive(fn825e4Frames(g, eax));
 
 // FUN_0008259c: gamma-correct palette `esi` into 0x1c48f2 and start a 15-step fade to it
 export function fn8259c(g, esi, eax = 0) {
@@ -197,23 +202,29 @@ export function fn8259c(g, esi, eax = 0) {
   g.setb(0xff30a, 1);
 }
 
-// FUN_00082505: like FUN_0008259c, but waits until the fade is done
-export function fn82505(g, esi, eax = 0) {
+// FUN_00082505: like FUN_0008259c, but waits until the fade is done (frame-stepped)
+export function* fn82505Frames(g, esi, eax = 0) {
   fn24921(g, esi, S(0x1c48f2), 0x100);
   fn9cb2a(g, 0xf, S(0x1c48f2), 1);
   while (fn9cdf7(g) & 0xffff) {
+    yield 'retrace';
     callPtr(g, 0xf4350);
     fn82640(g);
   }
+}
+export const fn82505 = (g, esi, eax = 0) => drive(fn82505Frames(g, esi, eax));
+
+// FUN_0008269d: after a retrace, the DAC and the fade state (FUN_0009ca8a) from 0x1b37f0
+export function fn8269d(g) {
+  callPtr(g, 0xf4350);
+  dacWrite(g, S(0x1b37f0), 0x300);
+  fn9ca8a(g, S(0x1b37f0));
 }
 
 // FUN_00082682: working palette 0x1b37f0 = black, DAC and fade state from it, fade state cleared
 export function fn82682(g) {
   g.m.fill(S(0x1b37f0), 0x300, 0);
-  // FUN_0008269d
-  callPtr(g, 0xf4350);
-  dacWrite(g, S(0x1b37f0), 0x300);
-  fn9ca8a(g, S(0x1b37f0));
+  fn8269d(g);
   fn9ca0c(g);
 }
 
@@ -469,21 +480,67 @@ export function fn6ec4c(g) {
 }
 
 // --- VGA video-table targets -----------------------------------------------------------------
+// Video memory and the VGA registers go to the environment's model (src/game/vga.js) when there
+// is one (g.env.video.vga); the game-memory effects are the same with or without it.
 
-// FUN_00081056: VGA mouse pointer (restore the background, save it at AX,BX and draw); the
-// pixel copies go to video memory
+// port writes / reads of the translated code (no model: nothing, reads answer 0)
+export function vgaOut(g, port, v, size = 1) { const m = vgaOf(g); if (m) m.out(port, v, size); }
+export function vgaIn(g, port) { const m = vgaOf(g); return m ? m.in(port) : 0; }
+// MOV DX,idx; MOV AL,i; OUT DX,AL; INC DX; IN AL,DX; AL = f(AL); OUT DX,AL
+function vgaModify(g, port, i, f) {
+  const m = vgaOf(g);
+  if (!m) return;
+  m.out(port, i);
+  m.out(port + 1, f(m.in(port + 1)));
+}
+const mapMask = (g, v) => vgaOut(g, 0x3c4, (v << 8) | 2, 2); // MOV AL,2; MOV AH,v; OUT DX,AX
+
+// FUN_00081513 ([0xf436c] in VGA): write mode 0, set/reset off, no rotation, all bits
+function fn81513(g) {
+  vgaModify(g, 0x3ce, 5, (al) => al & 0xf0);
+  vgaOut(g, 0x3ce, 0x0001, 2);
+  vgaOut(g, 0x3ce, 0x0003, 2);
+  vgaOut(g, 0x3ce, 0xff08, 2);
+}
+
+// FUN_0008161e: write mode 1 (latch copies)
+const fn8161e = (g) => vgaModify(g, 0x3ce, 5, (al) => (al & 0xf0) | 1);
+
+// FUN_0008185e: fill the draw page with colour 3 (all planes, 0x4010 bytes)
+export function fn8185e(g) {
+  const edi = g.w(0xf3d89) << 4;
+  callPtr(g, 0xf436c);
+  const m = vgaOf(g);
+  if (!m) return;
+  mapMask(g, 0xf);
+  for (let i = 0; i < 0x4010; i++) m.write8(edi + i, 3);
+}
+
+// FUN_00081056: VGA mouse pointer (restore the background, save it at AX,BX); the pixels move
+// between the display page and the save area 0xa8030 with latch copies (write mode 1)
 function fn81056(g, eax = 0, ebx = 0) {
   if (g.b(0x10d361) !== 0) return;
+  const m = vgaOf(g);
+  mapMask(g, 0xf);
+  vgaModify(g, 0x3ce, 5, (al) => (al & 0xfd) | 1);
   const ax = eax & 0xffff, bx = ebx & 0xffff;
   const same = () => ax === g.w(0xf3da1) && bx === g.w(0xf3da3);
-  if (g.b(0xfe976) !== 0 && !same()) g.setb(0xfe976, 0); // background restored (video memory)
+  if (g.b(0xfe976) !== 0 && !same()) {
+    if (m) { // restore: 0xa8030 -> [0xf4000], 5 bytes per row
+      let esi = 0xa8030, edi = g.d(0xf4000);
+      for (let n = g.b(0xfe977); n > 0; n--, esi += 5, edi += 0x52) {
+        for (let k = 0; k < 5; k++) { m.read8(esi + k); m.write8(edi + k, ebx & 0xff); }
+      }
+    }
+    g.setb(0xfe976, 0);
+  }
   if (g.b(0xfe976) !== 0 && same()) return;
   if (g.b(0xfe974) === 0) return;
   const x = ax & 0x8000 ? 0 : ax;
   const y = bx & 0x8000 ? 0 : bx;
   g.setw(0xf3da1, x);
   g.setw(0xf3da3, y);
-  const esi = (s16(x) >> 2) + g.d(0xd0208 + y * 4) + (g.w(0xf3d85) << 4);
+  const esi = ((s16(x) >> 2) + g.d(0xd0208 + y * 4) + (g.w(0xf3d85) << 4)) >>> 0;
   g.setd(0xf4000, esi);
   let cl = 0x10;
   if (y >= 0xb8) {
@@ -491,21 +548,30 @@ function fn81056(g, eax = 0, ebx = 0) {
     if (cl <= 0) return;
   }
   g.setb(0xfe977, cl);
+  if (m) { // save: the display page -> 0xa8030
+    let s = esi, d = 0xa8030;
+    for (let n = cl; n > 0; n--, s += 0x52, d += 5) {
+      for (let k = 0; k < 5; k++) { m.read8(s + k); m.write8(d + k, ebx & 0xff); }
+    }
+  }
   g.setb(0xfe976, 1);
 }
 
-// FUN_00081804: swap the display/draw page words
+// FUN_00081804: swap the display/draw page words and show the new display page (CRTC start)
 function fn81804(g) {
   const ax = g.w(0xf3d89);
   const dx = g.w(0xf3d85);
   g.setw(0xf3d85, ax);
   g.setw(0xf3d89, dx);
   g.setd(0xf4114, dx << 4);
+  vgaOut(g, 0x3d4, ((((ax & 0xff0) >> 4) & 0xff) << 8) | 0xc, 2);
+  const ah = (((g.b(0xf3d41) & 0x18) >> 3) + ((g.w(0xf3d85) & 0xf) << 4)) & 0xff;
+  vgaOut(g, 0x3d4, (ah << 8) | 0xd, 2);
 }
 
 // FUN_00080f5c: mouse pointer animation (only with [0xfe974] set)
 // (frame counter 0x1d59ea, then the pointer at the display page: background FUN_00081056 and
-// sprite [0xf42ec] with the full-screen clip, both to video memory)
+// sprite [0xf42ec] with the full-screen clip)
 function fn80f5c(g) {
   if (g.b(0x10d361) !== 0 || g.b(0xfe974) === 0) return;
   g.setb(0x1d59ea, (g.b(0x1d59ea) + 1) & 7);
@@ -533,6 +599,13 @@ function fn81712(g, eax = 0) {
   const saved = g.b(0xfe974);
   g.setb(0xfe974, 0);
   fn81804(g);
+  // the retrace waits (ports), then the pixel panning: attribute register 0x13 = [0xf3d41] * 2
+  // (0 while the word [0xf3d3f] is 0), and the palette access bit back on
+  vgaIn(g, 0x3da);
+  vgaOut(g, 0x3c0, 0x33);
+  vgaOut(g, 0x3c0, g.w(0xf3d3f) === 0 ? 0 : (g.b(0xf3d41) << 1) & 0xff);
+  vgaIn(g, 0x3da);
+  vgaOut(g, 0x3c0, 0x20);
   g.setb(0xfe974, saved);
   callPtr(g, 0xf433c, 0, 0xfffffd44);
   g.setb(0xfe976, 0);
@@ -556,15 +629,35 @@ function fn81712(g, eax = 0) {
   g.setb(0xfe96a, 0);
 }
 
-// FUN_00081649: copy 0x4010 bytes between the VGA pages (video memory)
+// FUN_00081649: copy 0x4010 bytes between the VGA pages (latch copy, all planes)
 function fn81649(g, esi, edi) {
   const vid = (a) => a >= 0xa0000 && a + 0x4010 <= 0xc0000;
-  if (!vid(esi) || !vid(edi)) g.unsupported(0x8165d, 'page copy outside video memory');
+  if (!vid(esi) || !vid(edi)) { g.unsupported(0x8165d, 'page copy outside video memory'); return; }
+  const m = vgaOf(g);
+  mapMask(g, 0xf);
+  fn8161e(g);
+  if (m) for (let i = 0; i < 0x4010; i++) { m.read8(esi + i); m.write8(edi + i, 0); }
 }
 
 // FUN_0008162e: copy the display page to the draw page through [0xf4344]
 export function fn8162e(g) {
   callPtr(g, 0xf4344, g.w(0xf3d85) << 4, g.w(0xf3d89) << 4);
+}
+
+// CALLF 0xbec25 (FUN_000bec25): the video memory speed probe. It times REP MOVSD over 200
+// dwords of the second page onto themselves (after CALL [0xf436c]); the timing is the
+// environment's (env.boot.videoSpeed), the copy itself rewrites those bytes through the
+// current registers (read map, map mask).
+export function videoSpeedProbe(g) {
+  callPtr(g, 0xf436c);
+  const m = vgaOf(g);
+  if (m) {
+    for (let i = 0; i < 0xc8 * 4; i += 4) {
+      const b = [0, 1, 2, 3].map((k) => m.read8(0xa4020 + i + k));
+      for (let k = 0; k < 4; k++) m.write8(0xa4020 + i + k, b[k]);
+    }
+  }
+  return (g.env.boot || {}).videoSpeed ?? 0;
 }
 
 // FUN_0007f7d4: search the 4 bytes BH,BL,DH,DL from `esi` ([0xf3ff0] positions)
@@ -608,7 +701,7 @@ function fn7f78d(g, esi) {
 }
 
 // FUN_0007f630: IFF picture (PBM or ILBM, 320x200) at `esi`: palette (6-bit) to `edi`, rows
-// decoded through 0x13c5b2 to the draw page (video memory). false = not an IFF picture (STC)
+// decoded through 0x13c5b2 to the draw page. false = not an IFF picture (STC)
 export function fn7f630(g, esi, edi) {
   const m = g.m;
   let r = find4(g, esi, 0x464f, 0x524d); // FORM
@@ -636,8 +729,43 @@ export function fn7f630(g, esi, edi) {
   r = find4(g, esi, 0x424f, 0x4459); // BODY
   if (!r.found) return false;
   esi = r.esi + 4;
+  let vid = g.w(0xf3d89) << 4;
   callPtr(g, 0xf436c);
-  for (let row = 0; row < 0xc8; row++) esi = fn7f78d(g, esi); // pixels: video memory
+  const v = vgaOf(g);
+  const line = S(0x13c5b2);
+  if (g.b(0x13c5b0) === 0) { // 0x7f6e6: chunky rows, the map mask cycles per pixel
+    for (let row = 0; row < 0xc8; row++) {
+      esi = fn7f78d(g, esi);
+      if (v) {
+        let mask = 1;
+        for (let x = 0; x < 0x140; x++) {
+          mapMask(g, mask);
+          v.write8(vid, m.u8(line + x));
+          mask <<= 1;
+          if (mask >= 0x10) { mask = 1; vid++; }
+        }
+        vid += 2;
+      }
+    }
+  } else { // 0x7f720: 8 bit planes of 40 bytes per row, pixel = bits of planes 7..0
+    mapMask(g, 1);
+    let dl = 1;
+    for (let row = 0; row < 0xc8; row++) {
+      esi = fn7f78d(g, esi);
+      if (!v) continue;
+      for (let b = 0; b < 0x28; b++) {
+        for (let cl = 7; cl >= 0; cl--) {
+          let ah = 0;
+          for (let p = 0x118; p >= 0; p -= 0x28) ah = ((ah << 1) | ((m.u8(line + b + p) >> cl) & 1)) & 0xff;
+          v.write8(vid, ah);
+          dl <<= 1;
+          if (dl > 8) { dl = 1; vid++; }
+          mapMask(g, dl);
+        }
+      }
+      vid += 2;
+    }
+  }
   return true;
 }
 
@@ -667,12 +795,34 @@ function fn8221e(g) {
   g.setb(0x1d59ce, 0);
 }
 
-// FUN_0005a9cd: VGA sprite `cx` at AX,BX (planar writes to video memory; only the original's
-// own memory writes are reproduced)
+// row handlers of FUN_0005a9cd (table 0xf44cc, indexed by the row type byte * 2): `n` bytes from
+// `esi` to video memory at `edi`; transparent ones skip 0, the remapped ones go through the table
+// 0xd0008 unless [0x138db6] is set
+const ROW_HANDLERS = {
+  0: 'copy', // 0x5acd0: REP MOVSW
+  2: 'transparent', // 0x5ac6e
+  4: 'remap', // 0x5aca2 (with [0x138db6]: 0x5acd0)
+  6: 'transparentRemap', // 0x5ac2d (with [0x138db6]: 0x5ac6e)
+};
+function spriteRow(g, v, kind, esi, edi, n) {
+  const m = g.m;
+  const remap = g.b(0x138db6) === 0;
+  if (kind === 'remap' && !remap) kind = 'copy';
+  if (kind === 'transparentRemap' && !remap) kind = 'transparent';
+  for (let i = 0; i < n; i++) {
+    const al = m.u8(esi + i);
+    if (kind === 'copy') v.write8(edi + i, al);
+    else if (kind === 'remap') v.write8(edi + i, g.b(0xd0008 + al));
+    else if (al !== 0) v.write8(edi + i, kind === 'transparent' ? al : g.b(0xd0008 + al));
+  }
+}
+
+// FUN_0005a9cd: VGA sprite `cx` at AX,BX in the clip window [0xf40fc..0xf4104) x
+// [0xf4100..0xf4108): planar, one pass per plane, rows of the sprite's row types
 function fn5a9cd(g, eax, ebx, ecx) {
   const m = g.m;
   let ax = eax & 0xffff;
-  const bx = ebx & 0xffff;
+  let bx = ebx & 0xffff;
   const cx = ecx & 0xffff;
   g.setw(0x138da4, ax);
   g.setw(0x138da6, bx);
@@ -689,23 +839,114 @@ function fn5a9cd(g, eax, ebx, ecx) {
   g.setd(0xf3fd0, 0);
   g.setd(0xf3fd4, 0);
   g.setw(0xd0528, ax);
-  const esi = g.d(0x19cd68 + cx * 4);
-  const rows = m.u8(esi);
+  let edi = ((g.w(0xf3d89) << 4) + (s16(ax) >> 2)) >>> 0;
+  let esi = g.d(0x19cd68 + cx * 4);
+  let rows = m.u8(esi);
   let ch = m.u8(esi + 1);
-  g.setd(0xf3fd0, 0);
-  if (s16((g.w(0xf4108) - rows - bx) & 0xffff) <= 0) { g.unsupported(0x5aaae, 'sprite clipped at the bottom'); return; }
-  if (s16(bx) < g.sw(0xf4100)) { g.unsupported(0x5aadf, 'sprite clipped at the top'); return; }
-  const right = s16(((((ch << 3) + g.w(0xd0528)) & 0xfff8) - g.w(0xf4104)) & 0xffff);
-  if (right > 0) { g.unsupported(0x5ab36, 'sprite clipped at the right'); return; }
-  if (g.sw(0xd0528) < 0) { g.unsupported(0x5ab72, 'sprite clipped at the left'); return; }
-  let mask = (1 << (ax & 3)) & 0xff;
+  esi += 2;
+  let ebp = esi;
+  esi = ((esi + rows + 3) & ~3) >>> 0;
+  const xlow = ax & 0xff;
+  // bottom clip: rows below [0xf4108] are skipped at the end of each plane
+  let dx = s16((g.w(0xf4108) - rows - bx) & 0xffff);
+  if (dx <= 0) {
+    rows = (rows + dx) & 0xffff;
+    if (rows === 0 || (rows & 0x8000)) return;
+    g.setd(0xf3fd0, (Math.imul(ch << 1, -dx & 0xffff)) & 0xffff);
+  }
+  // top clip: rows above [0xf4100] are skipped at the start (and at each plane's end)
+  if (s16(bx) < g.sw(0xf4100)) {
+    const above = (s16(bx) - g.d(0xf4100)) | 0; // negative
+    ebp = (ebp - above) >>> 0;
+    rows = (rows + above) & 0xffff;
+    if (s16(rows) <= 0) return;
+    const skip = Math.imul(ch << 1, (-above) & 0xffff) & 0xffff;
+    g.setd(0xf3fd0, (g.d(0xf3fd0) + skip) >>> 0);
+    esi = (esi + skip) >>> 0;
+    bx = g.d(0xf4100) & 0xffff;
+  }
+  // right / left clip in units of 8 pixels (2 bytes per plane row)
+  const right = s16((((((ch << 3) + g.w(0xd0528)) & 0xffff) & 0xfff8) - g.w(0xf4104)) & 0xffff);
+  if (right > 0) {
+    if (g.sw(0xd0528) >= g.sw(0xf4104)) return;
+    const units = (right & 0xff) >> 3;
+    ch = (ch - units) & 0xff;
+    if (ch === 0 || (ch & 0x80)) return;
+    g.setd(0xf3fd4, (((right & 0xff00) | units) << 1) & 0xffff);
+  } else if (g.sw(0xd0528) < 0) {
+    let e = g.sw(0xd0528);
+    if (e <= -200) return;
+    e = (-e) >>> 3;
+    ch = (ch - (e & 0xff)) & 0xff;
+    if (ch === 0 || (ch & 0x80)) return;
+    e <<= 1;
+    g.setd(0xf3fd4, e);
+    esi = (esi + e) >>> 0;
+    edi = (edi + e) >>> 0;
+  }
+  let mask = (1 << (xlow & 3)) & 0xff;
   g.setb(0xd6873, 1);
   g.setb(0xd6872, mask);
+  edi = (edi + g.d(0xd0208 + bx * 4)) >>> 0;
   g.setb(0x138db2, ch);
-  do { // 4 planes; rows go to video memory
-    mask = (mask << 1) & 0xff;
-    if (s8(mask) > 8) mask = 1;
+  const v = vgaOf(g);
+  const n = rows & 0xff; // DH = AL
+  do { // 4 planes
+    if (v) {
+      mapMask(g, g.b(0xd6872));
+      for (let r = 0; r < n; r++) {
+        const t = m.u8(ebp + r);
+        const kind = ROW_HANDLERS[t];
+        if (kind === undefined) { g.unsupported(g.d(0xf44cc + t * 2) - D_CODE, `VGA sprite row type ${t}`); return; }
+        spriteRow(g, v, kind, esi, edi + r * 0x52, ch * 2);
+        esi = (esi + ch * 2 + g.d(0xf3fd4)) >>> 0;
+      }
+    } else esi = (esi + n * (ch * 2 + g.d(0xf3fd4))) >>> 0;
+    mask = (g.b(0xd6872) << 1) & 0xff;
+    if (s8(mask) > 8) { mask = 1; edi++; }
     g.setb(0xd6872, mask);
+    esi = (esi + g.d(0xf3fd0)) >>> 0;
+    g.setb(0xd6873, g.b(0xd6873) + 1);
+  } while (g.sb(0xd6873) <= 4);
+}
+
+// FUN_0005ace1 ([0xf42f0] in VGA, and the interrupt-time pointer): a 16-pixel wide transparent
+// sprite (4 bytes per plane row, remapped through 0xd0008) without clipping; other cases go to
+// [0xf42ec] (FUN_0005a9cd)
+export function fn5ace1(g, eax, ebx, ecx) {
+  const m = g.m;
+  const cx = ecx & 0xffff;
+  if (cx >= 0x1c2a) return;
+  if (g.b(0xff324) !== 0) { g.unsupported(0x5acf0, 'sprite with [0xff324] set (0x5b2a6)'); return; }
+  const ax = ((eax & 0xffff) + g.w(0xf3d41)) & 0xffff;
+  const bx = ebx & 0xffff;
+  if ((ax & 0x8000) || (bx & 0x8000) || s16((ax + 0x10) & 0xffff) > g.sw(0xf4104)) { callPtr(g, 0xf42ec, ax, bx, cx); return; }
+  g.setw(0xf3d9d, ax);
+  g.setw(0xf3d9f, cx);
+  callPtr(g, 0xf436c);
+  let edi = ((g.w(0xf3d89) << 4) + ((ax >> 2) & 0xffff)) >>> 0;
+  let esi = g.d(0x19cd68 + cx * 4);
+  const fallback = () => callPtr(g, 0xf42ec, g.w(0xf3d9d), bx, g.w(0xf3d9f)); // 0x5ae25
+  if (esi === 0xffffffff || m.u8(esi + 1) !== 2) { fallback(); return; }
+  const rows = m.u8(esi);
+  esi = ((esi + 2 + rows + 3) & ~3) >>> 0;
+  if (s16((bx + rows) & 0xffff) > g.sw(0xf4108)) { fallback(); return; }
+  edi = (edi + g.d(0xd0208 + bx * 4)) >>> 0;
+  let dl = (1 << (ax & 3)) & 0xff;
+  g.setb(0xd6873, 1);
+  const v = vgaOf(g);
+  do {
+    if (v) {
+      mapMask(g, dl);
+      for (let r = 0; r < rows; r++, esi += 4) {
+        for (let k = 0; k < 4; k++) {
+          const al = m.u8(esi + k);
+          if (al !== 0) v.write8(edi + r * 0x52 + k, g.b(0xd0008 + al));
+        }
+      }
+    } else esi += rows * 4;
+    dl = (dl << 1) & 0xff;
+    if (dl > 8) { dl = 1; edi++; }
     g.setb(0xd6873, g.b(0xd6873) + 1);
   } while (g.sb(0xd6873) <= 4);
 }
@@ -715,7 +956,7 @@ const LOCAL_TARGETS = {
   0x82445: envFrame, // FUN_00082445: VGA vertical retrace wait (ports; one frame of the environment)
   0x82476: envFrame, // FUN_00082476: SVGA vertical retrace wait (ports; one frame of the environment)
   0x814a5: envFrame, // FUN_000814a5: wait for a vertical retrace (ports; one frame)
-  0x81513: ret, // FUN_00081513: VGA graphics controller set-up (ports only)
+  0x81513: fn81513,
   0x81056: fn81056,
   0x81712: fn81712,
   0x80f5c: fn80f5c,
@@ -723,6 +964,7 @@ const LOCAL_TARGETS = {
   0x80b61: fn80b61,
   0x8221e: fn8221e,
   0x5a9cd: fn5a9cd,
+  0x5ace1: fn5ace1,
 };
 
 // --- loading screen ------------------------------------------------------------------------
@@ -734,7 +976,7 @@ const SPECIAL = [[0x84, 5, 0x13, 0x1902], [0x94, 5, 0x12, 0x1903], [0x81, 5, 0x1
   [0xa3, 5, 0x13, 0x190c], [0xa0, 5, 0x13, 0x1910], [0xa1, 5, 9, 0x190a], [0xa2, 5, 0x12, 0x190f],
   [0x95, 5, 0x12, 0x190b], [0x97, 5, 0x14, 0x1914], [0x8e, 5, 0x13, 0x1902], [0x99, 5, 0x12, 0x1903],
   [0x9a, 5, 0x14, 0x1904], [0x80, 5, 0x10, 0x1911], [0x26, 0, 0x13, 0x1915]];
-function fn5da26(g, dl) {
+export function fn5da26(g, dl) {
   g.setd(0x1cce99, 0);
   g.setd(0x1d59bd, 3);
   const e = SPECIAL.find((x) => x[0] === dl);
@@ -812,11 +1054,22 @@ export function fn55c08(g, edx) {
   freeTemp(g);
 }
 
-// FUN_000807a4 / FUN_000807be: save the background under the pointer at 0x78,0x84 (VGA)
+// FUN_000807a4 / FUN_000807be: save the background of the loading picture's animated corner at
+// 0x78,0x84 (FUN_0008081c -> [0x115669], 0xa8080; FUN_0008099e -> [0x1d6330], 0xa9080): 13 rows of
+// 20 bytes of the draw page, latch copies (write mode 1, all planes)
 export function savePointerBg(g, slot) {
   if (g.b(0x6593e) !== 0) return;
   const esi = (s16(0x78) >> 2) + g.d(0xd0208 + 0x84 * 4);
-  g.setd(slot, esi); // FUN_0008081c -> 0x115669, FUN_0008099e -> 0x1d6330; pixels: video memory
+  g.setd(slot, esi);
+  const v = vgaOf(g);
+  if (!v) return;
+  let s = (esi + (g.w(0xf3d89) << 4)) >>> 0;
+  let d = slot === 0x115669 ? 0xa8080 : 0xa9080;
+  fn8161e(g);
+  mapMask(g, 0xf);
+  for (let r = 0; r < 0xd; r++, s += 0x3e) {
+    for (let k = 0; k < 0x14; k++, s++, d++) { v.read8(s); v.write8(d, 0); }
+  }
 }
 
 // FUN_00069ab7: the 0xffffffff-terminated dword list 0xd05fc into 0x1b10b8
@@ -968,4 +1221,4 @@ export function fn88eb2(g) {
 }
 export { fn88eb2 as loadingScreen };
 
-setVideoDispatch(callPtr);
+setVideoDispatch(callPtr, { fn5ace1 });

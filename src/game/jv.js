@@ -6,6 +6,9 @@ import { fileExists } from './files.js';
 import * as screen from './screen.js';
 import * as snd from './sound.js';
 import * as sys from './boot-sys.js';
+import { drive } from './flow.js';
+import { vgaOf } from './vga.js';
+import { decodeBlocks } from './jvdec.js';
 
 // FUN_0008a6f8 .. FUN_0008a7af: the file name "<CD>:\cuts\" + language letter + "_" + name
 // + ".jv" at 0x1402e0 (EAX = cutscene, EBX/ECX = table indices)
@@ -52,8 +55,8 @@ function cutsceneName(g, eax, ebx, ecx) {
   g.setd(0x1402a4, edi + 4);
 }
 
-// FUN_0008a630
-export function playCutscene(g, eax, ebx, ecx) {
+// FUN_0008a630 (frame-stepped: one yield per film frame, src/game/flow.js)
+export function* playCutsceneFrames(g, eax, ebx, ecx) {
   if (g.b(0x1402ac) === 0) return;
   screen.fn12441(g);
   // FUN_0006f732: touches every page of the DPMI blocks (reads only)
@@ -64,7 +67,7 @@ export function playCutscene(g, eax, ebx, ecx) {
   snd.soundStartup(g, 0x5622, 0x46, S(0x6e84c));
   let vol = (g.b(0x13446f) + g.b(0x1cd8fe)) & 0xff;
   if ((vol << 24) >> 24 < 0) vol = 1;
-  play(g, S(0x1402e0), 0x4650, vol, g.d(0x115eaa)); // FUN_0006dc26
+  yield* play(g, S(0x1402e0), 0x4650, vol, g.d(0x115eaa)); // FUN_0006dc26
   screen.fn82682(g);
   snd.fn229b5(g);
   snd.soundShutdown(g);
@@ -72,9 +75,10 @@ export function playCutscene(g, eax, ebx, ecx) {
   snd.soundStartup(g, 0x2b11, 0x46, S(0x6e84c));
   snd.musicVolume(g); // FUN_0004589b
 }
+export const playCutscene = (g, eax, ebx, ecx) => drive(playCutsceneFrames(g, eax, ebx, ecx));
 
 // FUN_0006dc26: EAX = file, EBX = 0x4650, ECX = volume, EDX = gamma
-function play(g, eax, ebx, ecx, edx) {
+function* play(g, eax, ebx, ecx, edx) {
   g.setb(0x1d62fb, 0);
   g.setb(0x1d633a, 1);
   const h = fileExists(g, eax, 6);
@@ -92,9 +96,11 @@ function play(g, eax, ebx, ecx, edx) {
   g.setb(0xfe974, 0);
   screen.fn485ad(g, 4);
   if (g.b(0xfe969) === 0) g.setb(0xfe969, g.env.boot?.biosVideoMode ?? 3); // FUN_00082257
-  // INT 10h AX=0013h (mode 13h): hardware
+  // INT 10h AX=0013h (mode 13h)
+  const vga = vgaOf(g);
+  if (vga) vga.setMode(0x13);
   screen.fn82682(g);
-  playback(g, 0, 0x3e8); // FUN_0001ff75
+  yield* playback(g, 0, 0x3e8); // FUN_0001ff75
   g.setb(0x1d62fb, 0);
   screen.callPtr(g, 0xf434c);
   screen.fn6ec4c(g);
@@ -174,13 +180,43 @@ function parseFrame(g, p) {
   if ((m.u32(e + 8) | 0) > 0) {
     const t = m.u8(e + 0xe);
     const px = Math.imul(g.d(0x11de38), g.d(0x11de3c)) >>> 0;
-    // the decoders FUN_00021bba / 00021bd8 / 00021b93 write the picture to [0x11de44] (video
-    // memory 0xa0000): hardware, not reproduced
-    if (t === 0) { p = (p + px + m.u32(e + 8)) >>> 0; g.setb(0x11de4c, g.b(0x11de4c) | 1); }
-    else if (t === 1) { p = (p + m.u32(e + 8)) >>> 0; g.setb(0x11de4c, g.b(0x11de4c) | 1); }
-    else if (t === 2) { p = (p + 1) >>> 0; g.setb(0x11de4c, g.b(0x11de4c) | 1); }
-    else g.setb(0x11de4f, g.b(0x11de4f) | 0x80);
+    // the decoders write the picture to [0x11de44] (video memory 0xa0000, mode 13h)
+    const pic = g.d(0x11de44);
+    if (t === 0 || t === 1) {
+      if (t === 0) { // FUN_00021bba: the raw picture, then the block data after it
+        if (pic !== 0) picCopy(g, pic, p, px);
+        p = (p + px) >>> 0;
+      }
+      if (pic !== 0) picDecode(g, pic, p); // FUN_00021bd8
+      p = (p + m.u32(e + 8)) >>> 0;
+      g.setb(0x11de4c, g.b(0x11de4c) | 1);
+    } else if (t === 2) { // FUN_00021b93: one colour
+      if (pic !== 0) picFill(g, pic, px, m.u8(p));
+      p = (p + 1) >>> 0;
+      g.setb(0x11de4c, g.b(0x11de4c) | 1);
+    } else g.setb(0x11de4f, g.b(0x11de4f) | 0x80);
   }
+}
+
+// The picture in video memory ([0x11de44] = 0xa0000, chain-4): only with the VGA model of the
+// environment (g.env.video.vga); without it the picture is not reproduced. [0x11de50] = 0 selects
+// word instead of dword moves (FUN_0002166d instead of FUN_00021a1a): the same pixels.
+function picCopy(g, pic, src, n) { // FUN_00021bba
+  const v = vgaOf(g);
+  if (!v) return;
+  const len = g.b(0x11de50) !== 0 ? n & ~3 : n & ~1;
+  for (let i = 0; i < len; i++) v.write8(pic + i, g.m.u8(src + i));
+}
+function picFill(g, pic, n, dl) { // FUN_00021b93
+  const v = vgaOf(g);
+  if (!v) return;
+  const len = g.b(0x11de50) !== 0 ? n & ~3 : n & ~1;
+  for (let i = 0; i < len; i++) v.write8(pic + i, dl);
+}
+function picDecode(g, pic, src) { // FUN_00021bd8 (EBX = [0x11de38], ECX = [0x11de3c])
+  const v = vgaOf(g);
+  if (!v) return;
+  decodeBlocks(g.m, src, (o, b) => v.write8(pic + o, b), g.d(0x11de38), g.d(0x11de3c));
 }
 
 // FUN_00020fa3: read the next frame; false = error/end
@@ -262,9 +298,15 @@ function jvOpen(g, name, edx, ebx) {
   g.setd(0x1e0f84, 0);
   g.setd(0x11de44, ebx);
   if (g.d(0x11de40) !== 0 && g.d(0x11de44) !== 0) {
-    // FUN_00021b65: video memory test at 0xa0000 (environment: writable)
-    g.setb(0x11de50, g.env.videoMemory === false ? 0 : 1);
-    // FUN_00021b93: clear the picture (video memory)
+    const v = vgaOf(g);
+    if (v) { // FUN_00021b65: dword 0x12345678 written to 0xa0000 and compared, then two zero words
+      const w = [0x78, 0x56, 0x34, 0x12];
+      w.forEach((b, i) => v.write8(0xa0000 + i, b));
+      g.setb(0x11de50, w.every((b, i) => v.read8(0xa0000 + i) === b) ? 1 : 0);
+      for (let i = 0; i < 4; i++) v.write8(0xa0000 + i, 0);
+    } else g.setb(0x11de50, g.env.videoMemory === false ? 0 : 1); // environment: writable
+    // FUN_00021b93: clear the picture (width * height of the header, colour 0)
+    picFill(g, g.d(0x11de44), Math.imul(g.d(0x1e064e) >> 16, g.d(0x1e0650) >> 16) >>> 0, 0);
   }
   return true;
 }
@@ -306,11 +348,15 @@ function paletteFade(g, eax) {
   g.setd(0x1e0f90, eax);
 }
 
-// FUN_000210f8: DAC from `esi` after a retrace (ports): the environment's frame
+// FUN_000210f8: DAC from `esi` after a retrace (ports): the environment's frame; then the
+// overscan colour (attribute register 0x11) 0
 function setDac(g, esi) {
   screen.envFrame(g);
   const dac = screen.videoEnv(g).dac;
   for (let i = 0; i < 0x300; i++) dac[i] = g.m.u8(esi + i);
+  screen.vgaIn(g, 0x3da);
+  screen.vgaOut(g, 0x3c0, 0x31);
+  screen.vgaOut(g, 0x3c0, 0);
 }
 
 // FUN_000204a4: one step of the palette fade
@@ -348,7 +394,7 @@ function clock(g) {
 function waitClock(g, until) { while (clock(g) < (until | 0)) screen.envFrame(g); }
 
 // FUN_0001ff75 (EAX = flags 0, EDX = 1000): the Esc key ends the playback with a fade
-function playback(g, flags, edx) {
+function* playback(g, flags, edx) {
   let first = 1, firstPal = 1, quit = 0;
   g.setd(0x1e02e4, edx);
   g.setd(0x1e02fc, g.d(0x11de54) !== 0 && g.d(0x1e065c) !== 0 ? 1 : 0); // FUN_00023a46, FUN_00020e25
@@ -402,6 +448,7 @@ function playback(g, flags, edx) {
     }
     if (flags & 1) { g.unsupported(0x20266, 'JV flag 1'); return 0; }
     if (!(fl & 2) || !(flags & 4)) {
+      yield 'film';
       waitClock(g, next);
       next = (next + g.d(0x1e02c8)) | 0;
     }
@@ -420,6 +467,7 @@ function playback(g, flags, edx) {
       paletteStep(g);
       if (g.d(0x1e02e8) !== 0) snd.digitalVolumeOf(g, Math.trunc(Math.imul(g.d(0x1e02cc), i) / (g.d(0x1e02ec) | 0)));
       if (flags & 1) { g.unsupported(0x20398, 'JV flag 1'); return 0; }
+      yield 'film';
       waitClock(g, next);
       next = (next + g.d(0x1e02c8)) | 0;
     }
@@ -428,6 +476,7 @@ function playback(g, flags, edx) {
   screen.fn82682(g);
   for (let i = 0; i < 0x14; i++) { // FUN_000203e7: 20 ticks
     const t = g.d(0xf3f13);
+    yield 'tick';
     while (g.d(0xf3f13) === t) screen.envFrame(g);
   }
   close(g); // FUN_00020c9b

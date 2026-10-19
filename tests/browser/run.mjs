@@ -4,11 +4,52 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { loadCapture } from '../unit/captures.js';
 import { vga6ToRgba } from '../../src/formats/palette.js';
+import { readPng } from '../unit/png.js';
+import { DATA_ROOT } from '../unit/fixtures.js';
+import path from 'node:path';
+import fs from 'node:fs';
 
 const checks = [];
 function check(name, ok, detail = '') {
   checks.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' - ' + detail : ''}`);
+}
+
+// The game page: Start (the user gesture that enables audio), Esc through the publisher picture
+// and the films, then New Game clicked on the drawn menu (canvas position of the button: menu
+// pixel (68, 62) doubled), Esc through the briefing film, until the level's main loop runs.
+// Returns the front-end facts seen on the way.
+async function bootToGame(page) {
+  await page.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await page.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+  await page.click('#startbtn');
+  await page.focus('#screen');
+  const st = () => page.evaluate(() => ({ mode: window.__z.mode, menu: window.__z.menuReady, err: window.__zError || null,
+    stoppedAt: window.__z.stoppedAt || null, frames: window.__z.frontFrames }));
+  const until = async (pred, what, timeout = 60000, escape = false) => {
+    const t0 = Date.now();
+    for (;;) {
+      const s = await st();
+      if (s.err || s.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${s.err || s.stoppedAt.message}`);
+      if (pred(s)) return s;
+      if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(s)}`);
+      if (escape) await page.keyboard.press('Escape');
+      await page.waitForTimeout(escape ? 150 : 50);
+    }
+  };
+  const menu = await until((s) => s.menu, 'the main menu', 120000, true);
+  const box = await page.locator('#screen').boundingBox();
+  const px = (await page.evaluate(() => {
+    const c = document.getElementById('screen');
+    return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+  }));
+  await page.mouse.move(box.x + 136.5 * box.width / 640, box.y + 124.5 * box.height / 400);
+  await page.waitForTimeout(200);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  const game = await until((s) => s.mode === 'game', 'the level after New Game', 120000, true);
+  return { menu, game, menuPixels: px };
 }
 
 const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: 'error' });
@@ -69,8 +110,25 @@ try {
   const game = await browser.newPage({ viewport: { width: 1300, height: 900 } });
   const gerrors = [];
   game.on('pageerror', (e) => gerrors.push(String(e)));
-  await game.goto('http://localhost:5199/', { waitUntil: 'load' });
-  await game.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+  // the boot, the films and the drawn menu: its picture on the canvas equals the DOSBox
+  // screenshot (each menu pixel doubled) outside the pointer, then New Game on the canvas
+  try {
+    const fe = await bootToGame(game);
+    const menuCap = readPng(path.join(DATA_ROOT, 'local/captures/menu.png'));
+    let same = 0, total = 0;
+    for (let y = 0; y < 200; y++) {
+      for (let x = 0; x < 320; x++) {
+        if (x >= 0x98 - 2 && x < 0x98 + 18 && y >= 0x5c - 2 && y < 0x5c + 18) continue; // where the pointer may be
+        total++;
+        const i = ((y * 2) * 640 + x * 2) * 4, o = (y * 320 + x) * 3;
+        if (fe.menuPixels[i] === menuCap.rgb[o] && fe.menuPixels[i + 1] === menuCap.rgb[o + 1] && fe.menuPixels[i + 2] === menuCap.rgb[o + 2]) same++;
+      }
+    }
+    check('front end: the drawn menu on the canvas equals menu.png outside the pointer', same === total, `${same}/${total} pixels`);
+    check('front end: New Game clicked on the canvas starts level 1 (strict)', fe.game.mode === 'game', `after ${fe.game.frames} front-end frames`);
+  } catch (e) {
+    check('front end: boot, films, menu, New Game on the canvas', false, String(e.message || e));
+  }
   await game.waitForTimeout(3000);
   const gz = await game.evaluate(() => ({ mode: window.__z && window.__z.mode, passes: window.__z && window.__z.passes,
     stoppedAt: window.__z && window.__z.stoppedAt, err: window.__zError || null }));
@@ -139,21 +197,50 @@ try {
       selected.sel !== 0 && ordered.marker !== 0 && !after.stoppedAt && gerrors.length === 0,
       `unit at screen ${ux},${uy}; selection ${selected.sel}, marker ${ordered.marker}; ${diag}`);
   }
+  // ?devstate (dev server: the DOSBox-captured level start, no front end) and ?demo (non-strict,
+  // the front end behind Start) keep working
+  {
+    const dv = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const derr = [];
+    dv.on('pageerror', (e) => derr.push(String(e)));
+    await dv.goto('http://localhost:5199/?devstate', { waitUntil: 'load' });
+    await dv.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+    await dv.waitForTimeout(1500);
+    const d = await dv.evaluate(() => ({ mode: window.__z.mode, passes: window.__z.passes, err: window.__zError || null }));
+    check('?devstate: the captured level start runs', d.mode === 'game' && d.passes > 0 && derr.length === 0 && (!d.err || /unsupported original code path/.test(d.err)),
+      `${d.passes} passes${d.err ? ', ' + d.err.split('\n')[0] : ''}${derr.length ? ', ' + derr.join(' | ') : ''}`);
+    const dm = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const merr = [];
+    dm.on('pageerror', (e) => merr.push(String(e)));
+    await dm.goto('http://localhost:5199/?demo', { waitUntil: 'load' });
+    await dm.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+    await dm.click('#startbtn');
+    await dm.focus('#screen');
+    let menu = false;
+    for (let t0 = Date.now(); Date.now() - t0 < 120000;) {
+      menu = await dm.evaluate(() => !!window.__z.menuReady);
+      if (menu || (await dm.evaluate(() => window.__zError || null))) break;
+      await dm.keyboard.press('Escape');
+      await dm.waitForTimeout(150);
+    }
+    const mz = await dm.evaluate(() => ({ err: window.__zError || null, frames: window.__z.frontFrames }));
+    check('?demo: Start, the films skipped, the drawn menu (non-strict)', menu && !mz.err && merr.length === 0,
+      `${mz.frames} front-end frames${mz.err ? ', ' + mz.err : ''}${merr.length ? ', ' + merr.join(' | ') : ''}`);
+  }
   // Leaving the level with real key presses and starting a new one (strict), in a fresh game
   // (no orders: the walking gate after a move order stays out of it): P pauses, P continues;
   // Ctrl+Q opens the quit confirmation, Esc cancels; P, Q, Enter leaves the level; New Game
   // starts level 1 again and the main loop runs on.
   const kg = await browser.newPage({ viewport: { width: 1300, height: 900 } });
   kg.on('pageerror', (e) => gerrors.push(String(e)));
-  await kg.goto('http://localhost:5199/', { waitUntil: 'load' });
-  await kg.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
+  await bootToGame(kg);
   const zs = () => kg.evaluate(() => {
     const z = window.__z;
     const s = z.game.session;
-    return { passes: s.passes, dialog: s.inDialog ? s.g.dialog : null, exit: !!s.exit, exits: z.exits || 0,
+    return { passes: s.passes, dialog: s.inDialog ? s.g.dialog : null, exit: z.mode !== 'game', exits: z.exits || 0,
       restarts: z.restarts || 0, level: s.g.m.u8(0xf3d63 + 0x1fe000), counter: s.g.m.u32(0xf3f78 + 0x1fe000),
       stoppedAt: z.stoppedAt || null, hint: document.getElementById('hint').textContent,
-      menu: !document.getElementById('menu').hidden };
+      menu: !!z.menuReady };
   });
   const waitFor = async (pred, what, timeout = 20000) => {
     const t0 = Date.now();
@@ -191,7 +278,13 @@ try {
       await kg.waitForTimeout(300);
       await kg.keyboard.press('Enter');
       const left = await waitFor((st) => st.exit && st.menu, 'the level to be left');
-      await kg.click('#newgame');
+      // the menu drawn again: New Game on the canvas (no briefing film the second time)
+      const kbox = await kg.locator('#screen').boundingBox();
+      await kg.mouse.move(kbox.x + 136.5 * kbox.width / 640, kbox.y + 124.5 * kbox.height / 400);
+      await kg.waitForTimeout(200);
+      await kg.mouse.down();
+      await kg.waitForTimeout(150);
+      await kg.mouse.up();
       const restarted = await waitFor((st) => st.restarts === 1 && st.counter >= 40, '40 passes of the new level', 60000);
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)',
         gerrors.length === 0 && paused.hint.startsWith('Paused') && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
@@ -199,6 +292,59 @@ try {
         `paused at pass ${paused.passes}, quit dialog at ${quitDlg.passes}, left after ${left.passes} passes; level ${restarted.level}, pass counter ${restarted.counter}`);
     } catch (e) {
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)', false, String(e.message || e));
+    }
+  }
+  // Replay Level of a non-first level (12, arctic): the player has reached levels 1..12 (their
+  // OPTIONS.CFG, environment: the reached-level flags [0x115737 + level] = 0 read at boot by
+  // FUN_0001efea; the first byte is the version '2'), served for this page only. Replay Level on
+  // the drawn menu (menu pixel (60, 92)), eleven cursor-down keys, Enter: the level is set up from
+  // the original files and runs strictly with the renderer.
+  {
+    const rp = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const rerrors = [];
+    rp.on('pageerror', (e) => rerrors.push(String(e)));
+    const opts = new Uint8Array(fs.readFileSync(path.join(DATA_ROOT, 'game/Z/OPTIONS.CFG')));
+    for (let lv = 1; lv <= 12; lv++) opts[1 + lv] = 0;
+    await rp.route('**/__game/Z/OPTIONS.CFG', (route) => route.fulfill({ status: 200, body: Buffer.from(opts) }));
+    const rs = () => rp.evaluate(() => {
+      const z = window.__z;
+      const s = z.game && z.game.session;
+      return { mode: z.mode, menu: !!z.menuReady, err: window.__zError || null, stoppedAt: z.stoppedAt || null,
+        level: s ? s.g.m.u8(0xf3d63 + 0x1fe000) : null, counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0 };
+    });
+    const rwait = async (pred, what, timeout = 120000, escape = false) => {
+      const t0 = Date.now();
+      for (;;) {
+        const s = await rs();
+        if (s.err || s.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${s.err || s.stoppedAt.message}`);
+        if (pred(s)) return s;
+        if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(s)}`);
+        if (escape) await rp.keyboard.press('Escape');
+        await rp.waitForTimeout(escape ? 150 : 50);
+      }
+    };
+    try {
+      await rp.goto('http://localhost:5199/', { waitUntil: 'load' });
+      await rp.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+      await rp.click('#startbtn');
+      await rp.focus('#screen');
+      await rwait((s) => s.menu, 'the main menu', 120000, true);
+      const rbox = await rp.locator('#screen').boundingBox();
+      await rp.mouse.move(rbox.x + 120.5 * rbox.width / 640, rbox.y + 184.5 * rbox.height / 400);
+      await rp.waitForTimeout(200);
+      await rp.mouse.down();
+      await rp.waitForTimeout(150);
+      await rp.mouse.up();
+      await rp.waitForTimeout(1500); // the list dialog opens
+      for (let i = 0; i < 11; i++) { await rp.keyboard.press('ArrowDown'); await rp.waitForTimeout(250); }
+      await rp.keyboard.press('Enter');
+      const started = await rwait((s) => s.mode === 'game', 'the replayed level');
+      const ran = await rwait((s) => s.counter >= 60, '60 passes of the replayed level', 120000);
+      check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)',
+        started.level === 12 && ran.level === 12 && !ran.stoppedAt && rerrors.length === 0,
+        `level ${ran.level}, pass counter ${ran.counter}${rerrors.length ? ', ' + rerrors.join(' | ') : ''}`);
+    } catch (e) {
+      check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)', false, String(e.message || e));
     }
   }
 } catch (e) {

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f0"><title>Z — Asset library</title>
+  <link rel="stylesheet" href="./src/viewer/viewer.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./assets.html" aria-label="Z asset library"><span class="mark">Z</span><span>ASSET LIBRARY<span class="brand-sub">THE BITMAP BROTHERS · 1996</span></span></a>
+    <div class="top-actions"><span id="connection" class="connection">Opening archive…</span><button id="open-folder" class="quiet">Open folder <span aria-hidden="true">↗</span></button><input type="file" id="folder" webkitdirectory multiple hidden></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar"><p class="eyebrow">COLLECTION</p><nav id="categories" aria-label="Asset categories"></nav><div class="sidebar-bottom"><span class="mini-mark">Z / 96</span><p>Original pixels.<br>A closer look.</p><span class="subtle">Files stay on your device.</span></div></aside>
+    <main class="library">
+      <div class="heading"><div><p class="eyebrow" id="section-label">THE ORIGINAL GAME FILES</p><h1 id="title">Sprites<span class="accent">.</span></h1><p id="description" class="subtle">Explore the details that built the world.</p></div><span id="total" class="total"></span></div>
+      <div class="toolbar"><label class="search"><span aria-hidden="true">⌕</span><input type="search" id="search" placeholder="Search by name or sprite number" aria-label="Search assets"><kbd>/</kbd></label><button id="favorites" class="filter" aria-pressed="false" title="Show saved assets">☆ <span>Saved</span></button></div>
+      <div class="results-line"><span id="results" role="status">Reading original files…</span><label>Sort <select id="sort" aria-label="Sort assets"><option value="name">Name</option><option value="size">File size</option></select></label></div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <div id="grid" class="grid" aria-label="Assets"></div>
+      <div id="empty" class="empty" hidden><span class="empty-symbol">⌕</span><h2>No assets found</h2><p>Try a different name or clear your filters.</p><button id="clear" class="primary">Clear filters</button></div>
+      <footer class="pagination"><button id="previous-page" class="quiet" disabled>← Previous</button><span id="page-label"></span><button id="next-page" class="quiet" disabled>Next →</button></footer>
+    </main>
+    <aside class="inspector" aria-label="Asset inspector">
+      <div class="inspector-heading"><button id="close-inspector" class="quiet mobile-only">← Library</button><span class="eyebrow">INSPECTOR</span><div><button id="previous-asset" class="icon-button" disabled aria-label="Previous asset" title="Previous asset (←)">←</button><button id="next-asset" class="icon-button" disabled aria-label="Next asset" title="Next asset (→)">→</button></div></div>
+      <div class="asset-heading"><div><span id="asset-kind" class="eyebrow">SELECT AN ASSET</span><h2 id="asset-name">A closer look</h2></div><button id="save" class="icon-button" disabled aria-label="Save asset" aria-pressed="false">☆</button></div>
+      <div id="stage" class="stage checker"><canvas id="preview" role="img" aria-label="Asset preview" hidden></canvas><div id="preview-message">Select an asset to inspect it.</div></div>
+      <div id="image-controls" class="image-controls" hidden><label>Zoom <select id="zoom" aria-label="Preview zoom"><option value="fit">Fit</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label><button id="background" class="quiet" title="Switch preview background">Background ◐</button><button id="expand" class="quiet" title="Expand preview">Expand ↗</button></div>
+      <div id="video-controls" hidden>
+        <div class="video-transport"><button id="video-play" class="primary" aria-label="Play video">Play ▷</button><span id="video-time">0:00 / 0:00</span><button id="video-mute" class="quiet" aria-pressed="false">Mute</button></div>
+        <input id="video-seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Video position">
+        <div id="video-frame" class="small-note"></div>
+      </div>
+      <div id="palette-controls" class="control-group" hidden><label>Palette<select id="palette" aria-label="Sprite palette"></select></label><label>Team<select id="team" aria-label="Sprite team colour"><option value="0">Original</option><option value="1">Red</option><option value="2">Blue</option><option value="3">Green</option><option value="4">Yellow</option></select></label></div>
+      <div id="audio-controls" hidden><div id="raw-controls" class="control-group"><label>Sample rate<select id="rate" aria-label="Sample rate"><option>8000</option><option selected>11025</option><option>13000</option><option>16000</option><option>22050</option><option>44100</option></select></label><label>Encoding<select id="encoding" aria-label="Audio encoding"><option value="unsigned">Unsigned 8-bit</option><option value="signed">Signed 8-bit</option></select></label></div><button id="prepare-music" class="primary" hidden>Render music preview</button><audio id="audio" controls preload="metadata" hidden></audio><p id="audio-note" class="small-note"></p></div>
+      <p id="asset-note" class="small-note"></p><dl id="metadata"></dl><pre id="text-preview" hidden></pre>
+      <div class="export-actions"><button id="export-image" class="primary" hidden>Export PNG ↓</button><button id="export-audio" class="primary" hidden>Export WAV ↓</button><button id="download" class="secondary" disabled>Original file ↓</button></div>
+      <p class="inspector-foot">← → browse &nbsp; / search &nbsp; ☆ save</p>
+    </aside>
+  </div>
+  <dialog id="lightbox"><div class="lightbox-bar"><span id="lightbox-title"></span><button id="close-lightbox" class="quiet">Close ✕</button></div><div id="lightbox-body"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="./src/viewer/main.js"></script>
+</body>
+</html>

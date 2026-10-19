@@ -593,8 +593,10 @@ export function fn9c1c5(g, ax, bx) {
   return null;
 }
 
-// FUN_0009c10d: each group with a leader unit gets the CPU area of the leader's position
-export function fn9c10d(g) {
+// FUN_0009c10d: each group with a leader unit gets the CPU area of the leader's position.
+// Returns EBX: the caller's, with BX = the y word of the last unit handled (MOV BX,[EBP+0x2e];
+// FUN_0009c1c5 preserves EBX)
+export function fn9c10d(g, ebx = 0) {
   const m = g.m;
   let edi = S(0x1857a4);
   let edx = S(0x17e734);
@@ -603,9 +605,11 @@ export function fn9c10d(g) {
     const u = m.u8(edi + 0x13);
     if (u === 0xff) continue;
     const ebp = S(0x162e54) + ((0xb8 * u) & 0xffff);
+    ebx = ((ebx & 0xffff0000) | m.u16(ebp + 0x2e)) >>> 0;
     const r = fn9c1c5(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
     m.w32(edi + 0xc, r === null ? 0xffffffff : r);
   }
+  return ebx;
 }
 
 // FUN_000854a6: classify the tiles listed at [0x107825] (three 0xffff-terminated lists)

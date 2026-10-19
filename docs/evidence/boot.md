@@ -164,7 +164,21 @@ equal the capture.
 | ailheap | live 0x84c000..0x84c038, 0x854900..0x855000 | heap bookkeeping of the Watcom heap segment grown for Miles, heap end sentinel at 0x854ffc |
 | crt | + 0x143c18, 0x143c24 (near heap), 0x1fe5b4 (FUN_000b4ca4) | run-time internal |
 
+### On the screen (docs/re/NOTES.md "Front end on the screen")
+
+The same code runs frame-stepped (src/game/flow.js: the publisher wait, fades, films, menu
+passes yield per frame; `drive()` gives the synchronous run above, unchanged) and, with the VGA
+model `env.video.vga` (src/game/vga.js), draws into modelled video memory. `startBoot(env)`
+(bootlevel.js) returns the Game and the frame generator the browser drives
+(src/host/frontend.js). Evidence: the first menu (pass 40, no input) equals the DOSBox
+screenshot local/captures/menu.png in all 64000 pixels [obs] (tests/unit/frontend.test.js); with
+the model the VGA register bytes 0xfe96f..0xfe975 at the start-level call equal call0.out [obs].
+
 ### Captures that would tighten the evidence (for the DOSBox owner)
+
+- Screenshots with the DAC at known stops for the oracle-only pictures: the High Score screen
+  (0x517e5, pass N), the Replay Level dialog (0x930b2, pass N), E_logo / E_intro at 0x20fa3 with
+  [0x1e0f98] = N, the menu with a pressed button, the loading screen.
 
 - First hit of 0x13ae4 and of 0x5130d (full capture range), to compare the port stage by stage
   with DOSBox instead of the oracle.

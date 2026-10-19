@@ -25,9 +25,10 @@ const seq = (i) => SEQ + Math.imul(i, 0xc);
 const smp = (i) => SMP + Math.imul(i, 0x30);
 const blk = (i) => BLK + i * 8;
 
-// CALL [0xf4350] = FUN_00082445: wait for the VGA retrace; no memory effect
+// CALL [0xf4350] = FUN_00082445 (VGA) / FUN_00082476 (SVGA, in a level: the level end's music
+// start, src/game/levelend.js): wait for the retrace; no memory effect (ports only)
 function frame(g) {
-  if (g.d(0xf4350) !== S(0x82445)) {
+  if (g.d(0xf4350) !== S(0x82445) && g.d(0xf4350) !== S(0x82476)) {
     g.unsupported(0x45497, `frame hook [0xf4350] = 0x${g.d(0xf4350).toString(16)}`);
     return;
   }

@@ -15,10 +15,11 @@
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import '../game/subsys/index.js';
+import { drive } from '../game/flow.js';
 import { runPass, runModalFrame, ticksPerFrame } from '../game/pass.js';
 import { installDigDriver } from '../game/ail.js';
 import { bootAudio } from '../game/boot-input.js';
-import { restartLevel } from '../game/bootlevel.js';
+import { restartLevelFrames } from '../game/bootlevel.js';
 import { dosboxLowMemory } from '../game/dos.js';
 import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
@@ -70,6 +71,13 @@ export class Session {
       const keep = this.g.env;
       this.g.env = { ...env, ...keep, fs: fs || env.fs, video: { ...env.video, ...keep.video } };
       delete this.g.env.frame; // frame waits in the level: the swap model (src/game/subsys/frame.js)
+      // the boot environment's DAC (src/game/bootlevel.js) follows the uploads too: the front
+      // end after the level (VGA model, src/game/vga.js) is presented with it
+      const dac = env.video && env.video.dac;
+      if (dac) {
+        const set = this.g.env.video.setDac;
+        this.g.env.video.setDac = (i, r, gg, b) => { set(i, r, gg, b); dac[i * 3] = r; dac[i * 3 + 1] = gg; dac[i * 3 + 2] = b; };
+      }
     }
     // driver structure fields the sample library reads (environment values, see ail.js)
     installDigDriver(this.g);
@@ -149,13 +157,21 @@ export class Session {
   // ready) and the level set-up (src/game/bootlevel.js restartLevel); the session continues at
   // the new level's first loop head. Returns the level number.
   restart(opts) {
+    return drive(this.restartFrames(opts));
+  }
+
+  // the same, frame-stepped (src/game/flow.js): the teardown, the front end (menus, input from
+  // opts.input, e.g. src/host/frontend.js HostInput) and the level set-up; returns the level
+  // number, or what the front end returned instead of starting a level
+  *restartFrames(opts) {
     if (!this.exit) throw new Error('restart: the level was not left');
     const exit = this.exit;
     this.exit = null;
     this.pendingTicks = 0;
     this.mouse.length = 0;
     this.prev = undefined;
-    const level = restartLevel(this.g, exit, opts);
+    const level = yield* restartLevelFrames(this.g, exit, opts);
+    if (level === 'quit') return level; // Quit to Dos in the menu: the program ended
     this.restarts = (this.restarts || 0) + 1;
     this.dacFromFadeState();
     return level;
@@ -167,7 +183,11 @@ export class Session {
     const sprites = new MemorySprites(this.g);
     const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
     this.ambiguous = ambiguous;
-    new Playfield(mem, sprites, { strict: this.g.strict }).render(this.fb);
+    const pf = new Playfield(mem, sprites, { strict: this.g.strict });
+    // the last pass's recorded building drawing; before the first pass none (the level start's
+    // first frame) [approx: the frame shown before pass 0 has no buildings of these types]
+    pf.buildingDraws = this.g.buildingDraws || new Map();
+    pf.render(this.fb);
     this.fb.setPalette6(this.dac);
     return this.fb;
   }

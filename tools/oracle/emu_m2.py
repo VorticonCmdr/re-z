@@ -17,6 +17,12 @@ T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), or @ADDR#N ins
 (when static ADDR executes for the N-th time).
 In-game start (e.g. a run capture's loop-head dump): --start-mem DUMP --lo 21f000 --entry 14741
 --ingame [--expect DUMP2]; the in-game environment is a model (Miles API stubs return 0).
+Pictures (--vga): a VGA model of its own (planes, latches, map mask, write modes 0/1, CRTC start /
+offset, DAC) on Unicorn's memory hooks for 0xa0000..0xaffff and the port hooks; --vgasnap
+ADDR#N / --jvsnap SCENE:FRAME save the displayed 320x200 picture + DAC (compared with the port by
+tools/dev/menu_frame.mjs, hiscore_frame.mjs, jv_frames.mjs); OUT.vga.json lists every PC that
+wrote video memory or a VGA port. E.g. the first menu, pass 40:
+  --vga --vgasnap 515c6#40 --stop 515c6#40 --script '60:key:1;400:key:1;800:key:1'
 """
 import sys, os, json, struct, collections, argparse
 import numpy as np
@@ -36,6 +42,11 @@ ap.add_argument('--watch', default='')
 ap.add_argument('--snap', default='', help='static addresses: dump the capture range when executed (first hit)')
 ap.add_argument('--maxins', type=int, default=20_000_000_000)
 ap.add_argument('--polls', type=int, default=1000, help='port 0x3da polls per 70 Hz tick')
+ap.add_argument('--swapticks', type=int, default=None, help='in-game tick model of the port (src/game/subsys/frame.js): '
+                'no ticks by instructions or polls; N ticks when the swap wait FUN_000816a4 reaches its wait (0x816dc), then '
+                'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7); the VGA swap wait 0x817e9 sets [0xfe96a] = AL + 1')
+ap.add_argument('--headsnaps', default='', help='N1,N2,...: with --entry 14741, write OUT.head_N.bin (the --lo range) '
+                'at the main-loop head after N passes (its (N+1)-th execution)')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
@@ -47,6 +58,13 @@ ap.add_argument('--esp', default=None, help='live ESP with --entry (default [0xf
 ap.add_argument('--ingame', action='store_true', help='start state is inside the game: INT 9 handler 0x6e5c7, mouse '
                 'callback 0x11ec3 and the 70 Hz timer installed, SPRITES.RSC on DOS handle 5, the AIL driver file on 6')
 ap.add_argument('--expect', default=None, help='compare the end state with this capture-range file (same --lo)')
+ap.add_argument('--vga', action='store_true', help='model VGA video memory (planes, latches, map mask, write modes 0/1, '
+                'CRTC start/offset, DAC) and log every PC that writes video memory or VGA ports (OUT.vga.json)')
+ap.add_argument('--jvsnap', default='', help='with --vga: SCENE:FRAME[,...] save the picture at the entry of FUN_00020fa3 '
+                '(read the next film frame) when [0x10cc39] = SCENE and the JV frame counter [0x1e0f98] = FRAME (FRAME frames '
+                'decoded): OUT.jv_SCENE_FRAME.bin')
+ap.add_argument('--vgasnap', default='', help='with --vga: ADDR#N[,ADDR#N...] save the displayed picture (320x200 '
+                'indices + the DAC) when static ADDR executes the N-th time: OUT.vga_ADDR_N.bin (64000 + 768 bytes)')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -427,7 +445,10 @@ def int10():
     eax = R(UC_X86_REG_EAX); ah = (eax >> 8) & 0xff
     if args.trace: L('int10 ax=%x bx=%x at %x' % (eax & 0xffff, R(UC_X86_REG_EBX) & 0xffff, stat(caller())))
     if ah == 0x0f: W16(UC_X86_REG_EAX, 0x5000 | mu.mem_read(0x449, 1)[0]); return
-    if ah == 0x00: mu.mem_write(0x449, bytes([eax & 0x7f])); return
+    if ah == 0x00:
+        mu.mem_write(0x449, bytes([eax & 0x7f]))
+        if vga: vga.set_mode(eax & 0xff)
+        return
     if ah == 0x4f: W16(UC_X86_REG_EAX, 0x004f); return
     if (eax & 0xffff) == 0x1a00: W16(UC_X86_REG_EAX, 0x1a); W16(UC_X86_REG_EBX, 0x0008); return
     if ah == 0x12 and (R(UC_X86_REG_EBX) & 0xff) == 0x10: W16(UC_X86_REG_EBX, 0x0003); return
@@ -453,14 +474,116 @@ def hook_in(uc, port, size, ud):
     ports[('in', port)] += 1
     if port == 0x3da:
         n = ports[('in', port)]; f = n % args.polls
-        if f == 0: want_tick[0] = True; mu.emu_stop()
+        if f == 0 and args.swapticks is None: want_tick[0] = True; mu.emu_stop()
         if f >= args.polls * 9 // 10: return 0x09
         return 0x01 if (f % 40) >= 34 else 0
     if port == 0x60: return port60[0]
     if port == 0x3cc: return 0x67
+    if vga and port in (0x3c5, 0x3cf, 0x3d5): return vga.inp(port)
     return 0
 def hook_out(uc, port, size, value, ud):
     ports[('out', port)] += 1
+    if vga:
+        vga_writers[('out', port, stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
+        vga.out(port, value, size)
+
+# ---------------- VGA model (--vga; dev oracle, mirrors no port code) ----------------
+class VgaModel:
+    def __init__(self):
+        self.planes = [bytearray(0x10000) for _ in range(4)]
+        self.latch = [0, 0, 0, 0]
+        self.seq = bytearray(8); self.gc = bytearray(9); self.crtc = bytearray(0x19); self.attr = bytearray(0x15)
+        self.si = self.gi = self.ci = self.ai = 0; self.aflip = False
+        self.dac = bytearray(768); self.dacw = 0
+        self.set_mode(3)
+    def set_mode(self, al):
+        if not (al & 0x80):
+            for p in self.planes: p[:] = bytes(0x10000)
+        self.seq[:] = bytes(8); self.gc[:] = bytes(9); self.crtc[:] = bytes(0x19)
+        self.seq[2] = 0xf; self.gc[8] = 0xff; self.crtc[0x13] = 0x28
+        self.seq[4] = 0x0e if (al & 0x7f) == 0x13 else 0x02
+    def out(self, port, v, size):
+        if size == 2: self.out(port, v & 0xff, 1); self.out(port + 1, (v >> 8) & 0xff, 1); return
+        v &= 0xff
+        if port == 0x3c4: self.si = v & 7
+        elif port == 0x3c5: self.seq[self.si] = v
+        elif port == 0x3ce: self.gi = v & 0xf
+        elif port == 0x3cf:
+            if self.gi <= 8: self.gc[self.gi] = v
+        elif port == 0x3d4: self.ci = v & 0x1f
+        elif port == 0x3d5:
+            if self.ci < 0x19: self.crtc[self.ci] = v
+        elif port == 0x3c0:
+            if not self.aflip: self.ai = v & 0x3f
+            elif (self.ai & 0x1f) < 0x15: self.attr[self.ai & 0x1f] = v
+            self.aflip = not self.aflip
+        elif port == 0x3c8: self.dacw = v * 3
+        elif port == 0x3c9: self.dac[self.dacw % 768] = v & 0x3f; self.dacw += 1
+    def inp(self, port):
+        if port == 0x3c5: return self.seq[self.si]
+        if port == 0x3cf: return self.gc[self.gi] if self.gi <= 8 else 0
+        if port == 0x3d5: return self.crtc[self.ci] if self.ci < 0x19 else 0
+        return 0
+    def chain4(self): return (self.seq[4] & 8) != 0
+    def write8(self, off, v):
+        if self.chain4(): self.planes[off & 3][off & ~3] = v; return
+        mode = self.gc[5] & 3; mask = self.seq[2] & 0xf
+        if mode == 1:
+            for p in range(4):
+                if mask & (1 << p): self.planes[p][off] = self.latch[p]
+            return
+        if mode != 0 or self.gc[1] or (self.gc[3] & 0x1f): raise Exception('VGA: write mode %d sr %x rot %x' % (mode, self.gc[1], self.gc[3]))
+        bm = self.gc[8]
+        for p in range(4):
+            if mask & (1 << p): self.planes[p][off] = v if bm == 0xff else ((v & bm) | (self.latch[p] & ~bm)) & 0xff
+    def read8(self, off):
+        if self.chain4(): return self.planes[off & 3][off & ~3]
+        for p in range(4): self.latch[p] = self.planes[p][off]
+        return self.planes[self.gc[4] & 3][off]
+    def display(self):
+        start = (self.crtc[0xc] << 8) | self.crtc[0xd]
+        out = bytearray(64000)
+        if self.chain4():
+            for i in range(64000):
+                a = (start * 4 + i) & 0xffff; out[i] = self.planes[a & 3][a & ~3]
+            return out
+        stride = self.crtc[0x13] * 2
+        for y in range(200):
+            row = start + y * stride
+            for x in range(320): out[y * 320 + x] = self.planes[x & 3][(row + (x >> 2)) & 0xffff]
+        return out
+vga = VgaModel() if args.vga else None
+vga_writers = collections.Counter()
+def hook_vga_write(uc, access, addr, size, value, ud):
+    vga_writers[('mem', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
+    for i in range(size): vga.write8(addr - 0xa0000 + i, (value >> (8 * i)) & 0xff)
+def hook_vga_read(uc, access, addr, size, value, ud):
+    vga_writers[('read', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
+    mu.mem_write(addr, bytes(vga.read8(addr - 0xa0000 + i) for i in range(size)))
+if vga:
+    mu.hook_add(UC_HOOK_MEM_WRITE, hook_vga_write, None, 0xa0000, 0xaffff)
+    mu.hook_add(UC_HOOK_MEM_READ, hook_vga_read, None, 0xa0000, 0xaffff)
+    def mkvsnap(a, n):
+        seen = [0]  # executions of ADDR counted by this hook
+        def h(uc, addr, size, ud):
+            seen[0] += 1
+            if seen[0] != n: return
+            open('%s.vga_%x_%d.bin' % (args.out, a, n), 'wb').write(bytes(vga.display()) + bytes(vga.dac))
+            L('VGASNAP %x#%d tick %d start %x' % (a, n, ticks[0], (vga.crtc[0xc] << 8) | vga.crtc[0xd]))
+        return h
+    for x in args.vgasnap.split(','):
+        if x:
+            a, _, n = x.partition('#'); a = int(a, 16)
+            mu.hook_add(UC_HOOK_CODE, mkvsnap(a, int(n or 1)), None, live(a), live(a))
+    jv_want = set(tuple(int(v, 0) for v in x.split(':')) for x in args.jvsnap.split(',') if x)
+    def hook_jvsnap(uc, addr, size, ud):
+        rd = lambda a: struct.unpack('<I', mu.mem_read(live(a), 4))[0]
+        k = (rd(0x10cc39), rd(0x1e0f98))
+        if k in jv_want:
+            jv_want.discard(k)
+            open('%s.jv_%d_%d.bin' % (args.out, k[0], k[1]), 'wb').write(bytes(vga.display()) + bytes(vga.dac))
+            L('JVSNAP scene %d frame %d tick %d' % (k[0], k[1], ticks[0]))
+    if jv_want: mu.hook_add(UC_HOOK_CODE, hook_jvsnap, None, live(0x20fa3), live(0x20fa3))
 mu.hook_add(UC_HOOK_INTR, hook_intr)
 mu.hook_add(UC_HOOK_INSN, hook_in, None, 1, 0, UC_X86_INS_IN)
 mu.hook_add(UC_HOOK_INSN, hook_out, None, 1, 0, UC_X86_INS_OUT)
@@ -476,7 +599,7 @@ def hook_block(uc, addr, size, ud): blocks[addr] += 1
 if args.blocks: mu.hook_add(UC_HOOK_BLOCK, hook_block)
 def mkwatch(a):
     def h(uc, addr, size, ud):
-        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
+        L('WATCH %x tick %d' % (a, ticks[0]), ' '.join('%s=%x' % (n, mu.reg_read(rg)) for n, rg in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))), 'stack', stackstr(24))
     return h
 for x in args.watch.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mkwatch(a), None, live(a), live(a))
@@ -490,6 +613,14 @@ def mksnap(a):
     return h
 for x in args.snap.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
+head_want = set(int(x) for x in args.headsnaps.split(',') if x)
+head_hits = [0]
+def hook_headsnap(uc, addr, size, ud):
+    n = head_hits[0]; head_hits[0] += 1
+    if n in head_want:
+        head_want.discard(n)
+        open('%s.head_%d.bin' % (args.out, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
+if head_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)
@@ -574,8 +705,16 @@ for e in args.script.split(';'):
     when, kind, val = e.split(':', 2)
     events.append([when, kind, val, False])
 hits = collections.Counter()
+want_deliver = [False]
+skip_hit = [None]
 def mkhit(a):
-    def h(uc, addr, size, ud): hits[a] += 1
+    def h(uc, addr, size, ud):
+        if skip_hit[0] == addr: skip_hit[0] = None; return  # the restart after the stop below
+        hits[a] += 1
+        # --swapticks: no regular ticks deliver the events, so an event due at this hit stops here
+        # (before the instruction) and the harness delivers it
+        if args.swapticks is not None and any(not ev[3] and ev[0].startswith('@') and due(ev[0]) for ev in events):
+            want_deliver[0] = True; skip_hit[0] = addr; mu.emu_stop()
     return h
 for ev in events:
     if ev[0].startswith('@'):
@@ -627,6 +766,26 @@ if args.ingame:
     handles[5] = [read_file('C:\\Z\\SPRITES.RSC'), 0, 'SPRITES.RSC']
     handles[6] = [b'', 0, 'AIL driver file']; ail_handle[0] = 6
 
+swap_pending = [0]
+if args.swapticks is not None:
+    swap_armed = [False]
+    def hook_swap_entry(uc, addr, size, ud): swap_armed[0] = True
+    def hook_swap_wait(uc, addr, size, ud):
+        if swap_armed[0]:
+            swap_armed[0] = False; swap_pending[0] = args.swapticks; mu.emu_stop()
+    def hook_swap_loop(uc, addr, size, ud):
+        if (mu.reg_read(UC_X86_REG_EAX) & 0xff) >= mu.mem_read(live(0xfe96a), 1)[0]:
+            swap_pending[0] = 1; mu.emu_stop()
+    mu.hook_add(UC_HOOK_CODE, hook_swap_entry, None, live(0x816a4), live(0x816a4))
+    mu.hook_add(UC_HOOK_CODE, hook_swap_wait, None, live(0x816dc), live(0x816dc))
+    mu.hook_add(UC_HOOK_CODE, hook_swap_loop, None, live(0x816f7), live(0x816f7))
+    # the VGA swap wait FUN_00081712 (results screen, front end): as the port without a frame
+    # environment (src/game/screen.js fn81712), [0xfe96a] = AL + 1 without ticks
+    def hook_vga_swap_loop(uc, addr, size, ud):
+        al = mu.reg_read(UC_X86_REG_EAX) & 0xff
+        if al >= mu.mem_read(live(0xfe96a), 1)[0]: mu.mem_write(live(0xfe96a), bytes([(al + 1) & 0xff]))
+    mu.hook_add(UC_HOOK_CODE, hook_vga_swap_loop, None, live(0x817e9), live(0x817e9))
+
 # ---------------- run ----------------
 pc = start
 executed = 0
@@ -641,13 +800,20 @@ while True:
     pc = mu.reg_read(UC_X86_REG_EIP)
     executed += args.tickins
     if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
-    if want_tick[0]: want_tick[0] = False
-    tick()
+    if args.swapticks is not None:
+        while swap_pending[0] > 0: swap_pending[0] -= 1; tick()
+        if want_deliver[0]: want_deliver[0] = False; deliver()
+    else:
+        if want_tick[0]: want_tick[0] = False
+        tick()
     if ticks[0] % 500 == 0:
         L('tick', ticks[0], 'pc', hex(stat(pc)), 'stack', stackstr(24))
     if executed >= args.maxins: L('maxins reached at', hex(stat(pc))); break
 
 L('ticks', ticks[0], 'opens', len(opens))
+if vga:
+    json.dump(sorted(([k[0], hex(k[-1])] + ([hex(k[1])] if k[0] == 'out' else []) + [v] for k, v in vga_writers.items()), key=lambda r: r[1]),
+              open(args.out + '.vga.json', 'w'), indent=0)
 out = bytes(mu.mem_read(LO, NA))
 open(args.out + '.emu.bin', 'wb').write(out)
 if attr is not None: np.save(args.out + '.attr.npy', attr)
