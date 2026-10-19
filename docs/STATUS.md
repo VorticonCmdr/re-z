@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-18 (session 1, later)._
+_Last updated: 2026-10-19 (panels on the screen)._
 
 ## Working route in the browser
 
@@ -14,8 +14,10 @@ _Last updated: 2026-10-18 (session 1, later)._
 - `?demo`: non-strict; skipped paths are listed under the screen (state may then diverge).
 - `?devstate` (dev server only): start from the DOSBox-captured level start instead of the boot.
 - `?viewer`: the terrain viewer.
-- Only the 544x368 playfield and the pointer are drawn; the panels are not rendered yet. No
-  sound output yet (the Miles mixer and XMIDI sequencer run, their audio output is not played).
+- The whole 640x400 screen is drawn: the playfield, the control panel (radar, face/scope,
+  buttons, clock, portrait, selection panel) and the bottom bar (team buttons, gun counters and
+  bars, menu button), then the pointer. No sound output yet (the Miles mixer and XMIDI
+  sequencer run, their audio output is not played).
 
 ## Whole-pass reproduction (strongest check)
 
@@ -45,6 +47,7 @@ three loop heads with a sample the DMA clock (host time) finished earlier in the
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | in progress (separate agent) | captures `level_load`, `level_start` |
 | playfield rendering (draw state at a loop head) | main-loop draw subsystems | done for idle scenes; combat/selection drawers gated | 0 px mismatch on 6 passes (docs/evidence/playfield.md) |
+| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers); low-res, multiplayer, other radar modes, tooltip, production rings, other selection kinds gated | full 640x400 frame 0 px on 125 loop heads without a selection; panels 0 px on 9 select_move loop heads with a selection (docs/evidence/playfield.md, Panels) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | about 90 of 124 steps registered: unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block oracle-only (no capture yet, first at pass 289); some branches gated | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
@@ -78,7 +81,7 @@ Details: `docs/re/NOTES.md`.
 
 | Command | Level | What it checks |
 |---|---|---|
-| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes |
+| `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes |
 | `npm run test:browser` | browser acceptance | Vite dev server + Chromium: boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 

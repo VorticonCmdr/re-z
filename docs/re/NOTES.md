@@ -1287,3 +1287,41 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   and SAMPLES=1 gives the tick count at both reads and the HSAMPLE states per stop; the port
   would then need an env.timing hook at those two reads (ticks due before the read), since
   step boundaries alone cannot place them.
+
+## Panels on the screen (src/render/panel.js; details: docs/evidence/playfield.md, "Panels")
+
+- The screen outside the 544 x 368 viewport is written only by the panel copy FUN_0002e5df (end
+  of the panel step FUN_00036b19) and by the mouse pointer (swap_wait). FUN_0002e6d6 copies main
+  panel strip EBX of ECX rows: source [0x129f10] + [0x11fa80 + 4 EBX] (the table is EBX * 0x60),
+  destination window offset [0x131cd1 + 4 EBX] + 0x220 (x = 544), bank [0x131371 + EBX] +
+  [0x131365] + carry, then per row 24 MOVSD, CMP DI,0 / ADD DI,0x220 / JAE, else bank + 1 (EDI
+  is 32-bit: a row running past the window would write outside video memory).
+  FUN_0002e746: lower panel [0x129f14] (multiplayer with chat: [0x129f18], always), 0x20 rows of
+  136 MOVSD from row [0x12ea0e] = [0xf412c] - 0x20 (set by the panel init 0x2d70e), stride 0x60.
+  The listing collapses the MOVSD runs; read from the raw bytes. [static] [reg: full-frame 0 px]
+- Strips (EBX, rows, flag): full 0/[0xf412c] (0x12e9ee, exclusive: no other main strip and no
+  shift of the strip flags on that path), face/scope 0x2a/0x4a (0x12e9ed, set every pass by
+  0x2cd6f), radar 0x120/[0x129eb6] (every pass), radar buttons 0x106/0x18 (0x12e9ec), clock and
+  speed button 6/0x18 (0x12e9eb), portrait 0x7a/0xe (0x12e9ea), selection panel 0x90/0x64
+  (0x12e9e7, also consumes 0x12e9e9) or the selection bar 0xd0/0xe (0x12e9e9); lower panel
+  0x12e9e6. Flags are set to 3 and shifted once per copy: a changed strip is copied in two
+  consecutive passes, i.e. onto both pages. [static] [reg: segmented passes and 118 loop-head
+  pairs, tests/unit/panel.test.js]
+- The panel init 0x2d70e (level start 0x13f75/0x143ca; 0x81d13, 0x81e67, 0x8deba, 0x93d60 from
+  menu/keyboard handlers) resets the item caches to -1, sets all copy flags to 3 (0x12e9e8 to 1),
+  the layout offsets (SVGA: clock 0x19a/0x1b2/0x1ca, portrait 0x2dc0, selection 0x3600/0x5580,
+  radar 0x6c06 with 0x56 x 0x68, rewritten by FUN_00035244 (also called from 0x2d70e, writes
+  [0x12a964] at 0x35428): 0x6f71 = row 297 x 17, 64 x 86 in
+  level 1), reloads the panel graphics file and points [0x129f10] at its image 0 (the main
+  panel buffer is image 0 of that file itself). [static] [obs: level 1 loop heads]
+- After the copy FUN_00036b19 selects face block 0 (0x2cc10) and, while [0x11eab4] != 0 and
+  that block's speech state != 0, runs the face drawer again with [0xff352] = 0 (0x36c28..):
+  speech states 1/2 then write low-res scope rows into the main panel buffer at +0x3f1 (rows 10..
+  of the SVGA layout), which no copy of that pass transfers. [static]
+- The radar line list 0xf41ec (x, y map pairs, negative x ends; filled by 0x5eefa from
+  draw_cursor_type, i.e. the move pointer's path preview) is drawn by FUN_000350d1 into the
+  radar only: Bresenham lines 0x34f8f between radar points (tables 0x12a982/0x12c986) and five
+  clipped dots 0x35059 in colour [0x12a978 + player] + 4 at the last point. Loop head 205 of
+  select_move has one (drawn in pass 204); the simulation still gates it. [static] [obs]
+- DOSBox frame grabs can be stale: select_move loop heads 201 and 206 (the passes of a mouse
+  press/release) show the frame of the previous loop head byte for byte. [obs]
