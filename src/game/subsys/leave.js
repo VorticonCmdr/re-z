@@ -23,6 +23,8 @@ import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
+import { gameMenu as gameMenuDialog } from './gamemenu.js';
+import { writeOptions } from '../boot-main.js';
 
 const obj2 = (g, off) => (g.d(0xf4158) + S(off)) >>> 0; // [EDI + obj2 immediate]: the DOS-memory copy
 const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
@@ -30,7 +32,7 @@ const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
 // CALL [0xf4348] with EAX = al from a dialog at `call` (returning to `ret`): the frame boundary
 // (the host's input and ticks of the next frame), then SVGA swap_wait (present, the ticks, the
 // wait); the call and return sites are time points (src/game/timepoint.js)
-function* swap(g, al, ecx, call, ret) {
+export function* swap(g, al, ecx, call, ret) {
   const t = g.d(0xf4348) - 0x20f000;
   if (t !== 0x816a4) g.unsupported(0xf4348, `dialog frame wait -> 0x${t.toString(16)}`);
   yield al;
@@ -39,22 +41,22 @@ function* swap(g, al, ecx, call, ret) {
   timePoint(g, ret);
 }
 
-// CALL [0xf42ec] (the sprite core) with AX, BX, CX
-function sprite(g, ax, bx, cx) {
-  const d = new Draw(g);
+// CALL [0xf42ec] (the sprite core) with AX, BX, CX, onto the draw page
+export function sprite(g, ax, bx, cx) {
+  const d = new Draw(g, { screen: true });
   d.sprite(0xf42ec, ax, bx, cx);
   d.done();
 }
 
 // FUN_0005bd14 with ESI = the live string pointer
-function text(g, eax, ebx, esi, ecx, edx) {
-  const d = new Draw(g);
+export function text(g, eax, ebx, esi, ecx, edx) {
+  const d = new Draw(g, { screen: true });
   smallText(d, eax, ebx, esi, ecx, edx);
   d.done();
 }
 
 // FUN_00069ad5: copy the -1-terminated hot spot list `esi` (static) to 0x1b10b8
-function hotspots(g, esi) {
+export function hotspots(g, esi) {
   let edi = 0x1b10b8;
   let v;
   do {
@@ -113,9 +115,11 @@ function dialogScreen(g) {
 // through `buf` (game memory: it keeps the last piece, pixels of the displayed frame, an
 // environment input: g.env.video.framePixels); 64 KB windows by FUN_00037bb1 (the bank state
 // as the sprite core's: Draw commit)
-function copyPages(g, buf) {
+export function copyPages(g, buf) {
   g.setd(0x13136d, g.b(0x131348) === 1 ? 0x3e800 : 0x4b000);
   const total = g.d(0x13136d);
+  const v = g.env && g.env.video;
+  if (v && v.pageCopy) v.pageCopy(); // the host's page model: the draw page := the displayed page
   const d = new Draw(g);
   let bank = 0;
   let src = 0xa0000;
@@ -150,7 +154,7 @@ function dialogBox(g) {
 // FUN_0008b317: "quit?" confirmation. Enter (or the button whose handler 0x8edf6 sets
 // 0x140f1f) confirms, Esc (handler 0x8ee0e, 0x140f1e) cancels; a pressed button shows for 5
 // frames. Returns CF (true = confirmed).
-function* confirmQuit(g) {
+export function* confirmQuit(g) {
   const outer = g.dialog;
   g.dialog = 'quit'; // for the host (the port does not draw the dialog box)
   try {
@@ -365,14 +369,17 @@ function releaseCpuQueue(g) {
   }
 }
 
-// FUN_00017f57: the in-game menu (FUN_0008a832) - not translated
+// FUN_00017f57: the in-game menu (FUN_0008a832, src/game/subsys/gamemenu.js); OPTIONS.CFG is
+// written after it (FUN_0001eae4); Quit Game leaves the level with code 0x28
 function* gameMenu(g) {
   g.setb(0x10d431, 1);
   g.setb(0x1d5b05, 1);
   dialogScreen(g);
-  g.unsupported(0x8a832, 'in-game menu FUN_0008a832');
-  yield* [];
-  return null;
+  const quit = yield* gameMenuDialog(g);
+  writeOptions(g); // PUSHFD / FUN_0001eae4 / POPFD
+  g.setb(0x1d5b05, 0);
+  if (!quit) return null;
+  return leave(g, 0x28); // FUN_00048fbc (multiplayer), FUN_0001eae4 and FUN_000892cf: restartLevel
 }
 
 // ---- leaving the level ---------------------------------------------------------------------

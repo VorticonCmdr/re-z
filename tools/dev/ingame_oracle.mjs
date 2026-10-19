@@ -41,8 +41,7 @@ export async function sessionAt(dumpPath) {
 function parseScript(script) {
   return script.split(';').filter(Boolean).map((e) => {
     const [when, kind, val] = e.split(':');
-    if (!when.startsWith('L')) throw new Error(`only loop-head events: ${e}`);
-    return { k: +when.slice(1), kind, val };
+    return { at: when[0], k: +when.slice(1), kind, val }; // L<k> loop head, F<n> dialog frame
   });
 }
 
@@ -83,7 +82,8 @@ if (mode === 'vram') {
   let frames = 0;
   let r = 'continue';
   while (k < n) {
-    if (r !== 'modal') for (const ev of evs) if (ev.k === k) apply(s, ev);
+    if (r !== 'modal') { for (const ev of evs) if (ev.at === 'L' && ev.k === k) apply(s, ev); } else for (const ev of evs) if (ev.at === 'F' && ev.k === frames + 1) apply(s, ev);
+    if (frames > +(process.env.MAXF || 200)) break;
     s.addTicks(s.ticksPerPass());
     r = s.pass();
     if (r === 'exit') break;

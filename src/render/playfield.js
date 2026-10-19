@@ -70,6 +70,7 @@ export class Playfield {
     this.onDemand = []; // sprite indices whose cache pointer was -1 (the original loads them)
     this.skip = new Set(); // subsystem names to skip (negative controls only)
     this.overlay = null; // Uint16Array 640x400 of the pass's screen draws (see render)
+    this.beforeCursor = null; // (fb) => void, called before the pointer is drawn
     // Dependence on the draw state inherited from the previous pass (seeded from memory):
     // remapped team-colour pixels (source 0x10..0x1f) and silhouette draws made before the
     // first colour selection of the render. Zero means the seed did not affect the frame.
@@ -1232,6 +1233,7 @@ export class Playfield {
     // panel step 0x170a2 (FUN_00036b19 -> panel copy 0x2e5df), after every viewport drawer and
     // before swap_wait, so the pointer is drawn over the panels
     run('panels', () => this.panels.render(fb));
+    if (this.beforeCursor) this.beforeCursor(fb); // the page without the pointer (dialog pages)
     run('cursor', this.drawCursor);
     return fb;
   }

@@ -54,7 +54,7 @@ export const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 // Runs to loop head `until` (or until the level is left); `at(k, s)` is called after each
 // rendered loop head k (and `frame(n, s)` after dialog frame n). Returns the last result.
-export function runScript(s, script, until, { at, frame } = {}) {
+export function runScript(s, script, until, { at, frame, maxFrames = Infinity } = {}) {
   const evs = typeof script === 'string' ? parseScript(script) : script;
   s.render();
   if (at) at(1, s);
@@ -74,6 +74,7 @@ export function runScript(s, script, until, { at, frame } = {}) {
     if (r === 'modal') {
       n++;
       if (frame) frame(n, s);
+      if (n >= maxFrames) break;
     } else {
       k++;
       if (at) at(k, s);

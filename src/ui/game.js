@@ -53,8 +53,7 @@ export async function devStartState(fs) {
 // INT 33h button state for a DOM button mask (left = 1, right = 2)
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
-// overlay: an element for the state the port does not draw itself (the dialogs' boxes, the
-// front end between two levels); onExit(session, restart) is called when the level was left
+// onDialog(name) names the dialog running (pause, quit, menu) or null; onExit(session, restart) is called when the level was left
 export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, strict = true, fs = null, env = null, sound = new SoundOutput() } = {}) {
   // sound: rendered from the simulation's audio outputs once the player is enabled (a user
   // gesture); until then the output renders nothing
@@ -113,9 +112,9 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
         session.addTicks(n);
         const r = session.pass();
         audio.pump();
-        // a dialog (pause, quit confirmation) keeps the last frame on the screen; the port does
-        // not draw the dialog boxes (onDialog names the dialog)
-        if (r === 'continue') {
+        // a dialog frame (pause, quit confirmation, in-game menu) shows the page the dialog drew
+        // (src/host/session.js renderPages); onDialog names the dialog
+        if (r === 'continue' || r === 'modal') {
           session.render();
           presenter.present();
         }
@@ -251,7 +250,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onErr
           s.addTicks(n);
           const r = s.pass();
           audio.pump();
-          if (r === 'continue') {
+          if (r === 'continue' || r === 'modal') {
             s.render();
             presenter.present();
           }
