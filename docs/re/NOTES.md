@@ -396,8 +396,8 @@ heap pointers equal the original's.
   shooters 5/3, 13/14) hit critters. Damage subtracts from unit +0x3a (0x85344 / 0x853bf;
   0x1e for every level-1 unit) and the stat record's word +8 (0x8539a; 0x32): both unchanged in
   every dump, no unit dies. Unit damage (0x852b8 / 0x85086), death and state 0x42 remain
-  unobserved. [obs: dumps] [reg: replayfight.test.js] A capture for them must order the squad
-  next to the team-1 squad of unit 16 at **map** (448, 316), after scrolling the view there.
+  unobserved. [obs: dumps] [reg: replayfight.test.js] They are observed in the combat captures,
+  see "Unit combat" at the end.
 
 ## Drawing and HUD subsystems: state effects (src/game/subsys/draw.js, hud.js, present.js)
 
@@ -2154,3 +2154,74 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   placement inside steps 0x170a2 / speech start outside the replays (as tests/unit/replay500).
   Not covered by the capture: Ctrl+Q from the pause (code 0x2b), quit with a playing sample at
   the dialog, the in-game menu.
+
+## Unit combat: engagement, fire, grenades, damage, death, wrecks (src/game/subsys/engage.js, damage.js, projectiles.js; tests/unit/replaycombat.test.js)
+
+Evidence: run captures of docs/evidence/scenarios/combat.json (tools/dosbox/capture_run.py,
+watch list of the scenario): **combat2400** (passes 0..700 of one run: selection, radar scroll,
+order, walk; a host crash cut it at 780, the index holds the 700 flushed passes) and
+**combat880** (another run, recorded from the loop head of game pass 880 with START=880: the
+first 880 passes ran with only the loop-head breakpoint). Both replay strictly
+(replaycombat.test.js); the fight happens in combat880.
+
+- Scrolling: the playfield edge hot spots (0x6771b / 0x677a7 / 0x67830 / 0x678bc: pointer at
+  the screen edge, speed 0xf3db3 / 0xf3db5, acceleration [0xf3d45], max [0xf3d43]) or a click
+  into the radar (hot spot 548..632 x 292..394, left handler FUN_0006735b): the map point under
+  the cursor ((cursor - box - margin) * map size / radar size, 16-bit MUL/DIV) minus (0x70 +
+  0xa0, 0x5c - 0x20), & ~3, becomes the radar target 0xf3ce3/0xf3ce5; radar_scroll 0x6730a glides
+  a quarter of the rest per pass. The scenario clicks at (587, 314): view (176, 148) at loop
+  head 230. The hover over the radar draws the tooltip glyphs FUN_00035513 / 0x35e2b (unit or
+  object byte of the radar cell -> font images [0x129f20]). [obs: combat2400 dumps 199/230,
+  watch 0x6735b at 203] [reg]
+- Speech / face tick points: ticks that fall inside a step between a counter read and the next
+  stop are delivered at the read when the run records a stop there (replay.js INNER_POINTS:
+  0x36b1f, 0x2cee9 / 0x2cf42 speech start and its phrase counter reset, 0x2cff0 the face's
+  phrase frame read, 0x2d04f / 0x2d05c / 0x2d0b8 / 0x2d0c5 face timers, 0x2d2d8 / 0x2d235
+  scope). combat2400 lacks 0x2cf42 and 0x2cff0: passes 203 and 539 have such a tick ([0x129db3]
+  one higher at loop heads 205..230; face frame [0x129dc3]/[0x129dcd] and the portrait at 540,
+  4218 bytes); moving the tick to the read makes every checkpoint exact. [reg]
+- Engagement: a walking (0x79111), walking-back (0x7647a), idle (0x77147) or stopped (0x7765c)
+  unit with an enemy unit in range (FUN_0009a349, FUN_0009c35e) engages it (FUN_00073e07):
+  CPU target list FUN_0009c181, the enemy side's call for help FUN_0009b513 (command 5 through
+  FUN_0009b5e0 to idle CPU leaders of the same territory), facing, out of weapon range
+  (+0x71 * 8, 32-bit squares) an approach FUN_00073457 (leaders route, members walk; reaction
+  delay FUN_0007b224), else the target reaction FUN_00074020 both ways (the attacked group's
+  leader takes order -5 on the attacker, +0x67 bit 7, out-of-view speech FUN_000460cf; attacked
+  vehicles and guns turn their turret, FUN_00075635), state 5 (0x39 for +0x75 >= 0x5c; 0x31
+  with grenades +0x95 against vehicles or with [0x10d2bf]), the group target +0x3b/+0x44, the
+  aim roll FUN_00063613 (accurate: +0x46 = 0x55xx; else the spread aim FUN_0007426e). Members
+  engage the group target FUN_000747ca. FUN_0009c35e reads the byte at linear 0x15 + group *
+  0x16 (the CPU record base is missing): DOSBox's low memory, 240 constant bytes taken from 27
+  full RAM dumps (dos.js DOSBOX_GROUP_PROBE). [static] [reg: combat880]
+- Fire states 5 / 0x39 (FUN_0007444c / FUN_0007432f): frame 4 / 1 is the shot FUN_00060256
+  (re-aim when accurate, bullet from +8 to the aim point + 8, damage +0x76); after it the unit
+  keeps firing at the nearest member of the target group (FUN_000636af, range FUN_00028938,
+  line of sight FUN_0006ca27 or walks to it FUN_000747ab; accuracy boost FUN_00075810 when the
+  group is gone). [reg: combat880]
+- Grenades: state 0x31 (FUN_00062b22) throws at frame 3 (FUN_00062b4d): projectile
+  FUN_00059895 (angle FUN_00012131 in float32 / double atan * 57, truncated [approx: x87
+  precision], arc table [0x138d58], scatter of the target group FUN_00059826), do_projectiles
+  FUN_0005898f (steppers 0x59b58.., arc height against the terrain, rotated draw state, dodge
+  FUN_00058f24, duck FUN_00058d97, impact explosion with [0x13c942] and extra blasts
+  FUN_00059528). [reg: combat880, unit 0 throws 4 grenades]
+- Vehicles: the turret sweep finds a target (0x57927 / 0x57871: CPU list, help, targets both
+  ways FUN_00075635, hit test FUN_00057a42, recoil), then 0x5815b each +0x3c: FUN_00074a95 (unit
+  / group targets 0xef1f / 0xfb2e; lead FUN_0007483c -> 0x7499a), turret turn, the jeep's
+  machine gun 0x583b0 (muzzle tables 0x13bd90 / 0x138d1c, bullet with the stat record's range).
+  Damaged vehicles smoke (FUN_0007dd41 / 0x7de64 / 0x7defa / 0x7e03b by fifths of the health).
+  [reg: combat880]
+- Damage: bullets on soldiers (0x5a4b9: hit sound 0xa, blood FUN_0006c149, FUN_00085344), on
+  armour (0x5a44d roll against the shooter's accuracy, FUN_000853bf), stat-record health with
+  the threshold degradation FUN_000853f5, the group alarm FUN_00074250; explosions (0x843bf:
+  debris / blood by detail, attacker credit) and blasts (0x8507c) [static: blasts not reached].
+  Death FUN_000604cc / FUN_00060a52: wreck FUN_00060c5b (soldiers: type 0xff; vehicles: remains
+  object FUN_00060901 with the record's values, burning piece FUN_000849d5, placement
+  FUN_000786ab), corpse record 0xf4740 FUN_000611fc, group exit FUN_00075d85 (new leader
+  FUN_00076143; last unit 0x75e2c: counters, CPU queue, score FUN_00097028), FUN_0008479d /
+  0x84827 (body part 0x6a8dd), FUN_000845fe (sparks, burning pieces FUN_0006aa75, landing
+  0x6aac2). [reg: combat880 deaths at relative passes 98 (unit 2, bullet), 114 (the jeep),
+  116 (unit 0)] Branches the captures do not reach stay gated (guns, other vehicle types,
+  shells, wrecks on blocked ground 0x7882e, selection lists, the "enemy destroyed" speech).
+- Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
+  projectiles (render/playfield.js gates; their simulation state effects are ported).
+
