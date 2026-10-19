@@ -374,7 +374,7 @@ function loadSequence(g, i, name) {
 }
 
 // FUN_00023224: start sequence `i` (trigger callback FUN_0002314e)
-function startSequence(g, i) {
+export function startSequence(g, i) {
   if (!seqLoaded(g, i)) return 0;
   g.setd(0x11de7c, 0);
   ail(g, 'AIL_register_trigger_callback', g.d(seq(i) + 8), S(0x2314e));
@@ -409,7 +409,7 @@ export function fn231a8(g, eax, ebx, edx) {
 }
 
 // FUN_000233d9
-function midiVolume(g, v) {
+export function midiVolume(g, v) {
   if (g.d(0x11de5c) !== 0) ail(g, 'AIL_set_XMIDI_master_volume', g.d(0x1e4890), v);
 }
 

@@ -6,7 +6,8 @@
 import { S } from '../memory.js';
 import { IMPL, inkey } from '../pass.js';
 import * as screen from '../screen.js';
-import { fn229b5 } from '../sound.js';
+import * as snd from '../sound.js';
+import { playSample } from './sound.js';
 import { fn8fdca, fn69ab7 } from '../levelstate.js';
 import { registerHotspot } from './control.js';
 import { pointerSaveUnder } from './present.js';
@@ -117,7 +118,7 @@ function* menuLoop(g) {
   g.setw(0xf3d61, 0);
   for (const a of BUTTONS) g.setb(a, 0);
   for (const a of [0x11d630, 0x11d631, 0x11d737, 0x11d73b]) g.setb(a, 0);
-  fn229b5(g);
+  snd.fn229b5(g);
   fn8fdca(g);
   hotspots(g, 0x140850);
   g.setb(0x140f1e, 0);
@@ -161,7 +162,11 @@ function* menuLoop(g) {
       if (g.b(0x10d4d1) !== 0) return leaveMenu(g, true);
       return leaveMenu(g, false);
     }
-    if (done(g, 0x140f24) && (g.b(0x115e5b) | g.b(0x115e5c)) !== 0) { g.unsupported(0x8b201, 'in-game menu: Sound Control (FUN_0008cdea)'); return leaveMenu(g, false); }
+    if (done(g, 0x140f24) && (g.b(0x115e5b) | g.b(0x115e5c)) !== 0) { // 0x8b201
+      if (yield* soundControl(g)) { for (const a of BUTTONS) g.setb(a, 0); continue; } // JC 0x8b2c5
+      if (g.b(0x10d4d1) !== 0) return leaveMenu(g, true);
+      return leaveMenu(g, false);
+    }
     if (g.b(0xfe91e) === 0) {
       if (done(g, 0x140f20)) { g.unsupported(0x8b23d, 'in-game menu: Load Game (FUN_0008dbeb)'); return leaveMenu(g, false); }
       if (done(g, 0x140f21)) { g.unsupported(0x8b26c, 'in-game menu: Save Game (FUN_0008e206)'); return leaveMenu(g, false); }
@@ -396,4 +401,194 @@ registerHotspot(0x8ef02, (g) => { // detail
   if (!s) return;
   g.setw(0x1c5410, s.v);
   g.setb(0xfe97d, 0);
+});
+
+// --- Sound Control FUN_0008cdea -----------------------------------------------------------------
+// Music On/Off ([0x134469], the sequence started / stopped at once) and its volume ([0x13446d] / 8
+// in [0x140f32], 0..15: arrows and slider), effects On/Off ([0x13446b]) and volume ([0x13446f] / 8
+// in [0x140f34]; a change plays sample 1 eight frames later). The volumes apply at every frame;
+// Ok keeps them and closes the menu, Cancel (Esc) puts them back and returns to the menu.
+
+const s16 = (v) => (v << 16) >> 16;
+
+// an arrow button: pressed while its counter runs down
+function arrow(g, counter, x, y, base) {
+  let c = 0;
+  if (g.b(counter) !== 0) { c = 1; g.setb(counter, g.b(counter) - 1); }
+  sprite(g, ...at(g, x, y), base + c);
+}
+
+// FUN_0008dba9: the volumes now; the effects test sample when its delay runs out
+function soundVolumes(g) {
+  snd.digitalVolume(g, (g.w(0x140f34) << 3) & 0xffff); // FUN_00022c1c
+  snd.midiVolume(g, (g.w(0x140f32) << 3) & 0xffff); // FUN_000233d9
+  if (g.b(0x140f6e) !== 0) {
+    g.setb(0x140f6e, g.b(0x140f6e) - 1);
+    if (g.b(0x140f6e) === 0) {
+      if (g.b(0x140f2f) !== 0) playSample(g, 1); // FUN_0008f8b9
+      g.setb(0x140f6e, 0);
+    }
+  }
+}
+
+export function* soundControl(g) {
+  g.setb(0x140f4a, g.b(0x13446d));
+  g.setb(0x140f4b, g.b(0x13446f));
+  g.setb(0x140f4c, g.b(0x134469));
+  g.setb(0x140f4d, g.b(0x13446b));
+  g.setb(0x140f3c, 0);
+  g.setb(0x10d4d3, 2);
+  g.setw(0xf3db7, 0);
+  g.setb(0x10cdce, 0);
+  g.setb(0x140f2c, g.b(0x134469) !== 0 ? 1 : 0);
+  g.setb(0x140f2d, g.b(0x134469) !== 0 ? 0 : 1);
+  g.setb(0x140f2f, g.b(0x13446b) !== 0 ? 1 : 0);
+  g.setb(0x140f30, g.b(0x13446b) !== 0 ? 0 : 1);
+  // MOV AL,[..]; SHR AL,3; MOV [..],AX: AH is the caller's (the menu's XOR EAX,EAX before its wait)
+  g.setw(0x140f32, g.b(0x13446d) >>> 3);
+  g.setw(0x140f34, g.b(0x13446f) >>> 3);
+  hotspots(g, 0x1409fc);
+  g.setb(0x140f1e, 0);
+  g.setb(0x140f1f, 0);
+  for (;;) {
+    // 0x8ceac
+    dialogFrame(g, 0x48, 0x29, 0x18cc);
+    IMPL.get(0x82629)(g); // fly_fade
+    if (g.b(0x115e5c) === 0) { g.unsupported(0x8ced2, 'Sound Control: no music device (buttons greyed)'); return false; }
+    toggle(g, 0x140f2c, 0x7a, 0x40, 0x14101c, 0x80, 0x43, false); // music On
+    toggle(g, 0x140f2d, 0x9e, 0x40, 0x141020, 0xa3, 0x43, false); // music Off
+    if (g.b(0x115e5b) === 0) { g.unsupported(0x8d30a, 'Sound Control: no effects device (buttons greyed)'); return false; }
+    toggle(g, 0x140f2f, 0x7a, 0x68, 0x14101c, 0x80, 0x6b, false); // effects On
+    toggle(g, 0x140f30, 0x9e, 0x68, 0x141020, 0xa3, 0x6b, false); // effects Off
+    arrow(g, 0x140f36, 0x6e, 0x54, 0x18bb);
+    arrow(g, 0x140f37, 0xae, 0x54, 0x18b9);
+    arrow(g, 0x140f38, 0x6e, 0x7c, 0x18bb);
+    arrow(g, 0x140f39, 0xae, 0x7c, 0x18b9);
+    sprite(g, ...at(g, 0x76, 0x55), 0x18c1);
+    sprite(g, ...at(g, (g.w(0x140f32) * 3 + 0x78) & 0xffff, 0x56), 0x18b8);
+    sprite(g, ...at(g, 0x76, 0x7d), 0x18c1);
+    sprite(g, ...at(g, (g.w(0x140f34) * 3 + 0x78) & 0xffff, 0x7e), 0x18b8);
+    g.setd(0x140f3f, 0);
+    g.setd(0x140f43, 0);
+    for (const [esi, y] of [[0x141034, 0x46], [0x141038, 0x55], [0x14103c, 0x6d], [0x141038, 0x7c]]) {
+      text(g, ...at(g, 0x50, y), g.d(esi), 0x130a, g.d(0x1cce9d)); // Music, Volume, Effects, Volume
+    }
+    g.setb(0x10cde5, 0);
+    const k = inkey(g);
+    const al = k === null ? 0 : k & 0xff;
+    if (al === 0x1b) return cancelSound(g);
+    if (al === 0x0d) return okSound(g);
+    if (g.b(0x10d4d3) !== 0) g.setb(0x10d4d3, g.b(0x10d4d3) - 1);
+    else if (al === 0x71) {
+      g.setb(0x10d4d1, 0);
+      g.setb(0x10d4d2, 1);
+      const yes = yield* confirmQuit(g);
+      g.setb(0x10d4d2, 0);
+      if (yes) {
+        g.setb(0x10d4d1, 1);
+        return cancelSound(g);
+      }
+    }
+    hotspots(g, 0x1409fc);
+    IMPL.get(0x69ae3)(g); // check_hotspots
+    yield* swap(g, 0, g.w(0xf3cdb), 0x8da53, 0x8da59);
+    if (g.b(0x10cdce) !== 0) return cancelSound(g);
+    if (done(g, 0x140f1e)) return cancelSound(g);
+    soundVolumes(g);
+    if (done(g, 0x140f1f)) return okSound(g);
+  }
+}
+
+function okSound(g) { // 0x8da9c: CLC
+  // FUN_0008db7d: the music follows the choice
+  if (g.b(0x140f2c) === 0) { if (g.b(0x134469) !== 0) snd.stopSequence(g, 0); }
+  else if (g.b(0x134469) === 0) snd.startSequence(g, 0);
+  g.setb(0x134469, g.b(0x140f2c) !== 0 ? 1 : 0);
+  g.setb(0x13446b, g.b(0x140f2f) !== 0 ? 1 : 0);
+  g.setb(0x13446d, (g.w(0x140f32) << 3) & 0xff);
+  g.setb(0x13446f, (g.w(0x140f34) << 3) & 0xff);
+  soundVolumes(g);
+  return false;
+}
+
+function cancelSound(g) { // 0x8daf5: STC unless [0x10d4d1] or [0x10cdce]
+  g.setb(0x13446d, g.b(0x140f4a));
+  g.setb(0x13446f, g.b(0x140f4b));
+  g.setb(0x134469, g.b(0x140f4c));
+  g.setb(0x13446b, g.b(0x140f4d));
+  g.setw(0x140f32, g.b(0x13446d) >>> 3);
+  g.setw(0x140f34, g.b(0x13446f) >>> 3);
+  soundVolumes(g);
+  if (g.b(0x134469) !== 0) { if (g.b(0x140f2c) !== 1) snd.startSequence(g, 0); }
+  else snd.stopSequence(g, 0);
+  hotspots(g, 0x140850);
+  return g.b(0x10d4d1) === 0 && g.b(0x10cdce) === 0;
+}
+
+// the Sound Control hot spot handlers (table 0x1409fc)
+registerHotspot(0x8f076, (g) => {
+  if (g.b(0x115e5c) === 0) return;
+  choose([0x140f2c, 0x140f2d], 0)(g);
+  snd.startSequence(g, 0); // FUN_00023224 with EAX = 0
+});
+registerHotspot(0x8f096, (g) => {
+  if (g.b(0x115e5c) === 0) return;
+  choose([0x140f2c, 0x140f2d], 1)(g);
+  snd.stopSequence(g, 0); // FUN_0002329b with EAX = 0
+});
+registerHotspot(0x8f0b6, (g) => { if (g.b(0x115e5b) !== 0) choose([0x140f2f, 0x140f30], 0)(g); });
+registerHotspot(0x8f0cf, (g) => { if (g.b(0x115e5b) !== 0) choose([0x140f2f, 0x140f30], 1)(g); });
+registerHotspot(0x8f134, (g) => { // music volume down
+  if (g.b(0x115e5c) === 0) return;
+  g.setb(0x140f36, 0xa);
+  if (g.w(0x140f32) !== 0) g.setw(0x140f32, g.w(0x140f32) - 1);
+});
+registerHotspot(0x8f157, (g) => { // music volume up
+  if (g.b(0x115e5c) === 0) return;
+  g.setb(0x140f37, 0xa);
+  if (s16(g.w(0x140f32)) < 0xf) g.setw(0x140f32, g.w(0x140f32) + 1);
+});
+// an effects volume change arms the test sample (8 frames) unless one is pending
+function effectsChanged(g) {
+  const al = g.w(0x140f34) & 0xff;
+  if (al === g.b(0x140f6f) || g.b(0x140f6e) !== 0) return;
+  g.setb(0x140f6e, 8);
+  g.setb(0x140f6f, al);
+}
+registerHotspot(0x8f17a, (g) => { // effects volume down
+  if (g.b(0x115e5b) === 0) return;
+  g.setb(0x140f38, 0xa);
+  if (g.w(0x140f34) === 0) return;
+  g.setw(0x140f34, g.w(0x140f34) - 1);
+  effectsChanged(g);
+});
+registerHotspot(0x8f1cc, (g) => { // effects volume up
+  if (g.b(0x115e5b) === 0) return;
+  g.setb(0x140f39, 0xa);
+  if (s16(g.w(0x140f34)) >= 0xf) return;
+  g.setw(0x140f34, g.w(0x140f34) + 1);
+  effectsChanged(g);
+});
+// a volume slider: (x - 0x77 - [0x140f72]) / 3 (DIV BL; MOV AH,0)
+function volumeStep(g, where) {
+  const ax = (((g.w(0xf3cdb) - 0x77) & 0xffff) - g.d(0x140f72)) & 0xffff;
+  const q = Math.floor(ax / 3);
+  if (q > 0xff) { g.unsupported(where, 'volume slider: divide overflow (#DE)'); return null; }
+  return q;
+}
+registerHotspot(0x8f21e, (g) => {
+  if (g.b(0x115e5c) === 0) return;
+  const q = volumeStep(g, 0x8f23d);
+  if (q === null) return;
+  g.setw(0x140f32, q);
+  g.setb(0xfe97d, 0);
+});
+registerHotspot(0x8f24f, (g) => {
+  if (g.b(0x115e5b) === 0) return;
+  g.setb(0x140f6f, g.w(0x140f34) & 0xff);
+  const q = volumeStep(g, 0x8f279);
+  if (q === null) return;
+  g.setw(0x140f34, q);
+  g.setb(0xfe97d, 0);
+  if (q !== g.b(0x140f6f) && g.b(0x140f6e) === 0) g.setb(0x140f6e, 8);
 });

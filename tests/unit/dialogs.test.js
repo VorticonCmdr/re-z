@@ -54,3 +54,79 @@ test('in-game menu: Quit Game, the confirmation, Enter leaves the level with cod
   assert.equal(r.r, 'exit');
   assert.equal(s.exit.code, 0x28, '[oracle] [0x11598d] = 0x28 at the teardown');
 });
+
+// Game Control FUN_0008bcf4 from the menu (button at 285,215): [oracle] gc1 / gc2, the oracle's
+// wait 0x8cb58#n is the port's dialog frame n + 8
+const GC = '18299f4008e362a1459fd00edae6cf859e97f9ff516d5ec56678e6ef4a71688a'; // gc1 0x8cb58#5
+const GC_HIGH = '31f1b8cd3ec06e59ae5e351910636ee37342eef74e653ce311b76c856d74d2cc'; // gc2 #8: High pressed
+const GC_GAMMA = 'edca8f41ddb8b3228f2fea87d63ae4ebb25ff38574f4d232f2e0203b4d8301ea'; // gc2 #12: gamma knob at 0
+const GC_OK = '10e2e580b158a53d459dc28c7b9390eb549aae6e83e7b3cd8ac83e65d7eb04ef'; // gc2 #16: Ok pressed
+const GC_BACK = '12d2267eb7d3acf43fcc7e0d0986a080413efcca230c783af39f66bdf5c07e08'; // gc2 loop head 4
+const OPEN_GC = 'L2:make:0x32;F3:brk:0xb2;F5:mouse:1,0,1140,860;F6:mouse:2,1,1140,860;F7:mouse:4,0,1140,860';
+const click = (n, x, y) => `;F${n}:mouse:1,0,${x},${y};F${n + 1}:mouse:2,1,${x},${y};F${n + 2}:mouse:4,0,${x},${y}`;
+const PAL = 0x1b37f0 + 0x1fe000; // live
+
+test('Game Control: drawn as in the oracle; High, the gamma slider, Ok: options kept, back to the game', async () => {
+  const pal0 = Buffer.from((await sessionAtDump(dumpPath("r260", 100))).g.m.get(PAL, 0x300));
+  const { f, s, r } = await frames(OPEN_GC + click(11, 1312, 672) + click(17, 1128, 928) + click(23, 1256, 992), 4, 40);
+  assert.equal(f.F10, GC);
+  assert.equal(f.F16, GC_HIGH);
+  assert.equal(f.F19, GC_GAMMA);
+  assert.equal(f.F24, GC_OK);
+  assert.equal(f.L4, GC_BACK);
+  assert.equal(r.r, 'continue');
+  assert.equal(s.g.b(0x140f1d), 2, '[oracle] scroll speed High');
+  assert.equal(s.g.d(0x115eaa), 0, '[oracle] gamma 0');
+  const pal1 = Buffer.from(s.g.m.get(PAL, 0x300));
+  assert.notDeepEqual(pal1, pal0, 'the gamma applies to the palette at once');
+  assert.equal(s.g.b(0x1d5b05), 0);
+});
+
+test('Game Control: Esc puts the options back and returns to the menu (negative control: High not kept)', async () => {
+  const { f, s, r } = await frames(OPEN_GC + click(11, 1312, 672) + click(17, 1128, 928) + ';F22:make:0x1;F23:brk:0x81', 6, 30);
+  assert.equal(f.F16, GC_HIGH);
+  assert.equal(r.r, 'modal', 'still in the menu');
+  assert.equal(s.g.dialog, 'menu');
+  assert.equal(f.F30, '394dd487484bcba6492d868d0b1b5818bb41de9706c82c10e17f1cbe831f86d8', '[oracle] gc3 0x8b184#20: the menu again');
+  assert.equal(s.g.b(0x140f1d), 1, 'scroll speed back to Med');
+  assert.equal(s.g.d(0x115eaa), 2, 'gamma back to 2');
+});
+
+// Sound Control FUN_0008cdea from the menu (button at 285,232): [oracle] sc1, wait 0x8da53#n is the
+// port's dialog frame n + 8 (n + 7 while a click is held)
+const SC = {
+  2: 'a0c19a215615a25d0c6a13596d260c56d8ec14e274c980c21efaf2bf42800d9d', // opened
+  5: '332eec4bf6655567ebbc3317429bb166c504a9dd5d54ac08c01061470fa9ad98', // music volume down pressed
+  10: '94156d172846b8ff1ef32d7580f2d306bfc3d07e73732c68e96cdd2359f2e536', // effects slider at 3
+  15: 'ac04a5eddba7f3dfa0b1d262771238ab916cbcf92df200f0f205a9b7f027694a', // music Off pressed
+  20: '9276e219762c2ec3ede2a4b4ae5db540c8c11b7ad4bca6cb558705dfdb0f5dc6',
+  26: 'acd3c46859f89a9e1cc8ac733f319df06baddf56fed9a43777398a434c865978', // Ok pressed
+};
+const OPEN_SC = 'L2:make:0x32;F3:brk:0xb2;F5:mouse:1,0,1140,928;F6:mouse:2,1,1140,928;F7:mouse:4,0,1140,928';
+const SC_CLICKS = click(11, 1100, 752) + click(16, 1152, 912) + click(21, 1312, 684);
+
+test('Sound Control: drawn as in the oracle; music volume, effects slider, music Off, Ok kept', async () => {
+  const { f, s, r } = await frames(OPEN_SC + SC_CLICKS + click(33, 1256, 992), 4, 50);
+  assert.equal(f.F10, SC[2]);
+  assert.equal(f.F12, SC[5]);
+  assert.equal(f.F17, SC[10]);
+  assert.equal(f.F22, SC[15]);
+  assert.equal(f.F28, SC[20]);
+  assert.equal(f.F34, SC[26]);
+  assert.equal(f.L4, GC_BACK, '[oracle] sc1 loop head 4');
+  assert.equal(r.r, 'continue');
+  assert.equal(s.g.b(0x13446d), 0x70, '[oracle] music volume 14 * 8');
+  assert.equal(s.g.b(0x13446f), 0x18, '[oracle] effects volume 3 * 8');
+  assert.equal(s.g.b(0x134469), 0, '[oracle] music off');
+  assert.equal(s.g.b(0x13446b), 1, '[oracle] effects on');
+});
+
+test('Sound Control: Esc puts the sound settings back and returns to the menu (negative control)', async () => {
+  const { f, s, r } = await frames(OPEN_SC + SC_CLICKS + ';F30:make:0x1;F31:brk:0x81', 6, 36);
+  assert.equal(f.F22, SC[15]);
+  assert.equal(r.r, 'modal');
+  assert.equal(s.g.dialog, 'menu');
+  assert.equal(s.g.b(0x13446d), 0x7f);
+  assert.equal(s.g.b(0x13446f), 0x28);
+  assert.equal(s.g.b(0x134469), 1);
+});

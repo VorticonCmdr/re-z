@@ -275,6 +275,7 @@ def int21():
         L('open', name, 'ok' if data is not None else 'FAIL', 'mode', al, 'at', hex(stat(caller())), 'tick', ticks[0], '' if data is not None else stackstr())
         if data is None: W16(UC_X86_REG_EAX, 2); setcf(True); return
         h = newhandle(); handles[h] = [data, 0, name]
+        if ah == 0x3d and (al & 3) != 0: handles[h] = [bytearray(data), 0, name, name]  # written in memory
         W16(UC_X86_REG_EAX, h)
         if ah == 0x6c: W16(UC_X86_REG_ECX, 1)
         setcf(False); return
@@ -297,6 +298,7 @@ def int21():
         if hh is not None and len(hh) > 3:
             buf = hh[0]; pos = hh[1]
             if len(buf) < pos: buf.extend(bytes(pos - len(buf)))
+            if len(data) == 0: del buf[pos:]  # INT 21h/40h with CX = 0 truncates
             buf[pos:pos + len(data)] = data; hh[1] = pos + len(data)
             if args.files_out:
                 os.makedirs(args.files_out, exist_ok=True)

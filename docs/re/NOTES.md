@@ -2260,3 +2260,42 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   pointer. The pass also records what the loop head cannot give (g.drawn: the sprite list
   do_sprite_list drew before the panel's preview reset it, the fort clocks' counters, the order
   path); without these records the renderer stops at the gates as before.
+
+## Dialogs on the two pages: quit box, pause sign, in-game menu, Game / Sound Control (src/game/subsys/gamemenu.js, leave.js; src/host/session.js)
+
+- Dialog model: FUN_0003dc2c (copyPages) copies the displayed page to the draw page; the host
+  (env.video.pageCopy) then keeps two 640x400 pages keyed by their banks ([0x131365] draw,
+  [0x131369] displayed), built from the last frame before the pointer. Dialog drawing
+  (Draw { screen: true }) goes to the draw page; swap_wait (FUN_000816a4 through [0xf4348])
+  flips; the host shows the displayed page with the pointer drawn by the presenter. The next
+  main pass drops the pages. [oracle: quit1 0x8b448#2..6 = port dialog frames 3..8; pause1
+  0x181b0#3/#8; menu1 0x8b184#2..#14]
+- Oracle frame mapping: the oracle's n-th wait at a dialog's swap is the port's dialog frame
+  n + 1 (menu), n + 8 (Game / Sound Control opened from the menu at frame 7); an oracle @-event
+  at wait n is the port's F(n+1) event. A release one frame early leaves the page parity
+  ([0x131365] / [0x131369]) one swap off at the next loop head while every frame stays equal;
+  with the events aligned, the loop-head memory is equal outside the timing classes.
+  [oracle gc2, sc1]
+- In-game menu FUN_0008a832 (M, menu button): frame 0x18af + title 0x18ca, five buttons
+  (counter in bits 1..2 of 0x140f20..24 counts down while [0xfe97d] = 0; sprite 0x18be + selected
+  + pressed; label centred in 0x5a pixels with FUN_0005bbe6 widths, font 0x130a, moved one
+  pixel while pressed). Esc presses Cancel; q asks the quit question. Quit Game: the quit box,
+  Enter: the level is left with [0x11598d] = 0x28. [oracle menu1, menuq]
+- Game Control FUN_0008bcf4 (returns CF = back to the menu): saves [0x135281], [0x140f1d],
+  [0x1402ac] at 0x140f4a; toggles Low/Med/High (0x140f25..27), Scenes On/Off (0x140f2a/2b),
+  SVGA On/Off (0x115e6b/6c), sliders Detail ([0x1c5410] -> [0xff36d]) and Gamma ([0x1c5412]).
+  Slider handlers: (x - 0x79 - [0x140f72]) / 13 by DIV BL, at most 3; the gamma applies at once
+  (FUN_00024856, FUN_00024921 over 0x1b3af0, FUN_0008269d). Ok (button or Enter) stores the
+  choices, detail -> [0x1d5b22] (SVGA) / [0x1d5b21], [0x1c5414] = 500 * (detail + 1), and
+  closes the menu; Esc / Cancel restores them and the gamma and returns to the menu.
+  [oracle gc1, gc2 (High, gamma 0, Ok), gc3 (Esc)]. Gates: SVGA -> VGA switch (FUN_00081c84 at
+  0x8cc42 / 0x8cc53), the greyed variants (no SVGA 0x8c72b, multiplayer detail 0x8c223).
+- Sound Control FUN_0008cdea: music On/Off (0x140f2c/2d; the handlers start / stop sequence 0
+  at once), effects On/Off (0x140f2f/30), volumes [0x13446d] / [0x13446f] as 0..15 in
+  [0x140f32] / [0x140f34] (arrows with 10-frame press counters 0x140f36..39, sliders
+  (x - 0x77 - [0x140f72]) / 3). FUN_0008dba9 applies both volumes every frame and plays sample 1
+  eight frames after an effects volume change ([0x140f6e] / [0x140f6f]). The volume's high byte
+  comes from the caller's AH: 0 (the menu's XOR EAX,EAX before its wait). Ok stores x * 8 and
+  closes the menu; Esc / Cancel restores and returns to the menu. [oracle sc1: music volume 14,
+  effects 3, music off, Ok; memory equal outside the timing classes and the Miles handles]
+- Hint stand-ins removed from src/ui: the dialogs are drawn; the status line only lists keys.
