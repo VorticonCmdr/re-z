@@ -17,6 +17,7 @@ import { Playfield, VIEW_W, VIEW_H } from '../../src/render/playfield.js';
 import { drawStateFromLoopHead } from '../../src/render/loophead.js';
 import { Panels, panelGates, renderPanels } from '../../src/render/panel.js';
 import { Session } from '../../src/host/session.js';
+import { radar } from '../../src/game/subsys/panel.js';
 
 // The whole displayed 640x400 frame (viewport, control panel, bottom bar, pointer) vs DOSBox
 // main-loop-head captures (docs/evidence/playfield.md, "Panels"). The panel buffers live in
@@ -104,8 +105,8 @@ function mismatches(fb, t, region = () => true) {
 }
 const outsideViewport = (x, y) => !inViewport(x, y);
 
-function renderFrame(mem, tweak) {
-  const ds = drawStateFromLoopHead(mem, sprites);
+function renderFrame(mem, tweak, opts) {
+  const ds = drawStateFromLoopHead(mem, sprites, opts);
   const pf = new Playfield(ds.mem, sprites, { strict: true });
   if (tweak) tweak(pf);
   const fb = new Framebuffer();
@@ -151,28 +152,127 @@ test('full frame 640x400 (viewport, panels, pointer): 0 mismatching pixels on ev
   assert.equal(n, 12 + 47 + 53 + 12 + 1);
 });
 
-// With a selection the strict viewport stops at the untranslated selection drawers
-// (show_current_order, print_lock, call_command_select, show_selected_name; target_aquired
-// after the move order), so the panels are rendered on their own and compared outside the
-// viewport. 201 and 206 are excluded: DOSBox's displayed frame there is byte-identical to the
-// previous loop head's (stale capture, asserted).
-test('selection: panels and bottom bar exact outside the viewport (select_move 200..260)', async () => {
-  for (const k of [199, 200, 202, 205, 207, 210, 220, 240, 260]) {
+// With a selection: the selection HUD drawers (src/render/selection.js: print_lock, the
+// command range circle, the selected/pointed unit name, the order marker of target_aquired) and
+// the pointer shapes (select 0xae8, move 3), full frame. 201 and 206 are excluded: DOSBox's
+// displayed frame there is byte-identical to the previous loop head's (stale capture, asserted
+// below). target_aquired: 0xfe963 = 0 up to loop head 205 (never armed: no hint needed); armed in
+// pass 205 (0x16 at loop head 206, 0x15 at 207, 0x12 at 210, 8 at 220: one less per pass, and no
+// mouse event after pass 206 in events.json), so it was 0 from loop head 228 on: the previous
+// loop heads of 240 and 260 held 0 (loophead.js opts.prev).
+const SELECT = [199, 200, 202, 205, 207, 210, 220, 240, 260];
+const PREV = { 240: { fe928: 0, press: false }, 260: { fe928: 0, press: false } };
+
+test('selection: the whole frame is exact on every select_move loop head (199..260)', async () => {
+  for (const k of SELECT) {
     const t = await capture('select_move', k);
-    // the loop-head adapter's panel checks (buffers written after the copy) on selection frames
-    const ds = drawStateFromLoopHead(t.mem, sprites);
-    assert.deepEqual(ds.ambiguous.filter((a) => /^0x(2e5df|36c31) /.test(a)), [], `select_move ${k}`);
-    const fb = new Framebuffer();
-    const p = renderPanels(ds.mem, fb);
-    assert.deepEqual(p.g.recoveries, []);
-    assert.equal(mismatches(fb, t, outsideViewport), 0, `select_move ${k}`);
+    const { fb, pf, ambiguous } = renderFrame(t.mem, null, { prev: PREV[k] });
+    if (k === 200) {
+      // the fort-factory clock (viewport adapter, 0x41594), drawn identically either way
+      assert.equal(ambiguous.length, 1, `select_move ${k}`);
+      assert.match(ambiguous[0], /^0x41594 /);
+    } else {
+      assert.deepEqual(ambiguous, [], `select_move ${k}`);
+    }
+    assert.deepEqual(pf.g.recoveries, [], `select_move ${k}`);
+    assert.equal(mismatches(fb, t), 0, `select_move ${k}`);
   }
-  // the selection panel is really on screen in these frames
+  // the selection is really on screen in these frames
   const t = await capture('select_move', 202);
   assert.equal(t.mem.u8(S(0xf3d6b)), 4);
   assert.equal(t.mem.u16(S(0xf3ce1)), 1);
-  // and the viewport would need the untranslated drawers
-  assert.throws(() => renderFrame(t.mem), /unsupported original code path at currentOrder/);
+  assert.equal(t.mem.u16(S(0xf3db7)), 0xae8); // select pointer
+  assert.equal((await capture('select_move', 205)).mem.u16(S(0xf3db7)), 3); // move pointer
+});
+
+test('selection negative controls: each drawer, the pointer shape and the counter restorations matter', async () => {
+  const count = async (k, tweak, opts = { prev: PREV[k] }) => {
+    const t = await capture('select_move', k);
+    return mismatches(renderFrame(t.mem, tweak, opts).fb, t);
+  };
+  // lock brackets (one unit: 31 / 36 px), range circle and name with a selection (202, 205; at 202
+  // the pointer is over the selected unit, whose name draw_pointed_name draws again), the pointed
+  // name before the selection (199), the order marker (207..220)
+  for (const [k, names, min] of [[202, ['lock'], 20], [205, ['lock'], 20], [202, ['commandSelect'], 100],
+    [205, ['commandSelect'], 100], [205, ['selectedName'], 100], [202, ['selectedName', 'pointedName'], 100],
+    [199, ['pointedName'], 100], [207, ['targetAcquired'], 20], [210, ['targetAcquired'], 100], [220, ['targetAcquired'], 50]]) {
+    const n = await count(k, (pf) => { for (const name of names) pf.skip.add(name); });
+    assert.ok(n > min, `${k} without ${names}: only ${n} mismatches`);
+  }
+  // the move / select pointer drawn as the plain arrow
+  for (const k of [202, 205]) {
+    const t = await capture('select_move', k);
+    const mem = clone(t.mem);
+    mem.w16(S(0xf3db7), 0);
+    assert.ok(mismatches(renderFrame(mem, null, {}).fb, t) > 10, `${k}: pointer shape`);
+  }
+  // the pointer animation counter not restored for target_aquired (it reads 0x1d59ea before the
+  // pointer drawer advances it): another marker frame at 207
+  assert.ok(await count(207, (pf) => { pf.m.w8(S(0x1d59ea), (pf.m.u8(S(0x1d59ea)) + 1) & 7); }) > 20, 'marker animation');
+  // target_aquired's counter not restored (loop-head value 0 at 240 read as "nothing"): with a
+  // previous value 1 the marker would be drawn, and without the hint the adapter reports it
+  assert.ok(await count(240, null, { prev: { fe928: 1, press: false } }) > 20, 'marker drawn at 240');
+  const t = await capture('select_move', 240);
+  const { ambiguous } = drawStateFromLoopHead(t.mem, sprites);
+  assert.deepEqual(ambiguous.map((a) => a.split(' ')[0]), ['0x729f3']);
+});
+
+// The simulation's radar line list FUN_000350d1 (move pointer path preview 0xf41ec) against the
+// original: loop head 205 holds the list that pass 204's panel step drew and the panel buffer it
+// drew into. Re-running the radar part on that state redraws the radar over the same inputs
+// (terrain, building layer, unit dots of pass 204, view rectangle); the blink step is switched
+// off (0x12a021 = 0) because it would advance the blink phase once more (its colours are already
+// in the building layer). Loop heads 202 and 207 (empty list) are idempotent the same way.
+test('radar line list (FUN_000350d1): the path preview drawn in pass 204 is reproduced', async () => {
+  const run = async (k, tweak) => {
+    const t = await capture('select_move', k);
+    const mem = clone(t.mem);
+    const g = new Game(mem);
+    g.setb(0x12a021, 0);
+    if (tweak) tweak(g);
+    const buf = g.d(0x129f10);
+    const before = Uint8Array.from(mem.get(buf, 0x60 * 400));
+    radar(g);
+    const after = mem.get(buf, 0x60 * 400);
+    let n = 0;
+    for (let i = 0; i < before.length; i++) if (before[i] !== after[i]) n++;
+    return n;
+  };
+  const t = await capture('select_move', 205);
+  assert.equal(t.mem.u32(S(0xf41ec)), 492); // unit 0 ...
+  assert.equal(t.mem.u32(S(0xf41ec) + 8), 350); // ... to the pointer, then -1
+  assert.equal(t.mem.s32(S(0xf41ec) + 16), -1);
+  for (const k of [202, 205, 207]) assert.equal(await run(k), 0, `loop head ${k}`);
+  // negative controls: without the list, or with the line moved by one map pixel row band
+  assert.ok(await run(205, (g) => g.setd(0xf41ec, 0xffffffff)) >= 10, 'line pixels');
+  assert.ok(await run(205, (g) => g.setd(0xf41f0, g.d(0xf41f0) + 16)) > 0, 'line start moved');
+  assert.ok(await run(205, (g) => g.setb(0x12a978 + g.b(0xfe91d), g.b(0x12a978 + g.b(0xfe91d)) + 1)) > 0, 'dot colour');
+});
+
+// The loop-head adapter's restorations for the selection HUD against the original's draw-time
+// values: in each segmented pass, the state at the next loop head (end of the pass) put through
+// drawStateFromLoopHead gives the target_aquired counter 0xfe928 and the pointer animation
+// 0x1d59ea as they were at the target_aquired call (segment 0x16349). seg_205 arms the marker
+// (0x17 set by the order click before the call, 0x16 after it).
+test('segmented passes: target_aquired counter and pointer animation restored to their draw-time values', async () => {
+  await setup();
+  let armed = 0;
+  for (const name of PASSES) {
+    const p = loadPass(name);
+    const n = p.index.segments.length;
+    const k = segmentOf(p, 0x16349);
+    const at = (st, a) => st[S(a) - p.lo];
+    const mem = new Memory(base.u8a.length);
+    mem.u8a.set(base.u8a);
+    mem.set(p.lo, p.stateAt(n));
+    const ds = drawStateFromLoopHead(mem, sprites, { prev: { fe928: at(p.stateAt(0), 0xfe928), press: false } });
+    const draw = p.stateAt(k);
+    assert.equal(ds.mem.u8(S(0xfe928)), at(draw, 0xfe928), `${name}: 0xfe928`);
+    assert.equal(ds.mem.u8(S(0x1d59ea)), at(draw, 0x1d59ea), `${name}: 0x1d59ea`);
+    assert.notEqual(at(draw, 0x1d59ea), at(p.stateAt(n), 0x1d59ea), `${name}: advanced after the call`);
+    if (at(draw, 0xfe928) !== 0) armed++;
+  }
+  assert.equal(armed, 1);
 });
 
 test('stale captures: frames 201 and 206 of select_move equal the frames 200 and 205', async () => {
@@ -404,4 +504,31 @@ test('session render (browser path): the whole frame of a loop head equals the c
   assert.deepEqual(s.ambiguous, []);
   assert.equal(mismatches(fb, t), 0);
   assert.deepEqual(Array.from(fb.palette6), Array.from(t.dac));
+});
+
+// The browser path with input: a Session started at select_move loop head 196 gets the scenario's
+// mouse events at their passes (select unit 0 at 200/201, move order at 205/206) and runs strictly,
+// rendering the whole frame after every pass (selection HUD, pointer shapes, order marker). The
+// session's own trajectory is not the capture's (its tick schedule is an approximation: 4 ticks
+// per pass, all at swap_wait), so only the strict run is checked here, up to loop head 240.
+test('session: strict passes and frames through a selection and a move order (select_move 196..240)', async () => {
+  const t0 = await capture('select_move', 196);
+  const s = new Session(clone(t0.mem));
+  s.dac.set(t0.dac);
+  const events = JSON.parse(fs.readFileSync(path.join(SCN, 'select_move', 'events.json'), 'utf8'));
+  const seen = { selected: 0, marker: 0, movePointer: 0, preview: 0 };
+  for (let k = 196; k < 240; k++) {
+    for (const e of events.filter((x) => x.pass === k)) s.mouse.push({ ax: e.ax, bx: e.bx, cx: e.cx, dx: e.dx });
+    s.addTicks(4);
+    assert.equal(s.pass(), 'continue', `pass ${k}`);
+    s.render();
+    const g = s.g;
+    if (g.w(0xf3ce1) !== 0) seen.selected++;
+    if (g.b(0xfe928) !== 0) seen.marker++;
+    if (g.w(0xf3db7) === 3) seen.movePointer++;
+    if (!(g.d(0xf41ec) & 0x80000000)) seen.preview++;
+    assert.deepEqual(s.ambiguous.filter((a) => !/^0x41594 /.test(a)), [], `loop head ${k + 1}`);
+  }
+  assert.deepEqual(s.g.recoveries, []);
+  for (const [n, v] of Object.entries(seen)) assert.ok(v > 0, `${n} never reached`);
 });

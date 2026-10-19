@@ -16,7 +16,10 @@
 //   +0x34 decrement (0x3f35b) and 0x41cd1 for fort factories, draw_objects' frame advance,
 //   show_selected_name's counter increment, and the whole simulation step (do_robots ...)
 //   before the sprite list / objects. Post-draw updates (marker, track, building part and
-//   production counters) are NOT done here; they belong to the simulation port.
+//   production counters) are NOT done here; they belong to the simulation port. Two drawers
+//   read their own counter before their own update: target_aquired (0xfe928, decremented
+//   between its test and its draw) and the pointer (0x1d59ea, advanced before its draw);
+//   src/render/selection.js and drawCursor apply those updates themselves.
 //
 // Draw-time state: the original's draw routines keep state in globals while they run (the
 // remap table 0xd0008, the silhouette flag 0xff324, the clip window 0xf40fc..0xf4108, the
@@ -25,6 +28,7 @@
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import { Panels } from './panel.js';
+import { drawCurrentOrder, drawLock, drawCommandSelect, drawTargetAcquired, drawSelectedName, drawPointedName } from './selection.js';
 
 export const VIEW_W = 544;
 export const VIEW_H = 368;
@@ -697,8 +701,9 @@ export class Playfield {
   // frame. Position = [0xf3cdb]/[0xf3cdd] (or 0xf3d51/0xf3d53 when 0xfe97b) + 0xf3d5f/
   // 0xf3d61, negative -> 0; colour slot 0xfe948&3; sprite from [0xf3db7] (0x80dbb); clip
   // 640 x [0xf412c] in SVGA (else 320 x 200). The save-under (0x812b7) only affects the
-  // other page. 0x1d59ea (animation) is advanced before the draw, so the loop-head value is
-  // the one drawn.
+  // other page. The routine advances the animation counter 0x1d59ea ((+1) & 7) before the
+  // draw; like every drawer here it reads the state before the routine (target_aquired, which
+  // runs earlier in the pass, uses the same counter unadvanced; loophead.js restores it).
   drawCursor(fb) {
     const g = this.g;
     const st = this.st;
@@ -712,7 +717,7 @@ export class Playfield {
     if (bx & 0x8000) bx = 0;
     const saved = st.remap.slice(0x10, 0x20); // 0x5f385 / 0x5f39e
     this.setColour(g.b(0xfe948) & 3);
-    const anim = g.b(0x1d59ea) >> 1;
+    const anim = ((g.b(0x1d59ea) + 1) & 7) >> 1; // 0x80f78: INC, AND 7
     let cx = g.w(0xf3db7);
     const animated = { 4: 0xadb, 0x2d: 0xabf, 3: 0xab7, 0x2b: 0xac7, 0x2c: 0xacf, 0xa: 0xb15, 0xae4: 0xae4, 0xae8: 0xae8, 0xaec: 0xaec, 6: 0xb0d };
     if (cx === 0) cx = 0xad7;
@@ -1124,7 +1129,6 @@ export class Playfield {
     return {
       // pre-list
       gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4, // 0x4d639
-      currentOrder: () => g.w(0xf3ce1) !== 0 && g.b(0x135281) !== 0, // show_current_order 0x4d149
       losDebug: () => g.b(0xff356) !== 0, // 0x6cac4 (do_robots, do_explosions, stop_gun_placement)
       // post-list
       pixelFx: () => { for (let i = 0; i < g.d(0xf41ac); i++) if (m.u16(S(0x149714) + i * 0x2c) !== 0xfc18) return true; return false; }, // 0x6c1b4
@@ -1132,12 +1136,7 @@ export class Playfield {
       missileTrails: () => any(0x16e424, 400, 10), // 0x59465
       projectiles: () => any(0x16db8c, 50, 0x2c), // 0x5896f
       shwing: () => { for (let i = 0; i < 64; i++) if (m.u32(S(0x1c4104) + i * 0x18) !== 0) return true; return false; }, // play_shwing 0x3eb7d
-      lock: () => g.w(0xf3ce1) !== 0, // print_lock 0x5eb6a (selection)
       dragBox: () => g.b(0xff37c) !== 0, // 0x68a38
-      commandSelect: () => g.w(0xf3ce1) !== 0, // call_command_select -> 0x4d074
-      targetAcquired: () => g.b(0xfe928) !== 0, // 0x729c1
-      selectedName: () => g.d(0xf3f68) === 0 && g.w(0xf3ce1) !== 0 && g.d(0x11d6e0) <= 0x22, // 0x19059 (value after its INC)
-      pointedName: () => g.d(0x1dfc8d) !== 0 && g.d(0xf3f68) === 0, // 0x19098
       objectName: () => g.d(0xf3f68) === 0 && g.d(0x1dfc91) !== 0 && (m.u8(m.u32(g.d(0x1dfc91) + 4) + 0x12) & 0x20) !== 0, // 0x19256
       cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0, // draw_cursor_object 0x4d79b
       messages1: () => g.d(0x11d751) !== 0, // 0x1bfd4
@@ -1173,12 +1172,19 @@ export class Playfield {
     this.checkGates(['gunPlacement']);
     run('buildings', this.drawBuildings);
     run('squashed', this.drawSquashedRobots);
-    this.checkGates(['currentOrder', 'losDebug']);
+    run('currentOrder', () => drawCurrentOrder(this, fb)); // show_current_order 0x4d149
+    this.checkGates(['losDebug']);
     run('objects', this.drawObjects);
     run('spritelist', this.drawSpriteList);
-    this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing', 'lock', 'dragBox',
-      'commandSelect', 'targetAcquired', 'selectedName', 'pointedName', 'objectName', 'cursorObject',
-      'messages1', 'messages2', 'waypoints']);
+    this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing']);
+    // selection HUD (src/render/selection.js), main-loop steps 0x1621f..0x164ea
+    run('lock', () => drawLock(this, fb)); // print_lock 0x5eb6a
+    this.checkGates(['dragBox']);
+    run('commandSelect', () => drawCommandSelect(this, fb)); // call_command_select 0x1a23d
+    run('targetAcquired', () => drawTargetAcquired(this, fb)); // target_aquired 0x729c1
+    run('selectedName', () => drawSelectedName(this, fb)); // show_selected_name 0x19059
+    run('pointedName', () => drawPointedName(this, fb, this.g.d(0x1dfc8d))); // draw_pointed_name 0x19098
+    this.checkGates(['objectName', 'cursorObject', 'messages1', 'messages2', 'waypoints']);
     run('confCursor', this.drawConfCursor);
     run('madeGuns', this.drawMadeGunsList);
     this.checkGates(['buildingBox', 'hardware', 'chat', 'messageBox', 'network', 'recorder']);

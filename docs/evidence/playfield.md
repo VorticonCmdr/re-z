@@ -35,7 +35,9 @@ Negative controls (asserted):
 - the soldiers' chain records drawn without the rotozoom: 530 at pass 400;
 - one sprite list entry moved 1 px: >0;
 - a remap that set_team_colours cannot have left: adapter reports it;
-- one selected unit (`0xf3ce1` = 1): strict rendering stops at the first gated drawer.
+- one selected unit (`0xf3ce1` = 1) at l1s_runC 400: the selection drawers change > 20 pixels;
+  a drag box open stops strict rendering (gate dragBox); a selected unit with a two-record
+  waypoint chain stops it at 0x4d1f7.
 
 Subsystems that contribute pixels to these captures (mismatches at pass 400 when skipped):
 markers 1225, forts 25229, buildings 2223 (type 8 + fort clock), objects 384, sprite list
@@ -97,10 +99,12 @@ the test):
 | background_animation 0x1a96b runs after do_scr and writes map cells | entries in the scrolled row window whose counters show a write this pass (+4 = +7, +5 = 0, +0xc = 0) get the previous frame back (and the right/below neighbours) | cell not holding the frame just written; high byte with attribute bits. The single pass in which +0xc reaches 0 is not distinguishable (documented, not flagged) |
 | inherited remap: markers draw with the remap left by the previous pass (160 pixels per capture) | – (checked) | remap[0x10..0x1f] or 0xff324 not what set_team_colours (slot [0xfe948], 0x17038/0x17326) leaves |
 | building panel reuses the sprite list | – | `[0x11eab4]` ≠ 0 |
+| target_aquired 0x729f3: counter 0xfe928 −1 after its test, before the draw | v ≥ 1 → v + 1 (every other writer runs earlier in the pass); v = 0 with 0xfe963 = 0 → never armed (nothing drawn); v = 0 with `opts.prev.fe928` = 0 or ≥ 2 → nothing drawn, = 1 → drawn (1) | v = 0 without the previous loop head's value; previous 1 with a press in that pass (a 0 writer) or the reset path |
+| pointer drawer 0x80f78: 0x1d59ea := (+1) & 7 before its draw (target_aquired reads it earlier) | −1 & 7 whenever the pointer is drawn ([0x10d361] = 0, [0xfe974] ≠ 0); the renderer's pointer drawer applies the +1 | – |
 
-Known blind spots, not flagged because they would fire in every quiet pass:
-target_aquired (0xfe928) and the message box of 0x4366e (0x1c5177) count down after
-their test; a loop-head 0 can hide a last draw. The pointer position 0xf3cdb/0xf3cdd is
+Known blind spot, not flagged because it would fire in every quiet pass: the message box
+of 0x4366e (0x1c5177) counts down after its test; a loop-head 0 can hide a last draw
+(target_aquired's counter, the same pattern, is now resolved, see "Selection drawers"). The pointer position 0xf3cdb/0xf3cdd is
 written after swap_wait too (check_rbut 0x69614, mouse polls 0x6edff from 0x6eac6), so the
 pointer is exact only while the mouse does not move between the swap and the loop head
 (true in the captures: no input). Objects and markers removed during the
@@ -128,17 +132,15 @@ into the viewport and is not translated; strict rendering stops with
 | gate | routine | condition |
 |---|---|---|
 | gunPlacement | 0x4d639 | 0x13529f ≠ 0 and 0xfe92e < 4 |
-| currentOrder | show_current_order 0x4d149 | 0xf3ce1 ≠ 0 and 0x135281 ≠ 0 |
+| (in selection.js) | show_current_order 0x4d149, drawing from 0x4d1f7 | 0xf3ce1 ≠ 0, 0x135281 ≠ 0 and a chain (+0x14, or +0xc with +0x31 bit 5) of two or more records |
 | losDebug | 0x6cac4 (from do_robots, do_explosions, stop_gun_placement) | 0xff356 ≠ 0 |
 | pixelFx | do_pixel_fx 0x6c1b4 | any particle (0x2c × [0xf41ac] at 0x149714, x ≠ 0xfc18) |
 | bullets | do_bullets 0x59f76 | any of 200 × 0x1c at 0x17fd54 |
 | missileTrails | 0x59465 | any of 400 × 10 at 0x16e424 (flag 1 also reads a stale EBP: [EBP+0x18]) |
 | projectiles | 0x5896f | any of 50 × 0x2c at 0x16db8c |
 | shwing | play_shwing 0x3eb7d | any of 64 × 0x18 at 0x1c4104 |
-| lock, commandSelect | print_lock 0x5eb6a, 0x4d074 | 0xf3ce1 ≠ 0 |
 | dragBox | 0x68a38 | 0xff37c ≠ 0 |
-| targetAcquired | 0x729c1 | 0xfe928 ≠ 0 |
-| selectedName, pointedName, objectName | 0x19059, 0x19098, 0x19256 | selection / 0x1dfc8d / 0x1dfc91 (see code) |
+| objectName | 0x19256 | 0x1dfc91 with a named object type (see code) |
 | cursorObject | draw_cursor_object 0x4d79b | (signed) [0xff37d + team] ≥ 0 |
 | messages1, messages2 | 0x1bfd4, 0x1c0ed | 0x11d751 ≠ 0, 0x11d755 ≠ 0 |
 | waypoints | display_waypoints 0x18c6a | 0x11d633 ≠ 0 and 0x11d648 ≠ 0 |
@@ -159,7 +161,8 @@ are out of scope.
 
 ## Open questions
 - Scroll x not a multiple of 16: the four row-drawer variants are read as "start at
-  (scroll & ~3)"; only offset 0 is covered by captures.
+  (scroll & ~3)"; offsets 0 and 8 are covered by captures (select_move 205: scroll x 200, full
+  frame exact), 4 and 12 are not.
 - The 0x4106f building handler (type 4, e.g. level 1 at (112,912)) draws when scrolled
   into view and calls the RNG (0x6f178) from its drawing code; not translated.
 - Rotozoom: only angle 0xff with zoom 16 is covered; the scratch buffer and span table
@@ -188,7 +191,7 @@ panel transfers of the panel step 0x170a2, then the pointer (swap_wait). Test:
 | l1s_runA/B 3..5, l1s_runC 60/61/200/201/400/401 | **0** each | full 640x400 | strict, loop-head adapter |
 | idle_long (47 loop heads 85..685 without 477..480), idle_202 202..254 (53), idle_259 (12), select_move 196 | **0** each | full 640x400 | strict; 7 of them carry the viewport's fort-clock ambiguity (0x41594, asserted) and are still exact |
 | idle_long 477..480 | not counted | | a particle burst: do_pixel_fx is gated (asserted) |
-| select_move 199, 200, 202, 205, 207, 210, 220, 240, 260 (a squad selected from 201, move order 205) | **0** each | outside the viewport | strict panels alone; the viewport stops at untranslated drawers (pointedName at 199/200; currentOrder, lock, commandSelect, selectedName at 202/205; targetAcquired 207..220) |
+| select_move 199, 200, 202, 205, 207, 210, 220, 240, 260 (a squad selected from 201, move order 205) | **0** each | full 640x400 | strict, with the selection drawers (section "Selection drawers"); 200 carries the fort-clock ambiguity |
 | select_move 201, 206 | excluded | | stale captures: the .rgb is byte-identical to the frame of loop head 200 / 205 (asserted) although the state changed |
 
 Level: routine comparison with captured inputs (state from DOSBox). The captured range is
@@ -291,8 +294,77 @@ ADD DI,0x220 carries are 102, 204 and 307, none of them a strip start). [static]
 ### Captures needed (panels)
 1. select_move loop heads 201 and 206 again (their frames were stale), and a loop-head pair
    right after a mouse press with the frame grabbed after the next vertical retrace.
-2. A move-order preview on the radar inside a segmented pass (the simulation gates the radar
-   line list FUN_000350d1; loop head 205 shows one drawn in pass 204).
+2. A move-order preview on the radar inside a segmented pass (the radar line list
+   FUN_000350d1 is ported and checked against loop head 205, whose buffer holds the line drawn
+   in pass 204; a segmented pass with the pointer over open ground and a selection, i.e. without
+   a click in that pass, would check it inside the panel step).
 3. Radar hover mode with the pointer over the radar (tooltip 0x35b51), other radar modes, a
    multi-unit / building selection panel (kinds other than 0 and 4), an own radar building
    (production rings), the building panel open while a speech plays.
+
+## Selection drawers (`src/render/selection.js`)
+
+The selection and pointer HUD steps of the pass draw into the viewport, in main-loop order:
+show_current_order 0x4d149 (step 0x14ffa, before the simulation), print_lock 0x5eb6a (0x1621f),
+[draw_drag_box, gated], call_command_select 0x1a23d (0x162e7), target_aquired 0x729c1
+(0x16349), show_selected_name 0x19059 (0x16481), draw_pointed_name 0x19098 (0x164ea); then the
+pointer (swap_wait) with the shape the second draw_cursor_type call (0x16417) left in 0xf3db7.
+Their state effects are ported in the simulation (src/game/subsys/hud.js, control.js); the
+renderer reads the state and writes no game memory.
+
+### Result
+
+| capture | mismatching pixels | what is on screen |
+|---|---|---|
+| select_move 199, 200 | **0** | name of the pointed unit (draw_pointed_name) |
+| select_move 202 | **0** | lock brackets, dashed range circle, selected unit's name (twice: also pointed), select pointer 0xae8 |
+| select_move 205 | **0** | lock brackets, range circle, name, move pointer 3 (view scrolled to x phase 8) |
+| select_move 207, 210, 220 | **0** | order marker (kind 3, animated) at the target |
+| select_move 240, 260 | **0** | marker expired (counter 0, previous loop head 0: derived from 220's value 8, one less per pass, no input after pass 206) |
+
+Full frame, strict, loop-head adapter (tests/unit/panel.test.js). Negative controls (asserted):
+each drawer skipped where it draws (lock 31 / 36 px for one unit, range circle > 100, names >
+100, marker 36..113), the select / move pointer drawn as the arrow, the marker drawn with the
+pointer animation counter not restored (207: another frame), loop head 240 rendered as if the
+counter had been 1 before (marker drawn), the adapter's report without the previous value.
+Segmented passes (seg_200/205/230, p000/p001/p200/p400): the adapter restores 0xfe928 and
+0x1d59ea from the next loop head to exactly their values at the target_aquired call (seg_205
+arms the marker: 0x17 before the call, 0x16 after). [reg]
+
+### Translated drawing
+
+| routine | pixels | evidence |
+|---|---|---|
+| line drawers [0xf432c] 0x3d673 / [0xf4330] 0x3d70d | colour DL; horizontal: rows with EBX >= [0xf4108] unsigned rejected, x < 0 clipped to 0, right end at [0xf4104]; vertical the transpose (SUB CX,BP 16-bit). The straddle/bank paths are the same pixels | [reg] (lock brackets) |
+| print_lock 0x5eb6a / 0x5ec72 | eight lines per unit of the selected unit's squad group (0x6dae1) around the box of table 0x13963b (0x78f25), colour (team & 3) * 16 + 0x18 (team = +0x62), then colour slot team | [reg] (one-unit squad) |
+| print_lock, followed unit 0x5ebf9 | sprite 0x2cd at the unit [0xf3de9] (x + [type +0x14] / 2 − 0xf, y + box offset − 5) while [0xfe92e] <= 4, after set_team_colours | [static] (0xf3de9 is cleared with the selection in select_move) |
+| call_command_select 0x1a23d -> 0x4d074 -> 0x7f853 / 0x7f8c8 / 0x7f995 / 0x3d646 | set_team_colours, then the dashed circle: Bresenham octants, the eight 2x2 dots every 23rd step (phase [0xfe988]), clip window xmax/ymax words − 1 around them, dot clip by word compares; colour (+0x62 & 3) * 16 + 0x18 (CL of 0x676b2 + 4). Type 4: radius [+0x71] * 8 at (+8, +8), else [[+8] + 5] * 8 at (+0xc, +8), none for type 0x24 | [reg] |
+| target_aquired 0x729c1 | sprite by kind [0xfe95c] (0 → 0xad7; 4/0x2d/3/0x2b/0x2c/0xa/0xae4/6 animated + [0x1d59ea] >> 1) at the unit [0xfe963] or 0xfe958/a, current remap; nothing when the counter is 0 or the selected unit is [0x1156a1] | [reg] (kind 3, frames 207..220) |
+| show_selected_name 0x19059 / draw_pointed_name 0x19098 / 0x5bd14 / 0x5bba6 | squad leader's name (record 0x1857a4 + 0x48 [+0x5d], leader +0x13) in the small font 0x1252 centred (half width 0xe or 0x12 by +0x79), kind offsets 0x11d8fd; EAX keeps the high word 0xffff of its initial −10 / −8 (16-bit adds), the limit compare is 32-bit; then the rank icon 0x2ce + [+0x43] at the last character position + 2. "Flamer" is drawn as "Pyros". Special characters, the double-size fonts (0x1d5b1c) and empty names (stale icon position) are gated | [reg] |
+| pointer shapes with a selection | 0xae8 (select) and 3 (move, offsets −8) through the existing shape table of 0x80dbb; the animation counter is advanced by the drawer itself | [reg] (202, 205) |
+
+### Loop-head timing facts
+
+- target_aquired decrements 0xfe928 after its test and before the draw. All other writers of
+  0xfe928 are the order clicks of the playfield left handler under check_hotspots (step 27:
+  0x17 at 0x7274d, 0x7289e, 0x72e44, 0x72f5f, 0x731ba, 0x73274; 0 at 0x72d71, 0x72df2) and the
+  level init (0x4edaa), all before target_aquired (step 73). [static] Every 0x17 writer calls
+  0x732a5 (0xfe963 := −1); 0xfe963's only other writers store a unit pointer, so 0xfe963 = 0
+  means "never armed". [static]
+- The pointer animation 0x1d59ea is written only by the pointer drawer 0x80f5c (0x80f78 INC,
+  0x80f7e AND 7), at swap_wait, before its draw. [static: tools/xref.py] [reg: segmented passes]
+- show_current_order runs before do_robots: drawing an order path from the loop-head unit
+  position would be wrong for a walking unit; the chain is empty in every capture with a
+  selection (unit 0 at 201..205: +0x14 = 0), so 0x4d1f7 stays gated (renderer and simulation).
+- The pointed unit 0x1dfc8d, the shape 0xf3db7 and the path preview 0xf41ec are written by the
+  second draw_cursor_type call (step 75), before the names, the panel step and the pointer.
+
+### Captures needed (selection)
+1. A selected unit with a non-empty order chain (e.g. select unit 0 again while it walks after
+   the move order, passes ~210..225 of select_move): loop heads k, k+1, k+2 with frames, and
+   the pass k segmented (show_current_order's path drawing 0x4d1f7: 0x804c2 polyline with the
+   phase counter 0x13c6fe, 0x80516 line steppers, the end marker 0x4d424, 0x4d3bd, 0x73324).
+2. A loop head right after the marker's last draw (counter 0, previous loop head 1), e.g.
+   select_move loop heads 227 and 228, to check the adapter's v = 0 / previous = 1 case.
+3. A followed unit without a selection in the first half of the 8-pass cycle (print_lock
+   0x5ebf9) and a squad of several units selected (several lock markers).

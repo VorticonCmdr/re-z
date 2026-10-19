@@ -37,11 +37,11 @@ const codeTarget = (g, ptr) => (g.d(ptr) - S(0x10000) + 0x10000) >>> 0;
 
 // Entry conditions of panel paths whose screen effect is not translated (or whose buffer
 // writes were not analysed for strip coverage). Same conditions as the simulation's gates in
-// src/game/subsys/panel.js, which stop a strict run before such a state can be reached. Not
-// gated here although the simulation does not translate it: the radar line list 0xf41ec
-// (FUN_000350d1 -> 0x34f8f lines between radar points, 0x35059 clipped dots), whose writes
-// stay inside the radar of the always-copied strip 0x120 (static; frame select_move 205 shows
-// such a line, drawn by the original in pass 204, rendered exactly).
+// src/game/subsys/panel.js, which stop a strict run before such a state can be reached. The
+// radar line list 0xf41ec (FUN_000350d1 -> 0x34f8f lines between radar points, 0x35059 clipped
+// dots, ported in the simulation) writes only inside the radar of the always-copied strip 0x120
+// (static; frame select_move 205 shows such a line, drawn by the original in pass 204, rendered
+// exactly).
 export function panelGates(g) {
   const m = g.m;
   return {

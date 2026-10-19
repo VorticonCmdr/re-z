@@ -77,6 +77,48 @@ try {
   const diagOnly = !gz.err || (gz.stoppedAt && /unsupported original code path at 0x[0-9a-f]+/.test(gz.stoppedAt.message));
   check('game mode runs or stops with a diagnostic', gz.mode === 'game' && diagOnly && gerrors.length === 0,
     gz.stoppedAt ? `stopped after ${gz.stoppedAt.pass} passes: ${gz.stoppedAt.message}` : `${gz.passes} passes, running`);
+
+  // Scripted selection and move order with real pointer events (as the select_move scenario):
+  // click on unit 0 (its map position minus the scroll, + (8, 6)), then on open ground, in strict
+  // mode. The selection HUD (lock brackets, range circle, name, select/move pointers, order
+  // marker) is rendered every pass; the game must keep running.
+  if (!gz.stoppedAt) {
+    const box = await game.locator('#screen').boundingBox();
+    const at = (x, y) => [box.x + (x + 0.5) * box.width / 640, box.y + (y + 0.5) * box.height / 400];
+    const state = () => game.evaluate(() => {
+      const z = window.__z;
+      const s = z.game.session;
+      const m = s.g.m;
+      const D = 0x1fe000; // static data address -> live (obj3)
+      return { passes: s.passes, stoppedAt: z.stoppedAt || null, sel: m.u16(0xf3ce1 + D), marker: m.u8(0xfe928 + D),
+        unit: [m.u16(0x162e54 + D + 0x2c), m.u16(0x162e54 + D + 0x2e)], scroll: [m.u16(0xf3f60 + D), m.u16(0xf3f64 + D)] };
+    });
+    const waitPasses = async (n) => {
+      const p0 = (await state()).passes;
+      await game.waitForFunction((t) => window.__z.stoppedAt || window.__z.game.session.passes >= t, p0 + n, { timeout: 30000 });
+      return state();
+    };
+    let st = await state();
+    const ux = st.unit[0] - st.scroll[0] + 8;
+    const uy = st.unit[1] - st.scroll[1] + 6;
+    await game.mouse.move(...at(ux, uy));
+    await waitPasses(4);
+    await game.mouse.down();
+    await waitPasses(1);
+    await game.mouse.up();
+    const selected = await waitPasses(3);
+    await game.mouse.move(...at(150, 250));
+    await waitPasses(3);
+    await game.mouse.down();
+    await waitPasses(1);
+    await game.mouse.up();
+    const ordered = await waitPasses(2);
+    const after = await waitPasses(40);
+    const diag = after.stoppedAt ? `stopped after ${after.stoppedAt.pass} passes: ${after.stoppedAt.message}` : `${after.passes} passes, running`;
+    check('scripted select + move order: selected, ordered, still running 40 passes later (strict)',
+      selected.sel !== 0 && ordered.marker !== 0 && !after.stoppedAt && gerrors.length === 0,
+      `unit at screen ${ux},${uy}; selection ${selected.sel}, marker ${ordered.marker}; ${diag}`);
+  }
 } catch (e) {
   check('browser run', false, String(e));
 } finally {
