@@ -18,6 +18,10 @@ Usage: [WATCH=static,...] [ACTIONS=spec.json] capture_run.py NAME N [checkpoint 
   callback 0x11ec3 is logged to events.json as {pass, ax, bx, cx, dx}.
   INNER=a,b,..: stops recorded in the schedule inside steps (default: the counter reads of
   tests/unit/replay.js INNER_POINTS; INNER= for none).
+  START=P: run the first P passes with only the loop-head breakpoint (the ACTIONS of those
+  passes applied as usual, keyed by the game's pass) and record from the loop head of pass P:
+  start.bin is that state, and N, the checkpoints, the schedule, events and watch passes count
+  from it (index.json "start_pass": P).
   FLUSH=K (default 100): rewrite schedule/watch/events/index every K passes (index.json then
   has "partial": the passes recorded so far), so a long run can be replayed while it runs.
   FRAMES=P: also save the frame (raw RGB, frame<k>.rgb) and the VGA DAC (frame<k>.dac) at the
@@ -40,7 +44,8 @@ SAMPLES = os.environ.get('SAMPLES') == '1'
 # reads of a 70 Hz counter inside main-loop steps (tests/unit/replay.js INNER_POINTS): a stop
 # there places the ticks of a step before / after the read
 INNER = [int(x, 16) for x in os.environ.get('INNER', '36b1f,2cee9,2cf42,2cff0,2d04f,2d05c,2d0b8,2d0c5,2d2d8,2d235').split(',') if x]
-FLUSH = int(os.environ.get('FLUSH', '100'))  # write the metadata every FLUSH passes
+FLUSH = int(os.environ.get('FLUSH', '100'))
+START = int(os.environ.get('START', '0'))  # game pass of the recorded pass 0 (see the usage)  # write the metadata every FLUSH passes
 FRAMES = int(os.environ['FRAMES']) if os.environ.get('FRAMES') else None  # frames at checkpoints >= this pass
 
 
@@ -96,24 +101,14 @@ def main():
     z.mouse_to(267 * 8, 118 * 8); z.click(); z.wait_frames(30)
     z.mouse_to(68 * 8, 62 * 8); z.click()
     stop = wait_stop(sid)
-    start = z.mem(LO, HI - LO)
-    open(os.path.join(out, 'start.bin'), 'wb').write(start)
-    sites = call_sites() + INNER  # inner time points are recorded like step stops
-    for a in sites:
-        z.bp_add(z.live(a, d))
-    watch = [int(x, 16) for x in os.environ.get('WATCH', '').split(',') if x]
-    for a in watch:
-        z.bp_add(z.live(a, d))
-    hits = []
     actions = {}
     if os.environ.get('ACTIONS'):
         spec = json.load(open(os.environ['ACTIONS']))
         spec = spec.get('actions', spec)  # a scenario file {description, actions, ...} or the bare actions
         actions = {int(k): v for k, v in spec.items()}
-        z.bp_add(z.live(HANDLER, d))
-    events = []
 
     def act(k):
+        k += START  # actions are keyed by the game's pass number
         for a in actions.get(k, []):
             if a[0] == 'move':
                 z.mouse_to(a[1] * 4, a[2] * 4)
@@ -125,10 +120,34 @@ def main():
                 z.req('POST', '/input/sequence', {'events': [{'type': 'mouse_button', 'button': btn,
                                                              'pressed': a[0] == 'press', 'delay_ms': 0}]})
             print('pass', k, 'action', a, flush=True)
+
+    # START: run to the loop head of pass START with only the loop-head breakpoint (the
+    # actions applied there as usual); the recording starts from that loop head
+    for q in range(START):
+        act(q - START)
+        sid = stop['stop_id']
+        z.req('POST', '/debug/continue')
+        stop = wait_stop(sid)
+        if not stop or stop['registers']['eip'] - d['obj1'] != LOOP:
+            raise SystemExit('fast phase: no loop-head stop at pass %d' % (q + 1))
+        if (q + 1) % 100 == 0:
+            print('fast pass', q + 1, flush=True)
+    start = z.mem(LO, HI - LO)
+    open(os.path.join(out, 'start.bin'), 'wb').write(start)
+    sites = call_sites() + INNER  # inner time points are recorded like step stops
+    for a in sites:
+        z.bp_add(z.live(a, d))
+    watch = [int(x, 16) for x in os.environ.get('WATCH', '').split(',') if x]
+    for a in watch:
+        z.bp_add(z.live(a, d))
+    hits = []
+    if actions:
+        z.bp_add(z.live(HANDLER, d))
+    events = []
     act(0)
     meta = {'passes': N, 'range': [hex(LO), hex(HI)], 'deltas': {k: hex(v) for k, v in d.items()},
             'start_sha256': hashlib.sha256(start).hexdigest(), 'checkpoints': {}, 'scenario':
-            'idle level 1, Scenes Off, New Game, no input'}
+            'idle level 1, Scenes Off, New Game, no input', 'start_pass': START}
     schedule = []
     t0 = time.time()
     p = 0
