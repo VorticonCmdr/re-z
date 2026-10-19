@@ -1670,3 +1670,6 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   all 500 passes and every checkpoint is exact except the three panel-clock bytes of in-step
   ticks. [reg: replay500b.test.js; negative control: the nominal clock leaves HSAMPLE 0 playing
   at loop head 20]
+- The 50 r500b checkpoint dumps hold no mixed audio: the build buffer 0x402038..0x404038 is
+  zero and no sample plays at any of them, so they add no PCM check; the two-sample mix capture
+  stays wanted. [obs]
