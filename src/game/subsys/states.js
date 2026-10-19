@@ -202,3 +202,36 @@ export function stateArrived(g, ebp) {
   m.w8(ebp + 0x41, 0);
   m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
 }
+
+// FUN_00076e31: the unit becomes idle (state 1) with a random look-around timer
+export function becomeIdle(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x35, 1);
+  m.w16(ebp + 0x32, 1);
+  m.w8(ebp + 0x3d, 8);
+  m.w8(ebp + 0x3c, rand(g, 0x76e44) & 3);
+  m.w8(ebp + 0x40, m.u8(ebp + 0x39));
+  m.w8(ebp + 0x41, 0);
+  m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40)); // FUN_0006f2ec
+}
+
+// FUN_00076e64: state 0xf (out of play / waiting for the pathfinder, +0x31 bit 6): the walk
+// frame byte +0x32 follows the frame counter; once the path is there the unit follows it
+// (+0x62 bit 3: state 8), or becomes idle when there is nothing to follow
+export function stateWaitPath(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x32, g.b(0xfe92e) >> 2);
+  if (m.u8(ebp + 0x31) & 0x40) return;
+  if (m.u8(ebp + 0x62) & 8) {
+    if (followPath(g, ebp)) { becomeIdle(g, ebp); return; }
+    m.w8(ebp + 0x35, 8);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+    return;
+  }
+  if (followPath(g, ebp)) {
+    leaveSlot(g, ebp); // EDI = EBP
+    becomeIdle(g, ebp);
+    return;
+  }
+  if (m.u8(ebp + 0x87) & 8) m.w8(ebp + 0x89, 4); // FUN_00079fde
+}

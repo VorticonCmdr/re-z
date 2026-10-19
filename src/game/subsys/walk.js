@@ -9,6 +9,7 @@ import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
 import { enterObject } from './board.js';
 import { setGroupOrderWord } from '../spawn.js';
+import { issueCommand } from './orders.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -608,13 +609,104 @@ function lineBlocked(g, ebp, cx, dx) {
   }
 }
 
-// FUN_00063190: CF = a player-controlled unit asks for help around the obstacle (command
-// 0xc). Only the CLC exit of members without [0x135210] is translated.
+// FUN_00063190: CF = the blocked unit takes an order 0xc at the blocking cell (+-8 px of RNG
+// jitter), issued at once through FUN_00046a75. Taken by leaders (+0x5c bit 7) and by every
+// unit while [0x135210] is set.
 function playerUnitBlocked(g, ebp) {
+  const m = g.m;
   g.setb(0x1d5f49, 0);
-  if (g.b(0x135210) === 0 && !(g.m.u8(ebp + 0x5c) & 0x80)) return false;
-  g.unsupported(0x631aa, 'blocked leader / [0x135210] set (FUN_00063190: 0x73a58, command 0xc via 0x46a75)');
-  return false;
+  if (g.b(0x135210) === 0 && !(m.u8(ebp + 0x5c) & 0x80)) return false;
+  const kind = m.u8(ebp + 0x79);
+  if (kind === 0xf || kind === 0x10 || kind === 0) {
+    if (s8(m.u8(ebp + 0x5c)) > 0) return false;
+    if (m.u8(ebp + 0x95) === 0) {
+      const esi = groupMember95(g, ebp); // FUN_00073a58
+      if (esi === null) return false;
+      m.w8(esi + 0x95, m.u8(esi + 0x95) - 1);
+      m.w8(ebp + 0x95, m.u8(ebp + 0x95) + 1);
+      g.setb(0x1d5f49, 1);
+    }
+  }
+  const st = m.u8(ebp + 0x30); // 0x631f9
+  if (st === 0x22 || st === 0x26 || st === 0x24) return false;
+  if (st === 0x20 && m.u8(ebp + 0x8b) !== 3) return false;
+  let cell = g.d(0xf40d8);
+  if (cell === 0) {
+    cell = g.d(0xf40dc);
+    if (cell === 0) return false;
+  }
+  const bl = m.u8(cell) & 0x7f;
+  if (g.b(0x107320 + bl) === 0) return false;
+  if (g.b(0x1d5f49) !== 0 && bl === 0x11) return false;
+  // FUN_00018d26: cell centre (x * 16 + 8, y * 16 + 6), then x - 8
+  const i = (cell - S(0xfa910)) >>> 0;
+  const ax = ((i & 0x7f) << 4) >>> 0;
+  let bx = (((i >>> 7) << 4) + 6) >>> 0;
+  const direct = (m.u8(ebp + 0x6f) & 1) || (m.u8(ebp + 0x31) & 0x20)
+    || (g.d(0xf3fbc) !== 0xffffffff && ebp === g.d(0xf3f90))
+    || kind === 3 || g.b(0x135210) !== 0
+    || st === 6 || st === 0x1e || st === 0x19 || st === 0x18 || st === 0x20
+    || kind === 0xf || kind === 0x10 || kind === 0;
+  if (!direct) {
+    // only when the blocking cell is within 64 pixels of the unit's target point
+    // (FUN_0004b57b; its CF is not tested: CX = DX = 0 without one)
+    const t = unitTarget(g, ebp);
+    const ddx = s16(w16(ax - t.cx));
+    const ddy = s16(w16(bx - t.dx));
+    if (((ddx * ddx + ddy * ddy) | 0) > 0x1000) return false;
+  }
+  g.setd(0xf4048, ebp); // 0x63303
+  bx = w16(bx + (rand(g, 0x63314) & 0xf) - 8);
+  const x = w16((rand(g, 0x63322) & 0xf) - 8 + (ax & 0xffff));
+  g.setw(0xf3e0f, x);
+  g.setw(0xf3e11, bx);
+  g.setb(0xff210, 0xc);
+  g.setb(0x1436c4, 1);
+  g.setb(0x134e88, 1);
+  issueCommand(g);
+  g.setb(0x134e88, 0);
+  g.setb(0x1436c4, 0);
+  return true;
+}
+
+// FUN_00073a58: the first of the group's 0x15 member slots (group + 0x13) holding a unit with
+// +0x95 set (ESI on CLC), else null (STC)
+function groupMember95(g, ebp) {
+  const m = g.m;
+  const ebx = S(0x1857b7) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  for (let i = 0; i < 0x15; i++) {
+    const u = m.u8(ebx + i);
+    if (u === 0xff) continue;
+    const esi = S(0x162e54) + ((0xb8 * u) & 0xffff);
+    if (m.u8(esi + 0x95) !== 0) return esi;
+  }
+  return null;
+}
+
+// FUN_0004b57b: the unit's current target point (CX, DX); cf = none. The +0x31 bit 3 path
+// (FUN_000495af), the +0x31 bit 4 path (0x4b64b) and FUN_00073324 are gated.
+export function unitTarget(g, ebp) {
+  const m = g.m;
+  const none = { cf: true, cx: 0, dx: 0 };
+  const node = () => { // 0x4b5d8: the path node +0x14
+    const edi = m.u32(ebp + 0x14);
+    if (edi === 0) return none;
+    return { cf: false, cx: m.u16(edi), dx: m.u16(edi + 2) };
+  };
+  if (m.u8(ebp + 0x31) & 8) { g.unsupported(0x4b5f0, 'unit target: +0x31 bit 3 (FUN_000495af)'); return none; }
+  if (m.u8(ebp + 0x87) & 0xc) return node();
+  if (s8(m.u8(ebp + 0x5c)) > 0) { // a member: its leader's position
+    const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+    const ld = S(0x162e54) + ((0xb8 * m.u8(grp + 0x13)) & 0xffff);
+    return { cf: false, cx: m.u16(ld + 0x2c), dx: m.u16(ld + 0x2e) };
+  }
+  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x4b64b, 'unit target: +0x31 bit 4'); return none; }
+  if (!(m.u8(ebp + 0x62) & 8)) return node();
+  if ((m.u8(ebp + 0x98) & 0x80) && m.u32(ebp + 0x14) !== 0) return node();
+  if (m.u16(ebp + 0x50) === 0xd80) return { cf: false, cx: m.u16(ebp + 0x52), dx: m.u16(ebp + 0x54) };
+  if (m.u32(ebp + 0x14) !== 0) return node();
+  g.unsupported(0x4b636, 'unit target: FUN_00073324');
+  return none;
 }
 
 // FUN_000634d5: the blocking cell is one height class above or below (+0x61, table +0x18):

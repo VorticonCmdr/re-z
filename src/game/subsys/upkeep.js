@@ -2,6 +2,7 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { executeCommand } from './orders.js';
+import { resumeSearch } from './pathfind.js';
 
 const s16 = (v) => (v << 16) >> 16;
 
@@ -104,7 +105,7 @@ export function checkMovable(g) {
 export function pathfinder(g) {
   const m = g.m;
   if (g.d(0xf3fbc) !== 0xffffffff) {
-    g.unsupported(0x4b433, 'pathfinder search in progress');
+    resumeSearch(g); // 0x4b433
     return;
   }
   let ebp = g.d(0xf3f90);

@@ -5,7 +5,7 @@ import { calcMapPosAndSpeed } from '../units.js';
 import { setAnimTables } from '../spawn.js';
 import { appendUnitSprites, waterIdle626ae, waterIdle625ce, waterIdle62757 } from './unitsprites.js';
 import { rand } from '../core.js';
-import { stateIdle, stateArrived } from './states.js';
+import { stateIdle, stateArrived, stateWaitPath } from './states.js';
 import { regroup } from './movement.js';
 import { stateVehicleGuard33, stateVehicle3a } from './vehicles.js';
 import { stateWalk, stateWalkBack } from './walk.js';
@@ -294,6 +294,7 @@ export const STATE_HANDLERS = new Map([
   [0x23, stateIdleToggle], // FUN_00062047: the same bytes as FUN_0006200e
   [0x26, stateIdleHold], // FUN_00062116 (idle.js)
   [0x14, stateFire], // FUN_00075884 (combat.js)
+  [0xf, stateWaitPath], // FUN_00076e64 (states.js)
 ]);
 
 register(0x5f8ad, doRobots);
