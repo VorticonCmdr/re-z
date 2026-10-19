@@ -28,7 +28,7 @@ export function videoCall(g, ptrStatic, site) {
 }
 
 // FUN_0006c651: first free particle (live) or null
-function freeParticle(g) {
+export function freeParticle(g) {
   let n = g.d(0x1c5414);
   if (n === 0) g.unsupported(0x6c667, 'LOOP with ECX = 0 in FUN_0006c651');
   let edi = S(0x149714);

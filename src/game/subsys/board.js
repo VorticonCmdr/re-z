@@ -8,6 +8,7 @@ import { findTerritory, TERR_END, removeOrder } from '../territory.js';
 import { vehicleFromObject, vehicleInit, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot } from './movement.js';
 import { teamMessage } from './flags.js';
+import { becomeIdle } from './states.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -111,6 +112,7 @@ function leaveGroup(g, ebp) {
   const ebx = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
   let al = m.u8(ebp + 0x5c);
   if (al === 0xff) al = 0;
+  const dl = m.u8(ebx + 0x13 + al); // the unit's own index
   m.w8(ebx + 0x13 + al, 0xff);
   m.w8(ebp + 0x5c, 0);
   g.setb(0x10d65b, m.u8(ebp + 0x5d));
@@ -126,8 +128,58 @@ function leaveGroup(g, ebp) {
     return true;
   }
   m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
-  g.unsupported(0x75e1c, 'the leader left its group: new leader (FUN_00076143)');
-  return false;
+  return newLeader(g, ebp, ebx, dl); // FUN_00076143 (CF: 0x75e2c, gated there)
+}
+
+// FUN_00076143: the first member (slots +0x14..+0x27) of group ebx leads it in place of the
+// unit ebp (index dl): selection / pointed / speech references move to it (FUN_00076213), the
+// old leader's path +0x14 becomes the new leader's (chains dropped first, FUN_0001b130), with
+// +0x5a, +0x5f and +0x50..+0x55; a new leader in state 7 becomes idle (FUN_00076e31).
+// Returns false after a gate.
+function newLeader(g, ebp, ebx, dl) {
+  const m = g.m;
+  let p = ebx + 0x14;
+  let n = 0x14;
+  let hit = false;
+  while (n > 0) { n--; if (m.u8(p++) !== 0xff) { hit = true; break; } } // REPE SCASB
+  if (!hit) {
+    g.unsupported(0x761e1, 'no member left to lead the group (FUN_00076143 CF, then 0x75e2c)');
+    return false;
+  }
+  const al = m.u8(p - 1);
+  m.w8(p - 1, 0xff);
+  m.w8(ebx + 0x13, al);
+  moveReferences(g, al, dl); // FUN_00076213
+  const edx = m.u32(ebp + 0x14);
+  m.w32(ebp + 0x14, 0);
+  const cl = m.u8(ebp + 0x5a), ch = m.u8(ebp + 0x5f);
+  const w50 = m.u16(ebp + 0x50), w52 = m.u16(ebp + 0x52), w54 = m.u16(ebp + 0x54);
+  const nl = UNITS + ((al * 0xb8) & 0xffff);
+  dropChains(g, nl); // FUN_0007a326
+  m.w8(nl + 0x5c, 0xff);
+  m.w32(nl + 0x14, edx); // FUN_0001b130 (its duplicate check only executes a NOP)
+  if (m.u8(nl + 0x79) === 2 && (cl === 5 || cl === 0xfb)) {
+    g.unsupported(0x761b9, 'new group leader is boarded with order 5 / 0xfb (FUN_00075882)');
+    return false;
+  }
+  m.w8(nl + 0x5a, cl);
+  m.w8(nl + 0x5f, ch);
+  m.w16(nl + 0x54, w54);
+  m.w16(nl + 0x52, w52);
+  m.w16(nl + 0x50, w50);
+  if (m.u8(nl + 0x35) === 7) becomeIdle(g, nl); // FUN_00076e31
+  return true;
+}
+
+// FUN_00076213: references to unit dl (selected [0xf3ce1] / [0xf3deb], pointed [0xf3de9], both
+// 1-based; the speech unit [0xf4174]) move to unit al
+function moveReferences(g, al, dl) {
+  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) {
+    g.setw(0xf3ce1, al + 1);
+    g.setw(0xf3deb, al + 1);
+  }
+  if (((dl + 1) & 0xffff) === g.w(0xf3de9)) g.setw(0xf3de9, al + 1);
+  if (g.d(0xf4174) === UNITS + ((0xb8 * dl) & 0xffff)) g.setd(0xf4174, UNITS + ((0xb8 * al) & 0xffff));
 }
 
 // FUN_000760f9: groups whose target unit +0x3b is this unit drop it; [0x1f2198] = the leader of

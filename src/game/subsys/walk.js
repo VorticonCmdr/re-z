@@ -8,6 +8,7 @@ import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, fo
 import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
 import { enterObject } from './board.js';
+import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { issueCommand } from './orders.js';
 
@@ -1036,8 +1037,8 @@ export function stateWalk(g, ebp) {
 function boardingEnded(g, ebp) {
   const m = g.m;
   const w36 = m.u16(ebp + 0x36);
-  if (w36 === 0xffff) { g.unsupported(0x7951e, 'walk ended, +0x36 = 0xffff (state 0x19)'); return true; }
-  if (w36 === 0xfffe) { g.unsupported(0x7955b, 'walk ended, +0x36 = 0xfffe (FUN_000629ac)'); return true; }
+  if (w36 === 0xffff) { gatherArrived(g, ebp); return true; } // 0x7951e (idle.js)
+  if (w36 === 0xfffe) { joinArrived(g, ebp); return true; } // 0x7955b (idle.js)
   const esi = S(0x1b188c) + 0x28 * m.u8(ebp + 0x36);
   if (m.u8(esi + 0x1f) !== 0) return true;
   const dx = s16(m.u16(esi) - m.u16(ebp + 0x2c));

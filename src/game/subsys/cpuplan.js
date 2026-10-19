@@ -257,6 +257,25 @@ function busy(g, ebp) {
   return (g.m.u8(at(ebp, 0x98)) & 4) !== 0;
 }
 
+// FUN_000982f3: unless busy (FUN_00098205), the unit drops its chains and, as a member
+// (+0x5c > 0, signed), walks back to its formation spot (FUN_000773d5 with the group's +9 bit 0
+// set for the call; [0xf3f84] = its group) on a new path (FUN_000607b9, FUN_0007a2d3)
+export function backToFormation(g, ebp) {
+  const m = g.m;
+  if (busy(g, ebp)) return;
+  dropChains(g, ebp); // FUN_0007a326
+  if (s8(m.u8(ebp + 0x5c)) <= 0) return;
+  const grp = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
+  g.setd(0xf3f84, grp);
+  const saved = m.u8(grp + 9);
+  m.w8(grp + 9, saved | 1);
+  const spot = formationSpot(g, ebp);
+  m.w8(g.d(0xf3f84) + 9, saved);
+  if (spot.cf) return;
+  newWaypoint(g, ebp, spot.ax & 0xffff, spot.bx & 0xffff, true); // FUN_000607b9
+  followPath(g, ebp); // FUN_0007a2d3
+}
+
 // FUN_000764e4: the last member of the unit's group (CF: none)
 function lastMember(g, ebp) {
   const m = g.m;
