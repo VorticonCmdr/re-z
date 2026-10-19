@@ -8,6 +8,7 @@ import { register } from '../pass.js';
 import { callCode, CODE_CALLBACKS, randRange, mapCell, s16, s8 } from './fxcommon.js';
 import { drawBoundary, videoCall, spawnDebris } from './particles.js';
 import { critterDeathAt } from './fx.js';
+import { bulletHitsUnit } from './damage.js';
 
 // ---------------------------------------------------------------- bullets
 // 200 records of 0x1c bytes at 0x17fd54: +0 x (0xffff = free), +2 y, +4 team (low 2 bits) /
@@ -81,7 +82,7 @@ function terrainHit(g, ebp, eax, ebx) {
 }
 
 // FUN_0005a35a: CF = a unit of another team in sector EAX within 8 (vehicles 0x10) of the
-// bullet. A hit applies damage (unit logic): unsupported.
+// bullet. A hit applies the damage (src/game/subsys/damage.js).
 function unitHit(g, ebp, e) {
   const m = g.m;
   let n = m.u8(S(0x1b5df0) + e);
@@ -102,8 +103,7 @@ function unitHit(g, ebp, e) {
     const r = m.u8(unit + 0x79) === 1 ? 0x10 : 8;
     if (dist(m.u16(unit + 0x2c), dx) > r) continue;
     if (dist(m.u16(unit + 0x2e), bp) > r) continue;
-    g.unsupported(0x5a3f4, 'bullet hits a unit (damage 0x5a3f4..: unit logic)');
-    return true;
+    return bulletHitsUnit(g, ebp, unit); // 0x5a3f4
   }
   return false;
 }
@@ -310,18 +310,6 @@ export function doBullets(g) {
   }
 }
 
-// ---------------------------------------------------------------- projectiles
-// 50 records of 0x2c bytes at 0x16db8c (+0 x, 0xffff = free). The per-projectile routine
-// FUN_0005898f is not ported: its prologue FUN_00058d97 makes soldiers near the target duck
-// (FUN_00062979, unit logic), impacts apply damage (FUN_00082e0c), and a projectile in flight
-// is drawn unconditionally with a colour slot and the rotozoom routine (draw-time state).
-export function doProjectiles(g) {
-  let ebp = S(0x16db8c);
-  for (let n = 0x32; n > 0; n--, ebp += 0x2c) {
-    if (g.m.u16(ebp) === 0xffff) continue;
-    g.unsupported(0x5898f, 'projectile update FUN_0005898f (unit reactions, impact damage, rotozoom draw)');
-  }
-}
+// projectiles: src/game/subsys/projectiles.js
 
 register(0x59f76, doBullets);
-register(0x5896f, doProjectiles);

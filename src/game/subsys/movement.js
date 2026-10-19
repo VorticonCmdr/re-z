@@ -192,7 +192,7 @@ function unpair(g, ebp) {
 }
 
 // FUN_00057224: units flagged in +0x6f bit 0 release their parked spot first
-function releaseSpot(g, ebp) {
+export function releaseSpot(g, ebp) {
   const m = g.m;
   if (!(m.u8(ebp + 0x6f) & 1)) return;
   m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) & 0xfc);

@@ -3,6 +3,8 @@
 // objects/buildings/forts/trees, smoke, ground craters). Static addresses in comments; only
 // the paths level 1's first combat reaches are translated, the others stop with
 // g.unsupported.
+import { damageUnit, unitDies, unitKilled } from './damage.js';
+import { spawnBlood } from './particles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
@@ -70,11 +72,43 @@ export function blast(g, ax, bx, dl, ebp) {
     const a = m.u8(unit + 0x31);
     if (!(a & 4)) continue;
     if (g.b(0x13c96a) !== 0 && (a & 3) === g.b(0x134f58)) continue;
-    if (m.u8(unit + 0x79) === 1) g.unsupported(0x85086, 'blast damage to a vehicle (FUN_00085003)');
-    else g.unsupported(0x852b8, 'blast damage to a soldier (FUN_00085003)');
+    blastHitsUnit(g, unit, g.b(0x13c968));
   }
   g.setb(0x13c96a, 0);
   g.setb(0x13c96b, 0);
+}
+
+// 0x8507c: a unit in the blast takes DH damage (FUN_00085344): vehicles (0x85086) throw 2
+// debris particles (not with [0x13c964]), soldiers (0x852b8, not in state 0x12) 2 blood
+// particles (FUN_0006a869); a destroyed vehicle (FUN_00085115) and a soldier killed outside
+// [0x13c96a] (FUN_0008479d) are not translated
+function blastHitsUnit(g, unit, dh) {
+  const m = g.m;
+  const vehicle = m.u8(unit + 0x79) === 1;
+  if (!vehicle && m.u8(unit + 0x35) === 0x12) return;
+  const parts = () => {
+    g.setw(0xf3d47, m.u16(unit + 0x2c) - 0x92);
+    g.setw(0xf3d49, m.u16(unit + 0x2e) - 0x52);
+    g.setb(0xff32f, 0);
+    g.setb(0xff32d, 4);
+    g.setb(0xff32e, 0);
+    g.setw(0xf3ebf, 0xfa);
+  };
+  if (vehicle) {
+    if (g.b(0x13c964) === 0) {
+      parts();
+      spawnDebris(g, 2); // FUN_0006a7f5
+    }
+    if (damageUnit(g, unit, dh)) g.unsupported(0x850e9, 'vehicle destroyed by a blast (FUN_00085115)');
+    return;
+  }
+  parts();
+  spawnBlood(g, 2); // FUN_0006a869
+  if (!damageUnit(g, unit, dh)) return;
+  if (g.b(0x13c96a) === 0) { unitKilled(g, unit); return; } // FUN_0008479d
+  g.setb(0x1396ab, 1);
+  unitDies(g, unit); // FUN_000604cc
+  g.setb(0x1396ab, 0);
 }
 
 // FUN_00082e0c: explosion of strength DL at (AX, BX); EBP is the caller's record (read as a

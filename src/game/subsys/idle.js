@@ -119,7 +119,7 @@ function idle6284b(g, ebp) {
 }
 
 // FUN_00062979: state 0x2b (only when FUN_0006149e allows it; its CF is returned as is)
-function idle62979(g, ebp) {
+export function idle62979(g, ebp) {
   if (feetOnWater(g, ebp)) return true;
   if (idleBlocked(g, ebp)) return true;
   const m = g.m;
