@@ -123,6 +123,10 @@ def main():
             hs = z.mem(0x84c038, 16 * 0x894)
             tick.append([[hs[i * 0x894 + 4], int.from_bytes(hs[i * 0x894 + 0x18:i * 0x894 + 0x1c], 'little')]
                          for i in range(16) if hs[i * 0x894 + 4] not in (0, 1)])
+        if eip == LOOP and not cur:
+            # the loop head again after a mouse interrupt taken right at it (input injected
+            # while paused there): the same pass
+            continue
         if eip == LOOP:
             cur.append([hex(LOOP), tick])
             schedule.append(cur)
