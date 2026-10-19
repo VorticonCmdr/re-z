@@ -4,13 +4,15 @@
 // asynchronously (see docs/re/NOTES.md, "Timing").
 import { S } from './memory.js';
 import { pointerSprite } from './pointer.js';
+import { vgaOf } from './vga.js';
 
 export { pointerSprite };
 
 // the video table dispatcher (screen.js callPtr), installed by screen.js: importing screen.js
 // here would close an import cycle through level.js
 let callPtr = (g, ptr) => g.unsupported(ptr, 'video table call before screen.js is loaded');
-export function setVideoDispatch(f) { callPtr = f; }
+let video = {}; // functions of screen.js the interrupt code calls directly (fn5ace1)
+export function setVideoDispatch(f, direct = {}) { callPtr = f; video = direct; }
 
 // [ESP] at entry: the return address into the Miles dispatcher, also linked into ZED.EXE
 // (static 0xac42a) [obs: 0x2bb42a in every dump of l1s_runA/B/C and select_move].
@@ -18,9 +20,10 @@ const DISPATCH_RET = 0xac42a;
 
 const s16 = (v) => (v << 16) >> 16;
 // FUN_00080c88: VGA pointer redraw at interrupt time. It saves and restores 15 globals around
-// the redraw; the pointer background ([0xf433c] = FUN_00081056) and the sprite (FUN_0005ace1)
-// go to video memory. Remaining effects: the sprite choice, the remap copy, the pointer
-// background state of FUN_00081056 and the VGA registers it reads (FUN_0008153d, env.video.vga).
+// the redraw: the VGA registers and the latches (FUN_0008153d / FUN_000815b4), the pointer
+// background ([0xf433c] = FUN_00081056) and the sprite (FUN_0005ace1, only with [0xfe974]) at
+// the display page. Game-memory effects: the sprite choice, the remap copy, the pointer
+// background state of FUN_00081056 and the register bytes 0xfe96f..0xfe975.
 function vgaPointer(g) {
   if (g.b(0x10d361) !== 0) return;
   const { ax, bx } = pointerSprite(g);
@@ -31,19 +34,42 @@ function vgaPointer(g) {
   g.setd(0xf4114, g.w(0xf3d85) << 4);
   vgaRegisters(g); // FUN_0008153d
   callPtr(g, 0xf433c, ax, bx); // FUN_00081056 with the pointer position
-
-  // FUN_0005ace1 (only with [0xfe974]): the sprite to video memory; FUN_000815b4: ports
+  if (g.b(0xfe974) !== 0) video.fn5ace1(g, ax, bx, g.d(0x1d59eb));
+  vgaRestore(g); // FUN_000815b4
   for (const [a, n, val] of saved.reverse()) (n === 2 ? g.setw(a, val) : g.setd(a, val));
   g.m.copy(S(0xd0018), S(0x138eb2), 0x10); // FUN_0005f39e
 }
 
-// FUN_0008153d: VGA register reads into 0xfe96f..0xfe975 (env.video.vga; the write to video
-// memory is hardware)
+// FUN_0008153d: the graphics controller registers 5, 1, 3, 8, 5 and the map mask into
+// 0xfe96f..0xfe975 (read from the VGA model; 0 without one), then write mode 1, all planes and
+// the latches stored at 0xa0000 (MOV [0xa0000],AL)
 function vgaRegisters(g) {
-  const v = (g.env.video && g.env.video.vga) || {};
-  for (const [a, r] of [[0xfe96f, 'gc5'], [0xfe970, 'gc1'], [0xfe971, 'gc3'], [0xfe972, 'gc8'], [0xfe975, 'gc5'], [0xfe973, 'sq2']]) {
-    g.setb(a, v[r] ?? 0);
-  }
+  const v = vgaOf(g);
+  const gc = (i) => { if (!v) return 0; v.out(0x3ce, i); return v.in(0x3cf); };
+  g.setb(0xfe96f, gc(5));
+  g.setb(0xfe970, gc(1));
+  g.setb(0xfe971, gc(3));
+  g.setb(0xfe972, gc(8));
+  g.setb(0xfe975, gc(5));
+  if (v) v.out(0x3c4, 2);
+  g.setb(0xfe973, v ? v.in(0x3c5) : 0);
+  if (!v) return;
+  v.out(0x3ce, 5);
+  v.out(0x3cf, (v.in(0x3cf) & 0xf0) | 1);
+  v.out(0x3c4, 0x0f02, 2);
+  v.write8(0xa0000, 0);
+}
+
+// FUN_000815b4: write mode 0, the latches loaded back from 0xa0000, the registers from
+// 0xfe96f..0xfe975
+function vgaRestore(g) {
+  const v = vgaOf(g);
+  if (!v) return;
+  v.out(0x3ce, 5);
+  v.out(0x3cf, v.in(0x3cf) & 0xf0);
+  v.read8(0xa0000);
+  for (const [i, a] of [[5, 0xfe96f], [1, 0xfe970], [3, 0xfe971], [8, 0xfe972], [5, 0xfe975]]) { v.out(0x3ce, i); v.out(0x3cf, g.b(a)); }
+  v.out(0x3c4, (g.b(0xfe973) << 8) | 2, 2);
 }
 
 // FUN_000807d8: while a loading picture shows ([0x115668]), the animated corner (two saved
@@ -53,6 +79,24 @@ function loadingPictureTick(g) {
   if (g.b(0x6593e) !== 0 || g.b(0x1c51b9) === 0) return;
   if (g.b(0x115668) === 0) return;
   vgaRegisters(g);
+  const v = vgaOf(g);
+  if (v && g.b(0x6593e) === 0) {
+    // bit 4 clear: FUN_00080a62 ([0x1d6330] from 0xa9080), set: FUN_000808e0 ([0x115669] from
+    // 0xa8080); 13 rows of 20 bytes to the display page, latch copies (FUN_0008161e), all planes
+    const [slot, src] = (g.b(0x115667) & 0x10) === 0 ? [0x1d6330, 0xa9080] : [0x115669, 0xa8080];
+    let edi = g.d(slot);
+    if (edi !== 0) {
+      edi = (edi + (g.w(0xf3d85) << 4)) >>> 0;
+      v.out(0x3ce, 5);
+      v.out(0x3cf, (v.in(0x3cf) & 0xf0) | 1);
+      v.out(0x3c4, 0x0f02, 2);
+      let esi = src;
+      for (let r = 0; r < 0xd; r++, edi += 0x3e) {
+        for (let k = 0; k < 0x14; k++, esi++, edi++) { v.read8(esi); v.write8(edi, 0); }
+      }
+    }
+  }
+  vgaRestore(g); // FUN_000815b4
 }
 
 export function timerTick(g) {

@@ -13,9 +13,10 @@ import { Game } from './core.js';
 import { buildMemory } from './image.js';
 import { bootToMain } from './boot.js';
 import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
-import { mainInit, mainLoopHead, writeOptions } from './boot-main.js';
+import { mainInit, mainLoopHeadFrames, writeOptions } from './boot-main.js';
 import { levelTeardown } from './subsys/leave.js';
-import { frontEnd } from './frontend.js';
+import { frontEndFrames } from './frontend.js';
+import { drive } from './flow.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
 import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio, newGameScript } from './boot-input.js';
 import { timePoint } from './timepoint.js';
@@ -27,44 +28,76 @@ import { timePoint } from './timepoint.js';
 export const RETRACE = { load: 0x1c, start: 0x10, teardown: 0x34 };
 
 // The environment of the reference run; `env` overrides any part. Required: env.fs (SyncFS).
+// env.video is merged into the reference video environment (e.g. { vga: new Vga() } adds the
+// VGA hardware model, src/game/vga.js). Both DAC upload paths (screen.js and fly_fade's
+// setDac) end in video.dac.
 export function bootEnvironment(env = {}) {
   const input = env.input || scriptedInput(env.script || BOOT_CAPTURE_SCRIPT);
+  const video = { ...DOSBOX_VIDEO, vbeModeInfo: dosboxVbeModeInfo(), retraceCalibration: RETRACE.load, dac: new Uint8Array(768), ...(env.video || {}) };
+  if (!video.setDac) video.setDac = (i, r, gg, b) => { video.dac[i * 3] = r; video.dac[i * 3 + 1] = gg; video.dac[i * 3 + 2] = b; };
   return {
     boot: DOS4GW_REFERENCE,
     mouse: { int33: dosboxMouse },
-    video: { ...DOSBOX_VIDEO, vbeModeInfo: dosboxVbeModeInfo(), retraceCalibration: RETRACE.load, setDac() {} },
     audio: bootAudio(),
     frame: input.frame,
     input,
     ...env,
+    video,
   };
 }
 
-// game main (0x137b8) to the start-level call 0x55e16 (CALL 0x5637a)
-export function mainToLevelCall(g) {
+// game main (0x137b8) to the start-level call 0x55e16 (CALL 0x5637a), frame-stepped
+// (src/game/flow.js: the publisher picture, the films and the menus yield per frame). Returns
+// 'level', or 'quit' when the player chose Quit to Dos (the program ends).
+export function* mainToLevelCallFrames(g) {
   mainInit(g);
-  mainLoopHead(g);
-  const r = frontEnd(g);
+  yield* mainLoopHeadFrames(g);
+  return frontEndResult(g, yield* frontEndFrames(g));
+}
+function frontEndResult(g, r) {
+  if (r !== 'level' && r !== 'quit') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+  return r;
+}
+export function mainToLevelCall(g) {
+  const r = drive(mainToLevelCallFrames(g));
   if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
 }
 
-// env.zedExe: the bytes of ZED.EXE; env.fs: SyncFS over the game files. Returns the Game at the
-// main-loop head of level `levelNo` (only level 1, the New Game level, is reachable with the
-// reference menu input; other levels need the level-select input, not translated).
-export function bootToLevel(env, levelNo = 1) {
-  const e = bootEnvironment(env);
-  const { mem } = buildMemory(e.zedExe);
-  writeFreeMemory(mem, e.boot);
-  const g = new Game(mem, { strict: env.strict !== false, env: e });
-  bootToMain(g);
-  mainToLevelCall(g);
-  if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
-  // the level code runs with the environment of the level comparisons: its frame waits are
-  // modelled by the video environment (swapTicks), not by the boot input driver
+// the level set-up after the start-level call: level_load and level_start. The level code runs
+// with the environment of the level comparisons: its frame waits are modelled by the video
+// environment (swapTicks), not by the boot input driver.
+function levelSetup(g) {
   g.env.frame = undefined;
   loadLevel(g);
   g.env.video.retraceCalibration = RETRACE.start;
   startLevel(g);
+}
+
+// The boot as frames: { g, frames } where `frames` runs DOS/4GW start-up, main, the front end
+// (yielding per frame) and the level set-up, and returns the level number started ('quit' when
+// the player quit to DOS in the menu). env.zedExe:
+// the bytes of ZED.EXE; env.fs: SyncFS over the game files. `levelNo`: the level the menu path
+// must start (only level 1, the New Game level, is reachable with the reference menu input;
+// other levels need the level-select input, not translated).
+export function startBoot(env, levelNo = 1) {
+  const e = bootEnvironment(env);
+  const { mem } = buildMemory(e.zedExe);
+  writeFreeMemory(mem, e.boot);
+  const g = new Game(mem, { strict: env.strict !== false, env: e });
+  function* frames() {
+    bootToMain(g);
+    if ((yield* mainToLevelCallFrames(g)) === 'quit') return 'quit';
+    if (g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
+    levelSetup(g);
+    return g.b(0xf3d63);
+  }
+  return { g, frames: frames() };
+}
+
+// Returns the Game at the main-loop head of level `levelNo`.
+export function bootToLevel(env, levelNo = 1) {
+  const { g, frames } = startBoot(env, levelNo);
+  drive(frames);
   return g;
 }
 
@@ -73,8 +106,10 @@ export function bootToLevel(env, levelNo = 1) {
 // JMP 0x13ae4 (new-game loop head; the intro is skipped: [0x1e02b7] = 1), the front end with
 // `input` (default: New Game as soon as the menu is ready), then the level set-up as in
 // bootToLevel. Frame waits go to the input driver while the front end runs. Returns the
-// level number started.
-export function restartLevel(g, exit, { input = scriptedInput(newGameScript()) } = {}) {
+// level number started. Frame-stepped (the front end yields per frame); restartLevel runs it to
+// the end.
+export function restartLevel(g, exit, opts) { return drive(restartLevelFrames(g, exit, opts)); }
+export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScript()) } = {}) {
   if (!exit || exit.exit !== 0x13ae4) throw new Error('restartLevel: not an exit to the new-game loop head');
   if (exit.from !== 'quit') g.unsupported(0x13ae4, `exit from ${exit.from}`);
   const saved = { frame: g.env.frame, retrace: g.env.video.retraceCalibration };
@@ -87,9 +122,8 @@ export function restartLevel(g, exit, { input = scriptedInput(newGameScript()) }
     levelTeardown(g); // FUN_000892cf
     timePoint(g, exit.code === 0x2b ? 0x18214 : 0x17916); // JMP 0x13ae4 after the teardown
     timePoint(g, 0x13ae4);
-    mainLoopHead(g); // 0x13ae4
-    const r = frontEnd(g); // 0x5130d
-    if (r !== 'level') g.unsupported(0x55e16, `front end ended without starting a level (${r})`);
+    yield* mainLoopHeadFrames(g); // 0x13ae4
+    if (frontEndResult(g, yield* frontEndFrames(g)) === 'quit') return 'quit'; // 0x5130d
   } finally {
     g.env.frame = saved.frame;
   }
