@@ -43,7 +43,6 @@ const codeTarget = (g, ptr) => (g.d(ptr) - S(0x10000) + 0x10000) >>> 0;
 // (static; frame select_move 205 shows such a line, drawn by the original in pass 204, rendered
 // exactly).
 export function panelGates(g) {
-  const m = g.m;
   return {
     // FUN_0002dc69: the low-res panel copy (VGA mode)
     lowRes: () => g.b(0xff352) === 0,
@@ -54,16 +53,8 @@ export function panelGates(g) {
     // restore_barbit [0xf435c] (0x166de), restore_all_bar [0xf4368] (0x16746), [0xf436c]
     // (0x17032): RET in SVGA
     barRestore: () => [0xf435c, 0xf4368, 0xf436c].some((p) => codeTarget(g, p) !== RET_STUB),
-    // FUN_0004cb0c -> 0x4cf6c: production rings of the player's type-8 buildings, drawn
-    // straight to the screen over the radar (when [0xf3f68] = 0)
-    productionRings: () => {
-      if (g.d(0xf3f68) !== 0) return false;
-      for (let i = 0; i < 0x23; i++) {
-        const a = S(0x17c0d8) + i * 0x50;
-        if (m.u8(a + 4) === 8 && m.u8(m.u32(a + 0x1e) + 8) === g.b(0xfe91d)) return true;
-      }
-      return false;
-    },
+    // (the production rings of FUN_0004cb0c are drawn into the radar bitmap before the copy,
+    // i.e. into the panel buffer: no gate)
     // radar renderers other than the compose 0x33c05 (0x33669, 0x34681, 0x33bcd)
     radarRenderer: () => ((((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff) !== 1,
     // FUN_00035513 -> 0x35b51: the radar tooltip under the pointer

@@ -8,7 +8,7 @@ import { buildingAt } from './unitsprites.js';
 import { playfieldLeftClick, unlock, selectedUnit } from './orders.js';
 import { loadSprite } from '../sprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
-import { Framebuffer } from '../../render/framebuffer.js';
+import { drawPage, svgaOf } from '../svga.js';
 
 // ---- draw calls (memory effects only; pixels come from src/render) -----------------------
 
@@ -28,7 +28,7 @@ function drawSprite(g, ax, bx, cx, site) {
     return;
   }
   const pf = playfieldState(g);
-  pf.blit(new Framebuffer(), ax & 0xffff, bx & 0xffff, cx & 0xffff);
+  pf.blit(drawPage(g), ax & 0xffff, bx & 0xffff, cx & 0xffff);
   if (pf.onDemand.length) g.unsupported(0x438fe, `sprite ${cx} loaded on demand`);
   pf.commitDrawState();
 }
@@ -60,19 +60,23 @@ function selectBank(g, b) {
 }
 
 // FUN_0003d5d9: put pixel (bank of the row table entry + carry of the 16-bit x add); the
-// pixel itself goes to the video window
-export function putPixel(g, x, y) {
+// pixel itself goes to the video window: colour `dl` into the SVGA model when there is one
+// (window offset + bank relative to the page [0x131365])
+export function putPixel(g, x, y, dl = null) {
   const m = g.m;
   const eax = (x + g.d(0x131349)) | 0;
   const ebx = (y + g.d(0x13134d)) | 0;
   const edi = m.u32((S(0x131cd1) + ebx * 4) >>> 0);
-  const cf = ((edi & 0xffff) + (eax & 0xffff)) > 0xffff ? 1 : 0;
-  const bank = (m.u8((ebx + S(0x131371)) >>> 0) + g.d(0x131365) + cf) >>> 0;
+  const sum = (edi & 0xffff) + (eax & 0xffff);
+  const cf = sum > 0xffff ? 1 : 0;
+  const rel = m.u8((ebx + S(0x131371)) >>> 0) + cf;
+  const bank = (rel + g.d(0x131365)) >>> 0;
   selectBank(g, bank);
+  if (dl !== null && svgaOf(g)) drawPage(g).pixels[rel * 0x10000 + (sum & 0xffff)] = dl & 0xff;
 }
 
 // FUN_0007f995 ([0xf4374]): clipped 2x2 dot through [0xf4328] (SVGA 0x3d646)
-function dot(g, ax, bx) {
+function dot(g, ax, bx, dl) {
   if (s16(ax) < g.sw(0xf40fc)) return;
   if (((bx - g.w(0xf4100)) & 0x8000) !== 0) return; // CMP BX,[0xf4100]; JS
   if (s16(ax) >= g.sw(0xf4104)) return;
@@ -83,15 +87,15 @@ function dot(g, ax, bx) {
     return;
   }
   const x = s16(ax), y = s16(bx);
-  putPixel(g, x, y);
-  putPixel(g, x + 1, y);
-  putPixel(g, x + 1, y + 1);
-  putPixel(g, x, y + 1);
+  putPixel(g, x, y, dl);
+  putPixel(g, x + 1, y, dl);
+  putPixel(g, x + 1, y + 1, dl);
+  putPixel(g, x, y + 1, dl);
 }
 
 // FUN_0007f853: dashed circle (map centre AX/BX, radius BP): one octant point set every 23
 // steps, phase [0xfe988]
-function dashedCircle(g, ax, bx, r) {
+function dashedCircle(g, ax, bx, r, dl) {
   if ((g.d(0xf436c) - D_CODE) >>> 0 !== 0x69ae2) g.unsupported(0x7f853, 'video hook [0xf436c]');
   ax = (ax + g.w(0xf3d41)) & 0xffff;
   const si = ax, di = bx & 0xffff;
@@ -100,7 +104,7 @@ function dashedCircle(g, ax, bx, r) {
   let a = (3 - ((r + r) & 0xffff)) & 0xffff;
   let bl = g.b(0xfe988);
   for (;;) {
-    if (bl === 0) octants(g, si, di, cx, dx); // FUN_0007f8c8
+    if (bl === 0) octants(g, si, di, cx, dx, dl); // FUN_0007f8c8
     if (a & 0x8000) a = (a + ((dx << 2) & 0xffff) + 6) & 0xffff;
     else {
       a = (a + ((((dx - cx) & 0xffff) << 2) & 0xffff) + 0xa) & 0xffff;
@@ -114,13 +118,13 @@ function dashedCircle(g, ax, bx, r) {
 }
 
 // FUN_0007f8c8: the 8 symmetric dots, clip window shrunk by one
-function octants(g, si, di, ox, oy) {
+function octants(g, si, di, ox, oy, dl) {
   const ymax = g.w(0xf4108), xmax = g.w(0xf4104);
   g.setw(0xf4108, ymax - 1);
   g.setw(0xf4104, xmax - 1);
   const ax = (si - g.w(0xf3f60)) & 0xffff;
   const bx = (di - g.w(0xf3f64)) & 0xffff;
-  const p = (x, y) => dot(g, x & 0xffff, y & 0xffff);
+  const p = (x, y) => dot(g, x & 0xffff, y & 0xffff, dl);
   p(ax + ox, bx + oy);
   p(ax - ox, bx + oy);
   p(ax + ox, bx - oy);
@@ -157,7 +161,7 @@ function callCommandSelect(g) {
     r = (m.u8(m.u32(ebp + 8) + 5) << 3) & 0xffff;
   }
   g.setw(0xf3df9, r);
-  dashedCircle(g, ax, bx, r);
+  dashedCircle(g, ax, bx, r, ((m.u8(ebp + 0x62) & 3) * 16 + 0x18) & 0xff); // CL of 0x676b2 + 4
   // FUN_0004d0fb: RET
 }
 

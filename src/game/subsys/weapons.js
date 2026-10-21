@@ -285,10 +285,11 @@ function bulletDraw(g, ebp) {
     // FUN_0003d5d9; only its bank switching is game memory
     const t = (g.d(0xf4378) - D_CODE) >>> 0;
     if (t !== 0x3d646) { drawBoundary(g, 0x5a1cd, `bullet plot [0xf4378] = 0x${t.toString(16)}`); return; }
-    putPixel(g, ax, bx);
-    putPixel(g, ax + 1, bx);
-    putPixel(g, ax + 1, bx + 1);
-    putPixel(g, ax, bx + 1);
+    const dl = ((m.u8(ebp + 4) & 0xf0) + 0x17) & 0xff; // 0x5a1c4 (the pixels: SVGA model only)
+    putPixel(g, ax, bx, dl);
+    putPixel(g, ax + 1, bx, dl);
+    putPixel(g, ax + 1, bx + 1, dl);
+    putPixel(g, ax, bx + 1, dl);
     return;
   }
   ax = s16(ax - 8);

@@ -206,6 +206,17 @@ Details: `docs/re/NOTES.md`.
 - The initial scroll is the observed value; the level init that derives it is being ported.
 - The user-import path (static build) is not covered by the automated browser test yet.
 
+## Frames (render core)
+
+Oracle SVGA model (tools/oracle/emu_m2.py --svga) validated on ~90 DOSBox frames; the port's draw-time
+SVGA model (src/game/svga.js, Session `svga: 'empty'|'seed'`) equals the oracle's frames in all 20 campaign levels (planets
+desert, volcanic, arctic, jungle, city) up to each level's strict stop (docs/evidence/playfield.md "SVGA
+model", tests/unit/frames.test.js). Production rings and the building-top sound are ported. Not yet: the browser
+still presents the loop-head render (default); VGA mode (SVGA Off), the types 0/1/factory replay of draw calls,
+fade timing per pass, the loading screen. Captures wanted: DOSBox frame + DAC of a level 12 / one per planet
+loop head with units (cross-check of the oracle on planets), production rings on the radar (level 4 around pass 330), level
+start frame before pass 0.
+
 ## Next milestone
 
 Playable slice: start level 1 from the original files alone (ported init), then draw the

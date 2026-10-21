@@ -11,11 +11,12 @@ import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
+import { nearView, playSample, panToScreenX } from './sound.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
-import { Framebuffer } from '../../render/framebuffer.js';
+import { drawPage, svgaOf } from '../svga.js';
+import { hline as hlinePixels, vline as vlinePixels } from '../../render/selection.js';
 
 export const s16 = (v) => (v << 16) >> 16;
-const SCRATCH_FB = new Framebuffer(); // pixels are discarded
 
 // Static targets of the video driver entries that are the sprite core (0x3cf5a and its
 // thunks 0x3d415/0x3d41a/0x3d41f)
@@ -46,14 +47,15 @@ export class Draw {
       return;
     }
     if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
-    this.pf.blit(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.blit(drawPage(this.g), ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
   // AX, BX, length CX, colour DL; state effect = the SVGA bank (row window table 0x131cd1,
   // row bank 0x131371 + the carry of offset + x; straddling rows 0x131551 switch on wrap)
-  hline(ax, bx, cx) {
+  hline(ax, bx, cx, dl = null) {
     this.lineTarget(0xf432c, 0x3d673);
     const g = this.g;
+    if (dl !== null) hlinePixels(this.pf, drawPage(g), ax, bx, cx, dl);
     let eax = s16(ax & 0xffff);
     let ebx = s16(bx & 0xffff);
     let ecx = s16(cx & 0xffff);
@@ -76,9 +78,10 @@ export class Draw {
       if (di === 0) this.pf.selectBank((this.pf.st.bank + 1) & 0xffff);
     }
   }
-  vline(ax, bx, cx) {
+  vline(ax, bx, cx, dl = null) {
     this.lineTarget(0xf4330, 0x3d70d);
     const g = this.g;
+    if (dl !== null) vlinePixels(this.pf, drawPage(g), ax, bx, cx, dl);
     const eax = s16(ax & 0xffff);
     let ebx = s16(bx & 0xffff);
     let ecx = s16(cx & 0xffff);
@@ -126,7 +129,7 @@ export class Draw {
       this.g.unsupported(0xf4308, `rotozoom entry -> 0x${t.toString(16)}`);
       return;
     }
-    this.pf.rotozoom(SCRATCH_FB, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.rotozoom(drawPage(this.g), ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
@@ -522,6 +525,7 @@ export function doScr(g) {
   const m = g.m;
   const d = new Draw(g);
   const pf = d.pf;
+  if (svgaOf(g)) pf.drawTerrain(drawPage(g)); // the pixels (src/render/playfield.js)
   pf.selectBank(g.d(0x131365)); // CALL 0x37bb1 with EAX = [0x131365]
   const variant = (g.w(0xf3f60) & 0xf) >> 2;
   const ptrs = SCR_VARIANTS[variant];
@@ -1255,7 +1259,14 @@ function listBuildingTop(g, ebp, ax, bx, dl) {
   m.w8(ebp + 0xa, (m.u8(ebp + 0xa) + 1) & 7);
   if (m.u8(ebp + 0xa) !== 0) return;
   if (g.b(0xfe91d) !== m.u8(m.u32(ebp + 0x1e) + 8)) return;
-  if (g.b(0x13446b) !== 0) g.unsupported(0x40f92, 'building top cycle sound (0x82d00, 0x456fe)');
+  if (g.b(0x13446b) === 0) return;
+  // 0x40f92: FUN_00082d00 with AX = BX = [+0] (the x twice; its CF is not tested, only the
+  // screen x 0x13c96e it leaves counts), sample 0x10 (FUN_00022780) when the sound is on, its
+  // channel into 0x134471 and the pan FUN_000456fe
+  nearView(g, m.u16(ebp), m.u16(ebp));
+  g.setb(0x134471, 0xff);
+  if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x10) & 0xff);
+  panToScreenX(g, g.b(0x134471));
 }
 
 // 0x4106f: type 4 (factory)

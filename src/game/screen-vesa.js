@@ -18,6 +18,7 @@
 //   retraceCalibration  the value FUN_000824a7 measures into [0xf3d8d]; default 0x1c (oracle;
 //                DOSBox measured 0x10 [obs: level_start exit capture]); null = no retrace found
 import { vgaOf } from './vga.js';
+import { svgaOf } from './svga.js';
 import { S } from './memory.js';
 import { strcpy } from './crt.js';
 import { convertAllSprites } from './sprites.js';
@@ -136,10 +137,17 @@ function int386(g, n, inp, out, sregs = 0) {
   // int386x stores ES and DS back into the SREGS: unchanged by the interrupts used here
 }
 
-// FUN_00037873: INT 10h with AX through the REGS (only the low word of EAX is replaced)
+// FUN_00037873: INT 10h with AX through the REGS (only the low word of EAX is replaced).
+// The SVGA model (src/game/svga.js) follows the mode set (4F02h: video memory cleared unless
+// BX bit 15) and the display start (4F07h, BL = 0: CX pixel, DX line)
 function int10ax(g, ax) {
+  const sv = svgaOf(g);
+  const bx = g.w(REGS + 4), cx = g.w(REGS + 8), dx = g.w(REGS + 12);
   g.setw(REGS, ax);
   int386(g, 0x10, REGS, REGS);
+  if (!sv) return;
+  if (ax === 0x4f02 && !(bx & 0x8000)) sv.vram.fill(0);
+  else if (ax === 0x4f07 && (bx & 0xff7f) === 0) sv.start = dx * 640 + cx;
 }
 
 // FUN_00037805: INT 31h/0300h, real-mode INT 10h with the call structure at 0x1e64fe
@@ -328,9 +336,14 @@ function svgaGeometry(g) {
   g.setd(0x131369, 0);
   g.setd(0x131365, g.b(0x131348) !== 0 ? 4 : 5);
   for (let k = 0; k < 2; k++) {
-    // FUN_0003c444: banks [0x131365].. +4 cleared (video memory)
+    // FUN_0003c444: banks [0x131365].. +4 cleared (video memory: REP STOSD of 0x4000 zero
+    // dwords per bank, into the SVGA model when there is one)
     let bank = g.d(0x131365);
-    for (let i = 0; i < 5; i++, bank++) setBank(g, bank);
+    const sv = svgaOf(g);
+    for (let i = 0; i < 5; i++, bank++) {
+      setBank(g, bank);
+      if (sv) sv.vram.fill(0, (bank & 0xffff) * 0x10000, (bank & 0xffff) * 0x10000 + 0x10000);
+    }
     // FUN_0003c416: swap the page banks, show the other page, wait for the retrace
     const a = g.d(0x131365);
     g.setd(0x131365, g.d(0x131369));

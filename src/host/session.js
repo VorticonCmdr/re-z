@@ -24,6 +24,7 @@ import { dosboxLowMemory } from '../game/dos.js';
 import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
 import { drawStateFromLoopHead } from '../render/loophead.js';
+import { Svga } from '../game/svga.js';
 
 export const TICK_MS = 1000 / 70; // PIT divisor 0x4295 -> 70 Hz (docs/re/NOTES.md, Timing)
 
@@ -35,7 +36,13 @@ export class Session {
   // env: the environment of the boot that produced `mem` (src/game/bootlevel.js
   // bootEnvironment; its DOS state, video BIOS answers, Miles driver loaders): needed to leave
   // the level and start a new one (restart()); without it those paths stop.
-  constructor(mem, { strict = true, fs = null, sound = null, env = null } = {}) {
+  // svga: model the SVGA video memory (src/game/svga.js): the simulation's drawing code writes
+  // the pixels while it runs and render() shows the displayed page (the original's own frame);
+  // 'seed' (default with svga) first fills both pages with the loop-head render of `mem` (a
+  // snapshot holds no video memory) [approx: the back page's undrawn areas], 'empty' leaves
+  // them black (as the oracle's model starts). Without it render() draws the frame from the
+  // loop-head state (src/render/loophead.js, the DOSBox snapshot tests).
+  constructor(mem, { strict = true, fs = null, sound = null, env = null, svga = null } = {}) {
     this.g = new Game(mem, { strict });
     this.fb = new Framebuffer();
     this.dac = new Uint8Array(768);
@@ -81,6 +88,16 @@ export class Session {
     }
     // driver structure fields the sample library reads (environment values, see ail.js)
     installDigDriver(this.g);
+    if (svga) {
+      const sv = (this.svga = new Svga());
+      this.g.env.video.svga = sv;
+      sv.start = (this.g.d(0x131369) << 16) >>> 0; // the displayed page at a loop head (0x3c416)
+      if (svga !== 'empty') {
+        this.render(true);
+        sv.fill(this.g.d(0x131369), this.fb.pixels);
+        sv.fill(this.g.d(0x131365), this.fb.pixels);
+      }
+    }
   }
 
   // DAC as left by the level-start fade: cur (9.7 fixed point) >> 7 for 256 x 3 components
@@ -179,7 +196,12 @@ export class Session {
 
   // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and
   // bottom bar, pointer; src/render/playfield.js, panel.js)
-  render() {
+  render(fromState = false) {
+    if (this.svga && !fromState) {
+      this.svga.display(this.fb.pixels);
+      this.fb.setPalette6(this.dac);
+      return this.fb;
+    }
     const sprites = new MemorySprites(this.g);
     const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
     this.ambiguous = ambiguous;

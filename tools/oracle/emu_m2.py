@@ -65,6 +65,17 @@ ap.add_argument('--jvsnap', default='', help='with --vga: SCENE:FRAME[,...] save
                 'decoded): OUT.jv_SCENE_FRAME.bin')
 ap.add_argument('--vgasnap', default='', help='with --vga: ADDR#N[,ADDR#N...] save the displayed picture (320x200 '
                 'indices + the DAC) when static ADDR executes the N-th time: OUT.vga_ADDR_N.bin (64000 + 768 bytes)')
+ap.add_argument('--svga', action='store_true', help='model the VESA mode 0x100 framebuffer (640x400, 64 KB window A at '
+                '0xa0000, granularity 64 KB): video memory of 2 MB, bank switches INT 10h 4F05 (window A; the window is copied '
+                'out to / in from video memory on each switch), display start 4F07, the DAC; with --headsnaps also '
+                'OUT.svga_N.bin (the displayed 640x400 page + DAC, 256000 + 768 bytes)')
+ap.add_argument('--svgasnap', default='', help='with --svga: ADDR#N[,...] save the displayed page when static ADDR '
+                'executes the N-th time: OUT.svga_ADDR_N.bin')
+ap.add_argument('--svgaseed', default='', help='with --svga: SHOWN,BACK capture prefixes (PREFIX.rgb 640x400 RGB + PREFIX.dac): '
+                'seed the displayed page ([0x131369] << 16) and the back page ([0x131365] << 16) of the start state with '
+                'these DOSBox frames (each RGB mapped to the first DAC index of that colour); validation of the model')
+ap.add_argument('--svgaheads', default='', help='with --svga and --entry 14741: N1,N2,... or A-B[:STEP]: write only OUT.svga_N.bin '
+                'at the main-loop head after N passes')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -449,7 +460,9 @@ def int10():
         mu.mem_write(0x449, bytes([eax & 0x7f]))
         if vga: vga.set_mode(eax & 0xff)
         return
-    if ah == 0x4f: W16(UC_X86_REG_EAX, 0x004f); return
+    if ah == 0x4f:
+        if svga: svga.int10(eax & 0xffff)
+        W16(UC_X86_REG_EAX, 0x004f); return
     if (eax & 0xffff) == 0x1a00: W16(UC_X86_REG_EAX, 0x1a); W16(UC_X86_REG_EBX, 0x0008); return
     if ah == 0x12 and (R(UC_X86_REG_EBX) & 0xff) == 0x10: W16(UC_X86_REG_EBX, 0x0003); return
     if (eax & 0xffff) == 0x1130: W16(UC_X86_REG_ECX, 0x10); W(UC_X86_REG_EDX, (R(UC_X86_REG_EDX) & ~0xff) | 0x18); return
@@ -483,6 +496,7 @@ def hook_in(uc, port, size, ud):
     return 0
 def hook_out(uc, port, size, value, ud):
     ports[('out', port)] += 1
+    if svga: svga.out(port, value, size)
     if vga:
         vga_writers[('out', port, stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
         vga.out(port, value, size)
@@ -553,6 +567,74 @@ class VgaModel:
             for x in range(320): out[y * 320 + x] = self.planes[x & 3][(row + (x >> 2)) & 0xffff]
         return out
 vga = VgaModel() if args.vga else None
+
+# ---------------- SVGA model (--svga; dev oracle, mirrors no port code) ----------------
+# VESA mode 0x100 as DOSBox's VBE answers it (ModeInfoBlock of the level_start capture: window A
+# only, granularity and size 64 KB, 640 bytes per line): the 64 KB window at 0xa0000 is plain
+# emulator memory; a bank switch (INT 10h 4F05, BX = 0) stores the window into video memory at
+# the old position and loads it from the new one, so no per-access hook is needed. The game
+# draws only through window A (bank switch 0x37bb1, chipset 0x1b: 4F05 with BX = 0 then BX = 1;
+# the window-B call changes nothing). Display start 4F07 (CX = pixel, DX = line).
+class SvgaModel:
+    GRAN = 0x10000
+    def __init__(self):
+        self.vram = bytearray(0x200000)
+        self.pos = struct.unpack('<H', mu.mem_read(live(0x1e6652), 2))[0]  # window position at the start
+        if self.pos == 0xffff: self.pos = 0
+        mu.mem_write(0xa0000, bytes(self.vram[self.pos * self.GRAN:][:0x10000]))
+        rd = lambda a: struct.unpack('<I', mu.mem_read(live(a), 4))[0]
+        self.start = (rd(0x131369) << 16) & 0xffffffff  # displayed page at a loop head (0x3c416)
+        if args.svgaseed:
+            for pre, page in zip(args.svgaseed.split(','), (rd(0x131369), rd(0x131365))):
+                rgb = open(pre + '.rgb', 'rb').read(); dac = open(pre + '.dac', 'rb').read()
+                inv = {}
+                for i in range(255, -1, -1):
+                    inv[tuple(((dac[i * 3 + c] & 63) * 255 + 31) // 63 for c in range(3))] = i
+                o = page << 16
+                self.vram[o:o + 256000] = bytes(inv[tuple(rgb[j * 3:j * 3 + 3])] for j in range(256000))
+            mu.mem_write(0xa0000, bytes(self.vram[self.pos * self.GRAN:][:0x10000]))
+        # the DAC before the first upload: the fade state 0x1fb7dc (12 bytes per colour, current
+        # value 9.7 fixed point), as src/host/session.js dacFromFadeState
+        fs_ = mu.mem_read(live(0x1fb7dc), 256 * 12)
+        self.dac = bytearray((struct.unpack_from('<H', fs_, i * 12 + c * 2)[0] >> 7) & 0x3f for i in range(256) for c in range(3))
+        self.dacw = 0
+        self.switches = 0
+    def flush(self):
+        self.vram[self.pos * self.GRAN:self.pos * self.GRAN + 0x10000] = mu.mem_read(0xa0000, 0x10000)
+    def int10(self, ax):
+        bx = R(UC_X86_REG_EBX) & 0xffff; cx = R(UC_X86_REG_ECX) & 0xffff; dx = R(UC_X86_REG_EDX) & 0xffff
+        if ax == 0x4f05 and bx == 0:
+            if dx * self.GRAN + 0x10000 > len(self.vram): raise Exception('SVGA: window position %x' % dx)
+            if dx != self.pos:
+                self.flush(); self.pos = dx
+                mu.mem_write(0xa0000, bytes(self.vram[dx * self.GRAN:dx * self.GRAN + 0x10000]))
+            self.switches += 1
+        elif ax == 0x4f05 and bx == 1: pass  # window B: none (DOSBox answers AH = 1)
+        elif ax == 0x4f05 and bx == 0x100: W16(UC_X86_REG_EDX, self.pos)
+        elif ax == 0x4f07 and (bx & 0xff7f) == 0: self.start = dx * 640 + cx
+        elif ax in (0x4f05, 0x4f07): raise Exception('SVGA: INT 10h %x bx %x' % (ax, bx))
+    def out(self, port, v, size):
+        if size == 2: self.out(port, v & 0xff, 1); self.out(port + 1, (v >> 8) & 0xff, 1); return
+        v &= 0xff
+        if port == 0x3c8: self.dacw = v * 3
+        elif port == 0x3c9: self.dac[self.dacw % 768] = v & 0x3f; self.dacw += 1
+    def display(self):
+        self.flush()
+        return bytes(self.vram[self.start:self.start + 256000])
+    def snap(self, path):
+        open(path, 'wb').write(self.display() + bytes(self.dac))
+svga = SvgaModel() if args.svga else None
+if svga:
+    def mksvsnap(a, n):
+        seen = [0]
+        def h(uc, addr, size, ud):
+            seen[0] += 1
+            if seen[0] == n: svga.snap('%s.svga_%x_%d.bin' % (args.out, a, n)); L('SVGASNAP %x#%d tick %d start %x' % (a, n, ticks[0], svga.start))
+        return h
+    for x in args.svgasnap.split(','):
+        if x:
+            a, _, n = x.partition('#'); a = int(a, 16)
+            mu.hook_add(UC_HOOK_CODE, mksvsnap(a, int(n or 1)), None, live(a), live(a))
 vga_writers = collections.Counter()
 def hook_vga_write(uc, access, addr, size, value, ud):
     vga_writers[('mem', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
@@ -614,13 +696,21 @@ def mksnap(a):
 for x in args.snap.split(','):
     if x: a = int(x, 16); mu.hook_add(UC_HOOK_CODE, mksnap(a), None, live(a), live(a))
 head_want = set(int(x) for x in args.headsnaps.split(',') if x)
+svga_want = set()
+for x in args.svgaheads.split(','):
+    if '-' in x:
+        x, _, st_ = x.partition(':'); a_, b_ = x.split('-'); svga_want.update(range(int(a_), int(b_) + 1, int(st_ or 1)))
+    elif x: svga_want.add(int(x))
 head_hits = [0]
 def hook_headsnap(uc, addr, size, ud):
     n = head_hits[0]; head_hits[0] += 1
     if n in head_want:
         head_want.discard(n)
         open('%s.head_%d.bin' % (args.out, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
-if head_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
+        if svga: svga.snap('%s.svga_%d.bin' % (args.out, n))
+    elif svga and n in svga_want:
+        svga.snap('%s.svga_%d.bin' % (args.out, n))
+if head_want or svga_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)

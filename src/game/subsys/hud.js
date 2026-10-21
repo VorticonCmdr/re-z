@@ -566,22 +566,23 @@ function lockMarker(g, d, ebp) {
     bx = b;
   }
   const team = m.u8(ebp + 0x62) & 3;
-  d.hline(ax, bx, 5);
-  d.vline(ax, bx, 5);
+  const dl = team * 16 + 0x18; // the pixels (src/render/selection.js drawLock)
+  d.hline(ax, bx, 5, dl);
+  d.vline(ax, bx, 5, dl);
   ax = (ax + 0xe + si) & 0xffff;
-  d.hline(ax, bx, 4);
+  d.hline(ax, bx, 4, dl);
   ax = (ax + 4) & 0xffff;
-  d.vline(ax, bx, 5);
+  d.vline(ax, bx, 5, dl);
   ax = (ax - 0x12 - si) & 0xffff;
   bx = (bx + 0x12 + di) & 0xffff;
-  d.hline(ax, bx, 5);
+  d.hline(ax, bx, 5, dl);
   bx = (bx - 4) & 0xffff;
-  d.vline(ax, bx, 4);
+  d.vline(ax, bx, 4, dl);
   ax = (ax + 0x12 + si) & 0xffff;
-  d.vline(ax, bx, 4);
+  d.vline(ax, bx, 4, dl);
   ax = (ax - 4) & 0xffff;
   bx = (bx + 4) & 0xffff;
-  d.hline(ax, bx, 5);
+  d.hline(ax, bx, 5, dl);
   d.colour(team);
 }
 

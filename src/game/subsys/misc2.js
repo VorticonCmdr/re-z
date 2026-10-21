@@ -6,7 +6,7 @@ import { rand } from '../core.js';
 import { startMove } from './movement.js';
 import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
-import { Framebuffer } from '../../render/framebuffer.js';
+import { drawPage } from '../svga.js';
 
 const CODE = S(0x10000) - 0x10000; // live - static for obj1 (code pointers)
 
@@ -42,7 +42,7 @@ export function drawForts(g) {
   const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
   pf.g = g;
   pf.initState();
-  pf.drawForts(new Framebuffer());
+  pf.drawForts(drawPage(g));
   pf.commitDrawState();
 }
 

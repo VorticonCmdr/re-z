@@ -385,3 +385,42 @@ arms the marker: 0x17 before the call, 0x16 after). [reg]
 4. The "no" pointer 0xae4 (with a selection, pointer over a blocked target, the own fort area
    or a foreign type-0 building) and the other selection pointers (0xaec, attack 4, 0x2d, 0xa,
    6, 0x2b, 0x2c): translated through the shape table, not covered by a frame.
+
+## SVGA model: oracle framebuffer and draw-time frames
+
+Oracle (tools/oracle/emu_m2.py `--svga`, `--svgaheads A-B[:STEP]`, `--svgasnap`, `--svgaseed`): VESA mode
+0x100 as DOSBox's VBE answers it (ModeInfoBlock of the level_start capture: window A only, 64 KB
+granularity, 640 bytes per line). The 64 KB window at 0xa0000 is plain emulator memory; INT 10h 4F05
+(BX = 0) writes the window out to the 2 MB video memory and loads the new position, 4F07 sets the display
+start, ports 0x3c8/0x3c9 the DAC. `OUT.svga_K.bin` = displayed 640x400 page + DAC after K passes.
+[static: FUN_00037bb1 case 0x1b, FUN_00038d53, FUN_0003c416]
+
+Validation [reg]: seeded with DOSBox frames k (displayed page) and k-1 (back page, RGB mapped to a DAC
+index), the oracle reproduces the DOSBox frames in all 640x400 pixels and the DAC: idle_202 203..254 (51 frames),
+idle_259 257..262, idle_long 87..90, 110..120, 145/146, 176/177, 423/424, 479/480 (particle burst),
+581/582, 606/607, 684/685 (all 0 px). Negative controls: the first run in l1s_runC (page not seeded) 35447 px;
+frames compared with the wrong capture (idle_202 202 vs run from 203: 477 px). tests/unit/frames.test.js runs
+the port's equivalent (below) against the same DOSBox frames.
+
+Port: src/game/svga.js (g.env.video.svga, Session option `svga`). The simulation's drawing code writes
+pixels while it runs: Draw (sprites, rotozoom, lines, locks), do_scr terrain, the panel transfers
+(0x2e6d6/0x2e746 via src/render/panel.js), the dots 0x3d646/0x3d5d9/0x801c0 (circle, bullets, particles), the
+page flip and display start, the pointer save-under from the page, the mode set / page clear of FUN_0003c444. The frame is
+`display()` of the model; without the model (default) everything is as before (loop-head adapter, DOSBox
+snapshot tests unchanged).
+
+Result [oracle]: campaign levels 1..20, strict from the first loop head with both pages empty (as the oracle
+starts), 0 px and 0 DAC bytes at the fixture loop heads (every 3rd loop head to 150 plus the strict stop; level
+4 359, level 9 50, level 20 7 passes), planets desert, volcanic, arctic, jungle, city. The loop-head
+adapter path is not exact (marker counter 1, animated cell, production clock, plus unflagged 4..210 px
+frames in levels 3, 5, 6, 17, 19) and is kept only for the DOSBox tests.
+
+Found by the comparison: bullets / particle dots in the SVGA model needed their colours (0x5a1c4: (+4 & 0xf0) +
+0x17; shaded 2x2 dot 0x801c0 colours 0x13c6fb..d); the production rings of FUN_0004cb0c are drawn into the
+radar bitmap (not to the screen: ported, was gated at 0x4cb2f; levels 4 / 9 / 20 stops moved on); the building
+top cycle sound 0x40f92 (FUN_00082d00 + sample 0x10 + pan) was ported. Memory after those passes equals the
+oracle outside the classes (levels 4 pass 359, 9 pass 50: tests/unit/frames.test.js).
+Fixtures: local/captures/oracle/frames (meta.json, gzip, sha256 of the uncompressed files); recreate with
+`emu_m2.py --start-mem <tools/dev/level_run.mjs LEVEL 0 1 0 DUMP> --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 --svga --svgaheads 0-N:3`.
+Dev tools: tools/dev/frame_cmp.mjs, mem_cmp.mjs, svga_dosbox.mjs.
+Level 1 frames before pass 0: the level start (mode set) clears both pages (FUN_0003c469), the model shows black.

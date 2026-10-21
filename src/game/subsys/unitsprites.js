@@ -8,7 +8,7 @@ import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { loadSprite } from '../sprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
-import { Framebuffer } from '../../render/framebuffer.js';
+import { drawPage } from '../svga.js';
 import { spawnCritter } from './critters.js';
 import { randRange as fxRandRange } from './fxcommon.js';
 
@@ -74,7 +74,7 @@ export function doSpriteList(g) {
   pf.g = g;
   pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite cores (0x3cf67, 0x466bd)
   pf.initState();
-  pf.drawSpriteList(new Framebuffer());
+  pf.drawSpriteList(drawPage(g));
   pf.commitDrawState();
 }
 

@@ -8,6 +8,7 @@
 // the screen: viewport and panels) before the pointer is drawn. Without it the path stops.
 import { S } from '../memory.js';
 import { Draw, s16, codeTarget } from './draw.js';
+import { svgaOf, drawPage } from '../svga.js';
 
 // FUN_000816a4 0x816a4..0x816db. ecx: ECX at the call of [0xf4348]; its high word reaches
 // 0x1d59eb on the pointer shapes that load CX only (0x80e20, 0x80e30, 0x80f41).
@@ -22,7 +23,7 @@ export function presentFrame(g, ecx = 0) {
   // only then would the pixels of this first save (old page at (0, 0)) remain
   const full = secondSaveIsFull(g);
   if (!full) g.unsupported(0x813c7, 'save-under at (0, 0) not overwritten: old page pixels needed');
-  saveUnder(g, 0, 0xfd44, switched, () => new Uint8Array(256)); // EAX = 0, EBX = 0xfffffd44
+  saveUnder(g, 0, 0xfd44, switched, svgaOf(g) ? pagePixels(g) : () => new Uint8Array(256)); // EAX = 0, EBX = 0xfffffd44
   g.setb(0xfe976, 0);
   if (codeTarget(g, 0xf4360) !== 0x80f5c) g.unsupported(0xf4360, 'pointer draw entry');
   drawPointer(g, ecx, switched);
@@ -39,6 +40,8 @@ function swapPages(g) {
   g.setd(0x131365, b);
   g.setd(0x131369, a);
   const eax = (a << 16) | 0;
+  const sv = svgaOf(g);
+  if (sv) sv.start = eax >>> 0; // 4F07 (the model's display start)
   if (g.b(0x1e6896) !== 0x1b) {
     g.unsupported(0x38d6d, `display start for SVGA chipset ${g.b(0x1e6896)}`);
     return;
@@ -123,8 +126,19 @@ function saveUnder(g, ax, bx, switched, pixels) {
   }
 }
 
+// the screen pixels of the draw page [0x131365] in the SVGA model (FUN_0005b4d4's source)
+function pagePixels(g) {
+  return (x, y, w, h) => {
+    const fb = drawPage(g);
+    const out = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) out.set(fb.pixels.subarray((y + j) * 640 + x, (y + j) * 640 + x + w), j * w);
+    return out;
+  };
+}
+
 // CALL [0xf433c] (= 0x812b7) on its own with AX, BX (the dialogs and the level teardown)
 export function pointerSaveUnder(g, ax, bx) {
+  if (svgaOf(g)) { saveUnder(g, ax & 0xffff, bx & 0xffff, { bank: false }, pagePixels(g)); return; }
   saveUnder(g, ax & 0xffff, bx & 0xffff, { bank: false }, (x, y, w, h) => {
     const px = g.env && g.env.video && g.env.video.framePixels;
     if (!px) {
@@ -214,7 +228,7 @@ function drawPointer(g, ecx, switched) {
   g.setw(0xf4108, h);
   try {
     const px = g.env && g.env.video && g.env.video.framePixels;
-    saveUnder(g, ax, bx, switched, (x, y, ww, hh) => {
+    saveUnder(g, ax, bx, switched, svgaOf(g) ? pagePixels(g) : (x, y, ww, hh) => {
       if (!px) {
         g.unsupported(0x5b4d4, 'pointer save-under needs g.env.video.framePixels');
         return new Uint8Array(ww * hh);

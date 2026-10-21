@@ -485,12 +485,13 @@ const drawSkipped = (g) => g.m.u8((g.d(0xf4158) + S(0xc00ea)) >>> 0) !== 0;
 // only their bank switching and these colour bytes are game memory
 function pixelDriver(g, ptr, site, ax, bx, dl) {
   const t = (g.d(ptr) - D_CODE) >>> 0;
-  if (t === 0x3d5d9) { putPixel(g, ax, bx); return; }
+  // (the pixels, colour DL, go to the SVGA model only)
+  if (t === 0x3d5d9) { putPixel(g, ax, bx, dl); return; }
   if (t === 0x3d646) {
-    putPixel(g, ax, bx);
-    putPixel(g, ax + 1, bx);
-    putPixel(g, ax + 1, bx + 1);
-    putPixel(g, ax, bx + 1);
+    putPixel(g, ax, bx, dl);
+    putPixel(g, ax + 1, bx, dl);
+    putPixel(g, ax + 1, bx + 1, dl);
+    putPixel(g, ax, bx + 1, dl);
     return;
   }
   if (t === 0x801c0) {
@@ -498,10 +499,10 @@ function pixelDriver(g, ptr, site, ax, bx, dl) {
     const tb = m.u32(S(0x105e32) + g.w(0x1078bc) * 4);
     if (m.u8((tb + dl * 4) >>> 0) === 0xff) return;
     for (let i = 0; i < 3; i++) g.setb(0x13c6fb + i, m.u8((tb + dl * 4 + i) >>> 0));
-    putPixel(g, ax, bx);
-    putPixel(g, ax, bx + 1);
-    putPixel(g, ax + 1, bx);
-    putPixel(g, ax + 1, bx + 1);
+    putPixel(g, ax, bx, g.b(0x13c6fb));
+    putPixel(g, ax, bx + 1, g.b(0x13c6fc));
+    putPixel(g, ax + 1, bx, g.b(0x13c6fc));
+    putPixel(g, ax + 1, bx + 1, g.b(0x13c6fd));
     return;
   }
   drawBoundary(g, site, `particle plot [0x${ptr.toString(16)}] = 0x${t.toString(16)}`);

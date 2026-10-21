@@ -8,6 +8,9 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { timePoint } from '../timepoint.js';
 import { speechStart } from './speech.js';
+import { drawPage, svgaOf } from '../svga.js';
+import { Panels } from '../../render/panel.js';
+import { productionRate } from './draw.js';
 
 const svga = (g) => g.b(0xff352) !== 0;
 
@@ -1030,19 +1033,105 @@ function scopeClose(g, esi, edi) {
   if (g.d(0x129d98) >= 0x11) speechStart(g, 0, 0);
 }
 
-// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar
+// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar. The ring is
+// drawn into the radar bitmap (FUN_0003508f reads a pixel, FUN_00035059 writes it), not to the
+// screen: every pixel of a circle of radius [+0x33] around the building's radar position is
+// darkened through the shading table [0xd2374 + 7 * 4]. Radius: [+0x33] counts up from 2 to
+// [+0x32] + 1 on passes with [0xfe91b] set; [+0x32] = [0xf3e93] = the bitmap offset of
+// FUN_00041c81(building) * 0x50 through the radar scale tables (0x4cb36..0x4cb72).
 function productionRings(g) {
   const m = g.m;
   let ebp = S(0x17c0d8);
   for (let n = 0; n < 0x23; n++, ebp += 0x50) {
     if (m.u8(ebp + 4) !== 8) continue;
     if (m.u8(m.u32(ebp + 0x1e) + 8) !== g.b(0xfe91d)) continue;
-    g.unsupported(0x4cb2f, 'production ring of an own type-8 building (0x41c81, 0x4cf6c)');
+    let eax = Math.imul(productionRate(g, ebp, 0x41c8a), 0x50) >>> 0;
+    if (eax >= 0x800) eax = 0x7ff;
+    const col = g.d(0x12a982 + eax * 4) | 0;
+    const row = g.d(0x12c986 + eax * 4) | 0;
+    const r = (((col - row) >> 1) + col) | 0; // SUB, SAR 1, ADD
+    let x = g.d(0x12a982 + m.u16(ebp) * 4); // FUN_0004cbf1
+    let y = g.d(0x12c986 + m.u16(ebp + 2) * 4);
+    y = (y + g.d(0x1c51aa) - 2) >>> 0;
+    const cx = r & 0xffff; // MOV DX,BP; MOV CX,DX
+    m.w8(ebp + 0x32, cx & 0xff);
+    g.setw(0xf3e93, cx);
+    if (g.b(0xfe91b) !== 0) {
+      m.w8(ebp + 0x33, (m.u8(ebp + 0x33) + 1) & 0xff);
+      if (m.u8(ebp + 0x33) > ((cx + 1) & 0xff)) m.w8(ebp + 0x33, 2);
+    }
+    const sv = svga(g);
+    x = (x + g.d(0x12a968) + 0x120 + (sv ? 0x140 : 0)) >>> 0;
+    y = (y + 0x92 + (sv ? 0x92 : 0)) >>> 0;
+    ring(g, x, y, m.u8(ebp + 0x33));
   }
 }
 
+// FUN_0004cf6c: the clip window = the radar on the screen ([0x12a968] + 0x120 (+0x140 SVGA),
+// [0x12a96c], [0x12a970] x [0x12a974]); one circle of radius BP (unsigned 2..[0xf3e93]) through
+// [0xf4380] with CL = 7: FUN_0008039e (Bresenham, centre x + [0xf3d41], 16-bit), FUN_00080403
+// (eight points), FUN_0008048e (word clip compares), [0xf437c] = FUN_0005f783 (pixel shaded
+// through [0xd2374 + 7 * 4] in the radar bitmap)
+function ring(g, eax, ebx, bp) {
+  const clip = [g.d(0xf4104), g.d(0xf40fc), g.d(0xf4108), g.d(0xf4100)];
+  const xmin = (g.d(0x12a968) + 0x120 + (svga(g) ? 0x140 : 0)) >>> 0;
+  g.setd(0xf40fc, xmin);
+  g.setd(0xf4104, (xmin + g.d(0x12a970)) >>> 0);
+  g.setd(0xf4100, g.d(0x12a96c));
+  g.setd(0xf4108, (g.d(0x12a96c) + g.d(0x12a974)) >>> 0);
+  if (bp >= 2 && bp <= g.w(0xf3e93)) {
+    const t1 = (g.d(0xf4380) - S(0x10000) + 0x10000) >>> 0;
+    const t2 = (g.d(0xf437c) - S(0x10000) + 0x10000) >>> 0;
+    if ((t1 !== 0x803fd && t1 !== 0x8039e) || (t2 !== 0x5f7b5 && t2 !== 0x5f783)) {
+      g.unsupported(0x4cfe1, `ring drawers [0xf4380] 0x${t1.toString(16)} / [0xf437c] 0x${t2.toString(16)}`);
+    } else {
+      g.setb(0x13c6fa, 7);
+      circle(g, (eax + g.w(0xf3d41)) & 0xffff, ebx & 0xffff, bp);
+    }
+  }
+  g.setd(0xf4100, clip[3]);
+  g.setd(0xf4108, clip[2]);
+  g.setd(0xf40fc, clip[1]);
+  g.setd(0xf4104, clip[0]);
+}
+
+const sw16 = (v) => (v << 16) >> 16;
+function circle(g, si, di, r) {
+  let cx = r & 0xffff;
+  let dx = 0;
+  let ax = (3 - ((r + r) & 0xffff)) & 0xffff;
+  for (;;) {
+    for (const [a, b] of [[si + cx, di + dx], [si - cx, di + dx], [si + cx, di - dx], [si - cx, di - dx],
+      [si - dx, di + cx], [si - dx, di - cx], [si + dx, di - cx], [si + dx, di + cx]]) ringPixel(g, a & 0xffff, b & 0xffff);
+    if (ax & 0x8000) ax = (ax + ((dx << 2) & 0xffff) + 6) & 0xffff;
+    else {
+      ax = (ax + ((((dx - cx) & 0xffff) << 2) & 0xffff) + 0xa) & 0xffff;
+      cx = (cx - 1) & 0xffff;
+    }
+    dx = (dx + 1) & 0xffff;
+    if (!(sw16(cx) >= sw16(dx))) break;
+  }
+}
+
+// FUN_0008048e + FUN_0005f783 (AX, BX zero-extended: every operation on them is 16-bit)
+function ringPixel(g, ax, bx) {
+  if (sw16(ax) < sw16(g.w(0xf40fc))) return;
+  if ((bx - g.w(0xf4100)) & 0x8000) return; // CMP BX,[0xf4100]; JS
+  if (sw16(ax) >= sw16(g.w(0xf4104))) return;
+  if (sw16(bx) >= sw16(g.w(0xf4108))) return;
+  const x = (ax - g.d(0xf40fc)) | 0;
+  const y = (bx - g.d(0xf4100)) | 0;
+  let dl = 7; // DL = the low byte of DX = BP (EBP = ECX = 7 at 0x803c6) unless the read succeeds
+  if (x >= 0 && y >= 0 && (x >>> 0) < g.d(0x12a970) && (y >>> 0) < g.d(0x12a974)) {
+    dl = g.m.u8((Math.imul(y, g.d(0x12a954)) + x + g.d(0x12a95c) + g.d(0x12a964)) >>> 0); // FUN_0003508f
+  }
+  const cl = g.m.u8((g.d(0xd2374 + g.b(0x13c6fa) * 4) + dl) >>> 0);
+  radarDot(g, x, y, cl);
+}
+
 // ---- copying the panel to the screen (SVGA). Only the SVGA bank state is game memory:
-// the pixels go to the video window (screen output, not modelled here).
+// the pixels go to the video window: into the SVGA model when there is one (the transfer
+// code of src/render/panel.js on the draw page [0x131365]).
 // FUN_00037bb1 with the VESA chipset (0x38041)
 function selectBank(g, eax) {
   const ax = eax & 0xffff;
@@ -1075,6 +1164,7 @@ function screenCopy(g, edi, bank, rows, rowBytes, stride) {
 // FUN_0002e6d6: main panel strip EBX ([0x11fa80] offsets, screen table 0x131cd1, bank table
 // 0x131371) of ECX rows
 function copyMainStrip(g, ebx, ecx) {
+  if (svgaOf(g)) new Panels(g).mainStrip(drawPage(g), ebx, ecx);
   let edi = g.d(0x131cd1 + ebx * 4);
   const di = (edi & 0xffff) + 0x220;
   const cf = di > 0xffff ? 1 : 0;
@@ -1093,6 +1183,7 @@ function copyLowPanel(g) {
   g.setb(0x12e9e6, al >> 1);
   if (!(al & 1)) return;
   const ebx = g.d(0x12ea0e);
+  if (svgaOf(g)) new Panels(g).lowerPanel(drawPage(g));
   const edi = g.d(0x131cd1 + ebx * 4);
   const bank = (g.b(0x131371 + ebx) + g.d(0x131365)) >>> 0; // ADD DI,0 clears CF
   screenCopy(g, edi, bank, 0x20, 0x220, 0x60);
