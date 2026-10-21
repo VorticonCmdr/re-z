@@ -16,6 +16,7 @@ import { followPath, advancePath } from './movement.js';
 import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
+import { objectBox } from './ordercheck.js';
 
 const UNIT0 = 0x162e54;
 const GROUP0 = 0x1857a4;
@@ -452,9 +453,12 @@ function unitCommand(g, ebp, al) {
   if (al === 8 || al === 9) return;
   if (al === 5) m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   m.w8(ebp + 0xad, 0xff);
-  if (g.b(0xff210) === 5 || g.b(0xff210) === 2) {
-    g.unsupported(0x4703a, 'attack command target test FUN_00049557');
-    return;
+  if (g.b(0xff210) === 5) {
+    // 0x4704a: an attack on a position (+0xd80 = the unit word, the point 0xf3e11 / 0xf3e13) inside an
+    // object box (FUN_00049557) marks +0xad = 1
+    if (objectBox(g, g.w(0xf3e11), g.w(0xf3e13))) m.w8(ebp + 0xad, 1);
+  } else if (g.b(0xff210) === 2) {
+    if (objectBox(g, g.w(0xf3e0f), g.w(0xf3e11))) m.w8(ebp + 0xad, 1);
   }
   // 0x47069
   m.w16(ebp + 0x50, g.w(0xf3e0f));

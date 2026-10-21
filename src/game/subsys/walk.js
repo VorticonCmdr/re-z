@@ -351,7 +351,7 @@ function reloadCounter(g, ebp) {
 }
 
 // +0x3c counts down; on underflow reload it and advance the walk frame +0x32 (0..3)
-function animate(g, ebp) {
+export function animate(g, ebp) {
   const m = g.m;
   const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
   m.w8(ebp + 0x3c, c);
@@ -1104,7 +1104,7 @@ export function ignoreObject(g, ebp, dh) {
 
 // FUN_000793b9: members (group list +0x14) that are inside a vehicle (+0x87 bit 2), or out
 // of play (+0x31 bit 6, not +0x87 bit 3), and not boarding (+0x5b)
-function countWaiting(g, grp) {
+export function countWaiting(g, grp) {
   const m = g.m;
   let dl = 0;
   for (let i = 0; i < 0x14; i++) {

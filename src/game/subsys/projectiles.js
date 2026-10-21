@@ -126,6 +126,32 @@ export function createMissile(g, ebp, ax, bx, cx, dx, esi) {
   return rec;
 }
 
+// FUN_00059729 (EBP = the shooter): as createMissile without the launch sample: the shooter's
+// target scatters (FUN_000597bf), FUN_00082d00 runs for its side effect (the screen x
+// 0x13c96e), record kind +0x21 = 2, +0x2a = 1. Used by FUN_000603bb (state 0x14 / 0x49 shots of
+// +0x79 = 0xf units). Returns the record or null (CF).
+export function createShot(g, ebp, ax, bx, cx, dx, esi) {
+  const m = g.m;
+  ax &= 0xffff; bx &= 0xffff; cx &= 0xffff; dx &= 0xffff;
+  if (ax === cx && bx === dx) return null;
+  if (esi === 0) return null;
+  scatterTarget(g, ebp, cx, dx); // FUN_000597bf
+  g.setd(0xf40c0, m.u32(ebp + 0x10));
+  nearView(g, ax, bx); // FUN_00082d00 (CF unused)
+  const rec = initRecord(g, ebp, ax, bx, cx, dx, esi);
+  if (rec === null) return null;
+  m.w8(rec + 0x21, 2);
+  m.w8(rec + 0x2a, 1);
+  m.w8(rec + 0x17, 0x10);
+  const a = angleTo(ax, bx, cx, dx);
+  m.w8(rec + 0x18, Math.floor(((a << 8) >>> 0) / 0x168) & 0xff);
+  m.w16(rec + 0xc, 0);
+  m.w32(rec + 0x10, 0);
+  m.w16(rec + 0x26, 0);
+  m.w8(rec + 0x1f, (m.u8(S(0x10714b) + (m.u8(g.d(0xf40c0)) & 0x7f)) + 1) & 0xff);
+  return rec;
+}
+
 // FUN_000597bf: the unit at the target point (FUN_00078dfc, box table 0x139673), a soldier of
 // another group with accuracy and no hold: its group scatters once (FUN_00059826 while +0x3f
 // is 0), +0x3f = 0x44, +9 bit 0 cleared
@@ -315,8 +341,16 @@ function projectile(g, ebp) {
     dodge(g, ebp);
     return;
   }
-  if (k & 0x40) { g.unsupported(0x58c54, 'projectile kind +0x21 bit 6 (FUN_000591f3)'); return; }
-  if (m.u8(ebp + 0x2a) === 1) { g.unsupported(0x58c65, 'projectile +0x2a = 1 (FUN_000592bb)'); return; }
+  if (k & 0x40) { // 0x58c54: FUN_000591f3
+    if (flameFlight(g, ebp, 4, 0x656)) { impact(g, ebp); return; }
+    dodge(g, ebp);
+    return;
+  }
+  if (m.u8(ebp + 0x2a) === 1) { // 0x58c65: FUN_000592bb
+    if (flameFlight(g, ebp, 5, 0x179e)) { impact(g, ebp); return; }
+    dodge(g, ebp);
+    return;
+  }
   if (s16(m.u16(ebp + 0xc)) < 0) {
     m.w16(ebp + 0xc, m.u16(ebp + 0xe));
     m.w32(ebp + 0x10, (m.u32(ebp + 0x10) + 1) >>> 0);
@@ -355,6 +389,33 @@ function projectile(g, ebp) {
     launchSmoke(g, ebp); // FUN_000599ec
   }
   dodge(g, ebp); // FUN_00058f24
+}
+
+// FUN_000592bb (+0x2a = 1, sprite 0x179e + frame, looped sample slot 5) / FUN_000591f3 (+0x21
+// bit 6, sprite 0x656 + frame, slot 4): a fire jet's pass. Near the view the looped sound
+// request 0x11d736 and its pan 0x11d734 are set; frame +0x10 = (+0x10 + 1) & 3, speed +0x17 + 0x10
+// up to 0xff, +0x26 + 1; terrain higher than +0x1f stops it (CF, the impact); else drawn rotated
+// (zoom 1, angle 0xff - +0x18) at the new position
+function flameFlight(g, ebp, slot, base) {
+  const m = g.m;
+  if (nearView(g, m.u16(ebp), m.u16(ebp + 2))) {
+    g.setb(0x11d736, slot);
+    g.setw(0x11d734, g.w(0x13c96e));
+  }
+  m.w8(ebp + 0x10, (m.u8(ebp + 0x10) + 1) & 3);
+  if (m.u8(ebp + 0x17) <= 0xef) m.w8(ebp + 0x17, m.u8(ebp + 0x17) + 0x10);
+  m.w16(ebp + 0x26, m.u16(ebp + 0x26) + 1);
+  const x = g.w(0xf3dbb), y = g.w(0xf3dbd);
+  const terrain = m.u8(S(0x10714b) + (m.u8(mapCell(x, y) + 0x4000) & 0x7f));
+  m.w16(ebp, x);
+  m.w16(ebp + 2, y);
+  if (terrain > m.u8(ebp + 0x1f)) return true;
+  g.setw(0xd052c, 1);
+  g.setd(0xf4130, (0xff - m.u8(ebp + 0x18)) >>> 0);
+  const d = new Draw(g);
+  d.rotozoom((x - g.w(0xf3f60)) & 0xffff, (y - g.w(0xf3f64)) & 0xffff, (m.u32(ebp + 0x10) + base) & 0xffff); // FUN_000466a8
+  d.done();
+  return false;
 }
 
 // FUN_000590c5: a missile's pass (+0x21 bit 0): frame +0x10 = (+0x10 + 1) & 3, speed +0x17 +
@@ -465,7 +526,15 @@ function impact(g, ebp) {
   ax = (ax - 0xc) & 0xffff;
   bx = (bx - 0x18) & 0xffff;
   let dl = m.u8(ebp + 0x19);
-  if (m.u8(ebp + 0x2a) === 1) { g.unsupported(0x58a4b, 'impact of a +0x2a = 1 projectile (FUN_00058c76)'); return; }
+  if (m.u8(ebp + 0x2a) === 1) {
+    // 0x58a4b: a fire jet leaves a burning-ground object (FUN_00058c76), the building credit, and
+    // no further blast (SUB DL,0x32 then JMP 0x58ac2)
+    flameImpact(g, ebp, ax, bx);
+    buildingCredit(g, ebp);
+    g.setb(0xff33a, 0);
+    m.w16(ebp, 0xffff);
+    return;
+  }
   g.setb(0x13c942, 0xff);
   explosion(g, ax, bx, dl, ebp); // FUN_00082e0c
   buildingCredit(g, ebp); // FUN_00058d08
@@ -483,6 +552,43 @@ function impact(g, ebp) {
   }
   g.setb(0xff33a, 0);
   m.w16(ebp, 0xffff);
+}
+
+// FUN_00058c76 (EAX / EBX = the impact point - (0xc, 0x18)): at the point + (9, 0x15) one burning
+// object of type 0x46 + (1..7) (FUN_00058d2f, an object record of 0x1b188c: +0x22 = the
+// terrain's byte of table 0x1057a7, +0x26 = the jet's +0x1e); [0xf3e99] = that byte. The two
+// further RNG draws (0x58ccc, 0x58cdf) only feed offsets that the code overwrites with 0.
+// The sector byte +0xc uses DX >> 7 << 4 (the terrain byte, not y) [static: a quirk of the
+// original]; DH of the caller's EDX is taken as 0 [approx]
+function flameImpact(g, ebp, ax, bx) {
+  const m = g.m;
+  ax = (ax + 9) & 0xffff;
+  bx = (bx + 0x15) & 0xffff;
+  g.setw(0xf3e93, ax);
+  g.setw(0xf3e95, bx);
+  const dl = m.u8(S(0x1057a7) + (m.u8(mapCell(ax, bx) + 0x4000) & 0x7f));
+  g.setw(0xf3e99, dl);
+  let r = rand(g, 0x58cb8) & 7;
+  if (r === 0) r = 1;
+  rand(g, 0x58ccc);
+  rand(g, 0x58cdf);
+  // FUN_00058d2f: FUN_00049af3 (the first object record with a negative first word)
+  let esi = S(0x1b188c);
+  let n = 0xc8;
+  for (; n > 0; n--, esi += 0x28) if (m.u16(esi) & 0x8000) break;
+  if (n === 0) return;
+  m.w16(esi + 0x23, 0);
+  m.w32(esi + 8, 0xffffffff);
+  m.w16(esi, ax);
+  m.w16(esi + 2, bx);
+  m.w32(esi + 4, S(0xd5974) + ((0x19 * ((r + 0x46) & 0xff)) & 0xffff));
+  m.w8(esi + 0xd, 0);
+  m.w8(esi + 0x1a, 0);
+  m.w8(esi + 0x12, 0);
+  m.w8(esi + 0x21, 0);
+  m.w8(esi + 0x22, dl);
+  m.w8(esi + 0xc, ((ax >> 7) + (((dl >> 7) << 4) & 0xffff)) & 0xff);
+  m.w8(esi + 0x26, m.u8(ebp + 0x1e));
 }
 
 // FUN_00059528: an explosion of size DL / 2 at (ax, bx) + rand offsets (& 0x1f) - 0x10

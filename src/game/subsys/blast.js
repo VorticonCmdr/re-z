@@ -460,7 +460,7 @@ function sparkAt(g) {
 
 // FUN_000838df: objects (FUN_000291d1) at the four corners (x+4/x+0x14, y+0x10/y+0x20); a hit
 // damages the object (not translated); [0xf4134] = the record or the table end
-function objectDamage(g, ax, bx, dl, ebp) {
+export function objectDamage(g, ax, bx, dl, ebp) {
   if (g.b(0x13c966) !== 0) return;
   for (const [dx, dy] of [[4, 0x10], [0x14, 0x10], [4, 0x20], [0x14, 0x20]]) {
     const r = objectProbe(g, ax + dx, bx + dy);

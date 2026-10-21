@@ -2,7 +2,7 @@
 // +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
-import { vehicleFire, turretAttack, shellAtRecordTarget, fireMissiles, cpuTargetList, fireAtUnit, vehicleTarget, targetReaction, leadTarget } from './engage.js';
+import { vehicleFire, turretAttack, shellAtRecordTarget, fireMissiles, cpuTargetList, fireAtUnit, vehicleTarget, targetReaction, leadTarget, turretTarget, beyondRange } from './engage.js';
 import { aimSpread, createBullet } from './combat.js';
 import { createProjectile, createMissile } from './projectiles.js';
 import { S } from '../memory.js';
@@ -69,10 +69,10 @@ export function vehicleGuard(g, ebp) {
     return;
   }
   // FUN_00057a18 is TEST EBP,EBP: never zero here
-  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x31 bit 4, set by 0x7b361)'); return; }
+  if (m.u8(ebp + 0x31) & 0x10) { gunAttack(g, ebp); return; } // 0x76af4 (+0x31 bit 4, set by 0x7b361)
   // 0x767fd
-  if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x62 bit 3, set by 0x75635/0x74a95/0x7ae1d..)'); return; }
-  if (m.u8(ebp + 0x67) & 0x80) { g.unsupported(0x76af4, 'gun path 0x76af4 (+0x67 bit 7, set by 0x75635/0x74020)'); return; }
+  if (m.u8(ebp + 0x62) & 8) { gunAttack(g, ebp); return; } // (+0x62 bit 3, set by 0x75635/0x74a95/0x7ae1d..)
+  if (m.u8(ebp + 0x67) & 0x80) { gunAttack(g, ebp); return; } // (+0x67 bit 7, set by 0x75635/0x74020)
   if (g.b(0xfe91b) === 0) { sweepScan(g, ebp); return; }
   // 0x7681e
   const edi = m.u32(ebp + 8);
@@ -101,6 +101,78 @@ export function vehicleGuard(g, ebp) {
   if (((r.dl * 2) & 0xff) > m.u8(ebp + 4)) return; // ADD DL,DL; CMP DL,[EBP+4]; JA
   if (!isLiveEnemy(g, ebp, r.dh)) return;
   gunFire(g, ebp, r.dh); // 0x76888
+}
+
+// FUN_00076af4: a gun with a target (stat record +0xe / +0x10: group 0xfb2e / unit 0xef1f, see
+// engage.js turretTarget): the stat byte +0x14 counts down; every +0x3c passes the target is
+// looked up (FUN_00074a95); out of range an attacker (+0x67 bit 7) gives up and takes the
+// group's order; else the gun turns one facing step (on [0xfe91b] passes) towards the led aim
+// point and, when it points at it and is reloaded (+0x78 = 0), fires: the target group
+// reacts (FUN_00074020), the spread ((0x80 - accuracy) >> 2) and the shot FUN_0007698b
+function gunAttack(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91e) !== 0 && g.b(0xff20d) !== 2) return;
+  const edi = m.u32(ebp + 8);
+  let v = (m.u8(edi + 0x14) - 1) & 0xff;
+  if (v & 0x80) v = 0;
+  m.w8(edi + 0x14, v);
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (!(c & 0x80)) return;
+  m.w8(ebp + 0x3c, 0);
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
+  g.setd(0xf4134, 0xffffffff);
+  const t = turretTarget(g, ebp, m.u16(edi + 0xe), m.u16(edi + 0x10), ax, bx); // FUN_00074a95
+  if (t === null) return;
+  let cx = t.cx, dx = t.dx;
+  if (beyondRange(g, ebp)) { // FUN_0005885a CF
+    if (m.u8(ebp + 0x67) & 0x80) {
+      m.w8(ebp + 0x5a, 0);
+      m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
+      m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+      m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+      takeGroupOrder(g, ebp); // FUN_0007b659
+      return;
+    }
+  } else {
+    g.setw(0x1f21a0, cx);
+    g.setw(0x1f21a2, dx);
+    [cx, dx] = leadTarget(g, ebp, g.d(0xf4134), ax, bx, cx, dx); // FUN_0007483c
+  }
+  if (m.u8(ebp + 0x78) !== 0) {
+    cx = g.w(0x1f21a0);
+    dx = g.w(0x1f21a2);
+  }
+  const al = directionTo((ax + 0xe) & 0xffff, (bx + 0xc) & 0xffff, cx, dx); // FUN_00059cd8
+  if (al !== m.u8(ebp + 0x39)) {
+    if (g.b(0xfe91b) === 0) return;
+    const d = (al - m.u8(ebp + 0x39)) & 0xff;
+    m.w8(ebp + 0x39, ((m.u8(ebp + 0x39) + (d & 4 ? -1 : 1)) & 7));
+    m.w8(ebp + 0x3c, 2);
+    return;
+  }
+  // 0x76be6: pointing at it
+  if (m.u8(ebp + 0x78) !== 0) return;
+  const p = gunMuzzle(g, ebp); // FUN_0006373b
+  const t2 = turretTarget(g, ebp, p.cx, p.dx, p.ax, p.bx);
+  if (t2 !== null) {
+    g.setd(0x13b518, g.d(0xf4134));
+    if (!beyondRange(g, ebp)) {
+      let tx = t2.cx, ty = (t2.dx + 8) & 0xffff;
+      [tx, ty] = leadTarget(g, ebp, g.d(0xf4134), p.ax, p.bx, tx, ty);
+      let a = m.u8(ebp + 2);
+      if (!(m.u8(ebp + 0x67) & 0x80)) {
+        a = ((a >> 2) + a) & 0xff;
+        if (a & 0x80) a = 0x7f;
+      }
+      targetReaction(g, ebp, g.d(0x13b518)); // FUN_00074020
+      [tx, ty] = aimSpread(g, ebp, p.ax, p.bx, tx, ty, ((0x80 - a) & 0xffff) >> 2); // FUN_00063764
+      gunShot(g, ebp, p.ax, p.bx, tx, ty, g.b(0xff302));
+      m.w8(ebp + 0x78, (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff);
+    }
+  }
+  m.w8(ebp + 0x3c, 0);
 }
 
 // 0x7694c: on the other passes scan the facing +0x74 (cycling 0..7) without turning

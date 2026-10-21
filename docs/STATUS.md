@@ -116,25 +116,25 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | (DOSBox replays) | 400+ |
-| 2 | desert | exact | 2881 | 2882: 0x42078 vehicle factory production complete (level flow) |
-| 3 | desert | exact | 2611 | 2612: 0x76af4 gun path (combat) |
-| 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
-| 5 | volcanic | exact | 2372 | 2380: 0x7ae1d attack order handler +0x5a = 5 (combat); N 2372: the speech bytes 0x11d738.. differ from 2373 (oracle Miles stub) |
-| 6 | volcanic | exact | 2720 | 2721: 0x42078 vehicle factory production complete (level flow) |
-| 7 | volcanic | exact | 2326 | 2327: 0x42078 vehicle factory production complete (level flow) |
-| 8 | volcanic | exact | 2100 | 2258: 0x42078 vehicle factory production complete (level flow); N 2100: speech bytes from 2200 |
-| 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
-| 10 | arctic | exact | 2521 | 2522: 0x42078 vehicle factory production complete (level flow) |
-| 11 | arctic | exact | 1726 | 1727: 0x7ae1d attack order handler (combat) |
-| 12 | arctic | exact | 1282 | 1283: 0x75a2e state 0x49 (combat) |
-| 13 | jungle | exact | 2589 | 2590: 0x42078 vehicle factory production complete (level flow) |
-| 14 | jungle | exact | 2321 | 2322: 0x42078 vehicle factory production complete (level flow) |
-| 15 | jungle | exact | 3011 | 3012: 0x42078 vehicle factory production complete (level flow) |
-| 16 | jungle | exact | 2123 | 2124: 0x42078 vehicle factory production complete (level flow) |
-| 17 | city | exact | 1350 | 1795: 0x456a7 speech FUN_000463b2; N 1350: the speech countdown 0x11d630 differs from 1400 (oracle Miles stub) |
-| 18 | city | exact | 2843 | 2844: 0x42078 vehicle factory production complete (level flow) |
-| 19 | city | exact | 786 | 787: 0x75a76 state 0x4a (combat) |
-| 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
+| 2 | desert | exact | 2882 | 2882: 0x42078 vehicle factory production complete (economy) |
+| 3 | desert | exact | 2983 | 2983: 0x42078 vehicle factory production complete (economy) |
+| 4 | desert | exact | 2690 | 2690: 0x42078 vehicle factory production complete (economy) |
+| 5 | volcanic | exact | 2515 | 2515: 0x42078 vehicle factory production complete (economy) |
+| 6 | volcanic | exact | 2721 | 2721: 0x42078 vehicle factory production complete (economy) |
+| 7 | volcanic | exact | 2327 | 2327: 0x42078 vehicle factory production complete (economy) |
+| 8 | volcanic | exact | 2258 | 2258: 0x42078 vehicle factory production complete (economy) |
+| 9 | arctic | exact | 2128 | 2128: 0x42078 vehicle factory production complete (economy) |
+| 10 | arctic | exact | 2522 | 2522: 0x42078 vehicle factory production complete (economy) |
+| 11 | arctic | exact | 2274 | 2274: 0x42078 vehicle factory production complete (economy) |
+| 12 | arctic | exact | 2439 | 2439: 0x42078 vehicle factory production complete (economy) |
+| 13 | jungle | exact | 2590 | 2590: 0x42078 vehicle factory production complete (economy) |
+| 14 | jungle | exact | 2322 | 2322: 0x42078 vehicle factory production complete (economy) |
+| 15 | jungle | exact | 3012 | 3012: 0x42078 vehicle factory production complete (economy) |
+| 16 | jungle | exact | 2124 | 2124: 0x42078 vehicle factory production complete (economy) |
+| 17 | city | exact | 2394 | 2394: 0x42078 vehicle factory production complete (economy) |
+| 18 | city | exact | 2844 | 2844: 0x42078 vehicle factory production complete (economy) |
+| 19 | city | exact | 2377 | 2377: 0x42078 vehicle factory production complete (economy) |
+| 20 | city | exact | 2202 | 2202: 0x42078 vehicle factory production complete (economy) |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
@@ -148,8 +148,19 @@ trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit ta
 0x4b5f0 / 0x4b64b / 0x4b636. Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
-loading gated). Gated: vehicle production
-completion, the repair step, vehicle gun fire, a building destroyed by an explosion, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
+loading gated). Combat / orders / speech translated since (docs/re/NOTES.md "Attack orders, state 8, fire
+states, guns, speech gates"): the attack order handler 0x7ae1d, unit state 8 (0x735f3) and its walk step, rocket aim
+state 0x13, fire states 0x49 / 0x4a with the fire jets (shot 0x75980 / 0x75abe, 0x59729, flights 0x592bb / 0x591f3,
+impact 0x58c76), the gun attack 0x76af4, the object death timer 0x4a0a4, the "enemy destroyed" speech 0x75eea, the
+losing / winning / commentary speech timers, colour slots 8..11, the random smoke 0x2c251 call sites. Every level's
+strict stop is now the economy gate 0x42078 (vehicle factory production complete); behind it (loose runs and the oracle's
+executed-block list, tools/dev/untranslated.mjs) wait: vehicle type 0x20 / 0x22 driving state 0x38 (0x1f590, 0x1f5c1,
+0x1fd0c..), states 0x3d / 0x3e / 0x40 (0x63a2b, 0x63b25, 0x63a5d), 0x41 (0x74645), 0x47 (0x7455d), the 0x74922
+turret-lead cases, gun destroyed by an explosion 0x8455c, vehicle destroyed by a blast 0x850e9, remains of an undamaged
+unit 0x60d23, an explosion on a bridge 0x83192, an idle vehicle / gun that sees an enemy 0x77162, gun loses its target
+0x74de8, the type-0x1435 object takeover 0x791a0, wreck on blocked ground 0x7882e, danger mood countdown 0x45c97 (leaked
+AL / ESI), the random remark 0x42fab, and the CPU's later item choice 0x9c41e / 0x9c478. Gated: vehicle production
+completion, the repair step, a building destroyed by an explosion, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
 
 Movement gates ported (docs/re/NOTES.md "Movement gates"): the blocked robot slide FUN_00063367, the robot
 pathfinder search 0x4a388..0x4a4bc, the no-way path FUN_0004a2ba, FUN_0004b57b's object / attack target
@@ -313,6 +324,11 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   FUN_00083c05 object kill, wrecks on blocked ground 0x7882e, selection lists 0x75f34, the
   "enemy destroyed" speech 0x75eea, FUN_0003ea87 (building destroyed), the falling-tree path of
   FUN_00044288 beyond one record.
+- Captures wanted (attack orders and fire, DOSBox, final verify phase only): an attack order given by the player to a
+  unit within 32 pixels (the near branch 0x7aeb6) and to a position (0x7b12d, +0xd80) with a grenadier, a flamer
+  (+0x79 = 0xf) and a sniper (0x10) in the group (states 0x31 / 0x41 / 0x13, FUN_000751eb); a gun attacking (0x76af4) with a
+  group target; the losing commentary at level time 180 s and the winning taunt (>= 75 % territory); a fire jet impact
+  with DH of the caller's EDX at 0x58c76 (taken as 0).
 - Captures wanted (combat, for the verification phase): (1) combat880-like run with the view on
   the fight and DOSBox frames EVERY pass (frame 300's 925 px; bullets / grenades / smoke /
   explosions / craters inside the viewport: the effect pixels are only unit-tested); (2) a

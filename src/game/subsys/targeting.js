@@ -297,3 +297,15 @@ export function lineStep(g) {
   }
   g.setw(0xf3e87, ax); g.setw(0xf3e89, bx); g.setw(0xf3e8b, dx);
 }
+
+// FUN_0006c902: line of sight between two map points (AX, BX) and (CX, DX) at height 0 (the
+// words 0xf3e8b / 0xf3e91 cleared), then FUN_0006ca5b. Returns true (CF) when blocked.
+export function losPoints(g, ax, bx, cx, dx) {
+  g.setw(0xf3e8b, 0);
+  g.setw(0xf3e91, 0);
+  g.setw(0xf3e87, ax);
+  g.setw(0xf3e89, bx);
+  g.setw(0xf3e8d, cx);
+  g.setw(0xf3e8f, dx);
+  return traceLine(g);
+}

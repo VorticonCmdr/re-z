@@ -11,6 +11,7 @@ import { groupSum78d2a } from './control.js';
 import { buildingAt } from './unitsprites.js';
 import { planRoute } from './route.js';
 import { takeGroupOrder } from './states.js';
+import { orderAttack } from './attackorder.js';
 
 // 0x7ad19: driving state of a vehicle by type (+0x30); others 0x35
 const VEHICLE_STATE = new Map([[6, 9], [0x19, 0x36], [0x1e, 0x37], [0x20, 0x38], [0x22, 0x3a], [0x24, 0x3b], [0x26, 0x3c]]);
@@ -377,6 +378,7 @@ function memberSwitch42(g, ebp, dl) {
 
 const ORDER_HANDLERS = new Map([
   [1, orderMove],
+  [5, (g, ebp) => orderAttack(g, ebp, orderMove)], // FUN_0007ae1d (attackorder.js)
   [0xc, orderCritter],
 ]);
 

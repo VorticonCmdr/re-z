@@ -5,7 +5,7 @@ import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
 import { randAlt } from '../core.js';
 import { setTeamColours } from './control.js';
-import { speechRequest } from './speech.js';
+import { speechRequest, compMessage } from './speech.js';
 import { randomUnusedBit } from './orders.js';
 import { unitDies } from './damage.js';
 import { teamGivesUp } from './fort.js';
@@ -42,6 +42,47 @@ function nextLeader(g, start, team) {
   return null;
 }
 
+// FUN_000456ae: the losing commentary: a random unused phrase of 10 (mask 0x3ff, used bits
+// [0x10d2bb], message words at 0x1157a7; a number above 9 counts as 0) as a computer voice message
+// (FUN_000463b2), unless the level is decided; [0x134471] = 0xff
+function losingCommentary(g) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  const [bit, used] = randomUnusedBit(g, 0x3ff, g.w(0x10d2bb)); // FUN_00046086
+  g.setw(0x10d2bb, used);
+  const n = (bit | 0) > 9 ? 0 : bit;
+  const msg = m.u16(S(0x1157a7) + n * 2);
+  g.setb(0x134471, 0xff);
+  if (g.b(0x13446b) !== 0) compMessage(g, msg);
+}
+
+// FUN_0004653f (EBP = the leader): the winning taunt: a random unused phrase of 7 (mask 0x7f, used
+// bits [0x10d2af], phrases 0x1157f3) spoken by the leader (FUN_00043e70 mode 4); not while
+// [0xf3f68], nor with speech playing in a network game
+function winningTaunt(g, ebp) {
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const [bit, used] = randomUnusedBit(g, 0x7f, g.w(0x10d2af));
+  g.setw(0x10d2af, used);
+  const phrase = g.m.u16(S(0x1157f3) + ((bit * 2) >>> 0));
+  g.setd(0xf4174, ebp);
+  speechRequest(g, 4, phrase);
+}
+
+// FUN_00045688: the commentary message 0x10 (not while [0xf3f68]; [0x134471] = 0xff); then
+// FUN_00012564: the message bar [0x11eab8] = 0xdd with text 0x11edb7 and time 0x4d2 unless one runs
+function commentary(g) {
+  if (g.d(0xf3f68) === 0) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) compMessage(g, 0x10);
+  }
+  if (g.d(0x11eab8) === 0) {
+    g.setd(0x11eab8, 0xdd);
+    g.setd(0x11eabc, 0x11edb7);
+    g.setd(0x11eac0, 0x4d2);
+  }
+}
+
 // FUN_0004533e crap_timer: the player is losing (share < 25%, < 12% in multiplayer)
 function crapTimer(g) {
   if (g.d(0xf3f68) !== 0) return;
@@ -49,7 +90,7 @@ function crapTimer(g) {
   if (ecx < 0xb4 || ecx < s32(g.d(0x10cc1f))) return;
   const share = s16(teamShare(g, g.b(0xfe91d)));
   if (share >= (g.b(0xfe91e) !== 0 ? 0xc : 0x19)) return;
-  g.unsupported(0x45389, 'losing commentary (FUN_000456ae)');
+  losingCommentary(g); // FUN_000456ae
   g.setd(0x10cc1f, (g.d(0xd6a5c) + 0xa) >>> 0);
 }
 
@@ -66,7 +107,7 @@ function fortTimer(g) {
     return;
   }
   g.setd(0x10cbf1, ebp + 0xb8);
-  g.unsupported(0x4542a, 'winning taunt (FUN_0004653f)');
+  winningTaunt(g, ebp); // FUN_0004653f
 }
 
 // FUN_00045430: pending commentary every 10 s while [0x10cc4c] is set
@@ -74,7 +115,7 @@ function commentaryTimer(g) {
   if (g.d(0xf3f68) !== 0) return;
   if (g.b(0x10cc4c) === 0 || s32(g.d(0xd6a5c)) < s32(g.d(0x10cc48))) return;
   g.setd(0x10cc48, (g.d(0xd6a5c) + 0xa) >>> 0);
-  g.unsupported(0x4545e, 'commentary (FUN_00045688, FUN_00012564)');
+  commentary(g); // FUN_00045688, FUN_00012564
 }
 
 // FUN_0001beee wibble_near_timer: every 170 passes re-arm the "near" speech flags

@@ -8,7 +8,8 @@ import { findTerritory, TERR_END, removeOrder } from '../territory.js';
 import { vehicleFromObject, vehicleInit, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot, newWaypoint, followPath } from './movement.js';
 import { teamMessage } from './flags.js';
-import { unlock, releaseCpuQueue as removeCpuQueue, stopUnit } from './orders.js';
+import { unlock, releaseCpuQueue as removeCpuQueue, stopUnit, randomUnusedBit } from './orders.js';
+import { speechRequest } from './speech.js';
 import { accuracyBoost as groupBoost } from './engage.js';
 import { becomeIdle } from './states.js';
 
@@ -159,7 +160,7 @@ function groupEmpty(g, ebp, ebx, dl) {
   if (ebp === g.d(0xf4174)) g.setd(0xf4174, 0);
   if (g.d(0x1f2198) !== 0xffffffff) {
     const t = g.d(0x1f2198);
-    if (team !== g.b(0xfe91d) && (m.u8(t + 0x31) & 3) === g.b(0xfe91d)) g.unsupported(0x75eea, 'enemy destroyed speech (FUN_0004602f)');
+    if (team !== g.b(0xfe91d) && (m.u8(t + 0x31) & 3) === g.b(0xfe91d)) enemyDestroyedSpeech(g, t); // FUN_0004602f (EBP = the targeting unit)
     if ((t | 0) >= UNITS && (t | 0) <= S(0x16dad4)) groupBoost(g, t); // FUN_00075810
     g.setd(0x1f2198, 0xffffffff);
   }
@@ -188,6 +189,20 @@ function groupEmpty(g, ebp, ebx, dl) {
     g.setd(0xd6a50, g.d(0xd6a50) + score);
   }
   return true;
+}
+
+// FUN_0004602f: the player's unit that targeted the dead one speaks (EAX = 4) a phrase of
+// 0x11582b by a random unused bit of 7 ([0x10d2b5]); nothing while [0xf3f68] or a speech plays
+// with [0x10cc12] in a network game
+function enemyDestroyedSpeech(g, ebp) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const [bit, used] = randomUnusedBit(g, 0x7f, g.w(0x10d2b5)); // FUN_00046086
+  g.setw(0x10d2b5, used);
+  const phrase = m.u16(S(0x11582b) + ((bit * 2) >>> 0));
+  g.setd(0xf4174, ebp);
+  speechRequest(g, 4, phrase); // FUN_00043e70
 }
 
 // FUN_00097028: the score of a squad template (21 words from +0x1c: unit type records at

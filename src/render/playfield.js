@@ -347,7 +347,8 @@ export class Playfield {
   // ---- team colour selectors, table 0xf44dc (SVGA) ----
   // 0x5f3c9/0x5f3e2/0x5f3fb/0x5f414: remap[0x10+i] = base+i (base 0x10/0x20/0x30/0x40) and
   // clear 0xff324; slots 4..7 = 0x5f42d (silhouette: 0xff324 = 1, remap untouched);
-  // slot 8 = 0x5f3b7 (base 0x50, 0xff324 untouched). Slots 9..15 index past the table.
+  // slots 8..11 = 0x5f3b7 (base 0x50, 0xff324 untouched). Slots 12..15 (0x726b0, 0, 0x72ca4, 0x72c3c)
+  // are other code.
   setColour(n) {
     const st = this.st;
     st.seeded = false;
@@ -357,7 +358,7 @@ export class Playfield {
       st.ff324 = 0;
     } else if (n < 8) {
       st.ff324 = 1; // 0x5f42d: a no-op debug call (0x1b08c is RET), then 0xff324 = 1
-    } else if (n === 8) {
+    } else if (n <= 11) { // table entries 8..11 (0xf44fc..0xf4508) are all 0x5f3b7
       for (let i = 0; i < 16; i++) st.remap[0x10 + i] = 0x50 + i;
     } else {
       this.g.unsupported(0x5f42d, `colour slot ${n}`);

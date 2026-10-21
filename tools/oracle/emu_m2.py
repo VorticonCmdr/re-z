@@ -35,6 +35,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--image', required=True)
 ap.add_argument('--out', required=True)
 ap.add_argument('--stop', default='5637a')
+ap.add_argument('--ail-returns', default=None, help='JSON [[kind, value], ...] (tools/dev/ail_script.mjs): the answers of the game\'s calls to AIL_allocate_sample_handle (kind 0, wrapper 0xa0e8d) and AIL_sample_status (kind 1, wrapper 0xa16e1), in call order, instead of the stub\'s constants: the sound card decides when a sample is done, which is environment [env]')
 ap.add_argument('--start-mem', default=None, help='capture-range memory to start from (default boot call0.in.bin)')
 ap.add_argument('--attr', action='store_true')
 ap.add_argument('--blocks', action='store_true')
@@ -803,6 +804,10 @@ AIL = [0x9f909, 0x9fa85, 0x9fb18, 0xa0372, 0xa05c6, 0xa06b2, 0xa0790, 0xa092e, 0
 AIL_RET = {0xa29bd: 0x404040, 0xa351e: 2, 0xa0372: 8, 0xa06b2: 0x174e, 0xa0e8d: 0x84c100}
 AIL_OUT = {0xa0c42: 0x19f1b8, 0xa277e: 0x19f430}  # *arg0 = driver handle, result 0 = success
 ail_calls = []
+import json as _json
+ail_script = _json.load(open(args.ail_returns)) if args.ail_returns else None
+ail_pos = [0]
+ail_desync = []
 audio = {'t0': 0, 'rate': 22050}
 def mkail(a):
     def h(uc, addr, size, ud):
@@ -818,6 +823,14 @@ def mkail(a):
         mu.reg_write(UC_X86_REG_ESP, esp + 4)
         if a in AIL_OUT: mu.mem_write(st[1], struct.pack('<I', AIL_OUT[a]))
         ret = AIL_RET.get(a, 0)
+        if ail_script is not None and a in (0xa0e8d, 0xa16e1):
+            kind = 0 if a == 0xa0e8d else 1
+            if ail_pos[0] < len(ail_script) and ail_script[ail_pos[0]][0] == kind:
+                ret = ail_script[ail_pos[0]][1]
+                ail_pos[0] += 1
+            else:
+                ail_desync.append((ail_pos[0], kind, ticks[0]))
+                if len(ail_desync) == 1: L('AIL answer script out of step at call', ail_pos[0], 'kind', kind, 'tick', ticks[0])
         # streamed audio (JV player): the sample position advances with time (rate/70 bytes per
         # tick from the last start or buffer load) [model]
         if a in (0xa1355, 0xa1f8c): audio['t0'] = ticks[0]
@@ -1001,7 +1014,7 @@ while True:
         loophead_events(); lh_skip[0] = True
         continue
     executed += args.tickins
-    if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); break
+    if pc == stop or reached[0]: L('reached stop at tick', ticks[0]); L('AIL answers used', ail_pos[0], 'of', len(ail_script) if ail_script is not None else 0, 'out of step', len(ail_desync)); break
     if args.swapticks is not None:
         while swap_pending[0] > 0: swap_pending[0] -= 1; tick()
         if want_deliver[0]: want_deliver[0] = False; deliver()

@@ -2781,6 +2781,73 @@ from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later
   unit/fxdraw.test.js)]. Not recorded and still gated: the drag box, the line-of-sight debug
   (0xff356), the damaged-building smoke already in the sprite list.
 
+## Attack orders, state 8, fire states, guns, speech gates (src/game/subsys/attackorder.js, attackwalk.js, soldierfire.js)
+
+Evidence tags: [static] listing only; [oracle] a level's whole memory after N passes equal to the in-game
+oracle outside the classes (tests/unit/levelplay.test.js); [scen] an oracle run from a poked loop-head dump
+(tools/dev/poke_dump.mjs). Which lines a comparison covered: tools/dev/cov_lines.mjs (V8 block coverage).
+
+- Attack order handler FUN_0007ae1d (+0x5a = 5; order table entry 5): leaves the vehicle slot, the group's
+  +9 bit 3 and +0x3d cleared; a unit target (FUN_00073324): chains dropped, +0x6f bit 5 from +0x54, then 0x7ae78:
+  within 0x400 (squared, signed) a random neighbour point (the repeat loop 0x7aeb6 cannot repeat: ECX = EAX - 4 is
+  never 0), else the weapon-range tests (FUN_00073c4e: range * 7, line of sight FUN_0006c902 = targeting.js
+  losPoints; position orders: building at the point with [0x13ad0c], table 0x10718e) and the approach FUN_00073457
+  unless in range and seen; 0x7af4f: +0x5a negated, FUN_0007b224, robots state 8 (+0x5f = 1), vehicles by type
+  (0x18 0x35, 0x19 0x36, 0x1e 0x37, 0x20 / 0x22 0x38, 0x24 0x3b, 0x26 0x3c, else 9; +0x62 bit 3 and the stat record's
+  +0xe / +0x10 = the point). Position target 0xd80 (0x7b12d): box record (class 1), terrain class, object box;
+  a group with +0x95 units or kinds other than 0 / 0x10 attack-walk, kinds 0 / 0x10 turn it into a move order.
+  No valid target (0x7b082): the group at its own place (FUN_00057379, stand, salute FUN_00062350, FUN_0007b1c0 with the
+  "goes" speech FUN_000461d8 = speech.js goSpeech); members end the order; a leader takes the group's order.
+  [oracle: levels 5 / 11 (3 and 8 attack orders), 9, 12, 19; the near branch, the position branches and 0x7b111 are
+  [static] only: cov_lines] A gun with +0x79 = 2 and type 0x26 position attacks stop (the original ends in the fatal
+  screen / FUN_000754da).
+- State 8 FUN_000735f3 (attackwalk.js): no order: speech, stand, idle, salute; target checks FUN_00073d64 /
+  FUN_00073c10 (accuracy boost FUN_00075810 twice with +0x67 bit 7); in range and seen: the nearest member of the
+  target's group (FUN_000636af) is engaged (FUN_00073e07); else the walk step FUN_00073af4 (state 2's step with its own
+  head: FUN_000793b9 members still to come skip it; [0x11d530] = 2; the tail looks for an enemy object / unit) and what
+  became of it (KEEP states, +0x60 stuck: order 5 again, +0x66 countdown, +0x5a = 0xfb). Position targets
+  (0x7377d): a fort area of team 1, plain box / object box / class, the distance byte * 4 against +4, kinds 0xf (state
+  0x41 with the line of sight), 0 / 0x10 (state 0x31 grenade FUN_000739df, or a member with +0x95), 3 and others
+  (state 0x13, +0x5a = 0xfb, the leader gives the group's order to its members FUN_00073a9b). FUN_00075d30 scatters
+  the members. [oracle: levels 5, 11 (23 passes in state 8)]
+- State 0x13 FUN_00060110 (rocket soldier aiming) with FUN_00060183: missile kind 0 from the launcher table
+  0x13ad10 at the aimed unit (FUN_0007426e re-aims when +0x47 is not negative) or the spread point. [oracle: level 11,
+  96 passes]
+- Fire states 0x49 / 0x4a FUN_00075a2e / FUN_00075a76 and the shots FUN_00075980 (+0x79 = 0xf: sample 0x1b, no pan,
+  FUN_000603bb -> FUN_00059729 = projectiles.js createShot: record kind 2, +0x2a = 1 "fire jet") and FUN_00075abe
+  (+0x79 = 0x10: sample 0x2b, a bullet with its angle: FUN_0005a611 with [0x138d9d] = 1 computes FUN_00012131 into
+  +0x18 and +0x1a = 1). State 0x14 calls them for those kinds. Fire jets in flight FUN_000592bb / FUN_000591f3
+  (flameFlight: sample slot 5 / 4, sprite 0x179e / 0x656 + frame) and their impact FUN_00058c76 (a burning-ground object of
+  type 0x47..0x4d, [0xf3e99] = the terrain byte of table 0x1057a7; the sector byte uses DX >> 7 << 4, the terrain
+  byte, not y: a quirk; DH of the caller's EDX is taken as 0 [approx; equal in the oracle run]). Position shots
+  (FUN_000751eb) stay gated. [oracle: level 12, 2 shots, 25 flights, 6 impacts]
+- Gun with a target FUN_00076af4 (vehicles.js gunAttack; reached by +0x31 bit 4, +0x62 bit 3 or +0x67 bit 7): the stat byte
+  +0x14, every +0x3c passes FUN_00074a95 (turretTarget gun branch 0x74fe8: the target's centre, [0xf4134] = the
+  target), out of range an attacker gives up, else turn one facing step towards the led aim point and fire when it
+  points at it (target reaction FUN_00074020, spread, FUN_0007698b). [oracle: level 3, 62 passes]
+- Object death timer 0x4a0a4: FUN_000838df (objectDamage, strength 0x50 at + 1, + 1, [0x13c967] = [0x134f12] = 1),
+  then the record is freed. NOT an explosion: the first version called the explosion and diverged (level 3 pass
+  2961, found by loop-head bisection). [oracle: levels 3, 17]
+- "Enemy destroyed" speech FUN_0004602f (board.js enemyDestroyedSpeech: 7 phrases at 0x11582b, used bits 0x10d2b5)
+  [oracle: levels 3, 11]. Losing commentary FUN_000456ae (10 phrases at 0x1157a7, bits 0x10d2bb, computer voice
+  FUN_000463b2), winning taunt FUN_0004653f (0x1157f3, 0x10d2af), commentary FUN_00045688 + FUN_00012564 (timers.js).
+  [scen: losing commentary equals the oracle (level 3, clock 0xc0); taunt and commentary [static]]
+- Attack command bookkeeping 0x4704a (orders.js unitCommand): command 5 marks +0xad = 1 for a position inside an object
+  box (FUN_00049557), command 2 the same with [0xf3e0f] / [0xf3e11]. [static]
+- The sprite list colour slots 8..11 are all FUN_0005f3b7 (table 0xf44fc..0xf4508; a remains object of team 1 uses 9)
+  (render/playfield.js setColour); the random smoke FUN_0002c251 of burning objects (0x49f45) and fort effects
+  (0x82c08) uses fort.js smoke. [oracle: level 3]
+- Miles and the speech/ambient bytes (levels 5, 8, 17 from loop heads 2373 / 2200 / 1400): the divergence was the ORACLE's model.
+  emu_m2.py stubs every AIL wrapper: AIL_allocate_sample_handle returns the constant 0x84c100 (AIL_RET) and AIL_sample_status
+  (wrapper 0xa16e1, library 0xaee60) 0, so the game's free-channel test FUN_00022b1e (status == 2, SMP_DONE) never holds and
+  FUN_000226e9 picks channels by priority; the port, with the ported sample library, hands out real handles and statuses (done
+  when the mixer finished the sample; the sound card's DMA clock is environment). The first overlap of two samples makes the
+  channel bytes (0x11d630 / 0x11d730 playing flag and channel of the looped sample 3, 0x11d738 / 0x11d737 of sample 5, the pan
+  0x13c96e) differ. Fix of the oracle model: `emu_m2.py --ail-returns FILE` replays the answers of the port's calls (tools/dev/
+  ail_script.mjs records them: 156 answers for level 5's 2514 passes); with them level 5 equals the oracle in all bytes
+  outside the classes after 2514 and 2515 passes (5 bytes differed without), and levels 2..20 equal at their strict stops (the
+  fixtures local/captures/oracle/play/NN_pN.emu.bin plus NN_pN.ail.json). No port bug.
+
 ## Ctrl+R: restart the level (src/game/subsys/leave.js restartKey, src/game/bootlevel.js)
 
 - 0x1859f (single player): FUN_000180c4, the dialog screen FUN_00017ee0, the question

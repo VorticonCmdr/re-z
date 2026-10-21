@@ -16,11 +16,22 @@ import { stateKind24 } from './kind24.js';
 import { nearView, playSample } from './sound.js';
 import { unitDies } from './damage.js';
 import { TERRAIN_HANDLERS } from '../units.js';
+import { stateAttack, stateRocketAim } from './attackwalk.js';
+import { stateFire49, stateFire4a } from './soldierfire.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
   STATE_HANDLERS.set(st, f);
 }
+
+// entry 8: FUN_000735f3, carrying out an attack order (attackwalk.js)
+addState(8, stateAttack);
+// entry 0x13: FUN_00060110, a rocket soldier aiming at the order's target
+addState(0x13, stateRocketAim);
+
+// entries 0x49 / 0x4a: FUN_00075a2e / FUN_00075a76, the fire states of the +0x79 = 0xf / 0x10 soldiers
+addState(0x49, stateFire49);
+addState(0x4a, stateFire4a);
 
 // entries 9 and 0xa: FUN_00057466 itself (vehicles of +0x30 = 6 start in state 9)
 addState(9, vehicleUpdate);
