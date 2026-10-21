@@ -137,6 +137,11 @@ function setDistortionLevel(g) {
   const m = g.m;
   const clear = () => { for (const a of [0x129daf, 0x129dae, 0x129db0, 0x129db1, 0x129db2]) g.setb(a, 0); };
   const ebx = g.d(0xf416c);
+  // EBX at the exit (MOV EBX,[0xf416c]; MOV BL,0xe for the DIV): later steps up to the keyboard
+  // dispatch of the tail leave it, and FUN_00069a31 (deselect) passes it to the speech request
+  // (src/game/subsys/orders.js deselect) [oracle: EBX constant from 0x1738e to 0x179e9 in the
+  // passes checked]; with [0xf3f68] set it is a register of an earlier step: unknown (null)
+  g.ebx43e0d = g.d(0xf3f68) !== 0 ? null : ebx === 0 ? 0 : ((ebx & 0xffffff00) | 0xe) >>> 0;
   if (g.d(0xf3f68) !== 0 || ebx === 0) { clear(); return; } // FUN_00044269
   const lvl = Math.floor(m.u8(ebx + 0x10) / 0xe) & 0xff;
   if (lvl === 0) { clear(); return; }

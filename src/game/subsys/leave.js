@@ -11,7 +11,7 @@
 // flags [obj2 0xc00ea..0xc00ee] (src/game/input.js keyEvent); inkey reads and clears the word.
 import '../level.js'; // first: screen.js and level-ext.js import each other through level.js
 import { S } from '../memory.js';
-import { TAIL, IMPL, inkey } from '../pass.js';
+import { TAIL, IMPL, inkey, register } from '../pass.js';
 import * as screen from '../screen.js';
 import { fn229b5 } from '../sound.js';
 import { fn8fdca, fn69ab7 } from '../levelstate.js';
@@ -19,10 +19,15 @@ import { Draw } from './draw.js';
 import { smallText } from './hud.js';
 import { keyCheck48d64, registerHotspot } from './control.js';
 import { fortCamera } from './fort.js';
-import { selectUnit } from './orders.js';
+import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith } from './frame.js';
+import { nameField, saveDialog, loadDialog } from './savegame.js';
+import { fKey } from './fkeys.js';
+import { closePanel } from './building.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
+import { gameMenu as gameMenuDialog } from './gamemenu.js';
+import { writeOptions } from '../boot-main.js';
 
 const obj2 = (g, off) => (g.d(0xf4158) + S(off)) >>> 0; // [EDI + obj2 immediate]: the DOS-memory copy
 const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
@@ -30,7 +35,7 @@ const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
 // CALL [0xf4348] with EAX = al from a dialog at `call` (returning to `ret`): the frame boundary
 // (the host's input and ticks of the next frame), then SVGA swap_wait (present, the ticks, the
 // wait); the call and return sites are time points (src/game/timepoint.js)
-function* swap(g, al, ecx, call, ret) {
+export function* swap(g, al, ecx, call, ret) {
   const t = g.d(0xf4348) - 0x20f000;
   if (t !== 0x816a4) g.unsupported(0xf4348, `dialog frame wait -> 0x${t.toString(16)}`);
   yield al;
@@ -39,22 +44,22 @@ function* swap(g, al, ecx, call, ret) {
   timePoint(g, ret);
 }
 
-// CALL [0xf42ec] (the sprite core) with AX, BX, CX
-function sprite(g, ax, bx, cx) {
-  const d = new Draw(g);
+// CALL [0xf42ec] (the sprite core) with AX, BX, CX, onto the draw page
+export function sprite(g, ax, bx, cx) {
+  const d = new Draw(g, { screen: true });
   d.sprite(0xf42ec, ax, bx, cx);
   d.done();
 }
 
 // FUN_0005bd14 with ESI = the live string pointer
-function text(g, eax, ebx, esi, ecx, edx) {
-  const d = new Draw(g);
+export function text(g, eax, ebx, esi, ecx, edx) {
+  const d = new Draw(g, { screen: true });
   smallText(d, eax, ebx, esi, ecx, edx);
   d.done();
 }
 
 // FUN_00069ad5: copy the -1-terminated hot spot list `esi` (static) to 0x1b10b8
-function hotspots(g, esi) {
+export function hotspots(g, esi) {
   let edi = 0x1b10b8;
   let v;
   do {
@@ -113,9 +118,11 @@ function dialogScreen(g) {
 // through `buf` (game memory: it keeps the last piece, pixels of the displayed frame, an
 // environment input: g.env.video.framePixels); 64 KB windows by FUN_00037bb1 (the bank state
 // as the sprite core's: Draw commit)
-function copyPages(g, buf) {
+export function copyPages(g, buf) {
   g.setd(0x13136d, g.b(0x131348) === 1 ? 0x3e800 : 0x4b000);
   const total = g.d(0x13136d);
+  const v = g.env && g.env.video;
+  if (v && v.pageCopy) v.pageCopy(); // the host's page model: the draw page := the displayed page
   const d = new Draw(g);
   let bank = 0;
   let src = 0xa0000;
@@ -150,7 +157,7 @@ function dialogBox(g) {
 // FUN_0008b317: "quit?" confirmation. Enter (or the button whose handler 0x8edf6 sets
 // 0x140f1f) confirms, Esc (handler 0x8ee0e, 0x140f1e) cancels; a pressed button shows for 5
 // frames. Returns CF (true = confirmed).
-function* confirmQuit(g) {
+export function* confirmQuit(g) {
   const outer = g.dialog;
   g.dialog = 'quit'; // for the host (the port does not draw the dialog box)
   try {
@@ -159,16 +166,18 @@ function* confirmQuit(g) {
     g.dialog = outer;
   }
 }
-function* confirmQuitLoop(g) {
-  timePoint(g, 0x8b317);
+// the same confirmation with another box and other waits (FUN_0008b7d2, Ctrl+R)
+const QUIT_BOX = { at: 0x8b317, box: (g) => dialogBox(g), swap1: 0x8b341, swap2: 0x8b448, yes: 0x8b47e, no: 0x8b480 };
+function* confirmQuitLoop(g, dlg = QUIT_BOX) {
+  timePoint(g, dlg.at);
   g.setb(0x140f1f, 0);
   g.setb(0x140f1e, 0);
   g.setb(0x10d4d3, 3);
-  if (g.b(0x10d4d2) === 0) g.unsupported(0x8b335, 'quit dialog title FUN_0008e1af');
-  dialogBox(g);
-  yield* swap(g, 0, 0x1272 - 0x20, 0x8b341, 0x8b347); // ECX: FUN_0005bd14's font register (high word 0)
-  if (g.b(0x10d4d2) === 0) g.unsupported(0x8b350, 'quit dialog title FUN_0008e1af');
-  dialogBox(g);
+  if (g.b(0x10d4d2) === 0) nameField(g); // FUN_0008e1af (from the save / load dialogs)
+  dlg.box(g);
+  yield* swap(g, 0, 0x1272 - 0x20, dlg.swap1, dlg.swap1 + 6); // ECX: FUN_0005bd14's font register (high word 0)
+  if (g.b(0x10d4d2) === 0) nameField(g);
+  dlg.box(g);
   for (;;) {
     const x = g.d(0x140f72), y = g.d(0x140f76);
     if (g.b(0x1c5186) === 0) {
@@ -194,15 +203,67 @@ function* confirmQuitLoop(g) {
     checkHotspots(g);
     // ECX: check_hotspots leaves CX = the cursor x; the high word is FUN_0005bd14's / the
     // button draws' (0)
-    yield* swap(g, 0, g.w(0xf3cdb), 0x8b448, 0x8b44e);
-    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) { timePoint(g, 0x8b47e); return true; }
+    yield* swap(g, 0, g.w(0xf3cdb), dlg.swap2, dlg.swap2 + 6);
+    if (g.b(0x140f1f) !== 0 && (g.b(0x140f1f) & 0xe) === 0) { timePoint(g, dlg.yes); return true; }
     if (g.b(0x140f1e) === 0 || (g.b(0x140f1e) & 0xe) !== 0) continue;
-    timePoint(g, 0x8b480);
+    timePoint(g, dlg.no);
     hotspots(g, 0x140850);
     g.setb(0x140f1f, 0);
     g.setb(0x140f1e, 0);
     return false;
   }
+}
+
+// FUN_0008b955 (single player, [0x1dc99d] = 0): the box with the restart question
+function restartBox(g) {
+  fn8fdca(g);
+  if (g.b(0x1dc99d) !== 0) { g.unsupported(0x8b963, 'restart box with [0x1dc99d] (multiplayer)'); return; }
+  const x = g.d(0x140f72), y = g.d(0x140f76);
+  sprite(g, (0x48 + x) >>> 0, (0x47 + y) >>> 0, 0x18c9);
+  hotspots(g, 0x140c74);
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x8b9f4, 'restart box texts (multiplayer)'); return; }
+  text(g, (0x50 + x) >>> 0, (0x5b + y) >>> 0, g.d(0x14134c), 0x1272, 0x80);
+  text(g, (0x50 + x) >>> 0, (0x65 + y) >>> 0, g.d(0x141350), 0x1272, 0x80);
+}
+const RESTART_BOX = { at: 0x8b7d2, box: restartBox, swap1: 0x8b7fc, swap2: 0x8b903, yes: 0x8b939, no: 0x8b93b };
+
+// FUN_0008b7d2: "restart the level?" (Enter / Esc, the buttons). Returns CF (true: restart)
+function* confirmRestart(g) {
+  const outer = g.dialog;
+  g.dialog = 'restart';
+  try {
+    return yield* confirmQuitLoop(g, RESTART_BOX);
+  } finally {
+    g.dialog = outer;
+  }
+}
+
+// 0x1859f Ctrl+R: the confirmation; yes: OPTIONS.CFG, the fade and the level loaded and started
+// again (CALL 0x5637a, JMP 0x56018: the session's restart); no: back to the main loop
+function* restartKey(g) {
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x185a8, 'Ctrl+R in multiplayer (FUN_00046a75)'); return 'continue'; }
+  stopSounds(g); // FUN_000180c4
+  g.setd(0x140f72, 0);
+  g.setd(0x140f76, 0);
+  g.setw(0xf3d5f, 0);
+  g.setw(0xf3d61, 0);
+  g.setw(0xf3db7, 0);
+  dialogScreen(g); // FUN_00017ee0
+  g.setb(0x10d431, 1);
+  g.setb(0x10d4d2, 1);
+  g.setb(0x1dc99d, 0);
+  const yes = yield* confirmRestart(g);
+  g.setb(0x1d5b05, 0);
+  if (yes) {
+    g.setb(0x10d431, 0);
+    return { exit: 0x5637a, code: g.d(0x11598d), from: 'restart' };
+  }
+  g.setb(0x11566d, 0);
+  g.setb(0x10d431, 0);
+  fn69ab7(g);
+  g.setb(0x10d431, 0);
+  g.setb(0x1d5b05, 0);
+  return 'continue';
 }
 
 // the dialog box's hot spot handlers (table 0x140c74)
@@ -365,14 +426,45 @@ function releaseCpuQueue(g) {
   }
 }
 
-// FUN_00017f57: the in-game menu (FUN_0008a832) - not translated
+// 0x17f9e (L) / 0x1800e (S): the load / save dialog straight from the keyboard; quit from it
+// (q, Enter): the level is left with code 0x29 / 0x2a; else back to the main loop (JMP 0x14741)
+function* saveLoadKey(g, dialog, code) {
+  g.setb(0x1d5b05, 1);
+  stopSounds(g); // FUN_000180c4
+  if (code === 0x2a) { g.setd(0x140f72, 0); g.setd(0x140f76, 0); } // (FUN_00017ee0 sets them again)
+  dialogScreen(g); // FUN_00017ee0
+  g.setw(0xf3d5f, 0);
+  g.setw(0xf3d61, 0);
+  g.setb(0x10d431, 1);
+  const outer = g.dialog;
+  g.dialog = code === 0x2a ? 'save' : 'load';
+  try {
+    yield* dialog(g);
+  } finally {
+    g.dialog = outer;
+  }
+  g.setb(0x10d431, 0);
+  if (g.b(0x10d4d1) !== 0) {
+    writeOptions(g); // FUN_0001eae4
+    g.setb(0x10d4d1, 0);
+    return leave(g, code); // [0x11598d] = code, FUN_000892cf, JMP 0x13ae4
+  }
+  fn69ab7(g);
+  g.setb(0x1d5b05, 0);
+  return 'continue';
+}
+
+// FUN_00017f57: the in-game menu (FUN_0008a832, src/game/subsys/gamemenu.js); OPTIONS.CFG is
+// written after it (FUN_0001eae4); Quit Game leaves the level with code 0x28
 function* gameMenu(g) {
   g.setb(0x10d431, 1);
   g.setb(0x1d5b05, 1);
   dialogScreen(g);
-  g.unsupported(0x8a832, 'in-game menu FUN_0008a832');
-  yield* [];
-  return null;
+  const quit = yield* gameMenuDialog(g);
+  writeOptions(g); // PUSHFD / FUN_0001eae4 / POPFD
+  g.setb(0x1d5b05, 0);
+  if (!quit) return null;
+  return leave(g, 0x28); // FUN_00048fbc (multiplayer), FUN_0001eae4 and FUN_000892cf: restartLevel
 }
 
 // ---- leaving the level ---------------------------------------------------------------------
@@ -389,7 +481,7 @@ export function levelTeardown(g) {
     screen.fn485ad(g, 3);
     // AX = 0x300 (FUN_000825e4 keeps EAX): never a pointer x, so the old save-under is
     // restored whatever BX is
-    pointerTarget(g, 0xf433c, 0x300, 0);
+    screen.callPtr(g, 0xf433c, 0x300, 0); // SVGA 0x812b7 / VGA 0x81056 (from the front end's Load Game)
     g.setb(0xfe976, 0);
     screen.fn82682(g);
     g.setb(0xf3e93, 0);
@@ -415,12 +507,15 @@ export function levelTeardown(g) {
   if (g.b(0x1d6339) === 0 && g.b(0x1d633c) === 0) {
     g.setb(0x115668, 1);
     screen.fn82505(g, S(0x1b3af0), 0x100);
-  } else {
-    g.unsupported(0x893e6, 'teardown palette without the fade (FUN_0008269d)');
+  } else { // 0x893e6: the palette at once
+    g.m.copy(S(0x1b37f0), S(0x1b3af0), 0x300);
+    screen.fn8269d(g);
   }
   g.setb(0xff352, ff352);
   g.setw(0xf4108, f4108);
 }
+
+register(0x892cf, levelTeardown); // called by the loading screen FUN_00088eb2 (screen.js)
 
 // CALL [0xf433c] = 0x812b7 from translated code that does not pass AX, BX (e.g. FUN_00081c84):
 // allowed only where they cannot matter (no saved pointer, no new save)
@@ -465,7 +560,12 @@ function messageStep(g, dir) {
 function spaceKey(g) {
   const team = g.b(0xfe91d);
   if (g.b(0xff37d + team) !== 0xff) { g.unsupported(0x18df1, 'Space with a held object (FUN_000686d4)'); return; }
-  if (g.w(0xf3ce1) !== 0) { g.unsupported(0x18e19, 'Space with a selection: deselect FUN_00069a31'); return; }
+  if (g.w(0xf3ce1) !== 0) {
+    // FUN_00069a31 with the EBX that set_distortion_level 0x43e0d left (src/game/subsys/timers.js)
+    if (g.ebx43e0d === null || g.ebx43e0d === undefined) { g.unsupported(0x18e19, 'Space with a selection: EBX of the tail unknown'); return; }
+    deselect(g, g.ebx43e0d);
+    return;
+  }
   if (g.w(0xf3deb) !== 0 && g.d(0xf3f68) === 0) selectUnit(g, g.w(0xf3deb));
 }
 
@@ -502,12 +602,15 @@ function* keyCommand(g, ax) {
   }
   // 0x17aaa
   if (ctrlDown(g)) {
-    if (al === 0x72 || al === 0x52) { g.unsupported(0x1859f, 'Ctrl+R: restart the level'); return 'continue'; }
-    if (al === 0x64 || al === 0x44) { g.unsupported(0x184c7, 'Ctrl+D'); return 'continue'; }
+    if (al === 0x72 || al === 0x52) return yield* restartKey(g); // 0x1859f
+    if (al === 0x64 || al === 0x44) { // 0x184c7 Ctrl+D: multiplayer only
+      if (g.b(0xfe91e) !== 0) g.unsupported(0x184d0, 'Ctrl+D in multiplayer');
+      return 'continue';
+    }
     return otherKeys(g, al);
   }
-  const fkeys = { 0x3b: 0x18793, 0x3c: 0x187ac, 0x3d: 0x187de, 0x3e: 0x187c5, 0x3f: 0x187f4 };
-  if (fkeys[ah] !== undefined) { g.unsupported(fkeys[ah], `F${ah - 0x3a}: control panel page`); return 'continue'; }
+  // F1..F5: 0x18793, 0x187ac, 0x187de, 0x187c5, 0x187f4 (src/game/subsys/fkeys.js)
+  if (ah >= 0x3b && ah <= 0x3f) { fKey(g, ah - 0x3a, closePanel); return 'continue'; }
   if (g.b(0x11587b) !== 0) return 'continue';
   if (g.d(0xf3f68) === 0) {
     if (al === 0x61 || al === 0x41) { g.setb(0x1d5aba, g.b(0x1d5aba) ^ 1); return 'continue'; }
@@ -515,15 +618,15 @@ function* keyCommand(g, ax) {
     if (g.b(0xfe91e) === 0) {
       if (al === 0x6d || al === 0x4d) return yield* playerCommand(g, 0xf9); // 0x17eb4
       if (g.d(0x11d773) === 0 && g.d(0x11d76f) === 0) {
-        if (al === 0x6c || al === 0x4c) { g.unsupported(0x17f9e, 'L: load a game'); return 'continue'; }
-        if (al === 0x73 || al === 0x53) { g.unsupported(0x1800e, 'S: save the game'); return 'continue'; }
+        if (al === 0x6c || al === 0x4c) return yield* saveLoadKey(g, loadDialog, 0x29); // 0x17f9e
+        if (al === 0x73 || al === 0x53) return yield* saveLoadKey(g, saveDialog, 0x2a); // 0x1800e
       }
     }
     if (g.b(0xfe968) & 1) skip = true;
     else if (g.b(0xfe91e) !== 0 && g.b(0x10d43d + g.b(0xfe91d)) === 0) skip = true;
     if (!skip && (al === 0x70 || al === 0x50)) return yield* playerCommand(g, 0xfa); // 0x18092
   }
-  if (ah === 0x53) { g.unsupported(0x1875d, 'Delete: the selected unit'); return 'continue'; }
+  if (ah === 0x53) { deleteKey(g); return 'continue'; } // 0x1875d
   return otherKeys(g, al);
 }
 
@@ -533,9 +636,9 @@ function otherKeys(g, al) {
   return 'continue';
 }
 
-// 0x187de: control panel page 3 (the bottom-bar button FUN_0004cc8a) - not translated
+// 0x187de: the bottom bar's button FUN_0004cc8a ([0x10cbf8] = 1): as F3, the next building
 function* panelF3(g) {
-  g.unsupported(0x187de, 'control panel page F3 (FUN_0001bede, FUN_0001bbb7)');
+  fKey(g, 3, closePanel);
   yield* [];
   return 'continue';
 }

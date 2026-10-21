@@ -8,6 +8,10 @@ import { rand } from '../core.js';
 import { randAltEax, randAltRange, randRange } from './fxcommon.js';
 import { speechRequest } from './speech.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
+import { unitsInBox } from './dragbox.js';
+import { fn68feb } from '../territory.js';
+import { centreOnBuilding, buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
+import { takeQueuedGun, placeGun, placementClick } from './gunplace.js';
 import { followPath, advancePath } from './movement.js';
 import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
@@ -58,15 +62,19 @@ export function playfieldLeftClick(g) {
   g.setw(0x1396ca, bx + g.w(0xf3f64));
   g.setb(0xff35c, 0);
   if (g.sb(0xff37d + g.b(0xfe91d)) >= 0) {
-    g.unsupported(0x6872b, 'click with a pending placement 0xff37d[team] (0x6872b)');
+    placementClick(g, issueCommand); // 0x6872b: the held gun is placed
     return;
   }
   if (g.b(0xff37c) !== 0) {
-    g.unsupported(0x67e84, 'click while a drag box is open (FUN_00068881)');
+    // FUN_00068881: the drag box end follows the cursor
+    g.setb(0xfe97d, 0);
+    const [x, y] = cursor(g);
+    g.setd(0xf41dc, x);
+    g.setd(0xf41e0, y);
     return;
   }
   if (g.b(0x11ed81) !== 0) {
-    g.unsupported(0x67e93, 'click while placing a building (FUN_00026708)');
+    panelDrag(g); // FUN_00026708: the building panel is being dragged
     return;
   }
   if (buildingHotspotAt(g) !== null) {
@@ -74,10 +82,7 @@ export function playfieldLeftClick(g) {
     return;
   }
   // 0x67eea: FUN_0004357f is a CLC return in single player
-  if (g.d(0x11eab4) !== 0) {
-    g.unsupported(0x67f0e, 'click with a building selected (FUN_00068831)');
-    return;
-  }
+  if (g.d(0x11eab4) !== 0 && panelClick(g)) return; // FUN_00068831 (always STC)
   if (g.b(0xf3d5d) === 2) {
     g.unsupported(0x67f1f, 'cursor type 2 (FUN_00067d3c / FUN_0002b70a)');
     return;
@@ -246,6 +251,18 @@ export function selectUnit(g, ax) {
   multiSelect(g); // FUN_0006d947
 }
 
+// FUN_00069a31: deselect (Space or a short right click with a selection): release the unit,
+// reset the current selection list, then the speech request 2 with the caller's EBX
+// (FUN_00043e70 stores it in 0xf4168 / 0xf41bc)
+export function deselect(g, ebx) {
+  if (g.w(0xf3ce1) === 0) return;
+  unlock(g);
+  g.setb(0xff370, 0xff);
+  // FUN_000699d1: RET
+  g.setd(0xf4174, 0);
+  speechRequest(g, 2, ebx);
+}
+
 // 0x69362
 function deselectAll(g) {
   g.setw(0xf3ce1, 0);
@@ -383,6 +400,20 @@ export function executeCommand(g) {
     selectAck(g, ebp);
     return;
   }
+  if (al === 0xff) {
+    productionCommandExec(g); // 0x470a1
+    return;
+  }
+  if (al === 0xfe) {
+    boxSelectCommand(g); // 0x4712c
+    return;
+  }
+  if (al === 0xfb) {
+    disbandList(g, g.b(0xf3e0f)); // 0x471c5
+    return;
+  }
+  if (al === 0xf7) { takeQueuedGun(g); return; } // 0x471bf FUN_00047383
+  if (al === 0xfc) { placeGun(g); return; } // 0x471b9 FUN_000472f8
   if (al >= 0xf1) {
     g.unsupported(0x46ed6, `command 0x${al.toString(16)}`);
     return;
@@ -435,22 +466,63 @@ function unitCommand(g, ebp, al) {
   m.w8(ebp + 0x6c, 0);
 }
 
-// FUN_0006d967: a leader whose group is in a selection list makes it the list's first entry
+// FUN_0006d967: a squad leader (+0x5c = 0xff) whose group is in a selection list becomes the
+// list's leader ([ESI] = [ESI + ECX], ECX = the index FUN_0006dae1 found it at)
 function leaderSelectionList(g, ebp) {
   const m = g.m;
   if (m.u8(ebp + 0x5c) !== 0xff) return;
-  if (!inSelectionList(g, m.u8(ebp + 0x5d))) return;
-  g.unsupported(0x6d977, 'selection list reorder (FUN_0006d967)');
+  const al = m.u8(ebp + 0x5d);
+  const esi = findSelectionList(g, al);
+  if (esi === null) return;
+  m.w8(esi, al);
 }
 
-// FUN_0006d55e: the same command for the other groups of the unit's selection list
+// FUN_0006d55e: the same command for the other squads of the unit's selection list (command
+// layer with [0x134e88] = 1: at once), each as FUN_0006d5fc adapts it to its unit kind
 function groupsInSelection(g) {
   const m = g.m;
   const ebp = g.d(0xf4048);
   g.setd(0xf4154, ebp);
   if (m.u8(ebp + 0x5c) === 0) return;
-  if (!inSelectionList(g, m.u8(ebp + 0x5d))) return;
-  g.unsupported(0x6d57f, 'command for every group of a selection list');
+  let esi = findSelectionList(g, m.u8(ebp + 0x5d));
+  if (esi === null) return;
+  m.fill(S(0x13994e), 0xf0, 0); // FUN_0006d4ce
+  esi += 1;
+  for (let cl = 0xf0; cl > 0; cl--, esi++) {
+    if (m.u8(esi) === 0xff) continue;
+    const ebx = S(GROUP0) + ((0x48 * m.u8(esi)) & 0xffff);
+    if (m.u8(ebx + 0x13) === 0xff) continue;
+    const e = S(UNIT0) + ((0xb8 * m.u8(ebx + 0x13)) & 0xffff);
+    if (e === g.d(0xf4154)) continue;
+    g.setd(0xf4048, e);
+    if (m.u8(e + 0x79) === 2 || m.u8(e + 0x30) === 0x24) continue;
+    const saved = g.d(0xf4154);
+    const savedCmd = [g.b(0xff210), g.d(0xf3e0f), g.d(0xf3e13)]; // PUSHAD/POPAD keep registers only
+    if (!adaptCommand(g)) { // FUN_0006d5fc: CF = not for this squad
+      g.setb(0x134e88, 1);
+      issueCommand(g);
+      g.setb(0x134e88, 0);
+    }
+    void savedCmd;
+    g.setd(0xf4154, saved);
+  }
+}
+
+// FUN_0006d5fc: adapt command [0xff210] for the squad of unit [0xf4048] of the selection list
+// of [0xf4154]; CF = skip it. A move (1) takes the selected squad's order marker kind
+// (0xacb, none and 0xac3 become 0xabb) for its members (FUN_00069dbe).
+function adaptCommand(g) {
+  const m = g.m;
+  if (g.b(0xff210) !== 1) {
+    g.unsupported(0x6d611, `command 0x${g.b(0xff210).toString(16)} for another squad of a selection list (table 0x139f64)`);
+    return true;
+  }
+  const esi = g.d(0xf4154);
+  const ebp = g.d(0xf4048);
+  let ax = m.u16(esi + 0xa3);
+  if (ax === 0xacb || ax === 0xffff || ax === 0xac3) ax = 0xabb;
+  setOrderCursor(g, ebp, ax);
+  return false;
 }
 
 // FUN_0006d29b: a move outside the fort spreads the groups of a selection list
@@ -463,8 +535,59 @@ function spreadInSelection(g, ebp) {
     g.unsupported(0x6d2e5, 'multiplayer fort areas');
     return;
   }
-  if (!inSelectionList(g, m.u8(ebp + 0x5d))) return;
-  g.unsupported(0x6d3a7, 'spread target for a selection list group');
+  const r = findSelectionListAt(g, m.u8(ebp + 0x5d));
+  if (r === null || r.idx === 0) return; // the list's leader keeps the target
+  // 0x6d3af: the first free place of the spread table 0x139a3e (offsets, doubled for a vehicle)
+  // from entry 0 (a vehicle: 9; XOR CX,CX clears the list index), not taken yet (0x13994e) and
+  // passable (FUN_0006d4df), within 0x4b0 tries; the order target moves by its offset (for the
+  // squads after it too: the target is shared)
+  const veh = m.u8(ebp + 0x79) === 1;
+  if (veh) { g.unsupported(0x6d3bb, 'spread target for a vehicle squad'); return; }
+  g.setd(0xf4154, ebp);
+  let ecx = 0;
+  for (let n = 0x4b0; n > 0; n--) {
+    if (m.u8(S(0x13994e) + ecx) === 0) {
+      const ox = m.u16(S(0x139a3e) + ecx * 4), oy = m.u16(S(0x139a40) + ecx * 4);
+      g.setd(0xf4140, ox);
+      g.setd(0xf4144, oy);
+      const ax = (ox + g.w(0xf3e0f)) & 0xffff;
+      const bx = (oy + g.w(0xf3e11)) & 0xffff;
+      let ok = !(ax & 0x8000) && !(bx & 0x8000);
+      if (ok && g.b(0xff210) === 1) {
+        const saved = g.d(0xf4154);
+        if (buildingAt(g, ax, bx) !== null && m.u8(g.d(0xf4154) + 4) === 0) ok = false; // FUN_00028e6e
+        g.setd(0xf4154, saved);
+      }
+      if (ok && !spreadBlocked(g, ax, bx, g.d(0xf4154))) {
+        m.w8(S(0x13994e) + ecx, 1);
+        g.setw(0xf3e0f, g.w(0xf3e0f) + g.d(0xf4140));
+        g.setw(0xf3e11, g.w(0xf3e11) + g.d(0xf4144));
+        return;
+      }
+    }
+    ecx = (ecx & ~0xff) | ((ecx + 1) & 0xff);
+    if ((ecx & 0xff) === 0xf0) {
+      m.fill(S(0x13994e), 0xf0, 0); // FUN_0006d4ce
+      ecx = m.u8(g.d(0xf4154) + 0x79) === 1 ? 9 : 0;
+    }
+  }
+}
+
+// FUN_0006d4df: CF = (AX, BX) is no place for unit EBP: outside the map (0xf3d17/0xf3d19),
+// within 8 px of its top or left edge, on an object of kind 0x1f, or impassable (FUN_00068feb)
+function spreadBlocked(g, ax, bx, ebp) {
+  const m = g.m;
+  if (ax > g.w(0xf3d17) || bx > g.w(0xf3d19)) return true;
+  const eax = ax - 8, ebx = bx - 8;
+  if (eax < 0 || ebx < 0) return true;
+  if (m.u8(ebp + 0x79) === 1) { g.unsupported(0x6d503, 'spread place for a vehicle'); return true; }
+  g.setb(0x11d769, 1);
+  const obj = objectAt(g, (eax + 8) & 0xffff, (ebx + 8) & 0xffff); // FUN_000291d1
+  if (obj !== null) {
+    const off = (g.d(0xf4134) - S(0xd5974)) & 0xffff; // DIV BL
+    if ((Math.floor(off / 0x19) & 0xff) === 0x1f) return true;
+  }
+  return fn68feb(g, eax & 0xffff, ebx & 0xffff, ebp);
 }
 
 // FUN_000693f1: a selected group stops what it does (0x139891 = progress code + 0x100 per
@@ -557,28 +680,253 @@ export function stopUnit(g, ebp) {
   m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff);
 }
 
-// FUN_0006d947 / FUN_0006d97d: multi-selection lists (0x18e804, 240 x 0xf4) for a shift
-// click; a plain click resets 0xff370
+// FUN_0006d947: after a selection, the selected unit's squad joins or starts a selection list
 function multiSelect(g) {
-  const m = g.m;
   if (g.b(0xfe91e) !== 0) return;
   if (g.b(0x13994c) !== 0) return;
-  const ebp = selectedUnit(g);
-  if (m.u8(ebp + 0x79) === 2) return;
-  if (m.u8(ebp + 0x30) === 0x24) return;
-  // FUN_0007a6aa with [0xf3f84] = the group: CF when its members are mixed in +0x87 bit 5
-  const grp = groupOf(g, ebp);
-  if (mixedBit5(g, grp)) return;
-  const al = m.u8(ebp + 0x5d);
-  if (inSelectionList(g, al)) {
-    g.unsupported(0x6db20, 'group already in a selection list (FUN_0006db17)');
-    return;
+  selectionListAdd(g, selectedUnit(g));
+}
+
+// FUN_0006dae1: the selection list (0xf0 records of 0xf4 bytes at 0x18e804: +0 leader group,
+// +1.. the groups, 0xff = free) holding group AL, or null (CF)
+function findSelectionList(g, al) {
+  const r = findSelectionListAt(g, al);
+  return r === null ? null : r.esi;
+}
+// the same with the index CL it was found at (0: the list's leader byte)
+function findSelectionListAt(g, al) {
+  const m = g.m;
+  if (al === 0xff) return null;
+  let esi = S(0x18e804);
+  for (let dl = 0xf0; dl > 0; dl--, esi += 0xf4) {
+    if (m.u8(esi) === 0xff) continue;
+    if (m.u8(esi) === al) return { esi, idx: 0 };
+    for (let i = 1; i <= 0xf0; i++) if (m.u8(esi + i) === al) return { esi, idx: i };
   }
+  return null;
+}
+
+// FUN_0006d97d: put the squad of unit EBP into the current selection list [0xff370] (a new
+// one when it is 0xff), or (plain click) only reset the current list. CF = refused.
+function selectionListAdd(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x79) === 2 || m.u8(ebp + 0x30) === 0x24) return true;
+  const grp = groupOf(g, ebp);
+  if (mixedBit5(g, grp)) return true; // FUN_0007a6aa with [0xf3f84] = the group (restored)
+  const al = m.u8(ebp + 0x5d);
+  if (inListCheck(g, al)) return false; // FUN_0006db17 STC -> 0x6da1d
   if (g.b(0x1396e6) === 0 && !shiftHeld(g)) {
     g.setb(0xff370, 0xff);
-    return;
+    return false;
   }
-  g.unsupported(0x6d9ec, 'shift-click multi-selection list');
+  if (g.b(0xff370) !== 0xff) {
+    const esi = S(0x18e804) + ((0xf4 * g.b(0xff370)) & 0xffff);
+    for (let i = 1; i <= 0xf0; i++) {
+      if (m.u8(esi + i) !== 0xff) continue;
+      m.w8(esi + i, al);
+      m.w8(esi, al);
+      return false;
+    }
+    return true;
+  }
+  if (g.b(0x1396e6) === 0 && g.b(0xfe91e) === 0 && g.w(0xf3d77) === g.w(0xf3ce1)) return true;
+  // 0x6da41: the first free list
+  let esi = S(0x18e804);
+  for (let cl = 0xf0; ; esi += 0xf4) {
+    g.setb(0xff370, g.b(0xff370) + 1);
+    if (m.u8(esi) === 0xff) break;
+    if (--cl === 0) return true;
+  }
+  m.w8(esi, al);
+  m.w8(esi + 1, al);
+  let lead = 0xff;
+  if (g.b(0xfe91e) === 0 && g.b(0x1396e6) === 0) {
+    const bx = g.w(0xf3d77);
+    if (bx !== 0) {
+      const saved = g.w(0xf3ce1);
+      g.setw(0xf3ce1, bx);
+      const e = selectedUnit(g);
+      g.setw(0xf3ce1, saved);
+      if (m.u8(e + 0x5c) !== 0) lead = m.u8(e + 0x5d);
+    }
+  }
+  m.w8(esi + 2, lead);
+  m.fill(esi + 3, 0xee, 0xff);
+  return false;
+}
+
+// FUN_0006db17: group AL already in a list? (CF clear: no.) Then it becomes that list's
+// leader (from the box selection or a plain click); a shift click (0x6db43) takes it out of
+// the list (FUN_0006db89): the list's leader group's leader unit is selected (FUN_00069200
+// with [0x13994c] = 1); a list left empty: unlock (FUN_00067945, CF clear on its paths) and no
+// current list ([0xff370] = 0xff)
+function inListCheck(g, al) {
+  const m = g.m;
+  const esi = findSelectionList(g, al);
+  if (esi === null) return false;
+  if (g.b(0x1396e6) !== 0 || !shiftHeld(g)) {
+    m.w8(esi, al);
+    return true;
+  }
+  if (selectionListRemove(g, esi, al)) return true;
+  if (m.u8(esi) === 0xff) {
+    unlock(g);
+    g.setb(0xff370, 0xff);
+    return false;
+  }
+  const lead = m.u8(S(GROUP0) + ((0x48 * m.u8(esi)) & 0xffff) + 0x13);
+  if (lead === 0xff) return true;
+  g.setb(0x13994c, 1);
+  selectUnit(g, lead + 1); // SUB AH,AH; INC EAX
+  g.setb(0x13994c, 0);
+  return true;
+}
+
+// FUN_0006db89: remove group AL from list ESI (the list is freed when one group or none is
+// left; DH = the remaining group); CF = not in the list
+function selectionListRemove(g, esi, al) {
+  const m = g.m;
+  let i = 1;
+  for (; i <= 0xf0; i++) if (m.u8(esi + i) === al) break;
+  if (i > 0xf0) return true;
+  m.w8(esi + i, 0xff);
+  if (m.u8(esi) === al) {
+    m.w8(esi, 0xff);
+    for (let j = 1; j <= 0xf0; j++) {
+      if (m.u8(esi + j) !== 0xff) { m.w8(esi, m.u8(esi + j)); break; }
+    }
+  }
+  let n = 0;
+  for (let j = 1; j <= 0xf0; j++) if (m.u8(esi + j) !== 0xff) n++;
+  if (n > 1) return false;
+  m.w8(esi, 0xff);
+  m.fill(esi + 1, 0xf0, 0xff);
+  return false;
+}
+
+// FUN_0006dabc (command 0xfb): every group leaves the selection list of group AL
+function disbandList(g, al) {
+  const m = g.m;
+  const esi = findSelectionList(g, al);
+  if (esi === null) return;
+  for (let i = 1; i <= 0xf0; i++) {
+    const b = m.u8(esi + i);
+    if (b === 0xff) continue;
+    selectionListRemove(g, esi, b);
+  }
+}
+
+// 0x1875d (Delete): with a selected squad leader in a list (+0x5c < 0), command 0xfb for its
+// group
+export function deleteKey(g) {
+  if (g.w(0xf3ce1) === 0) return;
+  const ebp = selectedUnit(g);
+  if (g.m.s8(ebp + 0x5c) >= 0) return;
+  g.setb(0xf3e0f, g.m.u8(ebp + 0x5d));
+  g.setb(0xff210, 0xfb);
+  issueCommand(g);
+}
+
+// ---- the drag box selection (src/game/subsys/dragbox.js) -----------------------------------
+
+// FUN_000688ee: select the squads in the drag box: command 0xfe with the 256-bit group mask
+// (FUN_00068cf0 into 0x1ef11e..0x1ef13d) as its arguments (word [0xf4048] and 0xf3e0f..)
+export function dragSelect(g) {
+  const m = g.m;
+  unitsInBox(g);
+  if (g.b(0x1ef16f) === 0) return;
+  groupMask(g);
+  g.setb(0xff210, 0xfe);
+  g.setw(0xf4048, g.w(0x1ef11e));
+  g.setw(0xf3e0f, g.w(0x1ef120));
+  g.setw(0xf3e11, g.w(0x1ef122));
+  g.setw(0xf3e13, g.w(0x1ef124));
+  for (let k = 0; k < 6; k++) g.setd(0xf3e15 + 4 * k, g.d(0x1ef126 + 4 * k));
+  issueCommand(g);
+}
+
+// FUN_00068cf0: OR 1 << group into the mask 0x1ef11e (8 dwords, little endian) for every
+// squad in the list 0x1eed5c; 0x1ef146.. keeps the last 1 << group
+function groupMask(g) {
+  const m = g.m;
+  for (let k = 0; k < 8; k++) g.setd(0x1ef11e + 4 * k, 0);
+  for (let i = 0, esi = S(0x1eed5c); i < g.b(0x1ef16f); i++, esi += 4) {
+    const off = (m.u32(esi) - S(0x1857a4)) & 0xffff; // DIV BL divides AX
+    const q = Math.floor(off / 0x48);
+    if (q > 0xff) { g.unsupported(0x68d56, 'DIV BL overflow'); return; }
+    for (let k = 0; k < 8; k++) g.setd(0x1ef146 + 4 * k, 0);
+    g.setb(0x1ef146 + (q >> 3), 1 << (q & 7));
+    for (let k = 0; k < 8; k++) g.setd(0x1ef11e + 4 * k, g.d(0x1ef11e + 4 * k) | g.d(0x1ef146 + 4 * k));
+  }
+}
+
+// 0x4712c command 0xfe: the mask back into 0x1ef11e.., then FUN_00068e46 (the squads of the
+// mask) and FUN_0006897a (select them)
+function boxSelectCommand(g) {
+  g.setw(0x1ef11e, g.w(0xf4048));
+  g.setw(0x1ef120, g.w(0xf3e0f));
+  g.setw(0x1ef122, g.w(0xf3e11));
+  g.setw(0x1ef124, g.w(0xf3e13));
+  for (let k = 0; k < 6; k++) g.setd(0x1ef126 + 4 * k, g.d(0xf3e15 + 4 * k));
+  const eax = g.d(0xf3e29); // EAX of the last copy, read by FUN_00068e46
+  squadsOfMask(g, eax);
+  selectSquads(g);
+}
+
+// FUN_00068e46: shift the mask right 0xf0 times; a squad (+0x12 != 0) whose bit falls out goes
+// to the list 0x1eed5c. Quirk: the "has a leader" test reads [EAX + 0x13] with EAX = the
+// caller's register (the last mask dword copied), not the group record.
+function squadsOfMask(g, eax) {
+  const m = g.m;
+  const quirk = (eax + 0x13) >>> 0;
+  if (quirk >= m.u8a.length) { g.unsupported(0x68e94, `[EAX + 0x13] outside memory (EAX 0x${eax.toString(16)})`); return; }
+  let edi = S(0x1eed5c);
+  g.setb(0x1ef16f, 0);
+  let ebp = S(0x1857a4);
+  for (let n = 0; n < 0xf0; n++, ebp += 0x48) {
+    let cf = 0;
+    for (let k = 7; k >= 0; k--) { // SHR [0x1ef13a] then RCR down to [0x1ef11e]
+      const a = 0x1ef11e + 4 * k;
+      const v = g.d(a);
+      g.setd(a, ((v >>> 1) | (cf << 31)) >>> 0);
+      cf = v & 1;
+    }
+    if (!cf) continue;
+    if (m.u8(ebp + 0x12) === 0) continue;
+    if (m.u8(quirk) === 0xff) continue;
+    m.w32(edi, ebp);
+    edi += 4;
+    g.setb(0x1ef16f, g.b(0x1ef16f) + 1);
+  }
+}
+
+// FUN_0006897a: the listed squads leave their selection lists, form a new one ([0xff370] =
+// 0xff, FUN_0006d97d with [0x1396e6] = 1) and the last one's leader is selected
+function selectSquads(g) {
+  const m = g.m;
+  const n = g.b(0x1ef16f);
+  if (n === 0) return;
+  for (let i = 0, esi = S(0x1eed5c); i < n; i++, esi += 4) {
+    const off = (m.u32(esi) - S(0x1857a4)) & 0xffff;
+    const al = Math.floor(off / 0x48) & 0xff;
+    const list = findSelectionList(g, al);
+    if (list !== null) selectionListRemove(g, list, al);
+  }
+  g.setb(0xff370, 0xff);
+  for (let i = 0, esi = S(0x1eed5c); i < n; i++, esi += 4) {
+    const ebx = m.u32(esi);
+    const ebp = S(UNIT0) + ((0xb8 * m.u8(ebx + 0x13)) & 0xffff);
+    g.setd(0xf4154, ebp);
+    g.setb(0x1396e6, 1);
+    selectionListAdd(g, ebp);
+    g.setb(0x1396e6, 0);
+  }
+  if (g.sb(0x1a4709) >= 2) return;
+  const eax = g.d(0xf4154);
+  if ((m.u8(eax + 0x31) & 3) !== g.b(0xfe91d)) return;
+  const off = (eax - S(UNIT0)) & 0xffff; // DIV BL
+  selectUnit(g, (Math.floor(off / 0xb8) & 0xff) + 1);
+  if (g.b(0xfe91e) !== 0) g.setw(0xf3de9, 0);
 }
 
 // FUN_0007a6aa: STC iff the group has members with and without +0x87 bit 5
@@ -610,18 +958,77 @@ function inSelectionList(g, al) {
   return false;
 }
 
+// 0x6806e: a click on the "manufactured" banner (print_hardware_manufactured: SVGA 0xe0..0x188
+// x 8..0x15): the new squad [0x10cc0e] is selected and the view centres on the building
+// [0x11eac0] (0x4d2: the fort camera instead); a building without a queue opens its panel
+function bannerClick(g) {
+  const m = g.m;
+  const [ax, bx] = cursor(g); // FUN_00067d72
+  const svga = g.b(0xff352) !== 0;
+  g.setw(0x11ed8b, svga ? 0xe0 : 0x40);
+  g.setw(0x11ed8d, svga ? 0x188 : 0xe8);
+  g.setw(0x11ed8f, 8);
+  g.setw(0x11ed91, 0x15);
+  if (!(s16(ax) >= s16(g.w(0x11ed8b)) && s16(ax) <= s16(g.w(0x11ed8d)) && s16(bx) >= s16(g.w(0x11ed8f)) && s16(bx) <= s16(g.w(0x11ed91)))) return false;
+  if (g.w(0xf3ce1) !== 0) unlock(g);
+  if (g.d(0x11eac0) === 0x4d2) {
+    g.unsupported(0x68113, 'banner of the fort camera (FUN_00012d99)');
+    return true;
+  }
+  let dl = 0;
+  const grp = g.d(0x10cc0e);
+  if (grp !== 0 && m.s8(grp + 0x12) > 0) {
+    selectUnit(g, (m.u8(grp + 0x13) + 1) & 0xffff);
+    dl = 1;
+  }
+  const ebp = g.d(0x11eac0);
+  centreOnBuilding(g, ebp); // FUN_000686d4
+  g.setd(0x11eab8, 0);
+  g.setd(0x10cc0e, 0);
+  if (dl === 1 || m.u8(ebp + 0x4b) === 0xff) return true;
+  g.unsupported(0x68173, 'banner of a building with a queue: its panel');
+  return true;
+}
+
+// 0x685a4: click on the ground without a selection: an own building opens its panel
+// (src/game/subsys/building.js); otherwise a drag box starts at the cursor
+function groundClickNoSelection(g) {
+  const m = g.m;
+  const [ax, bx] = cursor(g); // FUN_00067d3c: + scroll
+  if (g.b(0xfe91e) !== 0) {
+    g.unsupported(0x685b4, 'multiplayer ground click');
+    return;
+  }
+  if (g.d(0xf3f68) === 0) {
+    const ebp = buildingAtMap(g, (ax + g.w(0xf3f60)) & 0xffff, (bx + g.w(0xf3f64)) & 0xffff);
+    if (ebp !== null) {
+      if (m.u8(ebp + 4) === 8) g.setd(0x10cbed, 0x1f4);
+      if (m.u8(m.u32(ebp + 0x1e) + 8) === g.b(0xfe91d)) {
+        selectBuilding(g, ebp);
+        return;
+      }
+    }
+  }
+  // 0x6862a
+  if (g.d(0xf3f68) !== 0) return;
+  g.setb(0xff37c, 1);
+  g.setb(0xfe97d, 0);
+  const [x, y] = cursor(g);
+  g.setd(0xf41d4, x);
+  g.setd(0xf41d8, y);
+  g.setd(0xf41dc, x);
+  g.setd(0xf41e0, y);
+}
+
 // 0x68032: click on the ground (or on a unit that cannot be selected)
 function orderClick(g) {
   const m = g.m;
   if (g.b(0x10d43d + g.b(0xfe91d)) !== 0) {
-    if (!shiftHeld(g) && g.d(0x11eab8) !== 0) {
-      g.unsupported(0x6806e, 'click while a building is being placed (0x11eab8)');
-      return;
-    }
+    if (!shiftHeld(g) && g.d(0x11eab8) !== 0 && bannerClick(g)) return;
   }
   // 0x681a2
   if (g.w(0xf3ce1) === 0) {
-    g.unsupported(0x685a4, 'click on the ground without a selection (building select / drag box)');
+    groundClickNoSelection(g); // 0x685a4
     return;
   }
   const ebp = selectedUnit(g);
@@ -716,7 +1123,7 @@ function cursorTerrain(g, ebp) {
 }
 
 // FUN_00069dbe: order cursor word +0xa3 of the unit, and of all members for a leader
-function setOrderCursor(g, ebp, bx) {
+export function setOrderCursor(g, ebp, bx) {
   const m = g.m;
   m.w16(ebp + 0xa3, bx);
   if (m.u8(ebp + 0x5c) !== 0xff) return;

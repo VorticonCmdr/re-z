@@ -290,7 +290,7 @@ export function fn9ba50(g, ebp) {
 }
 
 // FUN_00068feb: CF = a corner of the unit's footprint at AX,BX is impassable for it
-function fn68feb(g, ax, bx, ebp) {
+export function fn68feb(g, ax, bx, ebp) {
   const m = g.m;
   const cl = m.u8(ebp + 0x30);
   g.setd(0xf415c, m.u32(ebp + 0x18));
@@ -1328,7 +1328,7 @@ export function fn44d22(g) {
 export const loadTilesetTables = fn44d22;
 
 // FUN_00044db3
-function fn44db3(g) {
+export function fn44db3(g) {
   const m = g.m;
   const n = m.u8(S(0xd2402) + ((0xf0 * g.b(0xf3d63)) & 0xffff));
   g.setd(0x1330cd, n);
