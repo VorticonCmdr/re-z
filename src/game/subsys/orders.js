@@ -16,6 +16,8 @@ import { followPath, advancePath } from './movement.js';
 import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
+import { objectBox } from './ordercheck.js';
+import { enemyClick } from './attackclick.js';
 
 const UNIT0 = 0x162e54;
 const GROUP0 = 0x1857a4;
@@ -108,7 +110,7 @@ function clickOnUnit(g, cx) {
   if (m.u8(ebp + 0x67) & 0x40) { orderClick(g); return; }
   if (!(g.b(0xff371) !== 0 && g.w(0xf3ce1) === 0)) {
     if (enteringVehicle(g, ebp) || (m.u8(ebp + 0x31) & 3) !== g.b(0xfe91d)) {
-      g.unsupported(0x683eb, 'click on an enemy (or boarding) unit (0x683eb)');
+      enemyClick(g); // 0x683eb
       return;
     }
   }
@@ -168,6 +170,7 @@ function buildingHotspotAt(g) {
 
 // FUN_00078e69 (own = true: units boarded in a vehicle (+0x79 = 2) are skipped) /
 // FUN_00078db3: unit under the cursor -> CX (0xf1 - remaining LOOP count = index + 1) or null
+export function unitAtCursor(g, skipBoarded) { return unitAt(g, skipBoarded); }
 function unitAt(g, skipBoarded) {
   const m = g.m;
   g.setd(0xf404c, S(0x13b65c));
@@ -452,9 +455,12 @@ function unitCommand(g, ebp, al) {
   if (al === 8 || al === 9) return;
   if (al === 5) m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   m.w8(ebp + 0xad, 0xff);
-  if (g.b(0xff210) === 5 || g.b(0xff210) === 2) {
-    g.unsupported(0x4703a, 'attack command target test FUN_00049557');
-    return;
+  if (g.b(0xff210) === 5) {
+    // 0x4704a: an attack on a position (+0xd80 = the unit word, the point 0xf3e11 / 0xf3e13) inside an
+    // object box (FUN_00049557) marks +0xad = 1
+    if (objectBox(g, g.w(0xf3e11), g.w(0xf3e13))) m.w8(ebp + 0xad, 1);
+  } else if (g.b(0xff210) === 2) {
+    if (objectBox(g, g.w(0xf3e0f), g.w(0xf3e11))) m.w8(ebp + 0xad, 1);
   }
   // 0x47069
   m.w16(ebp + 0x50, g.w(0xf3e0f));
@@ -1085,7 +1091,7 @@ function orderClick(g) {
 }
 
 // FUN_00067d3c: cursor map position
-function mapCursor(g) {
+export function mapCursor(g) {
   const [ax, bx] = cursor(g);
   return [(ax + g.w(0xf3f60)) & 0xffff, (bx + g.w(0xf3f64)) & 0xffff];
 }
@@ -1283,7 +1289,7 @@ export function targetBlocked(g, ax, bx) {
 }
 
 // FUN_000732a5: order marker position 0xfe958/0xfe95a (unless 0xfe962) and kind 0xfe95c
-function orderMarker(g) {
+export function orderMarker(g) {
   g.setd(0xfe963, 0xffffffff);
   let [ax, bx] = cursor(g);
   ax = (ax + g.w(0xf3d5f) + g.w(0xf3f60)) & 0xffff;
@@ -1297,7 +1303,7 @@ function orderMarker(g) {
 }
 
 // FUN_00045f7d: spoken order acknowledgement (speech request 4, phrase from 0x1157c7)
-function orderSpeech(g) {
+export function orderSpeech(g) {
   if (g.d(0xf3f68) !== 0) return;
   if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
   const [eax, mask] = randomUnusedBit(g, 0xff, g.w(0x10d2a9));

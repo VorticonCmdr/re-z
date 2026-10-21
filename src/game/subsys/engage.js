@@ -17,7 +17,7 @@ import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
 import { createProjectile, createMissile } from './projectiles.js';
-import { orderDone } from './walk.js';
+import { orderDone, orderAtOwnPlace } from './walk.js';
 import { stateIdle } from './states.js';
 
 const UNITS = S(0x162e54);
@@ -51,7 +51,21 @@ export function enemyInRange(g, ebp, dh) {
     engage(g, ebp, dh);
     return;
   }
-  g.unsupported(0x630a4, 'vehicle / gun sees an enemy unit (FUN_0009c181, FUN_000612c6, 0x79fe6, FUN_0007a04e)');
+  // 0x630a4: a vehicle / gun heads for the enemy: the CPU target list, +0x34 = 0xff
+  chaseEnemy(g, ebp, dh, true);
+}
+
+// 0x630a4 / 0x77162: FUN_0009c181, (+0x34 = 0xff,) leave the slot, +0x89 = 2 (FUN_00079fe6), move to the enemy
+// (FUN_0007a04e)
+export function chaseEnemy(g, ebp, dh, early) {
+  const m = g.m;
+  cpuTargetList(g, ebp, dh); // FUN_0009c181
+  if (early) m.w8(ebp + 0x34, 0xff);
+  const esi = unitAt(dh);
+  const ax = m.u16(esi + 0x2c), bx = m.u16(esi + 0x2e);
+  leaveSlot(g, ebp); // FUN_000612c6
+  m.w8(ebp + 0x89, 2);
+  startMove(g, ebp, ax, bx);
 }
 
 // FUN_0009c35e: CF = a computer-player group holding its territory ignores the enemy. The
@@ -208,7 +222,7 @@ function outOfRange(g, ebp, esi) {
 
 // FUN_00073457: move towards (ax, bx) (ESI = the enemy): leaders route there through a new
 // waypoint (FUN_0004b9a2), members walk straight (FUN_0007a04e); +0x5f = 1, +0x6f bit 7
-function approach(g, ebp, esi, ax, bx) {
+export function approach(g, ebp, esi, ax, bx) {
   const m = g.m;
   if (s8(m.u8(ebp + 0x5c)) < 0 && !(m.u8(ebp + 0x67) & 0x80) && m.u8(ebp + 0x66) !== 0) return;
   reactionDelay(g, ebp, esi); // FUN_0007b224
@@ -256,7 +270,7 @@ function driveState(g, ebp, leader) {
 // FUN_0007b224: reaction delay +0x66 (ESI = the target): 0x7f for target word 0xd80 or a
 // gun; far targets (distance^2 >= 0xc350) distance^2 / 0x1388 + 0xa (max 0x7f); else, and for
 // FUN_00073324 / inactive units, (0x7f - +0x2) >> 1 (at least 0xf)
-function reactionDelay(g, ebp, esi) {
+export function reactionDelay(g, ebp, esi) {
   const m = g.m;
   if (m.u16(ebp + 0x50) === 0xd80) { m.w8(ebp + 0x66, 0x7f); return; }
   const near = () => {
@@ -309,7 +323,7 @@ function distanceByte16(g, ebp, cx, dx) {
 // FUN_0007426e: aim at the enemy ESI with a spread DI (FUN_00063764), face the aim point,
 // +0x42/+0x44 = aim point, +0x46 = 0xffff. States 5 / 0x39: spread from the distance against
 // +0x4 and the accuracy; others (0x80 - accuracy) >> 2; doubled with +0x93
-function aim(g, ebp, esi) {
+export function aim(g, ebp, esi) {
   const m = g.m;
   const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
   let cx = m.u16(esi + 0x2c);
@@ -697,7 +711,7 @@ export function memberEngage(g, ebp, ebx) {
 // FUN_0005885a: CF = (x + 0xc, y + 8) of unit EBP is farther from ([0xf3e93], [0xf3e95])
 // than its range * 8 (+0x71; vehicles and guns: the stat record's +5, plus 1 except for a
 // type 0x20 with a non-zero range); 16-bit IMULs, unsigned compare
-function beyondRange(g, ebp) {
+export function beyondRange(g, ebp) {
   const m = g.m;
   const ecx = (sq16((m.u16(ebp + 0x2c) + 0xc) & 0xffff, g.w(0xf3e93)) + sq16((m.u16(ebp + 0x2e) + 8) & 0xffff, g.w(0xf3e95))) >>> 0;
   let al = m.u8(ebp + 0x71);
@@ -863,7 +877,7 @@ function targetLost(g, ebp, full) {
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   if (!full) return;
-  if (m.u8(ebp + 0x79) === 2) { g.unsupported(0x74de8, 'gun loses its target (FUN_00057379)'); return; }
+  if (m.u8(ebp + 0x79) === 2) { orderAtOwnPlace(g, ebp, groupOf(g, ebp)); return; } // 0x74de8: FUN_00057379
   orderDone(g, ebp); // FUN_0007b3b5
 }
 
@@ -927,8 +941,15 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
     return null;
   }
   if (m.u8(ebp + 0x79) !== 1) {
-    g.unsupported(0x74fe8, 'turret target of a gun (0x74fe8)');
-    return null;
+    // 0x74fe8: a gun aims at the target's centre: ([0xf3e93], [0xf3e95]) = (x + 8 (+ 4 unless a
+    // soldier kind), y + 8), [0xf4134] = the target
+    const k = m.u8(esi + 0x79);
+    let px = (m.u16(esi + 0x2c) + 8) & 0xffff;
+    if (k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) px = (px + 4) & 0xffff;
+    g.setw(0xf3e93, px);
+    g.setw(0xf3e95, (m.u16(esi + 0x2e) + 8) & 0xffff);
+    g.setd(0xf4134, esi);
+    return { cx: tx, dx: ty, esi };
   }
   g.setw(0xf3e93, tx);
   g.setw(0xf3e95, ty);
@@ -1007,7 +1028,7 @@ function turretKeep(g, ebp, esi) {
 }
 
 // FUN_00060098 with its CF: null beyond the table
-function distanceByteCF(g, ebp, cx, dx) {
+export function distanceByteCF(g, ebp, cx, dx) {
   const m = g.m;
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);

@@ -1,4 +1,4 @@
-// EXPLORATORY: adds an input scenario to local/captures/oracle/vga_long (tests/unit/scenarios.test.js) from the files of the oracle
+// EXPLORATORY: adds an input scenario to local/captures/oracle/vga_long (tests/unit/videoscenarios.test.js) from the files of the oracle
 // run (emu_m2.py --framehash [--svga --vram | --vga --vgainit] --start-mem OUT.start.mem, see tools/dev/scenario_start.mjs):
 // OUT.framehash.txt, OUT.emu.bin (memory at the stop) and OUT.start.mem (the start state). Usage:
 //   node tools/dev/mkscenario_fixtures.mjs NAME svga|vga LEVEL PASSES UNTIL 'SCRIPT' OUTPREFIX

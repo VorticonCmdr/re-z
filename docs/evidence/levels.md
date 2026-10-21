@@ -149,7 +149,19 @@ record +0x11) and the gathering's place table 0x1395aa (level 13). N is the pass
 play (docs/STATUS.md). Dev tools: tools/dev/level_pass_cmp.mjs, level_bisect.mjs (with
 emu_m2 --headsnaps), unitdiff.mjs, watchwrite.mjs.
 
+Sound card answers (environment): the oracle stubs the Miles API (AIL_allocate_sample_handle = the constant 0x84c100,
+AIL_sample_status = 0), so the game's free-channel test (status == 2) never holds there and the channel bytes of the looped
+ambient samples (0x11d630 / 0x11d730, 0x11d737 / 0x11d738, pan 0x13c96e) differ from the port's as soon as two samples overlap
+(level 5 pass 2373 on). The play fixtures are therefore made with `emu_m2.py --ail-returns NN_pN.ail.json`: the answers the
+port's ported sample library gave the game's own calls (tools/dev/ail_script.mjs; when a sample is done is the DMA clock, environment);
+the game's channel logic then runs on both sides from the same answers. Levels 2..20 equal at their strict stops (passes in
+docs/STATUS.md, all stops the economy gate 0x42078); extra fixtures: `scen_losing_commentary` (level 3 after 1000 passes with the level
+clock poked: tools/dev/poke_dump.mjs). Tools: tools/dev/ring_cmp.mjs (RNG caller ring of port and oracle), level_bisect.mjs, neg_try.mjs
+(is a perturbation detected), cov_lines.mjs (which lines a comparison covered), untranslated.mjs (functions the oracle ran that src/
+does not mention: `emu_m2.py --blocks`).
+
 Found by these comparisons:
+- the object death timer 0x4a0a4 calls FUN_000838df (object damage), not the explosion [level 3 pass 2961];
 - the vehicle move start (0x7ad19) leaves the vehicle's driving state in BL, which the unit
   update calls as the handler in the same pass (the port called state 2) [level 7 pass 104];
 - the sprite converter FUN_0003c5e1 (on-demand loads FUN_000438ed from the sprite cores 0x3cf67

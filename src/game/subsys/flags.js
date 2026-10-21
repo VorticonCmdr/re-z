@@ -178,7 +178,7 @@ function releaseZoneObjects(g, esi) {
 // FUN_00062350: unless the unit stands on cell 0x09/0x26/0x27/0x2a (FUN_000622c6), the unit
 // (a leader: its first member standing in state 0/1, FUN_0006230f) of a soldier kind turns
 // to salute: +0x85 = 0x21, +0x86 = 4, state 0x2a, +0x7b = 7, +0x7c = 0, +0x7d = 3
-function salute(g, ebp) {
+export function salute(g, ebp) {
   const m = g.m;
   if (feetOnWater(g, ebp)) return; // FUN_000622c6
   if (m.u8(ebp + 0x5c) === 0xff) {

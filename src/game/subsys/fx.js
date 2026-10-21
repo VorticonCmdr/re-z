@@ -8,7 +8,7 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { spriteRoom, s16, s8 } from './fxcommon.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
-import { spawnBurning, spawnDebris } from './particles.js';
+import { spawnBurning, spawnDebris, spawnSparks } from './particles.js';
 import { Draw } from './draw.js';
 
 // ---------------------------------------------------------------- do_exhaust_fumes 0x7e34c
@@ -290,7 +290,22 @@ function explosionBlast(g, st, ebp) {
     parts();
     spawnBlood(g, det === 0 ? 1 : det === 1 ? 2 : det === 2 ? 4 : 8); // FUN_0006a869
     if (!damageUnit(g, unit, m.u8(ebp + 5))) continue;
-    if (m.u8(unit + 0x79) === 2) { g.unsupported(0x8455c, 'gun destroyed by an explosion'); return; }
+    if (m.u8(unit + 0x79) === 2) {
+      // 0x8455c: a gun: FUN_000845fe with [0x1c543e] = 1, FUN_000604cc, sparks (sprite 0x22d, 2 / 4 / 8 / 16 by detail)
+      g.setb(0x1c543e, 1);
+      vehicleDestroyed(g, unit);
+      g.setb(0x1c543e, 0);
+      unitDies(g, unit);
+      g.setw(0xf3d47, m.u16(unit + 0x2c) - 0x9a);
+      g.setw(0xf3d49, m.u16(unit + 0x2e) - 0x50);
+      g.setb(0xff32f, 0);
+      g.setb(0xff32d, 0xc);
+      g.setb(0xff32e, m.u8(unit + 0x62) & 3);
+      g.setw(0xf3ebf, 0x22d);
+      g.setb(0xff342, 5);
+      spawnSparks(g, det === 0 ? 2 : det === 1 ? 4 : det === 2 ? 8 : 0x10); // FUN_0006aa11
+      continue;
+    }
     unitKilled(g, unit); // FUN_0008479d
   }
 }

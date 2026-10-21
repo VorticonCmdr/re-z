@@ -212,10 +212,14 @@ export const TIMED_ENTRIES = { AIL_start_sample: 0xa1355, AIL_end_sample: 0xa149
 export function ail(g, name, ...args) {
   if (g.d(DEBUG_LOG) !== 0) g.unsupported(DEBUG_LOG, `AIL debug trace log (${name})`);
   if (TIMED_ENTRIES[name]) timePoint(g, TIMED_ENTRIES[name]);
-  g.setd(NEST, g.d(NEST) + 1);
+  const depth = g.d(NEST);
+  g.setd(NEST, depth + 1);
   const f = LIB[name];
   const r = f ? f(g, ...args) : env(g, name, args);
   g.setd(NEST, g.d(NEST) - 1);
+  // dev aid (tools/dev/ail_script.mjs): the answers of the game's own calls to the sample
+  // handle allocator and the status query, replayed by the oracle (emu_m2.py --ail-returns)
+  if (g.ailLog && depth === 0 && (name === 'AIL_allocate_sample_handle' || name === 'AIL_sample_status')) g.ailLog.push([name, r >>> 0]);
   return r >>> 0;
 }
 

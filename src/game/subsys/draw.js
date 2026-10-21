@@ -20,7 +20,7 @@ import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
 import { nearView, playSample, panToScreenX } from './sound.js';
-import { blastObject, explosion } from './blast.js';
+import { blastObject, explosion, objectDamage } from './blast.js';
 import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
@@ -2420,7 +2420,14 @@ function drawObject(g, d, esi, edi) {
   if (m.u16(esi + 0x23) !== 0) {
     m.w16(esi + 0x23, m.u16(esi + 0x23) - 1);
     if (m.u16(esi + 0x23) === 0) {
-      g.unsupported(0x4a0a4, 'object death timer ran out (explosion 0x838df)');
+      // 0x4a0a4: the object damages objects where it stands (FUN_000838df with strength 0x50 at +1, +1;
+      // [0x13c967] = [0x134f12] = 1 around it) and is freed (STC: the entry is skipped)
+      g.setb(0x13c967, 1);
+      g.setb(0x134f12, 1);
+      objectDamage(g, (m.u16(esi) + 1) & 0xffff, (m.u16(esi + 2) + 1) & 0xffff, 0x50, ebp); // FUN_000838df
+      g.setb(0x13c967, 0);
+      g.setb(0x134f12, 0);
+      m.w16(esi, 0xffff);
       return edi;
     }
   }
@@ -2498,7 +2505,7 @@ function objectBurning(g, esi, edi, spr) {
     ebp += 4;
     edi += 8;
   }
-  if ((randAlt(g) & 0x7f) === 0) g.unsupported(0x49f45, 'smoke spawn FUN_0002c251');
+  if ((randAlt(g) & 0x7f) === 0) smoke(g, g.d(0xf4138) + g.d(0xf3f60) + 4, g.d(0xf413c) + g.d(0xf3f64) - 0x10); // FUN_0002c251 (PUSHAD)
   return edi;
 }
 

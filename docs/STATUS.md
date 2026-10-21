@@ -118,25 +118,25 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | (DOSBox replays) | 400+ |
-| 2 | desert | exact | 4258 | 4259: 0x76af4 gun path (combat) |
-| 3 | desert | exact | 2611 | 2612: 0x76af4 gun path (combat) |
-| 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
-| 5 | volcanic | exact | 2372 | 2380: 0x7ae1d attack order handler +0x5a = 5 (combat); N 2372: the speech bytes 0x11d738.. differ from 2373 (oracle Miles stub) |
-| 6 | volcanic | exact | 5159 | 5160: 0x7ae1d attack order handler +0x5a = 5 (combat) |
-| 7 | volcanic | exact | 3280 | 3281: 0x60110 unit state 0x13 handler (combat: fire) |
-| 8 | volcanic | exact | 3947 | 3948: 0x76af4 gun path (combat); equal outside the speech-stub bytes from 2200 |
-| 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
-| 10 | arctic | exact | 4400 | 4401: 0x60110 unit state 0x13 handler (combat: fire) |
-| 11 | arctic | exact | 1726 | 1727: 0x7ae1d attack order handler (combat) |
-| 12 | arctic | exact | 1282 | 1283: 0x75a2e state 0x49 (combat) |
-| 13 | jungle | exact | 4605 | 4606: 0x7455d unit state 0x47 handler (combat) |
-| 14 | jungle | exact | 4870 | 4871: 0x75a76 unit state 0x4a handler (combat) |
-| 15 | jungle | exact | 3455 | 3456: 0x76af4 gun path (combat) |
-| 16 | jungle | exact | 2841 | 2842: 0x76af4 gun path (combat) |
-| 17 | city | exact | 1350 | 1795: 0x456a7 speech FUN_000463b2; N 1350: the speech countdown 0x11d630 differs from 1400 (oracle Miles stub) |
-| 18 | city | exact | 4683 | 4684: 0x76af4 gun path (combat) |
-| 19 | city | exact | 786 | 787: 0x75a76 state 0x4a (combat) |
-| 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
+| 2 | desert | exact | 4258 | 4833: the level ends (levelEndFrames) |
+| 3 | desert | exact | 2611 | 6000+: no stop |
+| 4 | desert | exact | 358 | 5749: the level ends |
+| 5 | volcanic | exact | 2372 | 4201: the level ends |
+| 6 | volcanic | exact | 5159 | 5951: 0x45c97 danger mood countdown (leaked AL / ESI) |
+| 7 | volcanic | exact | 3280 | 5364: the level ends |
+| 8 | volcanic | exact | 3947 | 4229: 0x57f0b soldier next to a vehicle steps aside |
+| 9 | arctic | exact | 13 | 4341: 0x83192 explosion on a bridge (FUN_0002aa42) |
+| 10 | arctic | exact | 4400 | 6000+: no stop |
+| 11 | arctic | exact | 1726 | 3415: 0x791a0 leader takes over the type-0x1435 object |
+| 12 | arctic | exact | 1282 | 5000: 0x74645 unit state 0x41 |
+| 13 | jungle | exact | 4605 | 4606: 0x7455d unit state 0x47 |
+| 14 | jungle | exact | 4870 | 5091: 0x60a9d death of a type 0x24 unit |
+| 15 | jungle | exact | 3455 | 3599: 0x60a9d death of a type 0x24 unit |
+| 16 | jungle | exact | 2841 | 5239: 0x621df unit state 0x29 |
+| 17 | city | exact | 1350 | 3923: 0x791a0 leader takes over the type-0x1435 object |
+| 18 | city | exact | 4683 | 4862: 0x7455d unit state 0x47 |
+| 19 | city | exact | 786 | 5158: 0x7b2a3 order handler +0x5a = 2 |
+| 20 | city | exact | 0 | 3376: 0x4bac1 route planner failure after the target record was reused |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
@@ -150,6 +150,20 @@ trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit ta
 0x4b5f0 / 0x4b64b / 0x4b636. Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
+loading gated). Combat / orders / speech translated since (docs/re/NOTES.md "Attack orders, state 8, fire
+states, guns, speech gates"): the attack order handler 0x7ae1d, unit state 8 (0x735f3) and its walk step, rocket aim
+state 0x13, fire states 0x49 / 0x4a with the fire jets (shot 0x75980 / 0x75abe, 0x59729, flights 0x592bb / 0x591f3,
+impact 0x58c76), the gun attack 0x76af4, the object death timer 0x4a0a4, the "enemy destroyed" speech 0x75eea, the
+losing / winning / commentary speech timers, colour slots 8..11, the random smoke 0x2c251 call sites, remains of an undamaged unit
+0x60d23, a gun destroyed by an explosion 0x8455c, a vehicle / gun that sees an enemy 0x630a4 / 0x77162, a gun that loses its target
+0x74de8, and the player's attack click on an enemy soldier (0x683eb / 0x726b1, attack pointer; scenario equal to the oracle). With the
+economy merged the strict stops (table, measured with tools/dev/level_run.mjs; the oracle comparison covers the earlier passes only) are
+the gates listed there. Still untranslated and reached by the real game (tools/dev/untranslated.mjs on long oracle runs): vehicle type
+0x20 / 0x22 state 0x38 (0x1f590, 0x1f5c1, 0x1fd0c..), states 0x3d / 0x3e / 0x40 / 0x41 / 0x47 / 0x29, 0x74922 turret-lead cases, vehicle
+destroyed by a blast 0x850e9, an explosion on a bridge 0x83192, the type-0x1435 object takeover 0x791a0, death of a type 0x24 unit
+0x60a9d, order handler 2 (0x7b2a3), the danger mood countdown 0x45c97 (leaked AL / ESI), the random remark 0x42fab, ground / vehicle /
+gun attack clicks. Gated: vehicle production
+completion, the repair step, a building destroyed by an explosion, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
 loading gated). Economy (docs/re/NOTES.md "Economy"; tests/unit/economy.test.js: the rows 2, 6, 7, 8, 10, 13..16 and 18 above end
 one pass before their first combat gate; two-stage evidence: levelplay from the start to N, then the economy test continues from the oracle's own state at N, equal outside
 the classes of that test (speechStub, scratchEsi: rows 6, 8, 10, 13, 14, 16, 18 show them); the strict stops are measured from the level start with tools/dev/level_run.mjs): production completion of the
@@ -255,7 +269,7 @@ Details: `docs/re/NOTES.md`.
   levelplay table). tests/unit/frameslong1..5.test.js, vgalong1..5.test.js. The earlier dense short runs stay (frames.test.js: 259 frames,
   vga.test.js: ~270 frames and a select / move / drag-box scenario). Buildings of every type (0, 1, factory, 8, forts), units, effects,
   rings, panels, pointer: the simulation draws them, no recorded-call replay in the model path. The frame before pass 0 is black (exact).
-- Input in the middle of a level (tests/unit/scenarios.test.js, SVGA level 2 and VGA levels 2 and 5 at pass 1500: select all (A), a move order,
+- Input in the middle of a level (tests/unit/videoscenarios.test.js, SVGA level 2 and VGA levels 2 and 5 at pass 1500: select all (A), a move order,
   a drag box, a radar press and drag; 140 loop heads each, pictures hashed per head, memory at the end): equal. Found and fixed by it: the SVGA
   drag box and order-path dots were written without their colour into the SVGA model (the dotted rectangle was missing from the displayed
   frames; hud.js drawDragBox / order path callbacks); the own-fort-area pointer test FUN_00029090 (0x290fd) is translated. **Open
@@ -349,6 +363,11 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   FUN_00083c05 object kill, wrecks on blocked ground 0x7882e, selection lists 0x75f34, the
   "enemy destroyed" speech 0x75eea, FUN_0003ea87 (building destroyed), the falling-tree path of
   FUN_00044288 beyond one record.
+- Captures wanted (attack orders and fire, DOSBox, final verify phase only): an attack order given by the player to a
+  unit within 32 pixels (the near branch 0x7aeb6) and to a position (0x7b12d, +0xd80) with a grenadier, a flamer
+  (+0x79 = 0xf) and a sniper (0x10) in the group (states 0x31 / 0x41 / 0x13, FUN_000751eb); a gun attacking (0x76af4) with a
+  group target; the losing commentary at level time 180 s and the winning taunt (>= 75 % territory); a fire jet impact
+  with DH of the caller's EDX at 0x58c76 (taken as 0).
 - Captures wanted (combat, for the verification phase): (1) combat880-like run with the view on
   the fight and DOSBox frames EVERY pass (frame 300's 925 px; bullets / grenades / smoke /
   explosions / craters inside the viewport: the effect pixels are only unit-tested); (2) a

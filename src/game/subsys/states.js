@@ -1,5 +1,5 @@
 // Unit state handlers (table 0x1391f4, indexed by +0x35). Static addresses in comments.
-import { memberEngage, engage, cpuHold } from './engage.js';
+import { memberEngage, engage, cpuHold, chaseEnemy } from './engage.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
@@ -186,7 +186,7 @@ function scan(g, ebp, al) {
   // 0x77147: an active enemy (FUN_0009a349) not held off by the CPU rule (FUN_0009c35e)
   if (inRange(g, ebp, r) && isLiveEnemy(g, ebp, r.dh) && !cpuHold(g, ebp)) {
     if (m.u8(ebp + 0x30) === 4) { engage(g, ebp, r.dh); return; } // FUN_00073e07
-    g.unsupported(0x77162, 'idle vehicle / gun sees an enemy unit (FUN_0009c181, 0x77167)');
+    chaseEnemy(g, ebp, r.dh, false); // 0x77162
     return;
   }
   if (g.b(0xff36d) === 3) { g.unsupported(0x771a2, 'FUN_000771d0 (game mode 3)'); return; }

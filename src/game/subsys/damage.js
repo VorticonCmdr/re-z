@@ -374,8 +374,19 @@ function wreck(g, edi) {
     const k = m.u8(edi + 0x79);
     if (!(g.b(0x138d9c) !== 0 && (k === 1 || k === 2)) && g.b(0xff334) !== 0) return true; // 0x61176
     if (g.b(0x10d44c) === 0 && !(m.u16(m.u32(edi + 8) + 8) & 0x8000)) {
-      g.unsupported(0x60d23, `remains of an undamaged unit of type 0x${cl.toString(16)}`);
-      return false;
+      // 0x60d23: a unit that was not destroyed (the stat record's health word not negative): its own
+      // kind of remains object, after FUN_000848a0 (unitDies with [0xff334] = 1, the debris of sprite
+      // 0x76f) unless [0x13c941]; the three words 0xf4138..0xf4144 are kept around it. Guns keep their
+      // type and leave no wreck placement ([0x1396bc] = 1, FUN_000611ae).
+      const NEW = new Map([[6, 8], [0x1e, 0x1d], [0x19, 0x1a], [0x18, 0x18], [0x22, 0x21], [0x26, 0x25], [0x20, 0x1f], [0x24, 0x23]]);
+      if (NEW.has(cl) || [5, 0x15, 0x16, 0x17].includes(cl)) {
+        const saved = [0xf4138, 0xf413c, 0xf4140, 0xf4144].map((a) => g.d(a));
+        if (g.b(0x13c941) === 0) undamagedPieces(g, edi); // FUN_000848a0
+        [0xf4138, 0xf413c, 0xf4140, 0xf4144].forEach((a, i) => g.setd(a, saved[i]));
+        if (NEW.has(cl)) cl = NEW.get(cl);
+        else g.setb(0x1396bc, 1);
+        return finishWreck(g, edi, cl, ax, bx);
+      }
     }
   }
   // 0x6100e
@@ -385,6 +396,29 @@ function wreck(g, edi) {
   if (cl === 0x17) cl = 0x42;
   if (cl === 0x22) burningWreck(g, edi, ax, bx); // FUN_000849d5
   if (cl === 0x18) cl = 0x1b;
+  return finishWreck(g, edi, cl, ax, bx);
+}
+
+// FUN_000848a0: an undamaged unit's remains: FUN_000604cc with [0xff334] = 1, then one debris piece
+function undamagedPieces(g, ebp) {
+  const m = g.m;
+  g.setb(0xff334, 1);
+  unitDies(g, ebp);
+  g.setb(0xff334, 0);
+  g.setw(0xf3d47, m.u16(ebp + 0x2c) - 0x98);
+  g.setw(0xf3d49, m.u16(ebp + 0x2e) - 0x54);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x76f);
+  g.setb(0xff342, 7);
+  spawnDebris(g, 1); // FUN_0006a7f5
+  g.setd(0xf4154, ebp);
+}
+
+// 0x6103b: the remains object of type `cl`
+function finishWreck(g, edi, cl, ax, bx) {
+  const m = g.m;
   const esi = remainsObject(g, edi, ax, bx, cl); // FUN_00060901
   if (esi === null) { m.w8(edi + 0x30, 0xff); return true; }
   // 0x6104d: the object takes the stat record's values

@@ -7,7 +7,8 @@ import { stopUnit } from './orders.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { targetReaction } from './engage.js';
 import { takeGroupOrder } from './states.js';
-import { createMissile } from './projectiles.js';
+import { createMissile, angleTo } from './projectiles.js';
+import { shotKind0xf, shotKind0x10 } from './soldierfire.js';
 
 const UNIT0 = 0x162e54;
 const s16 = (v) => (v << 16) >> 16;
@@ -29,9 +30,9 @@ export function stateFire(g, ebp) {
   if (f !== 4) return;
   if (m.u8(ebp + 0x78) !== 0) { m.w8(ebp + 0x32, f - 1); return; }
   const k = m.u8(ebp + 0x79);
-  if (k === 0xf) { g.unsupported(0x75980, 'fire state 0x14 of a +0x79 = 0xf unit (FUN_00075980)'); return; }
-  if (k === 0x10) { g.unsupported(0x75abe, 'fire state 0x14 of a +0x79 = 0x10 unit (FUN_00075abe)'); return; }
-  rifleShot(g, ebp);
+  if (k === 0xf) shotKind0xf(g, ebp); // FUN_00075980 (soldierfire.js)
+  else if (k === 0x10) shotKind0x10(g, ebp); // FUN_00075abe
+  else rifleShot(g, ebp);
   m.w8(ebp + 0x78, (0x64 - m.u8(ebp + 0x75)) & 0xff);
 }
 
@@ -182,7 +183,12 @@ export function createBullet(g, ebp, eax, ebx, ecx, edx, esi) {
   m.w8(rec + 0xb, m.u8(ebp + 0x71));
   m.w8(rec + 0x1a, 0);
   m.w8(rec + 0x19, 0);
-  if (g.b(0x138d9d) !== 0) { g.unsupported(0x5a74a, 'bullet angle (FUN_00012131, [0x138d9d] set)'); return null; }
+  if (g.b(0x138d9d) !== 0) {
+    // 0x5a74a: the angle of the saved shot (FUN_00012131) in 1/256 turns, +0x1a = 1 (rotated draw)
+    const a = angleTo(g.d(0x1ee59c) & 0xffff, g.d(0x1ee5a0) & 0xffff, g.d(0x1ee5a4) & 0xffff, g.d(0x1ee5a8) & 0xffff);
+    m.w8(rec + 0x18, Math.floor(((a << 8) >>> 0) / 0x168) & 0xff);
+    m.w8(rec + 0x1a, 1);
+  }
   m.w8(rec + 4, g.b(0xf3e93));
   m.w8(rec + 0xd, g.b(0xfe980));
   let ax = (ecx - eax) & 0xffff;

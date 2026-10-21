@@ -1,75 +1,78 @@
-// Input scenarios in the middle of a level, in both video modes [oracle]: after PASSES passes of the level the player selects every
-// unit in the view (A), orders a move, drags a selection box (the dotted rectangle) over part of the view and presses and drags on the
-// radar (scrolling the view): the displayed picture and DAC hashed at every loop head (sha1 as emu_m2.py --framehash) equal the oracle's
-// run from the port's state at that point (tools/dev/scenario_start.mjs: memory and video memory / VGA state; the same script), and the
-// memory at the end equals the oracle's outside the classes plus the listed bytes (the sample channel byte 0x11d730 beside the
-// mixer class: the oracle stubs Miles). Found by this comparison: the SVGA drag box and order path polyline dots had no colour in the
-// SVGA model (hud.js callbacks dropped the polyline's colour argument); the dotted rectangle was missing from the displayed frames.
-// svga_l2_fort: with every unit selected the pointer moves over the own fort area (FUN_00029090's inside branch: the "no" pointer or the
-// move pointer by the plane-1 cell class and the unit's terrain table; translated for this).
-// Fixtures local/captures/oracle/vga_long (meta.json "scenarios"; tools/dev/mkscenario_fixtures.mjs). Right-button drag scrolling
-// (check_rbut 0x69740) is not translated and is not in the scripts.
+// Player input scenarios against the in-game oracle [oracle]: a campaign level's state after P passes (strict
+// headless play, equal to the oracle: levelplay.test.js), bytes poked, then N passes with mouse / key events at
+// loop heads (oracle script syntax, k = 1 the start loop head). The oracle ran the same bytes and events
+// (tools/dev/scen2 recipe: poke_dump.mjs, ail_script.mjs with SCRIPT=, emu_m2.py --start-mem DUMP --script ...
+// --ail-returns); the whole memory (live 0x21f000..0x860000) equals outside the classes of tests/unit/levels.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { DATA_ROOT } from './fixtures.js';
-import { runScenario } from './scenarios.js';
-import { classifyIngame, INGAME_CLASSES } from './levels.js';
+import { levelSetupFromCapture, classifyIngame, INGAME_CLASSES } from './levels.js';
+import { nodeSyncFS } from './nodefs.js';
+import { Session } from '../../src/host/session.js';
 
-const DIR = path.join(DATA_ROOT, 'local/captures/oracle/vga_long');
-let meta;
-function fixtureMeta() {
-  if (!meta) {
-    const p = path.join(DIR, 'meta.json');
-    if (!fs.existsSync(p)) throw new Error(`SETUP FAILURE: missing ${p} (tools/dev/mkscenario_fixtures.mjs)`);
-    meta = JSON.parse(fs.readFileSync(p, 'utf8'));
-  }
-  return meta;
-}
-function fixture(name) {
-  const p = path.join(DIR, name);
-  if (!fs.existsSync(p)) throw new Error(`SETUP FAILURE: missing oracle fixture ${p}`);
-  const b = zlib.gunzipSync(fs.readFileSync(p));
-  if (crypto.createHash('sha256').update(b).digest('hex') !== fixtureMeta().files[name]) throw new Error(`SETUP FAILURE: ${p} checksum mismatch`);
-  return new Uint8Array(b.buffer, b.byteOffset, b.length);
-}
 const NAMES = Object.keys(INGAME_CLASSES);
-const hex = (a) => (a >= 0x2ce000 ? a - 0x1fe000 : a - 0x20f000).toString(16);
 
-async function run(name, script) {
-  const w = fixtureMeta().scenarios[name];
-  const { s, hashes } = await runScenario(w.kind, w.level, w.passes, script || w.script, w.until);
-  const want = new Map(Buffer.from(fixture(w.hash)).toString('utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).map(([n, h]) => [Number(n) + 1, h]));
-  const bad = [];
-  for (const [k, h] of hashes) if (want.get(k) !== h) bad.push(k);
-  return { w, s, bad, heads: hashes.size };
+function fixture(name) {
+  const dir = path.join(DATA_ROOT, 'local/captures/oracle/play');
+  const file = path.join(dir, name);
+  if (!fs.existsSync(file) || !fs.existsSync(path.join(dir, 'meta.json'))) throw new Error(`SETUP FAILURE: missing oracle fixture ${file}`);
+  const buf = fs.readFileSync(file);
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.runs[name]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
+  return new Uint8Array(buf);
 }
 
-for (const name of ['svga_l2', 'vga_l2', 'vga_l5', 'svga_l2_fort']) {
-  test(`scenario ${name}: input with a selection (move order, drag box, radar scroll / the pointer over the own fort area) equals the oracle at every loop head and in memory`, async () => {
-    const { w, s, bad, heads } = await run(name);
-    assert.equal(heads, w.until, 'every loop head compared');
-    assert.deepEqual(bad, [], `${bad.length} loop heads differ`);
-    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
-    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
-  });
+const parse = (script) => script.split(';').filter(Boolean).map((e) => { const [w, kind, val] = e.split(':'); return { k: +w.slice(1), kind, val }; });
+
+// level `level` after `at` passes, `poke(g)`, then `n` passes with the script's events
+async function run({ level, at, poke, script, n }) {
+  const { c, error } = await levelSetupFromCapture(level);
+  if (error) throw error;
+  const s = new Session(c.mem, { strict: true, fs: await nodeSyncFS() });
+  for (let p = 0; p < at; p++) { s.addTicks(4); s.pass(); }
+  if (poke) poke(s.g);
+  const evs = parse(script || '');
+  for (let p = 0; p < n; p++) {
+    for (const ev of evs.filter((e) => e.k === p + 1)) {
+      if (ev.kind === 'mouse') {
+        const [ax, bx, cx, dx] = ev.val.split(',').map((v) => parseInt(v, 0));
+        s.mouse.push({ mouse: { ax, bx, cx, dx } });
+      } else s.keyEvent(parseInt(ev.val, 0));
+    }
+    s.addTicks(4);
+    s.pass();
+  }
+  return s;
 }
 
-test('scenario negative controls: without the drag box and without the move order the hashes differ', async () => {
-  const w = fixtureMeta().scenarios.vga_l2;
-  const noBox = await run('vga_l2', w.script.replace(/L7[0-9]:[^;]*;?/g, '').replace(/L8[0-9]:[^;]*;?/g, ''));
-  assert.ok(noBox.bad.length > 0, 'a scenario without the drag box differs');
-  const noOrder = await run('vga_l2', w.script.replace(/L[678]:mouse[^;]*;?/g, ''));
-  assert.ok(noOrder.bad.length > 0, 'a scenario without the move order differs');
+const UNIT = (i) => 0x162e54 + 0xb8 * i; // static
+const rest = (s, name) => classifyIngame(s.g.m.u8a, fixture(name), NAMES).rest;
+
+// Level 3 after 1000 passes: the enemy soldier unit 19 (group 124) placed at (300, 1075), inside the view that
+// the selection of the player's squad (unit 0, click at loop head 4 / 5) scrolls to (0x120, 0x424); at loop head 42 the
+// pointer moves onto it (the attack pointer with the path preview, FUN_00019d0c), 44 / 45 a click: the attack order
+// of FUN_000726b1 (command 5 on group 124, the order cursor, marker, acknowledgement speech FUN_00045fd6)
+const ATTACK = {
+  level: 3,
+  at: 1000,
+  poke: (g) => { g.setw(UNIT(19) + 0x2c, 300); g.setw(UNIT(19) + 0x2e, 0x433); },
+  script: 'L2:mouse:1,0,1168,440;L4:mouse:2,1,1168,440;L5:mouse:4,0,1168,440;L42:mouse:1,0,80,92;L44:mouse:2,1,80,92;L45:mouse:4,0,80,92',
+  n: 70,
+};
+
+test('scenario: the player selects a squad and orders an attack on an enemy soldier (level 3)', async () => {
+  const s = await run(ATTACK);
+  assert.deepEqual(rest(s, 'scen_attack_click.emu.bin').slice(0, 16).map((a) => a.toString(16)), []);
+  assert.equal(s.g.b(0xff210), 5, 'the attack command was issued');
+  assert.equal(s.g.w(0xf3e0f), 0xff83, 'on group 124');
 });
 
-test('scenario negative control (SVGA): without the drag box (its dotted rectangle was missing from the SVGA frames before this comparison) the frames differ from its press on', async () => {
-  const w = fixtureMeta().scenarios.svga_l2;
-  const noBox = await run('svga_l2', w.script.replace(/L7[0-9]:[^;]*;?/g, '').replace(/L8[0-9]:[^;]*;?/g, ''));
-  assert.ok(noBox.bad.length > 0);
-  assert.ok(Math.min(...noBox.bad) >= 71, 'the first differing loop head is the drag box press');
+test('scenario negative controls: no click, a different pointer position', async () => {
+  const a = await run({ ...ATTACK, script: ATTACK.script.replace(/L4[45]:[^;]*;?/g, '').replace(/;$/, '') });
+  assert.ok(rest(a, 'scen_attack_click.emu.bin').length > 0, 'without the click');
+  const b = await run({ ...ATTACK, poke: (g) => { g.setw(UNIT(19) + 0x2c, 301); g.setw(UNIT(19) + 0x2e, 0x433); } });
+  assert.ok(rest(b, 'scen_attack_click.emu.bin').length > 0, 'the enemy one pixel away');
 });
