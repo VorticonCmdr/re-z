@@ -108,24 +108,24 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | (DOSBox replays) | 400+ |
-| 2 | desert | exact | 73 | 74: 0x2e88d selection panel kind 22 (panel) |
-| 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
+| 2 | desert | exact | 703 | 704: 0x758d0 unit state 0x42 (combat turn to target) |
+| 3 | desert | exact | 457 | 458: 0x758d0 state 0x42 |
 | 4 | desert | exact | 307 | 308: 0x4cb2f production ring (panel) |
-| 5 | volcanic | exact | 705 | 706: 0x4b5f0 target +0x31 bit 3 |
-| 6 | volcanic | exact | 316 | 320: 0x79a7b |
-| 7 | volcanic | exact | 319 | 320: 0x79a7b |
+| 5 | volcanic | exact | 1985 | 1986: 0x5763c vehicle fires |
+| 6 | volcanic | exact | 814 | 815: 0x758d0 state 0x42 |
+| 7 | volcanic | exact | 362 | 363: 0x758d0 state 0x42 |
 | 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
 | 9 | arctic | exact | 0 | 0: 0x4cb2f |
-| 10 | arctic | exact | 290 | 291: 0x79a7b |
-| 11 | arctic | exact | 195 | 196: 0x79a7b |
+| 10 | arctic | exact | 726 | 727: 0x7a8a6 order 0xc of a unit with +0x79 = 3 (combat) |
+| 11 | arctic | exact | 383 | 384: 0x7a8a6 |
 | 12 | arctic | exact | 400 | 419: 0x7a8a6 order 0xc of a unit with +0x79 = 3 |
 | 13 | jungle | exact | 321 | 322: 0x7a8a6 |
-| 14 | jungle | exact | 167 | 168: 0x2e88d selection panel kind 36 |
-| 15 | jungle | exact | 86 | 87: 0x2e88d selection panel kind 5 (after 0x79690) |
-| 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
+| 14 | jungle | exact | 2206 | 2207: 0x41249 production complete (level flow) |
+| 15 | jungle | exact | 2220 | 2221: 0x41249 |
+| 16 | jungle | exact | 510 | 511: 0x7a8a6 |
 | 17 | city | exact | 328 | 329: 0x5763c vehicle fires |
-| 18 | city | exact | 173 | 174: 0x79a7b |
-| 19 | city | exact | 146 | 147: 0x79a7b |
+| 18 | city | exact | 2173 | 2174: 0x41249 |
+| 19 | city | exact | 786 | 787: 0x7a86d order 0xc (combat) |
 | 20 | city | exact | 0 | 0: 0x4cb2f (after 0x77cc6 and state 0x3b) |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
@@ -138,6 +138,12 @@ simulation; before the first pass they are not drawn [approx]). Translated for t
 loading gated). Gated: the defeat branch of the
 level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
 completion, the repair step, vehicle gun fire.
+
+Movement gates ported (docs/re/NOTES.md "Movement gates"): the blocked robot slide FUN_00063367, the robot
+pathfinder search 0x4a388..0x4a4bc, the no-way path FUN_0004a2ba, FUN_0004b57b's object / attack target
+paths, state 0x44, unit kind 0x24 trip step and end (bridge cells), parking, walk end with +0x34 / +0x62
+bit 5. The stops now left in the table belong to combat (state 0x42, order 0xc, vehicle fire), level flow
+(production completion) and the panel.
 
 ## Supported build
 
@@ -239,6 +245,12 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   guns and other vehicle types in a fight, a wreck on blocked ground (0x7882e), a soldier killed
   by an explosion (0x84827 body parts), state 0x42; the browser still gates the drawing of
   bullets, pixel effects and projectiles (render/playfield.js).
+- Movement captures wanted (DOSBox, to verify the [static] ports): a robot (vehicle) blocked by an enemy
+  vehicle within 0x20 px ([0x13b658] set: the 0x79af1 back-off), a parked vehicle next to a moving one
+  (FUN_000570f1 / FUN_000571ac), the pathfinder's no-way path (a leader with an unreachable target, FUN_0004a2ba
+  with the registers the coroutine stores at 0x1351f4), a soldier ordered to an attack target through a
+  group (0x4b64b), a vehicle running over a soldier (0x57e4f / 0x57f0b), a soldier entering a vehicle
+  while following it (+0x62 bit 5, FUN_00062c26).
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.

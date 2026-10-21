@@ -6,9 +6,9 @@ import { S } from '../memory.js';
 import { calcMapPosAndSpeed } from '../units.js';
 import { findTerritory, TERR_END, removeOrder } from '../territory.js';
 import { vehicleFromObject, vehicleInit, setGroupOrderWord } from '../spawn.js';
-import { dropChains, leaveSlot } from './movement.js';
+import { dropChains, leaveSlot, newWaypoint, followPath } from './movement.js';
 import { teamMessage } from './flags.js';
-import { unlock, releaseCpuQueue as removeCpuQueue } from './orders.js';
+import { unlock, releaseCpuQueue as removeCpuQueue, stopUnit } from './orders.js';
 import { accuracyBoost as groupBoost } from './engage.js';
 import { becomeIdle } from './states.js';
 
@@ -449,4 +449,26 @@ function cpuRecord(g, ebp) {
   m.w8(rec + 0x10, 8);
   m.w8(rec + 0x11, 0xff);
   m.w32(rec + 4, 0);
+}
+
+// FUN_00062c26 (+0x62 bit 5: a soldier following the unit [+0x50], e.g. to its vehicle): a
+// single waypoint at that unit's position + 8, mode +0x89 = 4 (FUN_00079fde), then the walk
+// (FUN_0007a2d3). With nothing to walk (CF): the followed unit alive (+0x31 bit 2) gets its
+// speed nibble 0xf (FUN_00057aba) and this unit state 0x12; otherwise this one stops
+// (FUN_000775fd), loses +0x62 bit 5 and its member rank (+0x5c = 0).
+export function followUnit(g, ebp) {
+  const m = g.m;
+  const tgt = m.u32(ebp + 0x50);
+  newWaypoint(g, ebp, w16(m.u16(tgt + 0x2c) + 8), w16(m.u16(tgt + 0x2e) + 8), true); // FUN_000607b9 (CF not tested)
+  m.w8(ebp + 0x89, 4);
+  if (!followPath(g, ebp)) return;
+  if (m.u8(tgt + 0x31) & 4) {
+    const rec = m.u32(tgt + 8); // FUN_00057aac with EBP = the followed unit
+    m.w8(rec + 4, (m.u8(rec + 4) & 0xf) | 0xf0);
+    m.w8(ebp + 0x35, 0x12);
+    return;
+  }
+  stopUnit(g, ebp);
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xdf);
+  m.w8(ebp + 0x5c, 0);
 }

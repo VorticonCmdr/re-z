@@ -7,10 +7,10 @@ import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { findEnemyObject, findEnemyUnit } from './targeting.js';
-import { advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint, dropChains, dropSecondary } from './movement.js';
+import { parkVehicle, advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint, dropChains, dropSecondary } from './movement.js';
 import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
-import { enterObject } from './board.js';
+import { enterObject, followUnit } from './board.js';
 import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { issueCommand } from './orders.js';
@@ -405,7 +405,7 @@ function robotArrived(g, ebp) {
   if (ebp === S(0x16dad4)) { m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x40); return; }
   const edi = m.u32(ebp + 8);
   m.w8(edi + 0x17, m.u8(edi + 0x17) & 0xfe);
-  if (m.u8(ebp + 0x6f) & 1) { g.unsupported(0x798f0, 'parked robot arrival (FUN_000571ac)'); return; }
+  if (m.u8(ebp + 0x6f) & 1) { parkVehicle(g, ebp); return; } // FUN_000571ac
   orderDone(g, ebp);
 }
 
@@ -481,7 +481,14 @@ function robotBlocked(g, ebp) {
   }
   if (g.b(0xff372) === 0 && g.b(0xff359) !== 0) { // 0x79ad3
     restorePos(g, ebp);
-    if (g.b(0x13b658) !== 0) g.unsupported(0x79af1, 'blocked robot backs off (0x79af1)');
+    if (g.b(0x13b658) !== 0) { // 0x79af1: back off from the vehicle that blocks ([0xf4148] = its list record)
+      const o = m.u32(g.d(0xf4148));
+      const ax = w16(((m.u16(ebp + 0x2c) - m.u16(o + 0x2c)) << 1) + m.u16(ebp + 0x2c));
+      const bx = w16(((m.u16(ebp + 0x2e) - m.u16(o + 0x2e)) << 1) + m.u16(ebp + 0x2e));
+      newWaypoint(g, ebp, ax, bx, false); // FUN_00060829
+      followPath(g, ebp); // FUN_0007a2d3
+      m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x40);
+    }
     return;
   }
   if (playerUnitBlocked(g, ebp)) { restorePos(g, ebp); return; } // FUN_00063190
@@ -1230,7 +1237,7 @@ export function walkEnded(g, ebp) {
   if (m.u8(ebp + 0x5b) !== 0) {
     if (boardingEnded(g, ebp)) return;
   } else if (m.u8(ebp + 0x6f) & 1) {
-    g.unsupported(0x796d9, 'walk ended: park (FUN_000571ac)');
+    parkVehicle(g, ebp); // 0x796d9: FUN_000571ac
     return;
   } else if (m.u8(ebp + 0x5a) === 0xfb) {
     if (!(m.u8(ebp + 0x31) & 0x20) && m.u32(ebp + 0x14) === 0) {
@@ -1238,7 +1245,12 @@ export function walkEnded(g, ebp) {
       return;
     }
   } else if (m.u8(ebp + 0x34) !== 0xff) {
-    g.unsupported(0x79461, 'walk ended with +0x34 set (0x63163)');
+    // 0x63163: turn to the facing +0x34 (state 3, frame 0, counter 0); a leader lets go of the group flag
+    m.w8(ebp + 0x39, m.u8(ebp + 0x34));
+    m.w8(ebp + 0x35, 3);
+    m.w16(ebp + 0x32, 0);
+    m.w8(ebp + 0x3c, 0);
+    if (m.u8(ebp + 0x5c) & 0x80) { const ebx = g.d(0xf3f84); m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe); }
     return;
   }
   if (advancePath(g, ebp).al !== 0) {
@@ -1246,7 +1258,7 @@ export function walkEnded(g, ebp) {
     return;
   }
   m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xf7);
-  if (m.u8(ebp + 0x62) & 0x20) { g.unsupported(0x794ca, 'walk ended: FUN_00062c26 (+0x62 bit 5)'); return; }
+  if (m.u8(ebp + 0x62) & 0x20) { followUnit(g, ebp); return; } // 0x794ca: FUN_00062c26
   const c5c = m.u8(ebp + 0x5c);
   if (c5c === 0 || (c5c & 0x80)) return;
   if (m.u8(ebp + 0x62) & 0x80) {
