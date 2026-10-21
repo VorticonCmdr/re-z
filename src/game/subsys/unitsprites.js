@@ -67,18 +67,19 @@ function quick(g, ebp, ebx) {
 // src/render/playfield.js; here only the memory the drawing code writes is reproduced
 // (remap table, 0xff324, 0xd052c, 0xf4130, 0x115661.., 0x13be26, rotozoom buffers and
 // globals, the SVGA bank variables, FUN_0003cf5a's locals).
-export function doSpriteList(g) {
+// `fb`: where the pixels go (the building panel's unit preview draws onto the screen layer)
+export function doSpriteList(g, fb = null) {
   g.setw(0xd052c, 0);
   sortSpriteList(g);
   const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
   pf.g = g;
   pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite cores (0x3cf67, 0x466bd)
   pf.initState();
-  pf.drawSpriteList(drawPage(g));
+  pf.drawSpriteList(fb || drawPage(g));
   pf.commitDrawState();
 }
 
-register(0x7c057, doSpriteList);
+register(0x7c057, (g) => doSpriteList(g));
 
 // ---------------------------------------------------------------------------------------
 // Unit sprite-list producer: the common tail of the unit update, entered by
@@ -90,6 +91,11 @@ register(0x7c057, doSpriteList);
 // 0x6f2f1 (wading, via FUN_0006f2ec), 0x62665/0x62746 (drowning start).
 export function appendUnitSprites(g, ebp) {
   new UnitSprites(g, ebp).run();
+}
+
+// CALL 0x7c8df (PUSH ECX; 0x7c8e0): the composite sprites of unit EBP from list entry EDI - 4
+export function compositeSprites(g, ebp, edi) {
+  return new UnitSprites(g, ebp).composite(edi);
 }
 
 // Water idle starters used by FUN_0005fa8e; true = started (CF clear)

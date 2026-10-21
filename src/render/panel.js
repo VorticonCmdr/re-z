@@ -53,23 +53,13 @@ export function panelGates(g) {
     // restore_barbit [0xf435c] (0x166de), restore_all_bar [0xf4368] (0x16746), [0xf436c]
     // (0x17032): RET in SVGA
     barRestore: () => [0xf435c, 0xf4368, 0xf436c].some((p) => codeTarget(g, p) !== RET_STUB),
-    // (the production rings of FUN_0004cb0c are drawn into the radar bitmap before the copy,
-    // i.e. into the panel buffer: no gate)
+    // (FUN_0004cb0c's production rings are drawn into the radar buffer by the simulation:
+    // src/game/subsys/panel.js productionRings)
     // radar renderers other than the compose 0x33c05 (0x33669, 0x34681, 0x33bcd)
     radarRenderer: () => ((((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff) !== 1,
-    // FUN_00035513 -> 0x35b51: the radar tooltip under the pointer
-    radarTooltip: () => {
-      if (g.b(0x12e9f5) !== 1) return false;
-      let eax = (g.w(0xf3cdb) - 0x21e) | 0;
-      if (eax < 0) return false;
-      eax = (eax - g.d(0x12a968)) | 0;
-      if (eax < 0) return false;
-      const ebx = (g.w(0xf3cdd) - g.d(0x12a96c)) | 0;
-      if (ebx < 0) return false;
-      return eax < (g.d(0x12a970) | 0) && ebx < (g.d(0x12a974) | 0);
-    },
-    // FUN_0002e85a: selection panels other than "none" (0) and "one unit" (4)
-    selectionKind: () => g.b(0xf3d6b) !== 0 && g.b(0xf3d6b) !== 4,
+    // (FUN_00035513's radar tooltip is drawn into the radar buffer by the simulation)
+    // (FUN_0002e85a's selection panels of every kind are composed into the panel buffers by the
+    // simulation: src/game/subsys/panel.js selectionPanel, 0x2e88d)
   };
 }
 

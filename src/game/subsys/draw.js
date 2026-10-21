@@ -7,16 +7,23 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randAlt, rand } from '../core.js';
+import { randAltEax } from './fxcommon.js';
+import { spawnProduced } from '../spawn.js';
+import { setOrderCursor, issueCommand } from './orders.js';
+import { compMessage } from './speech.js';
+import { gunFinished } from './gunplace.js';
 import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
 import { nearView, playSample, panToScreenX } from './sound.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
+import { Framebuffer } from '../../render/framebuffer.js';
 import { drawPage, svgaOf } from '../svga.js';
 import { hline as hlinePixels, vline as vlinePixels } from '../../render/selection.js';
 
 export const s16 = (v) => (v << 16) >> 16;
+const SCRATCH_FB = new Framebuffer(); // pixels are discarded
 
 // Static targets of the video driver entries that are the sprite core (0x3cf5a and its
 // thunks 0x3d415/0x3d41a/0x3d41f)
@@ -30,9 +37,21 @@ export const DRAW_CONTROL = { commit: true };
 
 // Drawing context: a Playfield seeded from memory whose draw state is written back by
 // done() (commitDrawState). Every blit goes through the driver pointer the original calls.
+// Screen drawing: routines that draw straight onto the draw page during a pass or a dialog
+// frame (the building panel, the dialog boxes), whose pixels the loop-head renderer cannot
+// reproduce, pass { screen: true }; their blits then go to the host's screen target
+// (g.env.video.screen(): a 640x400 layer over the frame drawn this pass, or the dialog's draw
+// page; src/host/session.js), else they are discarded like all other in-pass blits.
+export function screenTarget(g) {
+  if (svgaOf(g)) return drawPage(g); // the SVGA model: the draw page itself
+  const v = g.env && g.env.video;
+  return (v && v.screen && v.screen()) || SCRATCH_FB;
+}
+
 export class Draw {
-  constructor(g) {
+  constructor(g, { screen = false } = {}) {
     this.g = g;
+    this.fb = screen ? screenTarget(g) : drawPage(g); // discarded without the SVGA model
     const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
     pf.g = g;
     pf.loadSprite = (i) => loadSprite(g, i); // FUN_000438ed in the sprite core (0x3cf67)
@@ -47,7 +66,7 @@ export class Draw {
       return;
     }
     if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
-    this.pf.blit(drawPage(this.g), ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.blit(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
   // AX, BX, length CX, colour DL; state effect = the SVGA bank (row window table 0x131cd1,
@@ -129,7 +148,7 @@ export class Draw {
       this.g.unsupported(0xf4308, `rotozoom entry -> 0x${t.toString(16)}`);
       return;
     }
-    this.pf.rotozoom(drawPage(this.g), ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    this.pf.rotozoom(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
@@ -498,7 +517,7 @@ export function printHardwareManufactured(g) {
   cx += ebp;
   const x = g.w(0x11ed8b);
   const y = g.w(0x11ed8f);
-  const d = new Draw(g);
+  const d = new Draw(g, { screen: true }); // straight onto the page (the host's screen layer)
   d.colour(g.b(0xfe950 + g.b(0xfe91d)));
   d.sprite(0xf42ec, x, y, cx);
   d.sprite(0xf42ec, x + 0x78, y, cx + 1);
@@ -799,6 +818,7 @@ function productionClock(g, d, ebp, ax, bx) {
     // FUN_00042188
     const v = m.u32(ebp + 0x22);
     if (v & 0x80000000) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return; }
+    if (g.drawn) (g.drawn.clock22 || (g.drawn.clock22 = {}))[ebp] = v; // for the host's renderer
     const secs = Math.floor(Math.floor(v / rate) / 0x11);
     clockText(g, d, ebp, ax, bx, secs);
     return;
@@ -871,7 +891,7 @@ function buildingEffects(g, edi, ax) {
 
 // FUN_00027922: CF = item AL is a gun (its weapon class is 2, 4, 5 or 6); keeps the item
 // record in 0xf413c
-function isGun(g, al) {
+export function isGun(g, al) {
   const m = g.m;
   if (al === 0xff) return false;
   const base = g.d(0xf3f94);
@@ -937,10 +957,9 @@ function gunsInRegion(g, al, esi) {
   return (g.d(0x10cd62) + g.d(0xf4138)) >>> 0;
 }
 
-// FUN_0002776f: CF = building EBP may not produce item AL now: unit limit (0x276bf: team's
-// armed units + queued items >= [0x17e730], or fewer than 7 free unit slots), else for a
-// gun 4 guns already in the region (0x27741 -> 0x27748)
-function productionBlocked(g, ebp, al) {
+// FUN_000276bf: CF = the team of building EBP is at its unit limit: armed units + queued
+// items >= [0x17e730], or fewer than 7 free unit slots
+export function unitLimit(g, ebp) {
   const m = g.m;
   if (g.b(0xfe91e) !== 0) { g.unsupported(0x276ec, 'multiplayer unit limit'); return true; }
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
@@ -948,14 +967,17 @@ function productionBlocked(g, ebp, al) {
   if (!(dl < g.b(0x17e730))) return true;
   let free = 0;
   let u = S(0x162e54);
-  let ok = false;
   for (let i = 0; i < 0xf0; i++, u += 0xb8) {
     if (m.u8(u + 0x31) & 4) continue;
-    if (++free === 7) { ok = true; break; }
+    if (++free === 7) return false;
   }
-  if (!ok) return true;
-  if (!isGun(g, al)) return false;
-  // 0x27748
+  return true;
+}
+
+// FUN_00027748: CF = 4 or more guns in the region of building EBP (its own item +7 not
+// counted while scanning)
+export function gunLimit(g, ebp) {
+  const m = g.m;
   const saved = m.u8(ebp + 7);
   m.w8(ebp + 7, 0xff);
   const n = gunsInRegion(g, m.u8(m.u32(ebp + 0x1e) + 8) & 3, m.u32(ebp + 0x1e));
@@ -963,9 +985,21 @@ function productionBlocked(g, ebp, al) {
   return (n | 0) >= 4;
 }
 
+// FUN_00027741: CF = item AL is a gun and the region of building EBP has its 4 guns
+export function gunCheck(g, ebp, al) {
+  if (!isGun(g, al)) return false;
+  return gunLimit(g, ebp);
+}
+
+// FUN_0002776f: CF = building EBP may not produce item AL now (0x276bf, then 0x27741)
+function productionBlocked(g, ebp, al) {
+  if (unitLimit(g, ebp)) return true;
+  return gunCheck(g, ebp, al);
+}
+
 // the production step shared by 0x4106f (0x41235..) and 0x413ca (0x4151e..): rate into
 // 0xf4138, the wobble word +0xa, the counter +0x22 -= rate unless blocked
-function productionStep(g, ebp, site) {
+function productionStep(g, ebp, site, fort) {
   const m = g.m;
   const rate = productionRate(g, ebp, site);
   g.setd(0xf4138, rate);
@@ -980,8 +1014,114 @@ function productionStep(g, ebp, site) {
   const v = (m.u32(ebp + 0x22) - g.d(0xf4138)) | 0;
   m.w32(ebp + 0x22, v >>> 0);
   if (v >= 0) return 'running';
-  g.unsupported(site, 'production complete (0x41710, 0x41aa6, next item)');
+  productionDone(g, ebp, fort);
   return 'done';
+}
+
+// 0x412a7 (factory) / 0x415a7 (fort factory): the item is done: its time again (+0x22 = 0,
+// FUN_00041710), the "made" countdown +0x34 = 0x44, the units (FUN_00041aa6; the fort factory
+// sets the exit offsets 0x132f94/96/98 around it), then the next item: the computer player
+// chooses one, else the same item again unless the gun limit refuses it (then none)
+function productionDone(g, ebp, fort) {
+  const m = g.m;
+  m.w32(ebp + 0x22, 0);
+  productionTime(g, ebp);
+  m.w16(ebp + 0x34, 0x44);
+  const team = m.u8(m.u32(ebp + 0x1e) + 8);
+  const eax = m.u8(ebp + 7) | (team << 8);
+  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [oracle: prod2]
+  if (fort) {
+    const [a, b, c] = team === 1 || team === 3 ? [0x47, 0x68, 0x70] : [0x48, 4, 0xffd0];
+    g.setw(0x132f94, a); g.setw(0x132f96, b); g.setw(0x132f98, c);
+  }
+  produceUnits(g, ebp, eax, esi); // PUSHAD/POPAD
+  if (fort) { g.setw(0x132f94, 0x20); g.setw(0x132f96, 0x32); g.setw(0x132f98, 0x30); }
+  if (!fort) {
+    if (g.b(0x1fb7d8) !== 0) {
+      g.unsupported(0x413ad, 'factory item placed by FUN_000424eb: the next item (0x9c3f7)');
+      return;
+    }
+    m.w32(ebp + 0x2a, 0);
+  }
+  if (g.b(0xfe91e) === 0 && m.u8(m.u32(ebp + 0x1e) + 8) === 1) {
+    m.w8(ebp + 7, cpuChooseItem(g, ebp, fort));
+    if (fort) g.setd(0x1ebe00, 0xc);
+    return;
+  }
+  const al = m.u8(ebp + 7); // FUN_00026ace: CLC
+  if (al !== 0xff) {
+    const blocked = gunCheck(g, ebp, al); // 0xf4138 kept (PUSH/POP)
+    if (fort) g.setd(0x1ebe00, 0xd);
+    if (!blocked) return;
+  }
+  m.w8(ebp + 7, 0xff);
+  if (fort) { m.w16(ebp + 0xa, 0); m.w32(ebp + 0x22, 0); } else { m.w32(ebp + 0x22, 0); m.w16(ebp + 0xa, 0); }
+}
+
+// FUN_00041aa6: the units of item AL for team AH leave building EBP: a gun to be placed
+// (classes with [0x132faa + class] set, FUN_000424eb) is gated; else, for the local team's
+// buildings ([0x10d43d + team] = 0xff) the squad is spawned at the building + 0x132f94/96
+// (FUN_0004fb02 with [0xff37b] = 1), the first member announces it (FUN_0003e964) and every
+// member walks to its place below the exit (command 1 through the command layer, marker 0xabb)
+function produceUnits(g, ebp, eax, esi) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  g.setb(0x1fb7d8, 0);
+  const al = eax & 0xff, ah = (eax >> 8) & 0xff;
+  const base = g.d(0xf3f94);
+  const rec = (((al * 0x52) >>> 0) + base + 0x4650) >>> 0;
+  const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
+  const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
+  if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
+    gunFinished(g, ebp, al); // FUN_000424eb (CLC: 0x41c7b, ECX = -1 inside the caller's PUSHAD)
+    return;
+  }
+  g.setd(0xf4154, ebp);
+  if (g.b(0x10d43d + ah) !== 0xff) return;
+  g.setw(0xf3f43, (m.u16(ebp) + g.w(0x132f94)) & 0xffff);
+  g.setw(0xf3f45, (m.u16(ebp + 2) + g.w(0x132f96)) & 0xffff);
+  g.setb(0xff20a, ah);
+  g.setb(0xff209, (ah * 0x78) & 0xff);
+  g.setb(0xff37b, 1);
+  const ok = spawnProduced(g, esi, eax);
+  g.setb(0xff37b, 0);
+  if (!ok) return;
+  g.setb(0x10cc4d, (m.u8(m.u32(ebp + 0x1e) + 8) & 3) === g.b(0xfe91d) ? 0 : 1);
+  let ebx = (g.d(0xf3f7c) + 0x13) >>> 0;
+  for (let cl = 0x15; cl > 0; cl--, ebx++) {
+    if (m.u8(ebx) === 0xff) continue;
+    const u = S(0x162e54) + ((0xb8 * m.u8(ebx)) & 0xffff);
+    if (g.b(0x10cc4d) === 0) {
+      madeMessage(g, g.d(0xf4154), u); // FUN_0003e964
+      g.setb(0x10cc4d, 1);
+    }
+    m.w16(u + 0x2e, (m.u16(u + 0x2e) - 0x54 + 4 * cl) & 0xffff);
+    const ax = (g.w(0xf3f43) + 8) & 0xffff;
+    const by = (((g.w(0xf3f45) + g.w(0x132f98)) & 0xffff) - 0x54 + cl * 4) >>> 0;
+    g.setb(0x134e88, 1);
+    g.setb(0xff210, 1);
+    g.setd(0xf4048, u);
+    g.setw(0xf3e0f, ax);
+    g.setw(0xf3e11, by);
+    g.setw(0xf3e13, 4);
+    setOrderCursor(g, u, 0xabb);
+    issueCommand(g);
+    g.setb(0x134e88, 0);
+    m.w8(u + 0x98, m.u8(u + 0x98) | 0x10);
+  }
+}
+
+// FUN_0003e964: the "hardware manufactured" banner (0x11eab8 = 0xdd passes, print_hardware_
+// manufactured 0x27333) for building EAX's new squad [0xf3f7c] and the computer voice (1 for a
+// vehicle, 2 for robots); not while a banner is younger than 0xdd - 0x88 passes
+function madeMessage(g, eax, ebp) {
+  if ((g.d(0x11eab8) | 0) >= 0x88) return;
+  g.setd(0x10cc0e, g.d(0xf3f7c));
+  g.setd(0x11eab8, 0xdd);
+  g.setd(0x11eac0, eax);
+  const vehicle = g.m.u8(ebp + 0x79) === 1;
+  g.setd(0x11eabc, S(vehicle ? 0x11edae : 0x11edaa));
+  if (g.d(0xf3f68) === 0) compMessage(g, vehicle ? 1 : 2);
 }
 
 // ---- choice of the next item and its production time ----------------------------------
@@ -989,12 +1129,12 @@ function productionStep(g, ebp, site) {
 // 0xffff = none, +0x4a / +0x4b the computer player's tier for a factory / fort); unit kind
 // records [0xf3f94] + 0x2c * kind (+0x22 weapon); weapon records [0xf3f94] + 0x55f0 + 0x2a * n
 // (+1 class: weight tables 0x143380 / 0x1433cc, as in FUN_0009693c).
-const itemRecord = (g, al) => (((0x52 * (al & 0xff)) & 0xffff) + g.d(0xf3f94) + 0x4650) >>> 0;
+export const itemRecord = (g, al) => (((0x52 * (al & 0xff)) & 0xffff) + g.d(0xf3f94) + 0x4650) >>> 0;
 
 // FUN_00097028: value of item record ESI: per unit kind, the weighted average of the kind's
 // attributes (globals 0x1dc5b8 sum / 0x1dc5bc count / 0x1dc5c0 first average) plus the
 // weapon's average times weight +0xa (DIV first, then MUL, low 32 bits), summed in 0x14368c
-function itemValue(g, esi) {
+export function itemValue(g, esi) {
   const m = g.m;
   if (m.u8(esi) === 0) return 0;
   const base = g.d(0xf3f94);
@@ -1524,7 +1664,7 @@ function factoryProduction(g, d, ebp, ax, bx, site, fort = false) {
   } else if (g.d(0xf3f68) === 0) {
     productionClock(g, d, ebp, ax, bx);
   }
-  const r = productionStep(g, ebp, site);
+  const r = productionStep(g, ebp, site, fort);
   if (fort) g.setd(0x1ebe00, r === 'idle' ? 9 : r === 'blocked' ? 0xa : 0xb);
 }
 
@@ -1589,21 +1729,6 @@ function baseSprite(g, d, ebp, ax, bx, tbl, flag, fx, fy) {
   if (team < 4) {
     d.colour(g.b(0xfe950 + team));
     d.sprite(0xf42ec, g.w(0x132f8c) + fx, g.w(0x132f8e) + fy, g.w(flag));
-  }
-  return true;
-}
-
-// FUN_000276bf: CF = the unit limit (the first part of FUN_0002776f)
-function unitLimit(g, ebp) {
-  const m = g.m;
-  if (g.b(0xfe91e) !== 0) { g.unsupported(0x276ec, 'multiplayer unit limit'); return true; }
-  const team = m.u8(m.u32(ebp + 0x1e) + 8);
-  const dl = (g.b(0xfe934 + team) + queuedItems(g, team)) & 0xff;
-  if (!(dl < g.b(0x17e730))) return true;
-  let free = 0;
-  for (let i = 0, u = S(0x162e54); i < 0xf0; i++, u += 0xb8) {
-    if (m.u8(u + 0x31) & 4) continue;
-    if (++free === 7) return false;
   }
   return true;
 }

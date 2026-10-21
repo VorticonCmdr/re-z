@@ -1033,100 +1033,99 @@ function scopeClose(g, esi, edi) {
   if (g.d(0x129d98) >= 0x11) speechStart(g, 0, 0);
 }
 
-// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar. The ring is
-// drawn into the radar bitmap (FUN_0003508f reads a pixel, FUN_00035059 writes it), not to the
-// screen: every pixel of a circle of radius [+0x33] around the building's radar position is
-// darkened through the shading table [0xd2374 + 7 * 4]. Radius: [+0x33] counts up from 2 to
-// [+0x32] + 1 on passes with [0xfe91b] set; [+0x32] = [0xf3e93] = the bitmap offset of
-// FUN_00041c81(building) * 0x50 through the radar scale tables (0x4cb36..0x4cb72).
+// FUN_0004cb0c: production rings of the player's type-8 buildings on the radar: a circle round
+// the building whose radius grows by one per pass while [0xfe91b] (from 2 up to the radius
+// given by the production rate, FUN_00041c81), drawn into the radar image by remapping the
+// pixels it passes (FUN_0004cf6c -> [0xf4380] = FUN_0008039e)
 function productionRings(g) {
   const m = g.m;
   let ebp = S(0x17c0d8);
   for (let n = 0; n < 0x23; n++, ebp += 0x50) {
     if (m.u8(ebp + 4) !== 8) continue;
     if (m.u8(m.u32(ebp + 0x1e) + 8) !== g.b(0xfe91d)) continue;
-    let eax = Math.imul(productionRate(g, ebp, 0x41c8a), 0x50) >>> 0;
+    // 0x4cb2f
+    let eax = Math.imul(productionRate(g, ebp, 0x41c8a), 0x50);
     if (eax >= 0x800) eax = 0x7ff;
-    const col = g.d(0x12a982 + eax * 4) | 0;
-    const row = g.d(0x12c986 + eax * 4) | 0;
-    const r = (((col - row) >> 1) + col) | 0; // SUB, SAR 1, ADD
-    let x = g.d(0x12a982 + m.u16(ebp) * 4); // FUN_0004cbf1
-    let y = g.d(0x12c986 + m.u16(ebp + 2) * 4);
-    y = (y + g.d(0x1c51aa) - 2) >>> 0;
-    const cx = r & 0xffff; // MOV DX,BP; MOV CX,DX
+    const a = g.d(0x12a982 + eax * 4);
+    const r = (a + ((a - g.d(0x12c986 + eax * 4)) >> 1)) | 0; // SAR EBP,1
+    let x = g.d(0x12a982 + m.u16(ebp) * 4);
+    let y = (g.d(0x12c986 + m.u16(ebp + 2) * 4) + g.d(0x1c51aa) - 2) >>> 0;
+    const cx = r & 0xffff;
     m.w8(ebp + 0x32, cx & 0xff);
     g.setw(0xf3e93, cx);
     if (g.b(0xfe91b) !== 0) {
       m.w8(ebp + 0x33, (m.u8(ebp + 0x33) + 1) & 0xff);
       if (m.u8(ebp + 0x33) > ((cx + 1) & 0xff)) m.w8(ebp + 0x33, 2);
     }
-    const sv = svga(g);
-    x = (x + g.d(0x12a968) + 0x120 + (sv ? 0x140 : 0)) >>> 0;
-    y = (y + 0x92 + (sv ? 0x92 : 0)) >>> 0;
-    ring(g, x, y, m.u8(ebp + 0x33));
+    x = (x + g.d(0x12a968) + (svga(g) ? 0x120 + 0x140 : 0x120)) >>> 0;
+    y = (y + (svga(g) ? 0x92 + 0x92 : 0x92)) >>> 0;
+    ringAt(g, x, y, m.u8(ebp + 0x33));
   }
 }
 
-// FUN_0004cf6c: the clip window = the radar on the screen ([0x12a968] + 0x120 (+0x140 SVGA),
-// [0x12a96c], [0x12a970] x [0x12a974]); one circle of radius BP (unsigned 2..[0xf3e93]) through
-// [0xf4380] with CL = 7: FUN_0008039e (Bresenham, centre x + [0xf3d41], 16-bit), FUN_00080403
-// (eight points), FUN_0008048e (word clip compares), [0xf437c] = FUN_0005f783 (pixel shaded
-// through [0xd2374 + 7 * 4] in the radar bitmap)
-function ring(g, eax, ebx, bp) {
-  const clip = [g.d(0xf4104), g.d(0xf40fc), g.d(0xf4108), g.d(0xf4100)];
-  const xmin = (g.d(0x12a968) + 0x120 + (svga(g) ? 0x140 : 0)) >>> 0;
-  g.setd(0xf40fc, xmin);
-  g.setd(0xf4104, (xmin + g.d(0x12a970)) >>> 0);
+// FUN_0004cf6c: the clip window := the radar on the screen; ring BP when 2 <= BP <= [0xf3e93]
+function ringAt(g, eax, ebx, bp) {
+  const saved = [0xf4104, 0xf40fc, 0xf4108, 0xf4100].map((a) => g.d(a));
+  let x0 = (g.d(0x12a968) + (svga(g) ? 0x260 : 0x120)) >>> 0;
+  g.setd(0xf40fc, x0);
+  g.setd(0xf4104, (x0 + g.d(0x12a970)) >>> 0);
   g.setd(0xf4100, g.d(0x12a96c));
   g.setd(0xf4108, (g.d(0x12a96c) + g.d(0x12a974)) >>> 0);
   if (bp >= 2 && bp <= g.w(0xf3e93)) {
-    const t1 = (g.d(0xf4380) - S(0x10000) + 0x10000) >>> 0;
-    const t2 = (g.d(0xf437c) - S(0x10000) + 0x10000) >>> 0;
-    if ((t1 !== 0x803fd && t1 !== 0x8039e) || (t2 !== 0x5f7b5 && t2 !== 0x5f783)) {
-      g.unsupported(0x4cfe1, `ring drawers [0xf4380] 0x${t1.toString(16)} / [0xf437c] 0x${t2.toString(16)}`);
-    } else {
-      g.setb(0x13c6fa, 7);
-      circle(g, (eax + g.w(0xf3d41)) & 0xffff, ebx & 0xffff, bp);
-    }
+    const t = (g.d(0xf4380) - S(0x10000) + 0x10000) >>> 0;
+    if (t !== 0x803fd) g.unsupported(0xf4380, `circle drawer -> 0x${t.toString(16)}`);
+    else circle(g, eax, ebx, 7, bp);
   }
-  g.setd(0xf4100, clip[3]);
-  g.setd(0xf4108, clip[2]);
-  g.setd(0xf40fc, clip[1]);
-  g.setd(0xf4104, clip[0]);
+  [0xf4104, 0xf40fc, 0xf4108, 0xf4100].forEach((a, i) => g.setd(a, saved[i]));
+  void x0;
 }
 
+const w16 = (v) => v & 0xffff;
 const sw16 = (v) => (v << 16) >> 16;
-function circle(g, si, di, r) {
-  let cx = r & 0xffff;
-  let dx = 0;
-  let ax = (3 - ((r + r) & 0xffff)) & 0xffff;
-  for (;;) {
-    for (const [a, b] of [[si + cx, di + dx], [si - cx, di + dx], [si + cx, di - dx], [si - cx, di - dx],
-      [si - dx, di + cx], [si - dx, di - cx], [si + dx, di - cx], [si + dx, di + cx]]) ringPixel(g, a & 0xffff, b & 0xffff);
-    if (ax & 0x8000) ax = (ax + ((dx << 2) & 0xffff) + 6) & 0xffff;
-    else {
-      ax = (ax + ((((dx - cx) & 0xffff) << 2) & 0xffff) + 0xa) & 0xffff;
-      cx = (cx - 1) & 0xffff;
-    }
-    dx = (dx + 1) & 0xffff;
-    if (!(sw16(cx) >= sw16(dx))) break;
-  }
-}
 
-// FUN_0008048e + FUN_0005f783 (AX, BX zero-extended: every operation on them is 16-bit)
-function ringPixel(g, ax, bx) {
+// FUN_0008039e: midpoint circle at (AX + [0xf3d41], BX), radius BP, colour CL; each step plots
+// the eight octant points (FUN_00080403) in the original's order
+function circle(g, ax, bx, cl, bp) {
+  g.setb(0x13c6fa, cl);
+  const si = w16(ax + g.w(0xf3d41));
+  const di = w16(bx);
+  let cx = w16(bp);
+  let dx = 0;
+  let a = w16(3 - w16(bp + bp));
+  do {
+    octants(g, si, di, cx, dx);
+    if (sw16(a) < 0) a = w16(a + w16(dx << 2) + 6);
+    else {
+      a = w16(a + w16((dx - cx) << 2) + 0xa);
+      cx = w16(cx - 1);
+    }
+    dx = w16(dx + 1);
+  } while (sw16(cx) >= sw16(dx));
+}
+function octants(g, ax, bx, x, y) {
+  for (const [px, py] of [[ax + x, bx + y], [ax - x, bx + y], [ax + x, bx - y], [ax - x, bx - y],
+    [ax - y, bx + x], [ax - y, bx - x], [ax + y, bx - x], [ax + y, bx + x]]) plot(g, w16(px), w16(py));
+}
+// FUN_0008048e: clipped to [0xf40fc]..[0xf4104] x [0xf4100]..[0xf4108]; [0xf437c] = FUN_0005f7b5:
+// the radar pixel under it (FUN_0004cf4e -> FUN_0003508f) remapped through the table
+// [0xd2374 + colour * 4] (FUN_0004cf34 -> FUN_00035059)
+function plot(g, ax, bx) {
   if (sw16(ax) < sw16(g.w(0xf40fc))) return;
-  if ((bx - g.w(0xf4100)) & 0x8000) return; // CMP BX,[0xf4100]; JS
+  if (sw16(w16(bx - g.w(0xf4100))) < 0) return;
   if (sw16(ax) >= sw16(g.w(0xf4104))) return;
   if (sw16(bx) >= sw16(g.w(0xf4108))) return;
+  const t = (g.d(0xf437c) - S(0x10000) + 0x10000) >>> 0;
+  if (t !== 0x5f7b5) { g.unsupported(0xf437c, `pixel driver -> 0x${t.toString(16)}`); return; }
+  const cl = g.b(0x13c6fa);
   const x = (ax - g.d(0xf40fc)) | 0;
   const y = (bx - g.d(0xf4100)) | 0;
-  let dl = 7; // DL = the low byte of DX = BP (EBP = ECX = 7 at 0x803c6) unless the read succeeds
-  if (x >= 0 && y >= 0 && (x >>> 0) < g.d(0x12a970) && (y >>> 0) < g.d(0x12a974)) {
-    dl = g.m.u8((Math.imul(y, g.d(0x12a954)) + x + g.d(0x12a95c) + g.d(0x12a964)) >>> 0); // FUN_0003508f
+  if (x < 0 || y < 0 || (x >>> 0) >= g.d(0x12a970) || (y >>> 0) >= g.d(0x12a974)) {
+    g.unsupported(0x350cc, 'production ring pixel outside the radar (EDX not loaded)');
+    return;
   }
-  const cl = g.m.u8((g.d(0xd2374 + g.b(0x13c6fa) * 4) + dl) >>> 0);
-  radarDot(g, x, y, cl);
+  const dl = g.m.u8((Math.imul(y, g.d(0x12a954)) + x + g.d(0x12a95c) + g.d(0x12a964)) >>> 0);
+  const colour = g.m.u8((g.d(0xd2374 + cl * 4) + dl) >>> 0);
+  radarDot(g, x, y, colour);
 }
 
 // ---- copying the panel to the screen (SVGA). Only the SVGA bank state is game memory:

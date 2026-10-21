@@ -137,9 +137,17 @@ test('untranslated drawers are gated: all closed in the captures, an open one st
     assert.deepEqual(open, [], `${run} ${k}`);
   }
   const { t, mem, sp } = await stateAt('l1s_runC', 400);
+  // an open building panel (draw_building_box 0x25974, drawn by the pass onto the page) cannot
+  // be rendered from a loop head alone
+  const panel = clone(mem);
+  panel.w32(S(0x11eab4), S(0x17c0d8) + 7 * 0x50);
+  assert.throws(() => renderLoopHead(panel, sp), /unsupported original code path at buildingBox/);
+  // a drag box open: draw_drag_box 0x68a38 now draws (src/render/selection.js; frames equal the
+  // oracle in tests/unit/selection.test.js)
   const dragged = clone(mem);
-  dragged.w8(S(0xff37c), 1); // a drag box open: draw_drag_box 0x68a38 is not translated
-  assert.throws(() => renderLoopHead(dragged, sp), /unsupported original code path at dragBox/);
+  dragged.w8(S(0xff37c), 1);
+  [100, 100, 200, 150].forEach((v, i) => dragged.w32(S(0xf41d4) + 4 * i, v));
+  assert.ok(mismatches(renderLoopHead(dragged, sp).fb, t) > 50, 'drag box drawn');
   // one unit selected: the selection drawers (src/render/selection.js) now draw it
   const selected = clone(mem);
   selected.w16(S(0xf3ce1), 1);

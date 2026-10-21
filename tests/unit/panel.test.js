@@ -437,12 +437,6 @@ test('panel gates: all closed in the captures; each opened one stops strict rend
     multiplayer: (m) => m.w8(S(0xfe91e), 1),
     barRestore: (m) => m.w32(S(0xf435c), m.u32(S(0xf42ec))),
     radarRenderer: (m) => m.w8(S(0x12e9f6), 0),
-    radarTooltip: (m) => {
-      m.w8(S(0x12e9f5), 1);
-      m.w16(S(0xf3cdb), 0x21e + m.u32(S(0x12a968)) + 2);
-      m.w16(S(0xf3cdd), m.u32(S(0x12a96c)) + 2);
-    },
-    selectionKind: (m) => m.w8(S(0xf3d6b), 2),
   };
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(panelGates(new Game(t.mem))).sort());
   for (const [name, f] of Object.entries(cases)) {

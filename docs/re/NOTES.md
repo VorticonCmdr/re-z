@@ -5,7 +5,8 @@ obj1 at 0x10000, obj2 at 0xC0000, obj3 at 0xD0000). The Ghidra program `ZED.flat
 same addresses.
 
 Evidence tags: **[obs]** observed in DOSBox, **[static]** inferred from code,
-**[reg]** covered by a regression test, **[approx]** approximation, **[?]** unknown.
+**[reg]** covered by a regression test, **[approx]** approximation, **[?]** unknown,
+**[oracle]** the original run under the Unicorn oracle (tools/oracle, see "In-game oracle runs").
 
 ## Executable and runtime
 
@@ -544,6 +545,37 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
   check_hotspots segment before the read, so that case runs with the segment-end timer
   counters. [obs]
+- Gun placement (src/game/subsys/gunplace.js; tests/unit/gunplace.test.js). [oracle: gp1, gph,
+  gpf, from r260 loop head 100 with --poke 17c30f=a,17c32a=20,17c32b=0]
+  - A finished item whose weapon class has [0x132faa + class] set is a gun (FUN_00041aa6 ->
+    FUN_000424eb): a computer team's (team 1, single player) goes to FUN_0009c4ab (gated
+    0x42503); the player's enters the factory queue +0x4b..+0x4e (FUN_00042579, newest first)
+    with the "Gun Manufactured" bar ([0x11eab8] = 0xdd, [0x11eabc] = 0x11edb3 when the bar is
+    below 0x88) and computer voice 3.
+  - Ok in the factory panel with a queued gun (0x26888 -> FUN_000268a4): command 0xf7
+    (FUN_00047383) takes the first queued gun: [0xff37d + team] = item, [0x1ee584 + team * 4] =
+    the factory, [0x11eac4 + team * 4] = its territory record; [0x11ed93] = 2, the panel closes.
+  - draw_cursor_object 0x4d79b: the gun sprite [0x11ead8 + class * 4] on the pointer's 16-pixel
+    cell (class 2: +4, +4); outside the fort's box (0x90 x 0xa0) FUN_0004db9f + FUN_0004de84 +
+    FUN_000690d3 decide, else the fort slot under the pointer (FUN_0004db5e, offsets
+    0x135244 + slot * 4, class 4/5/6 adjustments 0x13bdc0/0x13bde0/0x13be00) with the territory,
+    FUN_0004dda6 (guns) and FUN_00029137 (objects 0x1b188c). Invalid: a red cross (sprite 8),
+    [0x13529b] = 0xffff. FUN_0004db9f: territory of the cell = [0x11eac4 + team * 4]; inside the
+    fort's 0x90 x 0x90 box only in multiplayer ([0x1437cf], gated 0x4dcd8); buildings, guns, a
+    marker (FUN_0002b70a), objects, impassable terrain (table 0x10582d).
+  - [approx] 0x4dafc calls FUN_0004db9f with DL / CX as the sprite blitter [0xf42ec] left them
+    (the oracle: CX = 0x260, DL = 0 after the 32-pixel gun sprite); the port passes the class
+    and sprite. Only [0x13529a] / [0x135298] differ; both are written again (0x4d8da / 0x4d8e0)
+    before any single-player use.
+  - A click while holding (0x6872b): on a valid cell command 0xfc with (x, y + 4 unless class
+    2/4/5), team | class << 8; FUN_000472f8 creates the gun through FUN_0004fb02 with
+    [0x1396e4] = [0xff37b] = 1 (FUN_0004ffdb; the vehicle leads a new group, FUN_00076278 at
+    0x500ea) and clears the held item and the grid flag. On an invalid cell [0x11ed93] counts
+    down; at 0 the grid flag [0x13529f] = 0x20 and [0x11ed93] = 2.
+  - FUN_0004d639 (grid): while [0x13529f] and [0xfe92e] < 4, outside the fort's box, sprite
+    0x4e7 on each cell of the 4 x 4 block around the pointer that FUN_0004db9f accepts (and
+    not a fort slot). Both drawers are recorded during the pass (Draw.log, g.drawn.cursorObject /
+    gunGrid) and replayed by the renderer at their steps (render/playfield.js).
 ## Level initialisation (docs/evidence/level-init.md)
 
 - FUN_0005637a (load) and 0x56018..0x14741 (start) are translated; both captures are
@@ -2239,6 +2271,286 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   Not covered by the capture: Ctrl+Q from the pause (code 0x2b), quit with a playing sample at
   the dialog, the in-game menu.
 
+## In-game oracle runs: SVGA frames, loop-head events (tools/oracle/emu_m2.py, tools/dev/ingame_oracle.mjs)
+
+- Evidence tag **[oracle]**: the original run under Unicorn (tools/oracle/emu_m2.py, dev tool,
+  never run by the tests) from a run capture's loop-head dump (`--start-mem
+  local/captures/runs/r260/dump100.bin --lo 21f000 --entry 14741 --ingame --svga`). Values the
+  tests use (frame sha256, memory bytes) are copied into them with this tag.
+- `--svga`: 2 MB of linear video memory behind the 64 KB window 0xa0000. The bank switch
+  FUN_00037bb1 (VESA chipset 0x1b, 0x38041) reaches the BIOS through int386 (FUN_0009ef70 with
+  INT 10h/4F05, BX = window 0 then 1, DX = bank in units of the mode's 64 KB granularity
+  [static] [obs: VBE_MODEINFO of the level_start capture: granularity 64, window 64 KB at
+  0xa000]); the model flushes and reloads the window on a bank change. The displayed page is the
+  bank [0x131369] (pages at banks 0 and 4). `--vram FILE` seeds both pages with the port's frame
+  of the dump's loop head (`node tools/dev/ingame_oracle.mjs vram`): the panel strips the game
+  copies only when they change would otherwise be empty. `--svgasnap ADDR#N` saves the displayed
+  page (640x400 indices + DAC), `--snapn ADDR#N` the capture range.
+- Loop-head events `L<k>:mouse:AX,BX,CX,DX` / `L<k>:make:SCAN` go in at the k-th execution of
+  0x14741 before its first instruction (the emulation stops there, delivers, resumes; hooks at
+  the loop head skip their second call), as the DOSBox scenario captures deliver them.
+  tools/dev/ingame_oracle.mjs runs the port's Session with the same events (tests/unit/ingame.js)
+  and diffs memory and frames. In every scenario below the port's memory equals the oracle's
+  outside timer counters (0xf3f13, 0x10cbfa/fe, speech tick 0x129dac, ...), the stack, the
+  pointer save-under, the BIOS byte 0x1e6491 and the Miles state (the oracle stubs the driver:
+  mixer buffer 0x402038.., channel table 0x1e47ac, HSAMPLEs 0x84c0xx) [oracle].
+- `--files-out DIR`: files the game creates or writes (INT 21h 3Ch/6Ch create, 40h) are kept in
+  memory and written to DIR (never to the game folder); a file written in the run is read back
+  from memory.
+
+## Production: the building panel (src/game/subsys/building.js)
+
+- A left click on open ground without a selection (0x685a4): FUN_00028da6 finds the building
+  under the cursor's map position (records 0x17c0d8: x/y words, +4 type, +0x1c alive, size from
+  the type record 0xd6120 + type * 0x4a: +0x30 * 16 wide, [+0x38] high). An own building
+  ([[+0x1e] + 8] = team) opens its panel: [0x11eab4] = record, 0x11ed82/83 = 0, FUN_000686d4
+  centres the view (target scroll 0xf3ce3/5 = x - 0x60 - 0xa0 - 0x40, y - 0x30 - 0x64 - 0x28
+  - 0x20), FUN_00025c29 (box origin 0x1e50f8/fc = building - 0x60/0x30, FUN_00025b06 into
+  0x1e50dc/e0; forts and factories start speech state 3 / 0x5e). A type-8 building sets
+  [0x10cbed] = 500. Otherwise a drag box starts (below). [static] [oracle: fac3]
+- draw_building_box 0x25974 every pass while [0x11eab4] != 0: countdowns 0x11ee01 and
+  0x1e50e4 (closing), off the screen for 0x11 passes closes it (FUN_00025b47 -> 0x26950), a
+  building lost to another team closes it; then frame 0x1256 and planet 0x761, the kind icon
+  0x1257/58/59, the status label (0x125b "Select", 0x125c producing, 0x125d queued; blinking
+  variant with [0xf3d07] bit 1), the time label (production counter +0x22 / rate (0x41c81) /
+  0x11 / 0x3c, "m:ss" capped 9:59, or the item's full time from its value FUN_00097028 * 0xdd /
+  [0xf3d81]; rate 0: the text 0x11edbb), the state label 0x11ed78, the portrait (FUN_00026569:
+  the face image [0x11f8b0] turned into the planar sprite 0x1ee5ac (FUN_0005f7bb) and made
+  linear by [0xf4370] = FUN_0003c5e1 through the scratch 0x1e6898, drawn as sprite slot 0x2a,
+  grey remap 0x50.. unless producing), the unit count, Cancel/Ok (0x125e/f, 0x1260/1 or
+  0x126e), the arrows (0x1262/3, 0x1264/5, only while nothing is produced), the progress bar
+  0x1267 clipped by lowering [0xf4108], the item's name sprite (table 0x11edd9 by its place in
+  0x11edc5; "Flamer" renamed "Pyros" in the item record), rank stars 0x1271 by +0xc, the limit
+  signs (FUN_000276bf unit limit, FUN_00027748 four guns in the region). Items whose weapon class
+  has [0x11ead8 + class * 4] != 0 (vehicles, guns) are previewed by 0x270e6: a unit record at
+  0x1e5798 put into a fresh sprite list (robot-carried guns through the unit sprite producer
+  0x7b8cb, vehicles through the composite builder 0x7c8df) and drawn with do_sprite_list; it
+  resets [0xf4010]/[0xf401c] afterwards. [static] [oracle: fac3 frames 13..46, 0 px]
+- Clicks while the panel is open (FUN_00068831): inside the box (0x70 x 0x4e) FUN_0002660b:
+  Ok (0x43..0x69, 0x3e..0x4c) or the portrait (6..0x31, 0x16..0x3b) -> 0x267d1/0x267ec: with no
+  item running and the gun limit not reached, [0x1e50e4] = 0x16 (closes after 0x16 passes),
+  command 0xff starts item [0x11ed7f], computer message 4 (FUN_000463b2 -> FUN_000238b3
+  "comp%2.2i.raw"), the item's speech (random of 0x11eb28); Cancel (0x43..0x69, 0x2f..0x3d)
+  stops the running item (message 5, command 0xff with item 0xff) or closes the panel; the
+  arrows (0x35..0x3d at 0x15..0x1c / 0x41..0x48) step through the list 0x11edc5 up to 0x20
+  times to the next item available to the building (tier byte +0x49/+0x4a/+0x4b of the item
+  record by building type 1 / factory / fort factory, times 1000 <= the building's level +0xc,
+  used, first unit kind's weapon class in the type's class list); elsewhere in the box the box
+  is dragged (FUN_00026708, 0x11ed81, ended by check_drag_building_box). A click outside closes
+  the panel (FUN_00026950: an item chosen while none runs is started first). [static]
+  [oracle: fac3: Cancel, two down arrows (Grunt -> Jeep), Ok]
+- Command 0xff (0x470a1): building = 0x17c0d8 + word [0xf4048], team [0xf3e11] must own it;
+  item 0xff stops (+0x40 = +7, +7 = 0xff, +0x2a = +0x26 - +0x22 (time left), +0x22 = 0, byte
+  +0xa = 0); another item: +7 = item, +0x2a = 0 unless it resumes +0x40 (or the owner is team 1),
+  FUN_00041710 production time, +0x2a = 0. Type 1 is gated (0x47100). [static] [oracle]
+- Gated: the placement preview (EBP = 0x12345678), damaged buildings' percentage (0x26bbc),
+  queued items (+0x4b, command 0xf7, 0x26888), type 0x24 previews, replay recording of panel
+  events ([0x1a4709] = 1), production completing (draw.js 'production complete', the unit
+  appears: no oracle run yet).
+- The factory handler 0x4106f in view (needed as soon as the view moves in level 1): base
+  [0x1328a8 + frame * 4], light 0x83b/0x83c by +0x10 (advanced before its draw), level badge
+  0x3f5b3 (low word of +0xc / 1000 + [0x1330c2] - 1, offsets table 0x132fc5), chimney 0x82b +
+  +0x14, parts 0xb38 + +0x11, lamps 0xb57/8 from the bits of +0x13 (0 drawn as 1), 0xb51 + +0x12,
+  +0x3b = RNG low byte when +0x10 wraps; [0xf3e93] = AX of 0x41a1f, whose high byte is EAX's
+  from the RNG or else from the sprite core (taken as 0 [approx]; print_made_guns_list 0x27525
+  overwrites the word in every single-player pass with an own building [oracle: --attr]).
+  Counter updates of a powered (team <= 3) or producing factory are gated. [static] [oracle]
+
+## Selection kinds: drag box, A, Space, Delete, selection lists, order path
+
+- Drag box: [0xff37c] = 1 at the press (0x6862a, corners 0xf41d4..0xf41e0 = cursor); the left
+  handler while it is open moves the end to the cursor (FUN_00068881); check_drag_box 0x68899
+  clamps the end to the view (stores it only when clamped) and on release selects
+  (FUN_000688ee): FUN_00068b98 lists the squads (group records 0x1857a4: +0x13 leader, +0x12
+  members) of the local team whose leader's position + 8 (+4 more, +4 more for vehicles) lies in
+  the box (map coordinates 0xf4138..0xf4144), list 0x1eed5c, count 0x1ef16f; FUN_00068cf0 makes
+  a 256-bit group mask (0x1ef11e, last single bit in 0x1ef146); command 0xfe carries it in word
+  [0xf4048] and 0xf3e0f..0xf3e2c. 0x4712c copies it back, FUN_00068e46 lists the squads of the
+  mask (quirk: its "has a leader" test reads [EAX + 0x13], EAX = the last mask dword copied,
+  i.e. low memory 0x13 when 0), FUN_0006897a takes them out of their selection lists
+  (FUN_0006db89), puts them into a new one (FUN_0006d97d with [0x1396e6] = 1) and selects the
+  last leader (FUN_00069200). [static] [oracle: drag1]
+- draw_drag_box 0x68a38: the rectangle as a dotted polyline (FUN_000804c2/0x80516:
+  Bresenham steppers 0x80671/0x806bc/0x80707/0x80752, a 2x2 dot [0xf4328] = 0x3d646 every 4th
+  step, dash phase [0x13c6fe] DEC/AND 3 after each polyline, colour team * 16 + 0x15) and the
+  lock brackets (FUN_0005ec72) of the squads in the box (FUN_00068acb). The renderer draws it from
+  the state (src/render/selection.js; the loop-head adapter restores the phase when [0xff37c] !=
+  0). [static] [oracle: drag1 frames 5..14]
+- A: toggles 0x1d5aba; FUN_00068b00 in the next pass sets the box to the whole view (2..0x21c x
+  2..0x16c in SVGA) and selects (0x688ee). [oracle: akey]
+- Selection lists 0x18e804 (0xf0 x 0xf4: +0 leader group, +1.. groups): FUN_0006dae1 finds a
+  group's list and its index (CF = not found), FUN_0006d97d adds a squad (plain click: only
+  resets the current list [0xff370]), FUN_0006db17 makes a listed group the list leader (shift
+  click: FUN_0006db89, gated), FUN_0006d967 makes an ordered leader the list leader,
+  FUN_0006d55e gives the command to the list's other squads through FUN_0006d5fc (a move takes the
+  ordering squad's marker kind +0xa3: 0xacb/none/0xac3 -> 0xabb, FUN_00069dbe; other commands'
+  table 0x139f64 is gated), and a move spreads them (0x6d3af: from entry 0 (vehicles 9, gated)
+  of the offset table 0x139a3e, the first entry not taken (0x13994e) and passable
+  (FUN_0006d4df: map bounds 0xf3d17/9, objects of kind 0x1f, FUN_00068feb); the shared target
+  0xf3e0f moves by each offset, so the next squad starts from the moved target). Delete (0x1875d):
+  command 0xfb disbands the selected squad's list (FUN_0006dabc). Ctrl+D is multiplayer only.
+  [static] [oracle: akey, amove, adel]
+- Space with a selection / a short right click: FUN_00069a31 (release, [0xff370] = 0xff,
+  [0xf4174] = 0, speech request 2 with the caller's EBX, which FUN_00043e70 stores in 0xf4168 /
+  0xf41bc). EBX at the tail's keyboard dispatch is what set_distortion_level 0x43e0d left: MOV
+  EBX,[0xf416c] then MOV BL,0xe (0 when [0xf416c] = 0); nothing after it up to 0x179e9 changed
+  EBX in the passes checked [oracle: EBX watched at the step sites 0x15634..0x179e9, space3];
+  with [0xf3f68] set it is unknown (gated). The right click's EBX is local (high word of the
+  held passes, |dx|). [static] [oracle: space1]
+- Order path (show_current_order 0x4d1f7): the point list built downwards from 0x1a43fc (last
+  waypoint first, the unit's position + 8 last), the first point's y + 6 for the polyline (colour
+  0x5a), then FUN_0004d424: the end marker for print_conf_cursor (sprite [+0xa3] + (0x1d59ea >> 1)
+  at the target - 4 - scroll; 0x135274/78/7c, [0x1156a1] = the unit). The pass records the point
+  list and the phase (g.drawn.orderPath): the unit walks after this step. State 8, vehicles and
+  fort-entrance targets are gated. [static] [oracle: path1 frames 12..26]
+
+## The host renders at swap_wait; the screen layer (src/host/session.js)
+
+- The Session renders a pass's frame at its swap_wait (env.video.frameDone, after the ticks),
+  not at the next loop head: the tail's commands after swap_wait (deselect, A, Delete, the menu)
+  change what the drawers read. The loop-head adapter still undoes the drawers' own post-draw
+  updates (all before the swap). A rendering failure there does not stop the pass; render()
+  reports it. [oracle: space1 frame 13 still shows the deselected squad]
+- Routines that draw straight onto the draw page during a pass (the building panel) use
+  Draw { screen: true }: their blits go to env.video.screen(), a 640x400 layer (0xffff = not
+  drawn) the renderer lays over the frame after the HUD drawers and before the panels and the
+  pointer. The pass also records what the loop head cannot give (g.drawn: the sprite list
+  do_sprite_list drew before the panel's preview reset it, the fort clocks' counters, the order
+  path); without these records the renderer stops at the gates as before.
+
+## Dialogs on the two pages: quit box, pause sign, in-game menu, Game / Sound Control (src/game/subsys/gamemenu.js, leave.js; src/host/session.js)
+
+- Dialog model: FUN_0003dc2c (copyPages) copies the displayed page to the draw page; the host
+  (env.video.pageCopy) then keeps two 640x400 pages keyed by their banks ([0x131365] draw,
+  [0x131369] displayed), built from the last frame before the pointer. Dialog drawing
+  (Draw { screen: true }) goes to the draw page; swap_wait (FUN_000816a4 through [0xf4348])
+  flips; the host shows the displayed page with the pointer drawn by the presenter. The next
+  main pass drops the pages. [oracle: quit1 0x8b448#2..6 = port dialog frames 3..8; pause1
+  0x181b0#3/#8; menu1 0x8b184#2..#14]
+- Oracle frame mapping: the oracle's n-th wait at a dialog's swap is the port's dialog frame
+  n + 1 (menu), n + 8 (Game / Sound Control opened from the menu at frame 7); an oracle @-event
+  at wait n is the port's F(n+1) event. A release one frame early leaves the page parity
+  ([0x131365] / [0x131369]) one swap off at the next loop head while every frame stays equal;
+  with the events aligned, the loop-head memory is equal outside the timing classes.
+  [oracle gc2, sc1]
+- In-game menu FUN_0008a832 (M, menu button): frame 0x18af + title 0x18ca, five buttons
+  (counter in bits 1..2 of 0x140f20..24 counts down while [0xfe97d] = 0; sprite 0x18be + selected
+  + pressed; label centred in 0x5a pixels with FUN_0005bbe6 widths, font 0x130a, moved one
+  pixel while pressed). Esc presses Cancel; q asks the quit question. Quit Game: the quit box,
+  Enter: the level is left with [0x11598d] = 0x28. [oracle menu1, menuq]
+- Game Control FUN_0008bcf4 (returns CF = back to the menu): saves [0x135281], [0x140f1d],
+  [0x1402ac] at 0x140f4a; toggles Low/Med/High (0x140f25..27), Scenes On/Off (0x140f2a/2b),
+  SVGA On/Off (0x115e6b/6c), sliders Detail ([0x1c5410] -> [0xff36d]) and Gamma ([0x1c5412]).
+  Slider handlers: (x - 0x79 - [0x140f72]) / 13 by DIV BL, at most 3; the gamma applies at once
+  (FUN_00024856, FUN_00024921 over 0x1b3af0, FUN_0008269d). Ok (button or Enter) stores the
+  choices, detail -> [0x1d5b22] (SVGA) / [0x1d5b21], [0x1c5414] = 500 * (detail + 1), and
+  closes the menu; Esc / Cancel restores them and the gamma and returns to the menu.
+  [oracle gc1, gc2 (High, gamma 0, Ok), gc3 (Esc)]. Gates: SVGA -> VGA switch (FUN_00081c84 at
+  0x8cc42 / 0x8cc53), the greyed variants (no SVGA 0x8c72b, multiplayer detail 0x8c223).
+- Sound Control FUN_0008cdea: music On/Off (0x140f2c/2d; the handlers start / stop sequence 0
+  at once), effects On/Off (0x140f2f/30), volumes [0x13446d] / [0x13446f] as 0..15 in
+  [0x140f32] / [0x140f34] (arrows with 10-frame press counters 0x140f36..39, sliders
+  (x - 0x77 - [0x140f72]) / 3). FUN_0008dba9 applies both volumes every frame and plays sample 1
+  eight frames after an effects volume change ([0x140f6e] / [0x140f6f]). The volume's high byte
+  comes from the caller's AH: 0 (the menu's XOR EAX,EAX before its wait). Ok stores x * 8 and
+  closes the menu; Esc / Cancel restores and returns to the menu. [oracle sc1: music volume 14,
+  effects 3, music off, Ok; memory equal outside the timing classes and the Miles handles]
+- Hint stand-ins removed from src/ui: the dialogs are drawn; the status line only lists keys.
+
+## Saved games: writer, reader, save / load dialogs, L / S keys (src/game/subsys/savegame.js)
+
+- Format (FUN_0001c5f8 writes, FUN_0001d1a1 reads): a fixed sequence of memory blocks, no
+  header beyond them: [0x11da68] (1 byte; written by the reader only, so the level byte of the
+  last loaded game, 0 otherwise), the 0x28-byte name, [0xf3d63] (2), 8 bytes at 0x13dcf (the
+  reader puts them into 0x11d98c), 0xf3cdb..0xf3d85, 0xf3f4c..0xf3f84, 0xfe917..0xfe958, [0xff352]
+  (4; the reader into 0x1c543a), then ~75 tables (units 0x162e54, groups 0x1857a4, buildings
+  0x17c0d8, the map cell lists 0xd7adb, effects 0x149714, the blocks [0xf40a8] (0x2630) and
+  [0xf40a0] (0x9c40), ...): 576590 bytes for r260 at loop head 100. The slot list reads the first
+  byte, the name and the next byte (FUN_0001de7b: [0x11da6b], 0x28, [0x11da6c]).
+- Pointers: before writing a table its pointer fields are made relative (data pointers minus
+  [0xf3f98] unless 0 / -1; code pointers minus a fixed-up routine address 0x85ad4, 0x2bdb4,
+  0x6a73a; the groups' +0 / +4 minus [0xf3f94], a negative +0 marked (v - 0x189b24) | 0x80000000)
+  and absolute again afterwards; the reader only adds. The restore of a marked group record adds
+  [0xf3f94] to +4 also when it was 0: after a save such records hold 0x40b000 there.
+  [oracle sv1: the memory after the save shows the same bytes at 0x1858c4]
+- The port writes through the DOS model's overlay (src/game/dos.js): SAVE0.Z equal byte for byte
+  to the oracle's (--files-out) from the menu (sv1) and from the S key (sk1). [oracle]
+- Save dialog FUN_0008e206 (frame title 0x18ce): the slot list FUN_0008e46c (4 rows of 10 from
+  [0x140edf], "n. Lnn: name" with FUN_0005ba91 characters, the chosen row [0x140ede] marked
+  0x18c7, scroll bar 0x18b7, arrows with 10-frame counters), the name field FUN_0008e1af, typing
+  FUN_0008ea19 (A-Z with Shift, digits . , space; Backspace; Enter ends), the cursor FUN_0008eb06
+  (8 of 16 frames); Up / Down move the choice; Enter / Ok: a used slot asks FUN_0008e72d
+  (overwrite, box 0x18c9 with "<0x14104c> nn" and "Lnn: name ?"); "Empty Slot" as the name
+  saves [0x1410ec] ("Untitled", the language's). The music is stopped around the write and
+  restarted. The first two frames of the dialog loop draw without a wait. [oracle sv1 frames]
+- Load dialog FUN_0008dbeb (title 0x18cd): the first used slot (FUN_00092ff0), Up / Down to the
+  next used slot (FUN_0008f418 / FUN_0008f484), Enter / Ok asks FUN_0008df19 (box with
+  "<0x141040> nn"), then 0x8ddf7: music off, fade, VGA (FUN_00081c84; its pointer restore with
+  AX = 0x300), FUN_000892cf with [0x1d633c] = 1 (the loading picture, the palette at once:
+  0x893e6), the reader, sound restart, SVGA again (FUN_00081dbe), the HUD / radar / palette
+  set-up. [oracle ld1: list and confirmation frames equal; at loop head 5 the units, groups,
+  buildings, effects and map tables equal; differing only the tick-count class (the fades pass
+  fewer ticks in the port), the sample records (the oracle stubs Miles) and the VGA register
+  bytes; [0xff352] = 2 afterwards in both]
+- [approx] the first frame after a load: the original shows the page FUN_00081dbe left (VRAM
+  cleared by the mode set), the host the rendered pass.
+- L / S keys (0x17f9e / 0x1800e): the dialogs straight from the main loop; quit from them
+  leaves the level with [0x11598d] = 0x29 / 0x2a; otherwise JMP 0x14741. [oracle sk1]
+- Browser: the files the game writes (saved games, OPTIONS.CFG) are handed to the host at their
+  close (g.env.saves.persist) and kept in IndexedDB 'z1996-files' (src/ui/saves.js); the next
+  session's DOS model starts with them (g.env.saves.overlay). [host]
+- The front end's Load Game: the list dialog sets [0x13898e] = 1, [0x13898f] = slot; the level
+  load's loading screen FUN_00088eb2 shows the teardown picture instead (0x88ee1: FUN_000892cf),
+  and the level start at 0x143ab reads the saved game (FUN_0001d1a1), sets up the HUD, radar,
+  palettes, sound and music, clears [0x13898e] and goes on at 0x14462. [test: the port's own
+  SAVE0.Z (saved in the level from r260 loop head 100) loaded from the front end: the units and
+  buildings at the level's first loop head equal the saved state; strict passes run on.
+  Static translation, no oracle run of this path]
+- Gates: a failed write (0x8e3f3: delete, FUN_0008badc), a game saved in the other video mode
+  (FUN_0008a7d0 0x8a7e1), a short or unreadable file (the reader's message, 0x1ddd5).
+
+## F-keys, panel and bottom-bar buttons, radar tooltip and rings, clipped pointer save-under (src/game/subsys/fkeys.js, buttons.js, panel.js, present.js)
+
+- F1..F5 (0x18793 F1, 0x187ac F2, 0x187de F3, 0x187c5 F4, 0x187f4 F5): each key steps through
+  a list built (when its flag 0x11d5cf / d1 / d2 / d0 / d3 is set) from the player's units of a
+  kind (+0x5c < 0 and +0x79: F1 0/3/0xf/0x10, F2 1, F4 2), his buildings (F3: not type 8, type 0
+  only with +0x22, not neutral, +0x1c != 0) or the leaders of armed groups (F5, one per group
+  via 0x1e01c1), sorted by the squared distance from [0x11d6f7] / [0x11d6fb] (two IMUL AX
+  products added; bubble passes, JL keeps the order). The next entry is selected (FUN_00069200)
+  or, for F3, the building centred (FUN_000686d4, target - (0x40, 0x20)) and its panel opened
+  (FUN_00025c29). Shift: nothing. FUN_0001bede restarts the 170-pass "near" timer.
+  [oracle fk1: F1, F1, F3, F5, F2, F4: frames at loop heads 3..14 equal, memory at 14 equal
+  outside the timing classes]
+- Hot spots (SVGA table 0xd07cc): radar click FUN_0006735b (the view target [0xf3ce3] /
+  [0xf3ce5] from the pointer: (pos - origin - half) * map extent / radar extent by MUL / DIV
+  word, minus (0x70 + 0xa0, -0x20 + 0x5c) in SVGA, multiples of 4 unless [0xf3d3f]); radar mode
+  toggles 0x4ce9f / 4cec0 / 4cee1 ([0x12e9f4..f6]; the other radar renderers stay gated);
+  0x4ce77 (as F5 with the recorder call, when [0x10cbf5]); bottom-bar kind buttons 0x4ccce
+  (F1), 0x4cd49 (F2), 0x4cd10 (F4), 0x4cc8a (F3 through the tail: [0x10cbf8] = 1 -> 0x187de),
+  enabled by [0xfe940 / fe938 / fe93c / fe944 + team]; the menu button 0x4cc00 ([0x1e02b1] = 3:
+  the menu opens when the tail's countdown reaches 1); the portrait FUN_00018fca (the group
+  leader of the shown unit); edge hovers 0x6771b / 677a7 / 67830 / 678bc (scroll speed
+  [0xf3db5] / [0xf3db3] by [0xf3d45] up to [0xf3d43], once per pass). Multiplayer buttons and the
+  message-line edit ([0x11587b], 0x4cd87) are gated. [oracle fk2, mb1: frames equal; memory
+  equal outside the classes]
+- Radar tooltip FUN_00035513 -> FUN_00035b51 (when [0x12e9f5] = 1 and the pointer is in the
+  radar): the cell's unit kind from the bitmap [0x129f24] (two glyphs from the language's pair
+  table [0x129f45 + lang * 4]) or building from [0x129f28] (one glyph by [0x129ff9 + lang * 4],
+  type 4 / 0xfe / other), glyph n = [0x129f20] + [[0x129f20] + 8n + 4], raw 8 x 10 (SVGA) / 4 x 5
+  bytes with 0 transparent, written into the radar image 10 / 5 rows above the pointer, kept
+  inside the radar's right edge. [oracle fk2 loop heads 3, 4]
+- Production rings FUN_0004cb0c (own type-8 buildings, [0xf3f68] = 0): radius r = a + (a - b) /
+  2 of the radar scale tables at the production rate * 0x50 (FUN_00041c81, at most 0x7ff); the
+  ring counter +0x33 grows by 1 per pass while [0xfe91b] and restarts at 2 after r + 1; drawn
+  (2 <= counter <= r) by the midpoint circle FUN_0008039e through FUN_0008048e / FUN_0005f783:
+  each of the eight octant points (in the original's order, diagonal points twice) remaps the
+  radar pixel under it through the table [0xd2374 + 7 * 4]. [oracle: level 4 strict to pass 358,
+  0 bytes outside the classes (was stopped at 307)]
+- Pointer save-under clipped (FUN_0005b4d4 with the pointer at the bottom / right edge): only
+  the visible part is copied, to its place in the 16 x 16 buffer; the rest keeps the bytes of
+  swap_wait's first save at (0, 0) of the new draw page, now taken from the host's last frame
+  [approx, environment class "pixels" 0xf4870..0xf4970]; a top clip sets the row to 0.
+
 ## Unit combat: engagement, fire, grenades, damage, death, wrecks (src/game/subsys/engage.js, damage.js, projectiles.js; tests/unit/replaycombat.test.js)
 
 Evidence: run captures of docs/evidence/scenarios/combat.json (tools/dosbox/capture_run.py,
@@ -2310,3 +2622,25 @@ all equal the original with no classified byte.
 - Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
   projectiles (render/playfield.js gates; their simulation state effects are ported).
 
+
+## Ctrl+R: restart the level (src/game/subsys/leave.js restartKey, src/game/bootlevel.js)
+
+- 0x1859f (single player): FUN_000180c4, the dialog screen FUN_00017ee0, the question
+  FUN_0008b7d2 (the quit confirmation's loop with the box FUN_0008b955: 0x18c9, texts
+  [0x14134c] / [0x141350]); Enter / Ok: OPTIONS.CFG, [0x1d5f4c] = 0, the fade FUN_000825e4, CALL
+  0x5637a and JMP 0x56018 (the session's restart with exit 0x5637a); Esc: back to the main loop.
+  The loading screen FUN_00088eb2 then restores the pointer's save-under with AX = the channel
+  count FUN_000229b5 returns ([0x11de82]; another x than the saved one: BX does not matter).
+  [oracle cr1: the box frames equal; at the new level's third loop head the memory equals the
+  oracle outside the timing classes (the fade passes fewer ticks in the port, so the speech
+  face state 0xf4164 and the portrait differ)] [approx, host: the browser does not show the
+  fade's frames]
+
+## Shift + click on a squad of a selection list (src/game/subsys/orders.js inListCheck)
+
+- FUN_0006db17 with Shift held (and [0x1396e6] = 0): FUN_0006db89 removes the group from its
+  list (a list left with one group or none is freed); a list left empty: FUN_00067945 and
+  [0xff370] = 0xff (CF clear on all of FUN_00067945's paths); otherwise the leader unit
+  (+0x13) of the list's leader group is selected (FUN_00069200 with [0x13994c] = 1). [oracle sh1:
+  A, then Shift + click on squad 1: the list 02 00 ff 02, frames at loop heads 7..12 and memory
+  at 12 equal]

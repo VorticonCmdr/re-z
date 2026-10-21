@@ -5,6 +5,7 @@ import { S } from './memory.js';
 import { EXT as X } from './level-ext.js';
 import { loadMap, fortPositions, levelCallback } from './level.js';
 import { timePoint } from './timepoint.js';
+import { IMPL } from './pass.js';
 
 // FUN_00056018 .. 0x14741
 export function startLevel(g) {
@@ -197,10 +198,13 @@ function levelStartTail(g) {
   g.setd(0x10cbf1, S(0x162e54));
   g.setd(0x1c5414, g.d(0xf41ac));
   X.fadeSequence(g, 0, 2);
-  if (g.b(0x13898e) !== 0) { g.unsupported(0x143ab, 'level start with [0x13898e] != 0'); return; }
-  // 0x14446 (single player)
-  g.setb(0x115737 + g.b(0xf3d63), 0);
-  X.levelSound(g);
+  if (g.b(0x13898e) !== 0) {
+    IMPL.get(0x143ab)(g); // a saved game (src/game/subsys/savegame.js savedGameStart), then 0x14462
+  } else {
+    // 0x14446 (single player)
+    g.setb(0x115737 + g.b(0xf3d63), 0);
+    X.levelSound(g);
+  }
   // 0x14462
   if (g.b(0x10cdda) !== 0) { g.unsupported(0x1446f, 'level start with [0x10cdda] != 0 (saved game)'); return; }
   g.setb(0x10d361, 0);
