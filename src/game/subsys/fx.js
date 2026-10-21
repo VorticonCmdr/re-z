@@ -8,7 +8,8 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { spriteRoom, s16, s8 } from './fxcommon.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
-import { drawBoundary, spawnBurning, spawnDebris } from './particles.js';
+import { spawnBurning, spawnDebris } from './particles.js';
+import { Draw } from './draw.js';
 
 // ---------------------------------------------------------------- do_exhaust_fumes 0x7e34c
 // 20 records of 6 bytes at 0x17a9e0: +0 x (0xffff = free), +2 y (negative = rising puff),
@@ -99,7 +100,7 @@ export function doSandSpurts(g) {
 // ---------------------------------------------------------------- do_missile_trails 0x59465
 // 400 records of 10 bytes at 0x16e424: +0 x, +2 y, +4 frame, +5 frame countdown, +6 start
 // delay, +7 bit 0 = angle from the caller's EBP+0x18. Visible ones are drawn at once with the
-// rotozoom routine [0xf4308] (draw-time state, see drawBoundary).
+// rotozoom routine [0xf4308] (src/game/subsys/draw.js Draw).
 export function doMissileTrails(g) {
   const m = g.m;
   let esi = S(0x16e424);
@@ -113,8 +114,20 @@ export function doMissileTrails(g) {
     const ax = s16(m.u16(esi) - g.w(0xf3f60));
     const bx = s16(m.u16(esi + 2) - g.w(0xf3f64));
     if (ax > -8 && bx > -8 && ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) {
-      if (m.u8(esi + 7) & 1) g.unsupported(0x594cc, 'missile trail angle from the caller\'s EBP+0x18');
-      drawBoundary(g, 0x594fb, 'missile trail (rotozoom [0xf4308], 0xd052c/0xf4130)');
+      // 0x594e1: sprite 0x65a + frame, angle 0, zoom 1, through the rotozoom [0xf4308]; with
+      // +7 bit 0 (0x594c6) the angle 0xff - [EBP + 0x18] of the main loop's EBP, which do_bullets
+      // leaves at the end of its table (0x180ab4: EBP + 0x18 = 0x180acc) unless destroy_forts
+      // ran FUN_0001a37a ([0xfe932])
+      let angle = 0;
+      if (m.u8(esi + 7) & 1) {
+        if (g.b(0xfe932) !== 0) g.unsupported(0x594cc, 'missile trail angle: EBP after destroy_forts FUN_0001a37a');
+        angle = (0xff - g.b(0x180acc)) >>> 0;
+      }
+      g.setd(0xf4130, angle);
+      g.setw(0xd052c, 1);
+      const d = new Draw(g);
+      d.rotozoom(ax & 0xffff, bx & 0xffff, (m.u8(esi + 4) + 0x65a) & 0xffff);
+      d.done();
     }
     const c = (m.u8(esi + 5) - 1) & 0xff;
     m.w8(esi + 5, c);

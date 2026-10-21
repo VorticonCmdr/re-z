@@ -62,6 +62,7 @@ export class Draw {
       return;
     }
     if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
+    if (this.g.fxLog) this.g.fxLog.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
     this.pf.blit(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // the line drawers [0xf432c] = 0x3d673 (horizontal) and [0xf4330] = 0x3d70d (vertical):
@@ -142,16 +143,30 @@ export class Draw {
       this.g.unsupported(0xf4308, `rotozoom entry -> 0x${t.toString(16)}`);
       return;
     }
+    this.rotozoomDirect(ax, bx, cx);
+  }
+  // CALL 0x466a8 itself
+  rotozoomDirect(ax, bx, cx) {
+    if (this.g.fxLog) this.g.fxLog.push([2, ax & 0xffff, bx & 0xffff, cx & 0xffff, this.pf.st.f4130, this.pf.st.d052c]);
     this.pf.rotozoom(this.fb, ax & 0xffff, bx & 0xffff, cx & 0xffff);
   }
   // CALL [0xf44dc + slot*4]
   colour(slot) {
     if (this.log) this.log.push([1, slot]);
+    if (this.g.fxLog) this.g.fxLog.push([1, slot]);
     this.pf.setColour(slot);
   }
   done() {
     if (DRAW_CONTROL.commit) this.pf.commitDrawState();
   }
+}
+
+// The effect draws of a pass (do_pixel_fx .. play_shwing, after do_sprite_list) are recorded in
+// g.fxLog (= g.fxDraws, opened by do_pixel_fx, closed after play_shwing) for the renderer
+// (src/render/playfield.js drawFx): [0, ax, bx, cx] sprite, [1, slot] colour, [2, ax, bx, cx,
+// angle, zoom] rotozoom, [3, x, y, colour] one pixel of the SVGA put-pixel FUN_0003d5d9.
+export function fxPixel(g, x, y, dl) {
+  if (g.fxLog) g.fxLog.push([3, (x << 16) >> 16, (y << 16) >> 16, dl & 0xff]);
 }
 
 // FUN_0005b998 / 0x5b988: text with the sprite font [0xf3e55] + char via [0xf42ec]; the

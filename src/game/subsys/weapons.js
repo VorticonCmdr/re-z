@@ -3,6 +3,7 @@
 // hit; the damage itself is unit logic (other modules) and stops with unsupported.
 import { S, D_CODE } from '../memory.js';
 import { putPixel } from './control.js';
+import { Draw, fxPixel } from './draw.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { callCode, CODE_CALLBACKS, randRange, mapCell, s16, s8 } from './fxcommon.js';
@@ -285,6 +286,11 @@ function bulletDraw(g, ebp) {
     // FUN_0003d5d9; only its bank switching is game memory
     const t = (g.d(0xf4378) - D_CODE) >>> 0;
     if (t !== 0x3d646) { drawBoundary(g, 0x5a1cd, `bullet plot [0xf4378] = 0x${t.toString(16)}`); return; }
+    const dl = ((m.u8(ebp + 4) & 0xf0) + 0x17) & 0xff;
+    fxPixel(g, ax, bx, dl);
+    fxPixel(g, ax + 1, bx, dl);
+    fxPixel(g, ax + 1, bx + 1, dl);
+    fxPixel(g, ax, bx + 1, dl);
     putPixel(g, ax, bx);
     putPixel(g, ax + 1, bx);
     putPixel(g, ax + 1, bx + 1);
@@ -298,7 +304,10 @@ function bulletDraw(g, ebp) {
   m.w8(ebp + 0x19, m.u8(ebp + 0x19) ^ 1);
   g.setw(0xd052c, 1);
   g.setd(0xf4130, (0xff - m.u8(ebp + 0x18)) >>> 0);
-  drawBoundary(g, 0x5a237, 'rotated bullet (0x466a8)');
+  // CALL 0x466a8 (the rotozoom entry itself): sprite 0x554 + frame +0x19
+  const d = new Draw(g);
+  d.rotozoomDirect(ax & 0xffff, bx & 0xffff, (m.u8(ebp + 0x19) + 0x554) & 0xffff);
+  d.done();
 }
 
 // FUN_00059f76 do_bullets

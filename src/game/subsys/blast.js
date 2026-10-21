@@ -8,10 +8,12 @@ import { spawnBlood } from './particles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
-import { spawnDebris, spawnSmoke, spawnSparks, spawnSplash } from './particles.js';
+import { spawnDebris, spawnSmoke, spawnSparks, spawnSplash, spawnRocks, spawnFallingParts, spawnTreeParts } from './particles.js';
+import { buildArea } from '../territory.js';
 import { crittersInBlast, unitsInBox } from './fx.js';
 import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
+import { speechRequest } from './speech.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -130,14 +132,15 @@ export function explosion(g, ax, bx, dl, ebp) {
     g.setb(0x107dc8, 1);
   }
   dl &= 0xff;
-  objectDamage(g, ax, bx, dl); // FUN_000838df
-  buildingDamage(g, ax, bx); // FUN_0003f7cb
+  objectDamage(g, ax, bx, dl, ebp); // FUN_000838df
+  buildingDamage(g, ax, bx, dl, ebp); // FUN_0003f7cb
   fortDamage(g, ax, bx, ebp); // FUN_0008363d
   // 0x82eea: trees ([0x11d6f0] = [0x11d769] = 1 around FUN_00028aa3)
   const s6f0 = g.b(0x11d6f0), s769 = g.b(0x11d769);
   g.setb(0x11d6f0, 1);
   g.setb(0x11d769, 1);
-  if (treeAt(g, w16(ax + 0x10), w16(bx + 0x18))) g.unsupported(0x82f16, 'explosion at a tree (FUN_00028af4, 0x82d4d)');
+  const tree = treeAt(g, w16(ax + 0x10), w16(bx + 0x18));
+  if (tree !== null) treeHit(g, tree); // 0x82f16
   g.setb(0x11d769, s769);
   g.setb(0x11d6f0, s6f0);
   // 0x82f74: smoke and the ground under the explosion
@@ -153,7 +156,7 @@ export function explosion(g, ax, bx, dl, ebp) {
     g.setb(0xff32d, 0x81);
     spawnSmoke(g); // FUN_0006bf68
   }
-  ground(g, cell);
+  ground(g, cell, dl);
   if (g.b(0x13c940) !== 0) return;
   if (g.b(0x13c966) === 0 && g.b(0x13c942) !== 0 && (m.u8(ebp + 0x21) & 0x40)) {
     g.unsupported(0x83227, 'explosion of a unit\'s shell at a building (0x83508..)');
@@ -230,7 +233,7 @@ function explosionRecord(g, ax, bx, dl, ebp) {
 // 0x83014..0x83190: the cell and its four neighbours: a bridge (class 0x17) or, unless
 // [0x13c969], a tree/rock class (0x12, 1..6) is hit first; then the cell and its neighbours
 // for grass (class 0: crater FUN_00083deb) or road (class 7: FUN_00083d97)
-function ground(g, cell) {
+function ground(g, cell, dl) {
   const m = g.m;
   const cls = (e) => {
     g.setd(0x13c954, e);
@@ -240,7 +243,7 @@ function ground(g, cell) {
     const c = cls(e);
     if (c === 0x17) { g.unsupported(0x83192, 'explosion on a bridge (FUN_0002aa42)'); return; }
     if (g.b(0x13c969) === 0 && (c === 0x12 || (c > 0 && c <= 6))) {
-      g.unsupported(0x831ed, 'explosion at a tree or rock cell (FUN_00044288)');
+      treeRockDamage(g, e, dl); // 0x831ed: FUN_00044288 (DL = the strength, DH = 0)
       return;
     }
   }
@@ -250,20 +253,285 @@ function ground(g, cell) {
       if (g.b(0x13c964) === 0 && g.b(0x13c969) === 0) crater(g, e);
       return;
     }
-    if (c === 7) { g.unsupported(0x831f4, 'explosion on a road (FUN_00083d97)'); return; }
+    if (c === 7) { roadCrater(g, e); return; } // 0x831f4
   }
+}
+
+// FUN_00083d97: a road cell EDI (plane 1) of crater class 2 (table 0x107625) that does not
+// show a road crater yet (FUN_00083ed0: tiles 0x10784a, only tested with plane-1 bit 7) gets
+// one of the 4 road crater tiles 0x10784a + (rand & 3) * 2 (class stays 7) and sparks
+// (FUN_0004443a); then FUN_00083f23 with DL = 7 (bit 7 clear) or 2 (left by FUN_00083ed0)
+function roadCrater(g, esi) {
+  const m = g.m;
+  g.setb(0xf3e93, 7);
+  const cls = () => m.u8(S(0x107625) + (((m.u8(esi) & 0x80 ? 0xf0 : 0) + m.u8(esi - 0x4000)) & 0xffff));
+  let dl = 7;
+  if (m.u8(esi) & 0x80) {
+    dl = cls();
+    if (dl === 2) {
+      const ax = m.u8(esi - 0x4000) | ((m.u8(esi) & 0x80) << 8);
+      for (let i = 0; i < 8; i++) if (m.u16(S(0x10784a) + i * 2) === ax) return; // STC
+    }
+  }
+  const al = cls();
+  if (al !== 2) return; // also 0xff
+  const t = m.u16(S(0x10784a) + (rand(g, 0x83dd5) & 3) * 2);
+  m.w8(esi - 0x4000, t & 0xff);
+  m.w8(esi, (m.u8(esi) & 0x7f) | (t >> 8));
+  m.w8(esi, (m.u8(esi) & 0x80) | g.b(0xf3e93));
+  craterSparks(g, esi); // FUN_0004443a
+  joinCraters(g, esi, dl); // FUN_00083f23
+}
+
+// FUN_00044288 (EDI = the plane-1 cell): [0x1330c4] = 1; a tree column (class 0x12 here or in
+// the cell below) is followed down to its last 0x12 cell and back up to the first cell above
+// that is not 0x12, counting the cells in [0x1330c4]; the 0x1388 tree/rock records at
+// [0xf40a0] (8 bytes: plane-0 cell address, +4 record, +5 health) are searched for that
+// cell's plane-0 address; a found one loses DL health; below 0 it falls (0x442f8, not
+// translated)
+function treeRockDamage(g, edi, dl) {
+  const m = g.m;
+  g.setb(0x1330c4, 1);
+  const cls = (a) => m.u8(a) & 0x7f;
+  if (cls(edi) === 0x12 || cls(edi + 0x80) === 0x12) {
+    do edi += 0x80; while (cls(edi) === 0x12);
+    edi -= 0x80;
+    let al = 0x12;
+    while (al === 0x12) {
+      edi -= 0x80;
+      al = cls(edi);
+      g.setb(0x1330c4, g.b(0x1330c4) + 1);
+    }
+  }
+  const eax = (edi - 0x4000) >>> 0;
+  let p = g.d(0xf40a0);
+  for (let n = 0x1388; n > 0; n--, p = (p + 8) >>> 0) {
+    if (m.u32(p) !== eax) continue;
+    const h = (m.u8(p + 5) - (dl & 0xff)) & 0xff;
+    m.w8(p + 5, h);
+    if (h & 0x80) rockDestroyed(g, p, eax, edi);
+    return;
+  }
+}
+
+// 0x442f8: the record is freed; the cell's bit is cleared in the bitmap of its area (record
+// 0x17aa58 + 0x8a * +4, FUN_00044cfe); +4 + 1 rubble cells down from the plane-0 cell
+// (FUN_000446fa) and, when the cell to the right is a wall not inside another area
+// (FUN_00044371 CLC), the same right of it; the area is rebuilt (FUN_000447b2 with [0xff34a] =
+// 0) and rock chunks / sparks fly from the plane-1 cell (FUN_00044505)
+function rockDestroyed(g, p, eax, edi1) {
+  const m = g.m;
+  m.w32(p, 0xffffffff);
+  const i = (eax - S(0xf6910)) >>> 0;
+  const bx = ((i & 0xff80) >>> 3) & 0xffff;
+  const ax = ((i & 0x7f) << 4) & 0xffff;
+  const ebp = S(0x17aa58) + ((0x8a * m.u8(p + 4)) & 0xffff);
+  const bit = (((((ax - m.u16(ebp)) & 0xffff) >>> 4) + (((bx - m.u16(ebp + 2)) << 1) & 0xffff)) & 0xffff);
+  const q = ebp + 0xa + (bit >>> 3);
+  m.w8(q, m.u8(q) & ~(0x80 >>> (bit & 7)) & 0xff); // FUN_00044cfe
+  const cl = (m.u8(ebp + 4) + 1) & 0xff;
+  rubble(g, eax, cl);
+  if (!insideOtherArea(g, eax)) rubble(g, eax + 1, cl);
+  g.setb(0xff34a, 0);
+  buildArea(g, ebp); // FUN_000447b2
+  rockSparks(g, edi1); // FUN_00044505
+}
+
+// FUN_000446fa: ECX cells down from the plane-0 cell EDI get a rubble tile (word table
+// 0x1333fa, rand & 7; plane-1 class 0x16 | the tile's bit 7)
+function rubble(g, edi, ecx) {
+  const m = g.m;
+  if ((ecx & 0xffffffff) === 0) g.unsupported(0x44723, 'LOOP with ECX = 0 in FUN_000446fa');
+  for (let n = ecx; n > 0; n--, edi += 0x80) {
+    const w = m.u16(S(0x1333fa) + (rand(g, 0x446ff) & 7) * 2);
+    m.w8(edi, w & 0xff);
+    m.w8(edi + 0x4000, 0x16 | ((w >> 8) & 0x80));
+  }
+}
+
+// FUN_00044371: CF unless the plane-1 cell right of the plane-0 cell EDI is a wall (table
+// 0x105764) whose pixel position (FUN_00018d26, - (8, 6)) lies in no other area's bitmap
+// (the 20 records at 0x17aa58 except [0x1ebf68], within 0x200 px); true = CF
+function insideOtherArea(g, edi) {
+  const m = g.m;
+  const p1 = edi + 0x4001;
+  if (g.b(0x105764 + (m.u8(p1) & 0x7f)) === 0) return true;
+  const i = (p1 - S(0xfa910)) >>> 0;
+  const x = ((((i & 0x7f) << 4) + 8 - 8) & 0xffff);
+  const y = ((((i >>> 7) << 4) + 6 - 6) & 0xffff);
+  g.setw(0x1ebf64, x);
+  g.setw(0x1ebf66, y);
+  for (let n = 0, esi = S(0x17aa58); n < 0x14; n++, esi += 0x8a) {
+    if (esi === g.d(0x1ebf68)) continue;
+    const ax = (x - m.u16(esi)) & 0xffff;
+    if ((ax & 0x8000) || ax >= 0x200) continue;
+    const by = (y - m.u16(esi + 2)) & 0xffff;
+    if ((by & 0x8000) || by >= 0x200) continue;
+    const b = ((ax >>> 4) + ((by >>> 4) << 5)) & 0xffff;
+    if (m.u8(esi + 0xa + (b >>> 3)) & (0x80 >>> (b & 7))) return true;
+  }
+  return false;
+}
+
+// FUN_00044505: from the plane-1 cell EDI (position x * 16, y * 16 in 0x1330b0/0x1330b4): 1/1/2/2
+// rock chunks (FUN_0006adb4, sprite [0x133092] or, rand negative, [0x133094], one roll) at - 8,
+// then at + 4 2/4/8/16 sparks of [0x13308e]/[0x133090] and at + 2 2/4/8/16 of
+// [0x13308a]/[0x13308c] (FUN_0006aa11; a roll each), every one placed by FUN_0004469c
+function rockSparks(g, edi) {
+  const i = (edi - S(0xfa910)) >>> 0;
+  g.setd(0x1330b0, (i & 0x7f) << 4);
+  g.setd(0x1330b4, (i & 0xffffff80) >>> 3);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, 0);
+  g.setw(0xf3ebf, rand(g, 0x44541) & 0x8000 ? g.w(0x133094) : g.w(0x133092));
+  g.setb(0xff342, 0xb);
+  g.setd(0x1330b8, 0x6adb4 + 0x20f000);
+  const d = g.b(0xff36d);
+  g.setd(0x1330b0, (g.d(0x1330b0) - 8) >>> 0);
+  g.setd(0x1330b4, (g.d(0x1330b4) - 8) >>> 0);
+  for (let n = d >= 2 ? 2 : 1; n > 0; n--) sparkAt(g);
+  g.setb(0xff32d, 4);
+  g.setb(0xff342, 7);
+  g.setd(0x1330b8, 0x6aa11 + 0x20f000);
+  g.setd(0x1330b0, (g.d(0x1330b0) + 4) >>> 0);
+  g.setd(0x1330b4, (g.d(0x1330b4) + 4) >>> 0);
+  const k = d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 8 : 0x10;
+  for (let n = k; n > 0; n--) {
+    g.setw(0xf3ebf, rand(g, 0x44612) & 0x8000 ? g.w(0x133090) : g.w(0x13308e));
+    sparkAt(g);
+  }
+  g.setd(0x1330b0, (g.d(0x1330b0) + 2) >>> 0);
+  g.setd(0x1330b4, (g.d(0x1330b4) + 2) >>> 0);
+  for (let n = k; n > 0; n--) {
+    g.setw(0xf3ebf, rand(g, 0x44679) & 0x8000 ? g.w(0x13308c) : g.w(0x13308a));
+    sparkAt(g);
+  }
+}
+
+// FUN_0004469c: one particle of [0x1330b8] at (rand & 0xf + [0x1330b0] - 0xa0, rand / (0xffff
+// / ([0x1330c4] * 16)) + [0x1330b4] - 0x5c)
+function sparkAt(g) {
+  const bx = (g.b(0x1330c4) << 4) & 0xffff;
+  if (bx === 0) g.unsupported(0x446ae, 'divide by 0 in FUN_0004469c');
+  const ebx = Math.floor(0xffff / bx);
+  const q = Math.floor((rand(g, 0x446b8) & 0xffff) / ebx);
+  const x = ((rand(g, 0x446c9) & 0xf) + g.d(0x1330b0) - 0xa0) | 0;
+  const y = (q + g.d(0x1330b4) - 0x5c) | 0;
+  g.setw(0xf3d47, x & 0xffff);
+  g.setw(0xf3d49, y & 0xffff);
+  const t = (g.d(0x1330b8) - 0x20f000) >>> 0;
+  if (t === 0x6adb4) spawnRocks(g, 1);
+  else if (t === 0x6aa11) spawnSparks(g, 1);
+  else g.unsupported(0x446f2, `particle spawner 0x${t.toString(16)}`);
 }
 
 // FUN_000838df: objects (FUN_000291d1) at the four corners (x+4/x+0x14, y+0x10/y+0x20); a hit
 // damages the object (not translated); [0xf4134] = the record or the table end
-function objectDamage(g, ax, bx, dl) {
+function objectDamage(g, ax, bx, dl, ebp) {
   if (g.b(0x13c966) !== 0) return;
   for (const [dx, dy] of [[4, 0x10], [0x14, 0x10], [4, 0x20], [0x14, 0x20]]) {
     const r = objectProbe(g, ax + dx, bx + dy);
     g.setd(0xf4134, r.esi);
-    if (r.hit) { g.unsupported(0x8394f, 'explosion hits an object (FUN_000838df)'); return; }
+    if (r.hit) { objectHit(g, ax & 0xffff, bx & 0xffff, dl, ebp); return; }
   }
-  void dl;
+}
+
+// 0x8394f: an object in the explosion throws debris (FUN_0006a7f5: 8 / 16 / 32 / 64 by
+// detail at (x - 0x9a, y - 0x50)); unless [0x134f12] its +0xf loses DL; at 0 or below it is
+// destroyed (0x839f8, not translated)
+function objectHit(g, ax, bx, dl, ebp) {
+  g.setw(0xf3d47, ax - 0x9a);
+  g.setw(0xf3d49, bx - 0x50);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 4);
+  g.setb(0xff32e, 0);
+  g.setw(0xf3ebf, 0xfa);
+  const d = g.b(0xff36d);
+  spawnDebris(g, d === 0 ? 8 : d === 1 ? 0x10 : d === 2 ? 0x20 : 0x40);
+  if (g.b(0x134f12) === 0) {
+    const esi = g.d(0xf4134);
+    const v = (g.m.u8(esi + 0xf) - (dl & 0xff)) & 0xff;
+    g.m.w8(esi + 0xf, v);
+    if (v !== 0 && !(v & 0x80)) return;
+  }
+  objectDestroyed(g, ax, bx, ebp);
+}
+
+// 0x839f8: the object is destroyed: sparks (FUN_0006aa11, sprite 0x22d, colour EBP +0x62 & 3,
+// 8 / 16 / 32 / 64 by detail); barrels (type words 0x15e / 0x15f, FUN_00083cda) explode;
+// [0x13c94c]/[0x13c94e] = its position; type +0x12 bit 2: its cell (+0x10 for bit 1) becomes
+// class 0x16 (bit 3: a falling part FUN_0006af81, not translated); else the types 0x1e 0x19
+// 0x18 0x1b 0x20 0x22 0x24 0x26 6 (by (type - 0xd5974) / 0x19) give their 2x2 cells the
+// classes kept in +0x14..+0x17 back (0x1c -> 0x16) unless [0x13b65a]; type 0x1f kills its
+// users (FUN_00083c05, not translated); the record is freed and FUN_00083c57 turns class-0x1c
+// cells around the position into 0x16 ([0x13c948] counts them)
+function objectDestroyed(g, ax, bx, ebp) {
+  const m = g.m;
+  g.setw(0xf3d47, ax - 0x9a);
+  g.setw(0xf3d49, bx - 0x50);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x22d);
+  g.setb(0xff342, 5);
+  const d = g.b(0xff36d);
+  spawnSparks(g, d === 0 ? 8 : d === 1 ? 0x10 : d === 2 ? 0x20 : 0x40);
+  const esi = g.d(0xf4134);
+  const type = m.u32(esi + 4);
+  const tw = m.u16(type);
+  if (tw === 0x15e || tw === 0x15f) { g.unsupported(0x83cfe, `barrel object 0x${tw.toString(16)} explodes (FUN_00083cda)`); return; }
+  g.setw(0x13c94c, m.u16(esi));
+  g.setw(0x13c94e, m.u16(esi + 2));
+  const div = (type - S(0xd5974)) >>> 0;
+  const q = Math.floor((div & 0xffff) / 0x19);
+  if (div > 0xffff || q > 0xff) g.unsupported(0x83b87, 'DIV BL overflow (object type index)');
+  if (m.u8(type + 0x12) & 4) {
+    const cl = m.u8(type + 0x12);
+    g.setw(0xf3e97, tw);
+    g.setw(0x13c950, m.u16(esi + 0x20));
+    let y = m.u16(esi + 2);
+    if (cl & 2) y = (y + 0x10) & 0xffff;
+    const c = mapCell(m.u16(esi), y) + 0x4000;
+    m.w8(c, (m.u8(c) & 0x80) | 0x16);
+    if (cl & 8) {
+      // 0x83af5: a falling part of the object's own sprite ([0xf3e97]) from its position
+      g.setw(0xf3e93, m.u16(esi));
+      g.setw(0xf3e95, (y - 8) & 0xffff);
+      g.setb(0xff32f, 0);
+      g.setb(0xff32d, 0xc);
+      g.setb(0xff32e, 0);
+      g.setw(0xf3ebf, g.w(0xf3e97));
+      g.setb(0xff342, 0);
+      g.setw(0xf3d47, (m.u16(esi) - 0xa0) & 0xffff);
+      g.setw(0xf3d49, (m.u16(esi + 2) - 0x5c) & 0xffff);
+      spawnFallingParts(g, 1); // FUN_0006af81
+      if (g.b(0x134ef0) === 1 && g.w(0xf3e97) === 0x1748) { g.unsupported(0x83b79, 'FUN_00049f69 (FUN_0006b1d3) for object sprite 0x1748'); return; }
+    }
+  } else if ([0x1e, 0x19, 0x18, 0x1b, 0x20, 0x22, 0x24, 0x26, 6].includes(q)) {
+    if (g.b(0x13b65a) === 0) {
+      let c = mapCell(m.u16(esi), m.u16(esi + 2)) + 0x4000;
+      const put = (k) => {
+        let al = m.u8(esi + 0x14 + k) & 0x7f;
+        if (al === 0x1c) al = 0x16;
+        m.w8(c, (m.u8(c) & 0x80) | al);
+        c++;
+      };
+      put(0); put(1);
+      c += 0x7e;
+      put(2); put(3);
+    }
+  } else if (q === 0x1f) { g.unsupported(0x83bb3, 'destroyed object kills its users (FUN_00083c05)'); return; }
+  m.w16(esi, 0xffff);
+  // FUN_00083c57
+  let c = mapCell(g.w(0x13c94c), g.w(0x13c94e)) + 0x4000;
+  for (const step of [0, 1, 0x7f, 1]) {
+    c += step;
+    if ((m.u8(c) & 0x7f) === 0x1c) {
+      g.setd(0x13c948, g.d(0x13c948) + 1);
+      m.w8(c, (m.u8(c) & 0x80) | 0x16);
+    }
+  }
 }
 
 // FUN_000291d1 as seen by FUN_000838df: ESI = the object record whose box contains (ax, bx),
@@ -292,8 +560,13 @@ function objectProbe(g, ax, bx) {
 }
 
 // FUN_0003f7cb: a live building at (x + 0x10, y + 0x10) (unless [0x13c96b]) loses DL hit
-// points (not translated); [0x13ad0c] = 1 during the search (FUN_00028e6e)
-function buildingDamage(g, ax, bx) {
+// points; [0x13ad0c] = 1 during the search (FUN_00028e6e). 0x3f7fb: [0xf413c] = EBP; a
+// building without its damage sprite yet (+0x4f = 0xff) takes it from table 0x10cde6 by
+// tenths of its health ([0xf4138] = health * 100 / max); at 0 health the attacker's team
+// record gets the "building destroyed" speech (FUN_000462a4, not with [0x13c967]) and
+// FUN_0003ea87 runs (gated)
+function buildingDamage(g, ax, bx, dl, ebp) {
+  const m = g.m;
   const saved = g.d(0x13ad0c);
   if (g.b(0x13c96b) === 0) {
     ax = w16(ax + 0x10);
@@ -301,8 +574,39 @@ function buildingDamage(g, ax, bx) {
   }
   g.setb(0x13ad0c, 1);
   const r = buildingAt(g, ax, bx, false);
-  if (r) g.unsupported(0x3f7fb, 'explosion damages a building (FUN_0003f7cb)');
+  if (r) {
+    g.setd(0xf413c, ebp);
+    const b = g.d(0xf4154);
+    if (m.u16(b + 0x1c) !== 0) {
+      if (m.u8(b + 0x4f) === 0xff) {
+        const max = m.u16(b + 0x1a);
+        if (max === 0) g.unsupported(0x3f827, 'building with max health 0 (DIV by 0)');
+        const pct = Math.floor((m.u16(b + 0x1c) * 0x64) / max) >>> 0;
+        g.setd(0xf4138, pct);
+        const q = Math.floor((pct & 0xffff) / 10);
+        if (pct > 0xffff || q > 0xff) g.unsupported(0x3f830, 'DIV BL overflow in FUN_0003f7cb');
+        m.w8(b + 0x4f, m.u8(S(0x10cde6) + ((10 - q) & 0xff)));
+      }
+      let h = m.u16(b + 0x1c) - (dl & 0xff);
+      if (h <= 0) h = 0;
+      m.w16(b + 0x1c, h);
+      if (h === 0) {
+        if (g.b(0x13c967) === 0) buildingDestroyedSpeech(g, S(0x162e54) + ((m.u8(ebp + 0x20) * 0xb8) & 0xffff));
+        g.unsupported(0x3f884, 'building destroyed (FUN_0003ea87)');
+      }
+    }
+  }
   g.setd(0x13ad0c, saved);
+}
+
+// FUN_000462a4: speech 0x727 (EAX = 4) when the unit EBP belongs to the player (single
+// player, or a network game with [0x10cc02] = 0)
+function buildingDestroyedSpeech(g, ebp) {
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  if ((g.m.u8(ebp + 0x31) & 3) !== g.b(0xfe91d)) return;
+  g.setd(0xf4174, ebp);
+  speechRequest(g, 4, 0x727);
 }
 
 // FUN_0008363d: an explosion near a fort: the radar tower box of team 0 ([0xf3d1b] - 0x10 ..
@@ -346,9 +650,65 @@ function treeAt(g, ax, bx) {
     const a = s16(w16(ax - m.u16(ebp)));
     const b = s16(w16(bx - m.u16(ebp + 2)));
     const d = ((a * a) + (b * b)) >>> 0;
-    if (d <= 0x40) return true;
+    if (d <= 0x40) {
+      // FUN_00028b47 hit: [0x115729]/[0x11572b] = the tree position; FUN_00028aa3:
+      // [0xf4154] = the tree, [0xf40c0] = its object (0x1b188c + 0x28 * +5); the critters on
+      // the tree's cell leave it (FUN_00028af4)
+      g.setw(0x115729, m.u16(ebp));
+      g.setw(0x11572b, m.u16(ebp + 2));
+      g.setd(0xf4154, ebp);
+      g.setd(0xf40c0, S(0x1b188c) + ((0x28 * m.u8(ebp + 5)) & 0xffff));
+      crittersOffTree(g, g.w(0x115729), g.w(0x11572b));
+      return ebp;
+    }
   }
-  return false;
+  return null;
+}
+
+// FUN_00028af4: critters (0x182f54, 100 x 0x40) whose +8/+0xa equal the cell of (ax, bx)
+// (& 0xfff0): +0x10 = -1, +0x35 &= 0x7e, freed when +0x27 != 0
+function crittersOffTree(g, ax, bx) {
+  const m = g.m;
+  g.setw(0xf3e93, ax);
+  g.setw(0xf3e95, bx);
+  ax &= 0xfff0;
+  bx &= 0xfff0;
+  for (let esi = S(0x182f54), n = 0x64; n > 0; n--, esi += 0x40) {
+    if (m.u16(esi) === 0xffff) continue;
+    if (m.u16(esi + 8) !== ax || m.u16(esi + 0xa) !== bx) continue;
+    m.w16(esi + 0x10, 0xffff);
+    m.w8(esi + 0x35, m.u8(esi + 0x35) & 0x7e);
+    if (m.u16(esi + 0x27) !== 0) m.w16(esi, 0xffff);
+  }
+}
+
+// 0x82f16: a tree in the explosion: its object is freed, its cell's class cleared (bit 7
+// kept), the tree freed, and three falling parts (FUN_00082d4d: sprites [0x11572d + planet *
+// 2] + 0, 1, 2 through FUN_0006afc4) with particles forced on ([0xff33a] = 0 meanwhile)
+function treeHit(g, ebp) {
+  const m = g.m;
+  m.w16(g.d(0xf40c0), 0xffff);
+  const ax = g.w(0x115729), bx = g.w(0x11572b);
+  if (m.u16(ebp) !== 0xffff) {
+    const c = mapCell(m.u16(ebp), m.u16(ebp + 2)) + 0x4000;
+    m.w8(c, m.u8(c) & 0x80);
+  }
+  m.w16(ebp, 0xffff);
+  const saved = g.b(0xff33a);
+  g.setb(0xff33a, 0);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, 0);
+  const planet = m.u8(S(0xd2402) + ((0xf0 * g.b(0xf3d63)) & 0xffff));
+  g.setw(0xf3ebf, g.w(0x11572d + planet * 2));
+  g.setb(0xff342, 0);
+  for (let i = 0; i < 3; i++) {
+    if (i) g.setw(0xf3ebf, g.w(0xf3ebf) + 1);
+    g.setw(0xf3d47, (ax - 0xa0) & 0xffff);
+    g.setw(0xf3d49, (bx - 0x5c) & 0xffff);
+    spawnTreeParts(g, 1); // FUN_0006afc4
+  }
+  g.setb(0xff33a, saved);
 }
 
 // FUN_00084124 (rows = 3) / FUN_00083e87 (rows = 4): is the cell (plane-0 byte, plane-1 bit

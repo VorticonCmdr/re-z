@@ -118,19 +118,19 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 2 | desert | exact | 73 | 74: 0x2e88d selection panel kind 22 (panel) |
 | 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
 | 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
-| 5 | volcanic | exact | 705 | 706: 0x4b5f0 target +0x31 bit 3 |
+| 5 | volcanic | exact | 940 | 944: 0x79a7b blocked robot (walk.js) |
 | 6 | volcanic | exact | 316 | 320: 0x79a7b |
 | 7 | volcanic | exact | 319 | 320: 0x79a7b |
-| 8 | volcanic | exact | 147 | 148: 0x3f7fb explosion damages a building |
+| 8 | volcanic | exact | 930 | 936: 0x79a7b blocked robot (walk.js) |
 | 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
 | 10 | arctic | exact | 290 | 291: 0x79a7b |
 | 11 | arctic | exact | 195 | 196: 0x79a7b |
-| 12 | arctic | exact | 400 | 419: 0x7a8a6 order 0xc of a unit with +0x79 = 3 |
-| 13 | jungle | exact | 321 | 322: 0x7a8a6 |
+| 12 | arctic | exact | 1000 | 1283: 0x75a2e state 0x49 (order 0xc of a +0x79 = 0xf unit; FUN_00075980 gated) |
+| 13 | jungle | exact | 1000 | 1164: 0x79a7b blocked robot (walk.js) |
 | 14 | jungle | exact | 167 | 168: 0x2e88d selection panel kind 36 |
 | 15 | jungle | exact | 86 | 87: 0x2e88d selection panel kind 5 (after 0x79690) |
-| 16 | jungle | exact | 355 | 356: 0x4b5f0 target +0x31 bit 3 |
-| 17 | city | exact | 328 | 329: 0x5763c vehicle fires |
+| 16 | jungle | exact | 450 | 453: 0x79a7b blocked robot (walk.js) |
+| 17 | city | exact | 1000 | 1057: 0x79a7b blocked robot (walk.js) |
 | 18 | city | exact | 173 | 174: 0x79a7b |
 | 19 | city | exact | 146 | 147: 0x79a7b |
 | 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
@@ -139,7 +139,12 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
 reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
 are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
-simulation; before the first pass they are not drawn [approx]). Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
+simulation; before the first pass they are not drawn [approx]). Combat gates translated since
+(docs/re/NOTES.md "Combat completion"): vehicle fire at the order point 0x5763c, shells and
+missiles of all vehicle types but 0x20 / 0x26, gun fire 0x76888 / 0x767bf, rocket soldiers
+(order 0xc with +0x79 = 3, state 0x15), states 0x42 / 0x44, explosion damage to buildings,
+trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit target paths
+0x4b5f0 / 0x4b64b / 0x4b636. Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
 loading gated). Gated: the defeat branch of the
@@ -247,13 +252,27 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   DOSBox OPL register recording of level 1 to check the SBPRO2.MDI translation register for
   register.
 - Code-object variables outside the capture range (0x466a7, 0x88871/3) are unchecked.
-- Draw-time memory state used by effects (SVGA bank 0x1e6652, remap 0xd0008/0xff324,
-  rotozoom scratch 0x1e6898) is gated in trails/rotated bullets/shwing (bullet dots and
-  particles are modelled, docs/re/NOTES.md "Combat orders").
-- Unit combat: captures still wanted for blast damage to units (0x852b8 / 0x85086, not reached),
-  guns and other vehicle types in a fight, a wreck on blocked ground (0x7882e), a soldier killed
-  by an explosion (0x84827 body parts), state 0x42; the browser still gates the drawing of
-  bullets, pixel effects and projectiles (render/playfield.js).
+- Combat drawing (docs/re/NOTES.md "Combat completion"): the simulation records the effect draws
+  (bullets, particles, trails, projectiles, shwing parts) and the renderer replays them
+  (Playfield.drawFx); no SVGA memory model is needed. combat880 frames 40..600 are equal except
+  classified frames (4 x 5 px, frame 300: 925 px), but none of the sampled frames has an effect
+  inside the viewport. Still gated: the drag box, the line-of-sight debug, vehicle types
+  0x20 (FUN_0001f6b8) and 0x26 (FUN_0005968b), states 0x49 / 0x4a (FUN_00075980 / FUN_00075abe:
+  projectile +0x2a = 1 paths 0x59729 / 0x58c65 / 0x58a4b), barrels (FUN_00083cda), the
+  FUN_00083c05 object kill, wrecks on blocked ground 0x7882e, selection lists 0x75f34, the
+  "enemy destroyed" speech 0x75eea, FUN_0003ea87 (building destroyed), the falling-tree path of
+  FUN_00044288 beyond one record.
+- Captures wanted (combat, for the verification phase): (1) combat880-like run with the view on
+  the fight and DOSBox frames EVERY pass (frame 300's 925 px; bullets / grenades / smoke /
+  explosions / craters inside the viewport: the effect pixels are only unit-tested); (2) a
+  vehicle fight with tanks / APC / missile launcher on level 17 (pass ~1812..1850: shell
+  FUN_00058255, missiles FUN_00059561, trails) with frames and dumps every pass; (3) level 8
+  pass 560..580 (vehicle fire at the order point, explosion damage to a building 0x3f7fb) and
+  level 12 / 13 pass 419 / 322 (rocket soldier state 0x15, FUN_00075b38); (4) a soldier going
+  down (state 0x44, level 14 pass 577); (5) a tree / rock destroyed by an explosion (0x442f8,
+  level 8) and an object destroyed (0x839f8, level 17 pass ~390) with the screen; (6) a vehicle
+  destroyed by a bullet (0x5a4a3) and by a blast (0x850e9); (7) gun fire (0x76888) on level 3
+  pass ~2970 / level 9 pass ~1743.
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.
