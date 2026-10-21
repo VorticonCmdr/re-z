@@ -24,6 +24,7 @@ export function drawBoundary(g, site, what) {
 
 // Video-driver entries called for their side effects; only the RET stub 0x69ae2 is known
 export function videoCall(g, ptrStatic, site) {
+  if (g.b(0xff352) === 0) { g.vgaCallPtr(ptrStatic); return; } // VGA: [0xf436c] = FUN_00081513 and the others
   const t = (g.d(ptrStatic) - D_CODE) >>> 0;
   if (t === 0x69ae2) return; // RET
   g.unsupported(site, `video driver call [0x${ptrStatic.toString(16)}] = 0x${t.toString(16)}`);
@@ -588,6 +589,7 @@ const drawSkipped = (g) => g.m.u8((g.d(0xf4158) + S(0xc00ea)) >>> 0) !== 0;
 // tileset table [0x105e32 + [0x1078bc] * 4] + DL * 4 into 0x13c6fb..0x13c6fd, none for 0xff);
 // only their bank switching and these colour bytes are game memory
 function pixelDriver(g, ptr, site, ax, bx, dl) {
+  if (g.b(0xff352) === 0) { g.vgaCallPtr(ptr, ax & 0xffff, bx & 0xffff, 0, dl & 0xff); return; } // VGA entries
   const t = (g.d(ptr) - D_CODE) >>> 0;
   if (t === 0x3d5d9) { fxPixel(g, ax, bx, dl); putPixel(g, ax, bx, dl); return; }
   if (t === 0x3d646) {

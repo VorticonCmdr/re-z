@@ -117,12 +117,12 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 1 | desert | exact | (DOSBox replays) | 400+ |
 | 2 | desert | exact | 73 | 74: 0x2e88d selection panel kind 22 (panel) |
 | 3 | desert | exact | 215 | 216: 0x79a7b blocked robot (walk.js) |
-| 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
+| 4 | desert | exact | 1036 | 1036: 0x79a7b blocked robot (walk.js) |
 | 5 | volcanic | exact | 940 | 944: 0x79a7b blocked robot (walk.js) |
 | 6 | volcanic | exact | 316 | 320: 0x79a7b |
 | 7 | volcanic | exact | 319 | 320: 0x79a7b |
 | 8 | volcanic | exact | 930 | 936: 0x79a7b blocked robot (walk.js) |
-| 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
+| 9 | arctic | exact | 666 | 666: 0x4a2ba pathfinder: no way found |
 | 10 | arctic | exact | 290 | 291: 0x79a7b |
 | 11 | arctic | exact | 195 | 196: 0x79a7b |
 | 12 | arctic | exact | 1000 | 1283: 0x75a2e state 0x49 (order 0xc of a +0x79 = 0xf unit; FUN_00075980 gated) |
@@ -133,13 +133,13 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 17 | city | exact | 1000 | 1057: 0x79a7b blocked robot (walk.js) |
 | 18 | city | exact | 173 | 174: 0x79a7b |
 | 19 | city | exact | 146 | 147: 0x79a7b |
-| 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
+| 20 | city | exact | 516 | 516: 0x79a7b blocked robot (walk.js) |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
 reached levels come from the player's OPTIONS.CFG). The building types 0/1 and the factory in view
-are drawn by replaying the draw calls the simulation recorded in the pass (exact as the
-simulation; before the first pass they are not drawn [approx]). Combat gates translated since
+are drawn by the simulation's own drawing code into the video models (exact, frames equal the oracle); the loop-head renderer
+replays the recorded draw calls for them (exact as the simulation). Combat gates translated since
 (docs/re/NOTES.md "Combat completion"): vehicle fire at the order point 0x5763c, shells and
 missiles of all vehicle types but 0x20 / 0x26, gun fire 0x76888 / 0x767bf, rocket soldiers
 (order 0xc with +0x79 = 3, state 0x15), states 0x42 / 0x44, explosion damage to buildings,
@@ -216,20 +216,34 @@ Details: `docs/re/NOTES.md`.
 
 - The terrain comparison counts exact cells. The remaining cells contain unported sprites
   and overlays.
-- Fade timing: one step per animation frame. The real rate is one step per main-loop pass.
+- Fade timing: in the game one step per main-loop pass (exact); the terrain viewer takes one per 4 ticks of 70 Hz.
 - The initial scroll is the observed value; the level init that derives it is being ported.
 - The user-import path (static build) is not covered by the automated browser test yet.
 
 ## Frames (render core)
 
-Oracle SVGA model (tools/oracle/emu_m2.py --svga) validated on ~90 DOSBox frames; the port's draw-time
-SVGA model (src/game/svga.js, Session `svga: 'empty'|'seed'`) equals the oracle's frames in all 20 campaign levels (planets
-desert, volcanic, arctic, jungle, city) up to each level's strict stop (docs/evidence/playfield.md "SVGA
-model", tests/unit/frames.test.js). Production rings and the building-top sound are ported. Not yet: the browser
-still presents the loop-head render (default); VGA mode (SVGA Off), the types 0/1/factory replay of draw calls,
-fade timing per pass, the loading screen. Captures wanted: DOSBox frame + DAC of a level 12 / one per planet
-loop head with units (cross-check of the oracle on planets), production rings on the radar (level 4 around pass 330), level
-start frame before pass 0.
+- Oracle video: tools/oracle/emu_m2.py has an SVGA model (`--svga`, validated on ~90 DOSBox frames, docs/evidence/playfield.md
+  "SVGA model") and the VGA model drives the in-game VGA mode (`--vga --vgaswap --vgainit`, docs/evidence/vga.md).
+- Port: `src/game/svga.js` (the 640x400 pages, `Session` option `svga`) and the VGA model `src/game/vga.js`
+  receive the pixels at draw time from the simulation's own drawing code; the browser presents them (SVGA On: the
+  model's displayed page, SVGA Off: the VGA picture doubled). The loop-head renderer (src/render/loophead.js) stays for the DOSBox
+  snapshot tests and `?devstate` seeding.
+- **SVGA frames equal the oracle's in all 20 campaign levels** (5 planets) at the fixture loop heads up to each level's strict
+  stop (tests/unit/frames.test.js, 259 frames); **VGA frames equal the oracle's for all 20 levels** (tests/unit/vga.test.js,
+  ~270 frames, memory at the end), plus a select / move / drag-box scenario in VGA. Buildings of every type (0, 1, factory, 8, forts),
+  units, effects, rings, panels, pointer: the simulation draws them, no recorded-call replay in the model path (the replay remains in the
+  loop-head renderer only). The frame before pass 0 is black (the level start clears both pages: exact).
+- Ported on the way: production rings (shared with the UI agent's translation), the building-top sound, the computer-voice
+  messages at 0x40c5f / 0x456a7 / 0x78411, the animated objects' frame wrap (FUN_00084f8f blast, FUN_0004a03f, 0x7e1e0); strict stops moved
+  (level 4: 1036, 9: 666, 20: 516, ...).
+- Palette fades: the game's fade state machine runs once per pass in the level (exact: the DAC equals the oracle's at every frame);
+  the terrain viewer's fade now steps once per 4 ticks of 70 Hz, not once per animation frame.
+- Gated (VGA): the radar renderers other than the compose, show_resource (0x1b22c), VGA text through [0xf436c] other than the stub (0x4421f),
+  Game Control's switch between SVGA and VGA; VGA radar draw 0x5b809 / 0x5b8eb not reached. The loading screen of the level load is
+  drawn by the translated code into the VGA model but its frames are not stepped in the browser (one go, last picture) [approx, host].
+- Captures wanted (DOSBox, only to cross-check the oracle video models, which agree with ~90 SVGA frames): a VGA-mode
+  level frame + DAC at a known loop head (first one after SVGA Off + New Game), a level 12 / one per planet SVGA frame with units,
+  the radar with a production ring (level 4 near pass 330), the first frame of a level, the loading screen.
 
 ## Next milestone
 

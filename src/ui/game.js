@@ -58,7 +58,7 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
   // sound: rendered from the simulation's audio outputs once the player is enabled (a user
   // gesture); until then the output renders nothing
   const audio = new AudioPlayer(sound);
-  const session = new Session(mem, { strict, fs, sound, env });
+  const session = new Session(mem, { strict, fs, sound, env, svga: 'seed' }); // a captured start: the first frame from its state
   session.dacFromFadeState();
   const presenter = new Presenter(canvas, session.render());
   presenter.present();
@@ -213,7 +213,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
     }
     state.level = value;
     if (!state.session) {
-      state.session = new Session(g.m, { strict, fs, sound, env: g.env });
+      state.session = new Session(g.m, { strict, fs, sound, env: g.env, svga: 'empty' });
       state.session.dacFromFadeState();
     }
     state.mode = 'level';

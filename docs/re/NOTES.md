@@ -2711,3 +2711,28 @@ from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later
   (+0x13) of the list's leader group is selected (FUN_00069200 with [0x13994c] = 1). [oracle sh1:
   A, then Shift + click on squad 1: the list 02 00 ff 02, frames at loop heads 7..12 and memory
   at 12 equal]
+
+## Video: the oracle's SVGA and VGA models, draw-time frames, the VGA mode (src/game/svga.js, subsys/scrvga.js, subsys/vgadraw.js)
+
+Evidence and results: docs/evidence/playfield.md "SVGA model", docs/evidence/vga.md.
+
+- SVGA (VESA mode 0x100, window A at 0xa0000, 64 KB granularity): the game draws through the window; the page the drawers
+  target is [0x131365] (a bank number; page n at n << 16, 640 bytes per row), swap_wait's flip (FUN_0003c416, 4F07) shows the
+  other one; the mode set (4F02) and FUN_0003c444 clear video memory. The oracle model stores the window to video memory on a
+  bank switch (4F05); the port's `Svga` holds linear video memory and the drawing code computes bank and window offset anyway.
+  [static] [oracle: seeded with DOSBox frames it reproduces them in all pixels, ~90 frames]
+- The simulation's drawing code writes the pixels itself (Draw, Playfield.blit, the panel transfers, dots, circle, the pointer's
+  save-under reads the page): a frame is the model's displayed page. The loop-head renderer is the adapter path for DOSBox
+  snapshots (unflagged differences of 4..210 px in some levels: it cannot see the order of post-draw updates). [oracle] [reg]
+- Pixel details found by the comparison: bullets draw (+4 & 0xf0) + 0x17 (0x5a1c4), the shaded particle dot FUN_000801c0 takes
+  its colours from the tileset table; in VGA the dots are FUN_0008004b / 0x800c2 / 0x8011a with different shading.
+- VGA terrain FUN_0007e544: latch copies from the tile cache (0xa81f0, written by FUN_00080ba9's 240-tile copies: the part the front end
+  never needed). Runs of identical tiles draw single tiles' pixels. VGA sprite entries 0x5b1b6 (only the first byte of each pair is
+  copied), 0x5ae38 (byte 7 of 8 never written), the silhouette 0x5b2a6, the VGA rotozoom 0x3e3dc (columns; FUN_0003d94b patches its
+  own code), the horizontal line 0x80245 (a line starting on plane 3 is one pixel longer), the low-res panel copy 0x2dc69.
+- FUN_00084f8f (an animated object's frame wrap blasts around it): the explosion with [0x13c940] [0x13c967] [0x13c969] [0x13c96b],
+  critters within 0x18 (FUN_00087143), units in (x..x + 0x18, y..y + 0x18) of other teams; FUN_0004a03f scales the strength by [0x10d4cd]
+  percent on a building or an unbuilt bridge (FUN_00028e6e with [0x13ad0c], FUN_0002ac6c); the object's +0x22 loses 8 and below 0
+  the record is freed with a smoke puff (FUN_0007e1e0). [static] [oracle: levels 4 pass 1036, 9 pass 666, 20 pass 516 equal in frames and memory]
+- The oracle's loop-head events are `L<k>:mouse:AX,BX,CX,DX` (k = 1 the first loop head); `@14741#k` re-runs the snapshot hook at the stop
+  (off by one). The in-game VGA swap wait takes ticks like the SVGA one with `--vgaswap`.

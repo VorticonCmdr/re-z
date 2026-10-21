@@ -140,7 +140,10 @@ async function main() {
   const fb = new Framebuffer();
   const presenter = new Presenter($('screen'), fb);
   // Level palette: gamma table, then the 15-step fade from black (FUN_0008259c).
-  // TIMING APPROXIMATE: one fade step per animation frame until the main loop is ported.
+  // Rate: the original's main loop (FUN_0009cdf7 once per pass) takes one fade step per pass, and a
+  // pass lasts at least 4 ticks of the 70 Hz timer [docs/re/NOTES.md Timing]: one step per 4 / 70 s
+  // of host time, not per animation frame (the game itself runs the real fade state machine).
+  const PASS_MS = (4 * 1000) / 70;
   const fader = new PaletteFader();
   fader.fadeTo(applyGamma(level.pal, gammaTable(options.gamma)), 15);
   // Initial view observed in DOSBox for level 1 (scroll 208,924; docs/evidence/level1-terrain.md).
@@ -152,14 +155,19 @@ async function main() {
     presenter.present();
   };
   redraw();
-  const fadeTick = () => {
-    if (fader.step()) {
+  let fadeLast = null;
+  const fadeTick = (now) => {
+    if (fadeLast === null) fadeLast = now;
+    if (now - fadeLast >= PASS_MS) {
+      fadeLast += PASS_MS * Math.floor((now - fadeLast) / PASS_MS);
+      if (!fader.step()) {
+        window.__z.fadeDone = true;
+        return;
+      }
       fb.setPalette6(fader.dac());
       presenter.present();
-      requestAnimationFrame(fadeTick);
-    } else {
-      window.__z.fadeDone = true;
     }
+    requestAnimationFrame(fadeTick);
   };
   requestAnimationFrame(fadeTick);
   // DEBUG view control (not original behaviour): arrow keys move the view 16 px.

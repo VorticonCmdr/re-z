@@ -80,7 +80,7 @@ test('menu: High Score shows the table, Esc returns; Quit to Dos counts down and
   assert.equal(cfg[196], 1, 'SVGA flag ([0xff352] from the SVGA choice)');
 });
 
-test('menu: SVGA Off, then New Game: the level is set up in VGA mode and its first pass stops at the VGA terrain step (strict)', async () => {
+test('menu: SVGA Off, then New Game: the level is set up in VGA mode and plays strictly (terrain step 0x7e544; frames: tests/unit/vga.test.js)', async () => {
   const h = await toMenu();
   const g = h.g;
   click(h, ...at(268, 98)); // SVGA Off
@@ -90,8 +90,11 @@ test('menu: SVGA Off, then New Game: the level is set up in VGA mode and its fir
   assert.equal(h.runner.value, 1);
   assert.equal(g.b(0xff352), 0, 'VGA mode');
   const s = new Session(g.m, { env: g.env });
-  s.addTicks(4);
-  assert.throws(() => s.pass(), (e) => e.where === '0x14bf3' && /0x7e544/.test(e.message));
+  for (let i = 0; i < 3; i++) {
+    s.addTicks(4);
+    s.pass();
+  }
+  assert.ok(h.vga.writes > 0, 'the VGA model was drawn into');
 });
 
 test('menu: Multi-Player stops at the link set-up screen (strict)', async () => {

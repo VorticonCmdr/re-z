@@ -67,6 +67,36 @@ export function blast(g, ax, bx, dl, ebp) {
   const x = w16(ax - 0xa), y = w16(bx - 5);
   crittersInBlast(g, x, y);
   unitsInBox(g, x, y, w16(x + 0x40), w16(y + 0x2e));
+  blastUnits(g);
+}
+
+// FUN_00084f8f: a blast of strength DL at (AX, BX) by an object's frame wrap (draw_objects): the
+// explosion with [0x13c940], [0x13c967], [0x13c969], [0x13c96b] set, then critters within 0x18 and
+// the units in (AX..AX + 0x18, BX..BX + 0x18) of the other teams ([0x13c96a]) are hit
+export function blastObject(g, ax, bx, dl, ebp) {
+  g.setb(0x13c940, 1);
+  g.setb(0x13c967, 1);
+  g.setb(0x13c969, 1);
+  g.setb(0x13c96b, 1);
+  explosion(g, ax, bx, dl, ebp);
+  g.setb(0x13c969, 0);
+  g.setb(0x13c96b, 0);
+  g.setb(0x13c967, 0);
+  g.setb(0x13c940, 0);
+  g.setb(0x13c968, dl);
+  const x = w16(ax), y = w16(bx);
+  g.setb(0x13c96a, 1);
+  g.setb(0x13c96b, 1);
+  crittersInBlast(g, x, y);
+  unitsInBox(g, x, y, w16(x + 0x18), w16(y + 0x18));
+  blastUnits(g);
+}
+
+// 0x85041: the units of the list 0x1b0f95 that are armed (+0x31 bit 2; with [0x13c96a] not of the
+// team [0x134f58]) are hit by the blast
+function blastUnits(g) {
+  const m = g.m;
+  {
   for (let p = S(0x1b0f95); ; p++) {
     const u = m.u8(p);
     if (u === 0xff) break;
@@ -78,6 +108,7 @@ export function blast(g, ax, bx, dl, ebp) {
   }
   g.setb(0x13c96a, 0);
   g.setb(0x13c96b, 0);
+  }
 }
 
 // 0x8507c: a unit in the blast takes DH damage (FUN_00085344): vehicles (0x85086) throw 2

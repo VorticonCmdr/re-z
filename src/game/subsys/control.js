@@ -22,6 +22,7 @@ function playfieldState(g) {
 
 // [0xf42ec] sprite draw (SVGA 0x3cf5a): AX x, BY y, CX sprite
 function drawSprite(g, ax, bx, cx, site) {
+  if (g.b(0xff352) === 0) { g.vgaCallPtr(0xf42ec, ax & 0xffff, bx & 0xffff, cx & 0xffff); return; } // VGA
   const t = (g.d(0xf42ec) - D_CODE) >>> 0;
   if (t !== 0x3cf5a) {
     g.unsupported(site, `sprite driver 0x${t.toString(16)}`);
@@ -81,6 +82,7 @@ function dot(g, ax, bx, dl) {
   if (((bx - g.w(0xf4100)) & 0x8000) !== 0) return; // CMP BX,[0xf4100]; JS
   if (s16(ax) >= g.sw(0xf4104)) return;
   if (s16(bx) >= g.sw(0xf4108)) return;
+  if (g.b(0xff352) === 0) { g.vgaCallPtr(0xf4328, ax & 0xffff, bx & 0xffff, 0, dl); return; } // VGA: FUN_0008004b
   const t = (g.d(0xf4328) - D_CODE) >>> 0;
   if (t !== 0x3d646) {
     g.unsupported(0x7f9bb, `pixel driver 0x${t.toString(16)}`);
@@ -96,7 +98,8 @@ function dot(g, ax, bx, dl) {
 // FUN_0007f853: dashed circle (map centre AX/BX, radius BP): one octant point set every 23
 // steps, phase [0xfe988]
 function dashedCircle(g, ax, bx, r, dl) {
-  if ((g.d(0xf436c) - D_CODE) >>> 0 !== 0x69ae2) g.unsupported(0x7f853, 'video hook [0xf436c]');
+  if (g.b(0xff352) === 0) g.vgaCallPtr(0xf436c); // VGA: FUN_00081513
+  else if ((g.d(0xf436c) - D_CODE) >>> 0 !== 0x69ae2) g.unsupported(0x7f853, 'video hook [0xf436c]');
   ax = (ax + g.w(0xf3d41)) & 0xffff;
   const si = ax, di = bx & 0xffff;
   let cx = r & 0xffff;

@@ -38,7 +38,7 @@ export function ret69ae2() {}
 // ---- draw_forts 0x12e2f: the pixels come from src/render/playfield.js (drawForts); here
 // only the memory the drawing code writes (SVGA bank variables, sprite-core locals).
 export function drawForts(g) {
-  if (g.d(0xf42ec) - CODE !== 0x3cf5a) g.unsupported(0x12fa8, `sprite draw entry [0xf42ec] = 0x${g.d(0xf42ec).toString(16)}`);
+  if (g.b(0xff352) !== 0 && g.d(0xf42ec) - CODE !== 0x3cf5a) g.unsupported(0x12fa8, `sprite draw entry [0xf42ec] = 0x${g.d(0xf42ec).toString(16)}`);
   const pf = new Playfield(g.m, new MemorySprites(g), { strict: g.strict });
   pf.g = g;
   pf.initState();

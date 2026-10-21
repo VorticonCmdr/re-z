@@ -5,7 +5,7 @@
 import { S } from '../memory.js';
 import { findTerritory, TERR_END, fn2b533, fn2b263 } from '../territory.js';
 import { fn368cc } from '../screen-panel.js';
-import { speechRequest } from './speech.js';
+import { speechRequest, compMessage } from './speech.js';
 import { gunCount } from './panel.js';
 import { productionTime } from './draw.js';
 import { updateRecords } from './cpuplayer.js';
@@ -55,7 +55,7 @@ export function flagCell(g, ebp) {
   else {
     g.setb(0x1fb12e, 1);
     if (g.b(0x10cc46) !== 4 && g.b(0xfe91d) === g.b(0x10cc46)) {
-      g.unsupported(0x78411, 'flag lost by the local player: FUN_00046364 (FUN_000463b2, sample FUN_000238b3)');
+      compMessage(g, 8); // FUN_00046364: the flag was lost
     }
   }
   m.w16(esi + 0x16, 0x1fe);

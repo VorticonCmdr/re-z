@@ -13,9 +13,11 @@ export function polyline(g, esi, al, dot) {
   const m = g.m;
   g.setb(0x13c700, al);
   g.setb(0x13c6ff, g.b(0x13c6fe));
-  if (g.b(0xff352) === 0) { g.unsupported(0x804da, 'polyline in VGA mode ([0xf436c])'); return; }
-  const t = (g.d(0xf4328) - S(0x10000) + 0x10000) >>> 0;
-  if (t !== 0x3d646) { g.unsupported(0x80668, `pixel driver [0xf4328] -> 0x${t.toString(16)}`); return; }
+  if (g.b(0xff352) === 0) g.vgaCallPtr(0xf436c); // VGA: FUN_00081513 (write mode 0); the dots are [0xf4328] = FUN_0008004b
+  else {
+    const t = (g.d(0xf4328) - S(0x10000) + 0x10000) >>> 0;
+    if (t !== 0x3d646) { g.unsupported(0x80668, `pixel driver [0xf4328] -> 0x${t.toString(16)}`); return; }
+  }
   for (;;) {
     const eax = m.u32(esi), ebx = m.u32(esi + 4), ecx = m.u32(esi + 8), edx = m.u32(esi + 0xc);
     if (eax === 0xffffffff || ecx === 0xffffffff) break;
@@ -70,7 +72,8 @@ function line(g, eax, ebx, ecx, edx, ebp, dot) {
     if (y < 0) continue;
     if (x >= s32(g.d(0xf4104) - 1)) continue;
     if (y >= s32(g.d(0xf4108) - 1)) continue;
-    dot(x, y, g.b(0x13c70c));
+    if (g.b(0xff352) === 0) g.vgaCallPtr(0xf4328, x & 0xffff, y & 0xffff, 0, g.b(0x13c70c)); // VGA dot
+    else dot(x, y, g.b(0x13c70c));
   }
 }
 

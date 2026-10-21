@@ -25,6 +25,7 @@ import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
 import { drawStateFromLoopHead } from '../render/loophead.js';
 import { Svga } from '../game/svga.js';
+import { presentVga } from './frontend.js';
 
 export const TICK_MS = 1000 / 70; // PIT divisor 0x4295 -> 70 Hz (docs/re/NOTES.md, Timing)
 
@@ -223,6 +224,10 @@ export class Session {
   // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and
   // bottom bar, pointer; src/render/playfield.js, panel.js)
   render(fromState = false) {
+    // VGA mode (SVGA Off): the level draws into the VGA model (src/game/vga.js, mode X, 320x200),
+    // shown doubled on the 640x400 framebuffer as in the front end
+    const vga = this.g.env.video && this.g.env.video.vga;
+    if (!fromState && vga && this.g.b(0xff352) === 0) return presentVga(this.fb, vga, this.dac);
     if (this.svga && !fromState) { // the SVGA model: the displayed page
       this.svga.display(this.fb.pixels);
       this.fb.setPalette6(this.dac);

@@ -17,6 +17,8 @@ import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
 import { nearView, playSample, panToScreenX } from './sound.js';
+import { blastObject } from './blast.js';
+import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 import { drawPage, svgaOf } from '../svga.js';
@@ -60,6 +62,11 @@ export class Draw {
   }
   // CALL [ptr] with AX, BX, CX
   sprite(ptr, ax, bx, cx) {
+    if (this.g.b(0xff352) === 0) { // VGA mode: the driver's own entries (src/game/screen.js, vgadraw.js)
+      if (this.log) this.log.push([0, ax & 0xffff, bx & 0xffff, cx & 0xffff]);
+      this.g.vgaCallPtr(ptr, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+      return;
+    }
     const t = codeTarget(this.g, ptr);
     if (!SPRITE_CORE.has(t)) {
       this.g.unsupported(ptr, `video driver entry -> 0x${t.toString(16)}`);
@@ -73,6 +80,7 @@ export class Draw {
   // AX, BX, length CX, colour DL; state effect = the SVGA bank (row window table 0x131cd1,
   // row bank 0x131371 + the carry of offset + x; straddling rows 0x131551 switch on wrap)
   hline(ax, bx, cx, dl = null) {
+    if (this.g.b(0xff352) === 0) { this.g.vgaCallPtr(0xf432c, ax & 0xffff, bx & 0xffff, cx & 0xffff, dl ?? 0); return; }
     this.lineTarget(0xf432c, 0x3d673);
     const g = this.g;
     if (dl !== null) hlinePixels(this.pf, drawPage(g), ax, bx, cx, dl);
@@ -99,6 +107,7 @@ export class Draw {
     }
   }
   vline(ax, bx, cx, dl = null) {
+    if (this.g.b(0xff352) === 0) { this.g.vgaCallPtr(0xf4330, ax & 0xffff, bx & 0xffff, cx & 0xffff, dl ?? 0); return; }
     this.lineTarget(0xf4330, 0x3d70d);
     const g = this.g;
     if (dl !== null) vlinePixels(this.pf, drawPage(g), ax, bx, cx, dl);
@@ -1334,7 +1343,7 @@ function building40c02(g, d, ebp) {
         m.w8(ebp + 0x15, 0x32);
       } else if (m.u8(ebp + 0x15) !== 0) {
         m.w8(ebp + 0x15, m.u8(ebp + 0x15) - 1);
-        if (m.u8(ebp + 0x15) === 0) g.unsupported(0x40c5f, 'FUN_00046371 (speech)');
+        if (m.u8(ebp + 0x15) === 0) compMessage(g, 9); // FUN_00046371
       }
     } else {
       m.w8(ebp + 6, m.u8(ebp + 6) & 0xdf);
@@ -2078,6 +2087,68 @@ export function drawObjects(g) {
   d.done();
 }
 
+// FUN_0007e1e0: a smoke puff record (type 4) at (ax, bx) in the first free of the 20 at 0x17a9e0
+function puffAt(g, ax, bx) {
+  const m = g.m;
+  for (let n = 0, e = S(0x17a9e0); n < 0x14; n++, e += 6) {
+    if (m.u16(e) !== 0xffff) continue;
+    m.w16(e, ax);
+    m.w16(e + 2, bx);
+    m.w8(e + 4, 4);
+    m.w8(e + 5, 0);
+    return;
+  }
+}
+
+// FUN_0002ac6c: an unbuilt bridge (flag +0xf bit 1 clear) whose box contains (ax, bx)
+function bridgeBox(g, ax, bx) {
+  const m = g.m;
+  for (let i = 0; i < 0xc; i++) {
+    const a = S(0xff3d4) + i * 0x1a;
+    if (m.u16(a) === 0xffff || (m.u8(a + 0xf) & 2)) continue;
+    const x = m.u16(a), y = m.u16(a + 2);
+    if (s16(ax) < s16(x) || s16(ax) > s16((x + m.u16(a + 4)) & 0xffff)) continue;
+    if (s16(bx) < s16(y) || s16(bx) > s16((y + m.u16(a + 6)) & 0xffff)) continue;
+    return true;
+  }
+  return false;
+}
+
+// 0x49fc3 (the wrap of an animated object's frame): a smoke puff now and then (main RNG), then the
+// object explodes where it stands: FUN_0004a03f scales the strength [0x134f57] by [0x10d4cd] % on
+// a building / unbuilt bridge ([0x1c5432] = 1), FUN_00084f8f blasts critters and the other
+// teams' units, and the object's +0x22 loses 8 (negative: the object is freed with a last puff)
+function objectWrap(g, esi, ebp) {
+  const m = g.m;
+  if ((rand(g, 0x49fc8) & 7) === 7) puffAt(g, m.u16(esi), m.u16(esi + 2)); // 0x7e1e0
+  g.setb(0x134f58, m.u8(esi + 0x26));
+  const ax = m.u16(esi), bx = m.u16(esi + 2);
+  let dl = g.b(0x134f57);
+  g.setb(0x13c964, 0xff);
+  // FUN_0004a03f
+  g.setd(0x1c5432, 0);
+  g.setb(0x13ad0c, 1);
+  let cf = buildingAt(g, ax, bx, false) !== null; // FUN_00028e6e
+  g.setb(0x13ad0c, 0);
+  if (!cf) cf = bridgeBox(g, ax, bx); // FUN_0002ac6c
+  if (cf) {
+    g.setd(0x1c5432, 1);
+    let q = Math.floor((dl * g.b(0x10d4cd)) / 100);
+    if (q === 0) q = 1;
+    dl = q & 0xff;
+  }
+  blastObject(g, ax, bx, dl, ebp);
+  g.setb(0x13c96b, 0);
+  g.setb(0x13c964, 0);
+  if (m.u8(esi + 0x22) === 0x7f) return;
+  const v = (m.u8(esi + 0x22) - 8) & 0xff;
+  m.w8(esi + 0x22, v);
+  if (!(v & 0x80)) return;
+  const px = m.u16(esi), py = m.u16(esi + 2); // 0x4a025
+  m.w16(esi, 0xffff);
+  puffAt(g, px, py);
+}
+
 function drawObject(g, d, esi, edi) {
   const m = g.m;
   const t = (m.u8(esi + 0x1f) - 1) & 0xff;
@@ -2092,11 +2163,11 @@ function drawObject(g, d, esi, edi) {
       if (base === 0x22d || base === 0x16d8 || base === 0x16de) {
         const v = m.u8(esi + 0x12) + 1;
         m.w8(esi + 0x12, v);
-        if ((v & 0xff) >= 6) g.unsupported(0x49fbd, 'animated object frame wrap (RNG, 0x7e1e0, 0x84f8f)');
+        if ((v & 0xff) >= 6) { m.w8(esi + 0x12, 0); objectWrap(g, esi, ebp); }
       } else {
         const v = (m.u8(esi + 0x12) + 1) & 3;
         m.w8(esi + 0x12, v);
-        if (v === 0) g.unsupported(0x49fc3, 'animated object frame wrap (RNG, 0x7e1e0, 0x84f8f)');
+        if (v === 0) objectWrap(g, esi, ebp);
       }
     } else {
       const v = (m.u8(esi + 0x12) + m.u8(esi + 0x22)) & 0xff;

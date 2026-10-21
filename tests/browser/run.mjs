@@ -446,6 +446,68 @@ try {
       check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)', false, String(e.message || e));
     }
   }
+
+  // SVGA Off: the menu's SVGA Off and Scenes Off clicked on the canvas, New Game; the level is drawn
+  // into the VGA model (320x200, doubled on the canvas) and runs strictly
+  {
+    const vp = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const verrors = [];
+    vp.on('pageerror', (e) => verrors.push(String(e)));
+    const vs = () => vp.evaluate(() => {
+      const z = window.__z;
+      const s = z.game && z.game.session;
+      return { mode: z.mode, menu: !!z.menuReady, err: window.__zError || null, stoppedAt: z.stoppedAt || null,
+        counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0, vga: s ? s.g.m.u8(0xff352 + 0x1fe000) === 0 : null };
+    });
+    const vwait = async (pred, what, timeout = 120000, escape = false) => {
+      const t0 = Date.now();
+      for (;;) {
+        const st = await vs();
+        if (st.err || st.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${st.err || st.stoppedAt.message}`);
+        if (pred(st)) return st;
+        if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+        if (escape) await vp.keyboard.press('Escape');
+        await vp.waitForTimeout(escape ? 150 : 50);
+      }
+    };
+    try {
+      await vp.goto(`${BASE}/`, { waitUntil: 'load' });
+      await vp.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
+      await vp.click('#startbtn');
+      await vp.focus('#screen');
+      await vwait((st) => st.menu, 'the main menu', 120000, true);
+      const vbox = await vp.locator('#screen').boundingBox();
+      const clickAt = async (mx, my) => {
+        await vp.mouse.move(vbox.x + (mx * 2 + 0.5) * vbox.width / 640, vbox.y + (my * 2 + 0.5) * vbox.height / 400);
+        await vp.waitForTimeout(200);
+        await vp.mouse.down();
+        await vp.waitForTimeout(150);
+        await vp.mouse.up();
+        await vp.waitForTimeout(300);
+      };
+      await clickAt(268, 98); // SVGA Off
+      await clickAt(268, 115); // Scenes Off
+      await clickAt(68, 62); // New Game
+      const ran = await vwait((st) => st.mode === 'game' && st.counter >= 40, '40 passes in VGA mode', 120000, true);
+      const px = await vp.evaluate(() => {
+        const c = document.getElementById('screen');
+        return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+      });
+      let doubled = 0, lit = 0;
+      for (let y = 0; y < 200; y++) {
+        for (let x = 0; x < 320; x++) {
+          const i = (y * 2 * 640 + x * 2) * 4;
+          if (px[i] === px[i + 4] && px[i] === px[i + 640 * 4] && px[i + 1] === px[i + 5]) doubled++;
+          if (px[i] + px[i + 1] + px[i + 2] > 60) lit++;
+        }
+      }
+      check('SVGA Off: the level is drawn in VGA mode (320x200 doubled) and runs strictly (40 passes)',
+        ran.vga === true && !ran.stoppedAt && verrors.length === 0 && doubled === 64000 && lit > 30000,
+        `VGA ${ran.vga}, pass counter ${ran.counter}, ${doubled}/64000 doubled pixels, ${lit} lit${verrors.length ? ', ' + verrors.join(' | ') : ''}`);
+    } catch (e) {
+      check('SVGA Off: the level is drawn in VGA mode and runs strictly', false, String(e.message || e));
+    }
+  }
 } catch (e) {
   check('browser run', false, String(e));
 } finally {

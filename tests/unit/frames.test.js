@@ -173,23 +173,24 @@ test('oracle frames negative controls: another loop head, rings off, the loop-he
   // it ([0xf3f68] = 1 for the last pass, the switch FUN_0004cf02 tests) the radar differs
   {
     const s = await levelSession(4);
-    for (let p = 0; p < 329; p++) { s.addTicks(4); s.pass(); }
+    for (let p = 0; p < 331; p++) { s.addTicks(4); s.pass(); }
     s.g.setd(0xf3f68, 1);
     s.addTicks(4); s.pass();
     s.g.setd(0xf3f68, 0);
-    const d = frameDiff(s, fixture('04_330.svga.gz'));
+    const d = frameDiff(s, fixture('04_332.svga.gz'));
     assert.ok(d.n > 0 && d.n < 200, `ring skipped: ${d.n}`);
   }
 });
 
-test('production rings and the building-top sound: memory equal to the oracle (levels 4 and 9)', async () => {
+test('production rings, the building-top sound, the speech message and the exploding objects: memory equal to the oracle (levels 4, 9, 20)', async () => {
   const NAMES = Object.keys(INGAME_CLASSES);
-  for (const [level, n, counts] of [[4, 359, [20, 0, 0, 0, 7517, 363, 0, 0, 3, 15, 1, 1]], [9, 50, [20, 0, 0, 0, 4372, 199, 0, 0, 3, 9, 1, 1]]]) {
+  for (const [level, n, counts] of [[4, 1036, [20, 0, 0, 0, 7460, 366, 0, 0, 3, 16, 1, 1]], [9, 666, [20, 0, 0, 0, 2842, 305, 0, 0, 3, 14, 1, 1]], [20, 516, [20, 0, 0, 0, 2627, 274, 0, 0, 3, 14, 1, 1]]]) {
     const s = await levelSession(level);
     for (let p = 0; p < n; p++) { s.addTicks(4); s.pass(); }
     const r = classifyIngame(s.g.m.u8a, fixture(`${String(level).padStart(2, '0')}_p${n}.emu.gz`, 'memory'), NAMES);
     assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `level ${level}: ${r.rest.length} unclassified differing bytes`);
-    assert.deepEqual(NAMES.map((k) => r.counts[k]), counts, `level ${level}`);
+    if (process.env.PRINT_COUNTS) console.log(level, JSON.stringify(NAMES.map((k) => r.counts[k])));
+    if (counts) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts, `level ${level}`);
   }
 });
 

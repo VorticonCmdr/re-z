@@ -284,6 +284,10 @@ function bulletDraw(g, ebp) {
     if (s16(bx + 2) > g.sw(0xf4108)) return;
     // CALL [0xf4378]: SVGA 0x3d646, a 2x2 dot (colour (+4 & 0xf0) + 0x17) through
     // FUN_0003d5d9; only its bank switching is game memory
+    if (g.b(0xff352) === 0) { // VGA: FUN_000800c2
+      g.vgaCallPtr(0xf4378, ax & 0xffff, bx & 0xffff, 0, ((m.u8(ebp + 4) & 0xf0) + 0x17) & 0xff);
+      return;
+    }
     const t = (g.d(0xf4378) - D_CODE) >>> 0;
     if (t !== 0x3d646) { drawBoundary(g, 0x5a1cd, `bullet plot [0xf4378] = 0x${t.toString(16)}`); return; }
     const dl = ((m.u8(ebp + 4) & 0xf0) + 0x17) & 0xff;

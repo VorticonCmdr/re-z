@@ -494,10 +494,10 @@ function vgaModify(g, port, i, f) {
   m.out(port, i);
   m.out(port + 1, f(m.in(port + 1)));
 }
-const mapMask = (g, v) => vgaOut(g, 0x3c4, (v << 8) | 2, 2); // MOV AL,2; MOV AH,v; OUT DX,AX
+export const mapMask = (g, v) => vgaOut(g, 0x3c4, (v << 8) | 2, 2); // MOV AL,2; MOV AH,v; OUT DX,AX
 
 // FUN_00081513 ([0xf436c] in VGA): write mode 0, set/reset off, no rotation, all bits
-function fn81513(g) {
+export function fn81513(g) {
   vgaModify(g, 0x3ce, 5, (al) => al & 0xf0);
   vgaOut(g, 0x3ce, 0x0001, 2);
   vgaOut(g, 0x3ce, 0x0003, 2);
@@ -505,7 +505,7 @@ function fn81513(g) {
 }
 
 // FUN_0008161e: write mode 1 (latch copies)
-const fn8161e = (g) => vgaModify(g, 0x3ce, 5, (al) => (al & 0xf0) | 1);
+export const fn8161e = (g) => vgaModify(g, 0x3ce, 5, (al) => (al & 0xf0) | 1);
 
 // FUN_0008185e: fill the draw page with colour 3 (all planes, 0x4010 bytes)
 export function fn8185e(g) {
@@ -596,7 +596,9 @@ function fn80f5c(g) {
 }
 
 // FUN_00081712: VGA swap_wait (flip pages, redraw the pointer, wait for the next tick)
-function fn81712(g, eax = 0) {
+// the presenting half of FUN_00081712 (before its tick wait): flip, pel panning, the pointer's
+// save-under and its drawing; false when a code check stops the game
+export function vgaPresent(g) {
   const saved = g.b(0xfe974);
   g.setb(0xfe974, 0);
   fn81804(g);
@@ -611,8 +613,13 @@ function fn81712(g, eax = 0) {
   callPtr(g, 0xf433c, 0, 0xfffffd44);
   g.setb(0xfe976, 0);
   callPtr(g, 0xf4360);
-  if (g.w(0xf55f8) !== 0x2084) { g.unsupported(0x817b6, 'code check 0xf55f8 (JMP 0x645e1)'); return; }
-  if (g.w(0xf68ba) !== 0x2084) { g.unsupported(0x817c6, 'code check 0xf68ba (JMP 0x6462b)'); return; }
+  if (g.w(0xf55f8) !== 0x2084) { g.unsupported(0x817b6, 'code check 0xf55f8 (JMP 0x645e1)'); return false; }
+  if (g.w(0xf68ba) !== 0x2084) { g.unsupported(0x817c6, 'code check 0xf68ba (JMP 0x6462b)'); return false; }
+  return true;
+}
+
+function fn81712(g, eax = 0) {
+  if (!vgaPresent(g)) return;
   const al = (eax & 0xff) || 1;
   g.setb(0x1d62f9, 1);
   g.setb(0x1d62f9, 0);
@@ -770,20 +777,42 @@ export function fn7f630(g, esi, edi) {
   return true;
 }
 
-// FUN_00080ba9: tileset palette `edx` (IFF) into 0x1b37f0 and 0x1dc2b8; tiles to video memory
-function fn80ba9(g, edx) {
+// FUN_00080ba9: tileset palette `edx` (IFF) into 0x1b37f0 and 0x1dc2b8; the picture to the draw
+// page, then its 240 tiles (12 rows of 20, 16 x 16 pixels) by latch copies (MOVSB with write
+// mode 1, all planes) to the tile cache at EDI = `edi` (4 bytes per tile row, 64 per tile); returns
+// the next EDI. The cache starts at 0xa81f0 (FUN_00080b61) [static; oracle: planes at the first
+// loop head of a VGA level]
+function fn80ba9(g, edx, edi) {
   loadFile(g, edx, g.d(0xf4024), 3);
-  if (!fn7f630(g, g.d(0xf4024), S(0x1b37f0))) { g.unsupported(0x80bce, 'tileset picture is not IFF (error exit)'); return; }
+  if (!fn7f630(g, g.d(0xf4024), S(0x1b37f0))) { g.unsupported(0x80bce, 'tileset picture is not IFF (error exit)'); return edi; }
   g.m.copy(S(0x1dc2b8), S(0x1b37f0), 0x300);
+  fn8161e(g);
+  mapMask(g, 0xf);
+  const v = vgaOf(g);
+  const page = g.w(0xf3d89) << 4;
+  for (let dh = 0; dh < 0xc; dh++) {
+    for (let dl = 0; dl < 0x14; dl++) {
+      let esi = page + dh * (0x14 * 4 + 0x4d0 + 0) + dl * 4; // the row group steps: ADD ESI,4 per tile, then 0x4d0
+      if (v) {
+        for (let r = 0; r < 0x10; r++) {
+          for (let k = 0; k < 4; k++) { v.read8(esi + k); v.write8(edi + k, 0); }
+          edi += 4;
+          esi += 0x52; // 4 bytes copied + ADD ESI,0x4e
+        }
+      } else edi += 0x40;
+    }
+  }
+  return edi;
 }
 
 // FUN_00080b61: VGA [0xf4334]: tileset pictures into video memory
 function fn80b61(g) {
   if (g.b(0xf68f0) === 0) loadMap(g);
   allocTemp(g, 0x10d0);
+  let edi = 0xa81f0; // MOV EDI,0xa81f; SHL EDI,4
   g.setb(0xff31e, 1);
-  fn80ba9(g, S(0xf68f0));
-  fn80ba9(g, S(0xf68fe));
+  edi = fn80ba9(g, S(0xf68f0), edi);
+  fn80ba9(g, S(0xf68fe), edi);
   freeTemp(g);
   g.setb(0x1d59ce, 1);
 }
@@ -818,6 +847,13 @@ function spriteRow(g, v, kind, esi, edi, n) {
   }
 }
 
+// JMP to a video entry translated in another module (addVideoTarget)
+function jumpTo(g, addr, ...args) {
+  const f = videoTargets().get(addr);
+  if (!f) { g.unsupported(addr, `video entry 0x${addr.toString(16)}`); return; }
+  f(g, ...args);
+}
+
 // FUN_0005a9cd: VGA sprite `cx` at AX,BX in the clip window [0xf40fc..0xf4104) x
 // [0xf4100..0xf4108): planar, one pass per plane, rows of the sprite's row types
 function fn5a9cd(g, eax, ebx, ecx) {
@@ -833,7 +869,7 @@ function fn5a9cd(g, eax, ebx, ecx) {
   g.setw(0x138dae, g.w(0xf40fc));
   g.setw(0x138db0, g.w(0xf4100));
   if (cx >= 0x1c2a) { g.unsupported(0x5aa1a, 'sprite >= 0x1c2a (FUN_00064675)'); return; }
-  if (g.b(0xff324) !== 0) { g.unsupported(0x5aa27, 'sprite with [0xff324] set (0x5b2a6)'); return; }
+  if (g.b(0xff324) !== 0) { jumpTo(g, 0x5b2a6, eax, ebx, cx); return; } // JNZ 0x5b2a6 (the silhouette, vgadraw.js)
   loadSprite(g, cx);
   ax = (ax + g.w(0xf3d41)) & 0xffff;
   callPtr(g, 0xf436c);
@@ -918,7 +954,7 @@ export function fn5ace1(g, eax, ebx, ecx) {
   const m = g.m;
   const cx = ecx & 0xffff;
   if (cx >= 0x1c2a) return;
-  if (g.b(0xff324) !== 0) { g.unsupported(0x5acf0, 'sprite with [0xff324] set (0x5b2a6)'); return; }
+  if (g.b(0xff324) !== 0) { jumpTo(g, 0x5b2a6, eax, ebx, cx); return; }
   const ax = ((eax & 0xffff) + g.w(0xf3d41)) & 0xffff;
   const bx = ebx & 0xffff;
   if ((ax & 0x8000) || (bx & 0x8000) || s16((ax + 0x10) & 0xffff) > g.sw(0xf4104)) { callPtr(g, 0xf42ec, ax, bx, cx); return; }

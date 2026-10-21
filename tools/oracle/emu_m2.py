@@ -78,6 +78,8 @@ ap.add_argument('--files-out', default=None, help='directory for files the game 
                 'never the game folder. Files written in the run are read back from memory.')
 ap.add_argument('--vgadump', default='', help='with --vga: ADDR#N[,...] save the whole VGA state when static ADDR executes the '
                 'N-th time: OUT.vgastate_ADDR_N.bin = 4 planes x 64 KB, seq 8, gc 9, crtc 0x19, attr 0x15, mode, DAC 768 (see vgastate()).')
+ap.add_argument('--vgaswap', action='store_true', help='with --swapticks and --vga: the VGA swap wait 0x81712 takes ticks like the SVGA one '
+                '(N ticks at its wait 0x817cf, then one per loop iteration) instead of setting [0xfe96a] = AL + 1')
 ap.add_argument('--vgainit', default=None, help='with --vga: initial VGA state (a --vgadump file), e.g. the port\'s, with --start-mem')
 ap.add_argument('--svgaseed', default='', help='with --svga: SHOWN,BACK capture prefixes (PREFIX.rgb 640x400 RGB + PREFIX.dac): '
                 'seed the displayed page ([0x131369] << 16) and the back page ([0x131365] << 16) of the start state with '
@@ -958,8 +960,19 @@ if args.swapticks is not None:
     # environment (src/game/screen.js fn81712), [0xfe96a] = AL + 1 without ticks
     def hook_vga_swap_loop(uc, addr, size, ud):
         al = mu.reg_read(UC_X86_REG_EAX) & 0xff
+        if args.vgaswap:  # in-game VGA swap wait: ticks as the SVGA one (--swapticks N, then one per iteration)
+            if al >= mu.mem_read(live(0xfe96a), 1)[0]: swap_pending[0] = 1; mu.emu_stop()
+            return
         if al >= mu.mem_read(live(0xfe96a), 1)[0]: mu.mem_write(live(0xfe96a), bytes([(al + 1) & 0xff]))
     mu.hook_add(UC_HOOK_CODE, hook_vga_swap_loop, None, live(0x817e9), live(0x817e9))
+    if args.vgaswap:
+        vsw_armed = [False]
+        def hook_vswap_entry(uc, addr, size, ud): vsw_armed[0] = True
+        def hook_vswap_wait(uc, addr, size, ud):
+            if vsw_armed[0]:
+                vsw_armed[0] = False; swap_pending[0] = args.swapticks; mu.emu_stop()
+        mu.hook_add(UC_HOOK_CODE, hook_vswap_entry, None, live(0x81712), live(0x81712))
+        mu.hook_add(UC_HOOK_CODE, hook_vswap_wait, None, live(0x817cf), live(0x817cf))
 
 # ---------------- run ----------------
 # registered last: its stop must come after every other hook at the loop head ran (they skip the

@@ -30,3 +30,6 @@ import './tail.js';
 import './leave.js';
 import './buttons.js';
 import './building.js';
+// VGA mode drawing (after leave.js: screen.js needs level.js loaded first)
+import './scrvga.js';
+import './vgadraw.js';

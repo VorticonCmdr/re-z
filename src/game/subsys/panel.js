@@ -9,6 +9,7 @@ import { register } from '../pass.js';
 import { timePoint } from '../timepoint.js';
 import { speechStart } from './speech.js';
 import { drawPage, svgaOf } from '../svga.js';
+import { vgaOf } from '../vga.js';
 import { Panels } from '../../render/panel.js';
 import { productionRate } from './draw.js';
 
@@ -1073,7 +1074,7 @@ function ringAt(g, eax, ebx, bp) {
   g.setd(0xf4108, (g.d(0x12a96c) + g.d(0x12a974)) >>> 0);
   if (bp >= 2 && bp <= g.w(0xf3e93)) {
     const t = (g.d(0xf4380) - S(0x10000) + 0x10000) >>> 0;
-    if (t !== 0x803fd) g.unsupported(0xf4380, `circle drawer -> 0x${t.toString(16)}`);
+    if (t !== 0x803fd && t !== 0x8039e) g.unsupported(0xf4380, `circle drawer -> 0x${t.toString(16)}`); // 0x803fd (SVGA) calls 0x8039e (VGA entry)
     else circle(g, eax, ebx, 7, bp);
   }
   [0xf4104, 0xf40fc, 0xf4108, 0xf4100].forEach((a, i) => g.setd(a, saved[i]));
@@ -1115,7 +1116,7 @@ function plot(g, ax, bx) {
   if (sw16(ax) >= sw16(g.w(0xf4104))) return;
   if (sw16(bx) >= sw16(g.w(0xf4108))) return;
   const t = (g.d(0xf437c) - S(0x10000) + 0x10000) >>> 0;
-  if (t !== 0x5f7b5) { g.unsupported(0xf437c, `pixel driver -> 0x${t.toString(16)}`); return; }
+  if (t !== 0x5f7b5 && t !== 0x5f783) { g.unsupported(0xf437c, `pixel driver -> 0x${t.toString(16)}`); return; }
   const cl = g.b(0x13c6fa);
   const x = (ax - g.d(0xf40fc)) | 0;
   const y = (bx - g.d(0xf4100)) | 0;
@@ -1242,6 +1243,34 @@ function selectionBar(g, ebx, ecx, edx) {
   }
 }
 
+// FUN_0002dc69 (VGA): the panel buffers (linear: [0x129f10] 48 pixels per row, [0x129f14] 272) to
+// the draw page in mode X: pixel n of a row goes to plane n & 3, byte n >> 2. FUN_0002dd51 copies the
+// 200 rows of the main panel (source row tables 0x120200, destination 0x120520: column 0x44);
+// FUN_0002de7b the lower panel (16 rows from row 184) when its flag 0x12e9e6 has bit 0
+function copyPanelLow(g) {
+  const m = g.m;
+  const v = vgaOf(g);
+  const page = g.d(0xf4114) >>> 0;
+  const rows = (src, dst, n, w) => {
+    if (!v) return;
+    for (let p = 0; p < 4; p++) {
+      v.out(0x3c4, 2); // MOV AL,2; OUT DX,AL
+      v.out(0x3c5, 1 << p);
+      for (let r = 0; r < n; r++) {
+        for (let i = 0; i < w / 4; i++) v.write8(dst(r) + i, m.u8(src(r) + 4 * i + p));
+      }
+    }
+  };
+  const main = g.d(0x129f10);
+  rows((r) => main + g.d(0x120200 + r * 4), (r) => page + g.d(0x120520 + r * 4), 0xc8, 48);
+  if (g.b(0xfe91e) !== 0 && g.b(0x11587b) !== 0) { g.unsupported(0x2de93, 'multiplayer lower panel'); return; }
+  const al = g.b(0x12e9e6);
+  g.setb(0x12e9e6, al >> 1);
+  if (!(al & 1)) return;
+  const low = g.d(0x129f14);
+  rows((r) => low + r * 0x110, (r) => page + 0x3af0 + r * 0x52, 0x10, 272);
+}
+
 // FUN_00036b19
 export function panelUpdate(g) {
   let eax = g.d(0x10cc02);
@@ -1271,7 +1300,7 @@ export function panelUpdate(g) {
   face(g);
   if (g.d(0xf3f68) === 0) productionRings(g); // FUN_0004cf02
   if (svga(g)) copyPanel(g);
-  else g.unsupported(0x36c17, 'low-res panel copy FUN_0002dc69');
+  else copyPanelLow(g);
   faceState0(g);
   if (g.d(0x11eab4) !== 0 && g.d(0x129d94) !== 0) {
     const al = g.b(0xff352);

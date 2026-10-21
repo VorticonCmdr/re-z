@@ -141,9 +141,10 @@ export class Playfield {
   // 6 remapped with colour 0 transparent (jump tables 0x3c6ac/0x3c787/0x3c896/0x3ca51/
   // 0x3cd51/0x3cdf6). With 0xff324 = 1 every non-zero pixel is drawn as colour 255
   // (0x3ceb3/0x3cef8) and the flag is cleared after the draw.
-  blit(fb, ax, bx, cx) {
+  blit(fb, ax, bx, cx, ptr = 0xf42ec) {
     const g = this.g;
     const st = this.st;
+    if (g.b(0xff352) === 0) { this.vgaDraw(ptr, ax, bx, cx); return; }
     let x = sx16(ax & 0xffff);
     let y = sx16(bx & 0xffff);
     const c = sx16(cx & 0xffff);
@@ -265,6 +266,20 @@ export class Playfield {
           g.unsupported(0x3c6a5, `sprite ${c} row byte ${mode}`);
       }
     }
+  }
+
+  // VGA mode: the driver's own entry draws into the VGA model from the game memory; the draw
+  // state this Playfield keeps (clip window rows, remap table, silhouette flag) goes there first
+  vgaDraw(ptr, ax, bx, cx) {
+    const g = this.g;
+    const st = this.st;
+    if (!g.vgaCall) throw new Error('VGA drawing needs the simulation (g.vgaCall)');
+    this.m.set(S(0xd0008), st.remap);
+    g.setb(0xff324, st.ff324);
+    g.setd(0xf4100, st.ymin >>> 0);
+    g.setd(0xf4108, st.ymax >>> 0);
+    g.vgaCall(ptr, ax & 0xffff, bx & 0xffff, cx & 0xffff);
+    st.ff324 = g.b(0xff324);
   }
 
   countInherited(spr, row0, h, pix, stride, bw) {
@@ -390,7 +405,7 @@ export class Playfield {
     const m = this.m;
     for (const [a, x, y] of this.visibleMarkers()) {
       const anim = m.u8(a + 5);
-      if (anim === 0) this.blit(fb, x, y, 0x9d0 + m.u8(a + 4)); // [0xf42fc]
+      if (anim === 0) this.blit(fb, x, y, 0x9d0 + m.u8(a + 4), 0xf42fc); // [0xf42fc]
       else this.blit(fb, x, (y + ((anim & 8) >> 3)) & 0xffff, 0x9d5 + m.u8(a + 4)); // [0xf42ec]
     }
   }
@@ -856,7 +871,7 @@ export class Playfield {
       } else {
         this.setColour(g.b(0x10cc16) === 1 ? 8 : bl & 0xf);
         st.colourXYC = [x, y, c];
-        this.blit(fb, x, y, c); // [0xf42f0] -> 0x3d415 -> 0x3cf5a
+        this.blit(fb, x, y, c, 0xf42f0); // [0xf42f0] -> 0x3d415 -> 0x3cf5a
       }
     }
   }
@@ -932,14 +947,16 @@ export class Playfield {
     const st = this.st;
     const c = cx & 0xffff;
     if (c >= 0x1c2a) return;
+    if (g.b(0xff352) === 0) { // VGA: FUN_0003e3dc (src/game/subsys/vgadraw.js)
+      if (!g.vgaRotozoom) throw new Error('VGA drawing needs the simulation (g.vgaRotozoom)');
+      this.sprite(c); // FUN_000438ed: the sprite is loaded on demand
+      g.vgaRotozoom(this, ax, bx, c);
+      return;
+    }
     const spr = this.sprite(c);
     const half = ((spr.width >> 3) << 2) & 0xff; // MOV DL,[EDI+1]; SHL DL,2
     const x = (sx16(ax & 0xffff) + half) | 0;
     const y = (sx16(bx & 0xffff) + half) | 0;
-    if (g.b(0xff352) === 0) {
-      g.unsupported(0x3e3dc, 'VGA rotozoom');
-      return;
-    }
     this.rotozoomSvga(fb, x, y, c, spr, (st.d052c & 0xffff) + 0x10, st.f4130 & 0xff); // MOVZX EDX,word [0xd052c]
   }
 
