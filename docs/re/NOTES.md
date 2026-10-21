@@ -2998,10 +2998,13 @@ of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed
   explosion sample once per pass near the view, a blast of 0x28; on water freed, else a puff 0x1d9 with sparks and debris). The landing callback near the
   view needs the particle loop's BX at the landing (not modelled: gated at 0x6b886 like the fort debris 0x6b739). Object type 0x1f destroyed (FUN_00083c05): the
   units with state 0x3e or +0x87 bit 5 whose +0xaf is its index die.
-- Effects of the oracle's environment seen in these runs: the production completion of a building drawn this pass stores the sprite blitter's ESI in [0x136354]
-  (a pointer behind the last sprite's pixels; not modelled, class scratchEsi); a build-up record never used before has +0x10 = 0 and the port then speaks at the completion
-  (FUN_000462e4 reads the object's team at linear 0x31, the real-mode vector table, which the port's memory image does not hold) where the oracle does not
-  [hypothesis, not analysed further: the test sets +0x10 of the first record to a team-1 unit].
+- Port inaccuracy [approx]: the production completion of a building drawn this pass stores the sprite blitter's ESI in [0x136354] in the original (a pointer
+  behind the last sprite's pixels); the port stores the type record (correct when the building is not drawn). Only the 4 bytes differ (test class scratchEsi);
+  nothing reads them after the level start. Environment, not port: a build-up record never used before has +0x10 = 0, so the completion speech
+  (FUN_000462e4) reads the object's team at linear 0x31, the real-mode vector table: 0x13 in the oracle's low memory (tick0.mem), no speech [oracle:
+  rebuild-first]; shwing.js uses that byte for object 0 [approx: the DOSBox IVT model does not hold it], other low addresses are gated.
+- Evidence structure: the levelplay rows (tests/unit/levelplay.test.js) cover the level start to N; tests/unit/economy.test.js continues from the oracle's own
+  state at N (play/NN_pN.emu.bin) to the pass before the first combat gate; tools/dev/level_run.mjs LEVEL 7000 1 measures the same strict stops from the level start.
 - Tools: tools/oracle/emu_m2.py --entry FUNC --regs eax=..,ebp=sADDR --retaddr ADDR (one function called with registers, stop at its return) and
   tools/dev/fn_cmp.mjs (the port's translation called the same way, compared outside the classes); tools/dev/watch_var.mjs (passes where a dword changes);
   tools/dev/level_bisect.mjs IGNORE=lo-hi (static byte ranges to leave out, the stubbed-Miles bytes).

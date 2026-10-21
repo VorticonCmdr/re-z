@@ -28,7 +28,7 @@ def emit(a, end, name):
     out = [f'// FUN_{a:08x} (static {a:#x}..{end:#x})', f'export function {name}(g, ebp) {{', '  const m = g.m;', '  let ax = 0, bx = 0, edi = 0, eax = 0;']
     for i in md.disasm(code(a, end - a), a):
         mn, op = i.mnemonic, i.op_str
-        c = f'// {i.address:x} {mn} {op}'
+        c = f'// {i.address:x}'
         j = None
         if mn == 'ret':
             j = 'return;'

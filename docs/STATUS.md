@@ -150,7 +150,8 @@ trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit ta
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
 loading gated). Economy (docs/re/NOTES.md "Economy"; tests/unit/economy.test.js: the rows 2, 6, 7, 8, 10, 13..16 and 18 above end
-one pass before their first combat gate and equal the oracle there outside the classes of that test): production completion of the
+one pass before their first combat gate; two-stage evidence: levelplay from the start to N, then the economy test continues from the oracle's own state at N, equal outside
+the classes of that test (speechStub, scratchEsi: rows 6, 8, 10, 13, 14, 16, 18 show them); the strict stops are measured from the level start with tools/dev/level_run.mjs): production completion of the
 vehicle factory (FUN_0004236f, 0x42078), the computer player's later item choice (FUN_00097f41 / 00027779 / 0009c791), its gun
 placement (FUN_0009c4ab: fort slots and the random search), the losing commentary FUN_000456ae, the repair facility (bay entry
 FUN_00078287 / 00078531, repair step 0x40587, send-off 0x40629, orders to a facility 0x7adf1 / 0x7ae13 / 0x7aca4), a building

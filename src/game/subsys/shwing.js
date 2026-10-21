@@ -29,7 +29,11 @@ function shwingSound(g, ax, bx, id, guard, skipNone) {
 function completionSpeech(g, ebp, phrase) {
   if (g.d(0xf3f68) !== 0) return;
   if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
-  if ((g.m.u8(ebp + 0x31) & 3) !== g.b(0xfe91d)) return;
+  // a record never used has +0x10 = 0: the byte is read from the real-mode vector table (DOSBox: 0x13 at 0x31)
+  let team;
+  if (ebp === 0) team = 0x13; // [approx, oracle: tick0.mem byte 0x31; the DOSBox IVT model does not hold it]
+  else if (ebp < 0x400) { g.unsupported(0x462f0, 'speech object in low memory'); return; } else team = g.m.u8(ebp + 0x31);
+  if ((team & 3) !== g.b(0xfe91d)) return;
   g.setd(0xf4174, ebp);
   speechRequest(g, 4, phrase);
 }

@@ -102,6 +102,7 @@ const RUNS = [
   ['barrel-pieces', 'eco/barrel_hit.emu.bin', 200, 'barrel_p200.emu.bin', [0,0,0,0,1370,143,0,251,3,10,1,0,0,0], 'the oracle state after the barrel was hit, 200 passes: its 20 pieces land (callback 0x6b87f, explosions, sparks, debris)'],
   ['repair-own', 'eco/bay1.start.bin', 400, 'bay1_p400.emu.bin', [0,0,0,0,1417,80,0,254,3,16,1,0,0,0], 'level 13: the damaged team-1 vehicle 35 (hit points 66 of 200, poked) on the bay cell of the team-1 repair facility 13: enters (FUN_00078287 / 00078531), the repair steps every 0x11 passes (0x40587), is sent off at pass 31 (0x40629)'],
   ['repair-enemy', 'eco/bay2.start.bin', 120, 'bay2_p120.emu.bin', [0,0,0,0,189,1,0,254,3,2,1,0,0,0], 'the same with the player\'s damaged vehicle 6: it is sent away (command 1, 0x7adf1: a waypoint in front of the building)'],
+  ['rebuild-first', 'eco/rb1.start.bin', 300, 'rb1_p300.emu.bin', [0,0,0,0,1371,60,0,251,3,11,1,0,0,0], 'as rebuild without poking the build-up record: its +0x10 = 0, the completion speech reads the vector table byte 0x31 (0x13)'],
   ['l2', 'play/02_p2881.emu.bin', 1377, 'l2_p1377.emu.bin', [0,0,0,0,7467,56,0,252,3,14,1,0,0,0], 'level 2 to the gun path 0x76af4'],
   ['l6', 'play/06_p2720.emu.bin', 2439, 'l6_p2439.emu.bin', [0,0,0,0,7937,53,0,251,3,19,1,0,4,0], 'level 6 to the attack order 0x7ae1d (3330 passes in: the losing commentary FUN_000456ae)'],
   ['l7', 'play/07_p2326.emu.bin', 954, 'l7_p954.emu.bin', [0,0,0,0,4569,56,0,244,3,14,1,0,0,0], 'level 7 to state 0x13'],
@@ -177,6 +178,23 @@ test('negative controls: vehicle production, the later item choice, the computer
   // level 6 pass 167: the placed gun's +0x81 (FUN_0009c653 sets it to 0) changed after the last pass
   const c = await run('eco/g6_h1000.emu.bin', 170, null, [169, (g) => g.m.w16(g.d(0x13635c) + 0x81, 1)]);
   assert.ok(rest(c, 'l6_cpugun_p170.emu.bin') > 0, 'cpu gun');
+});
+
+test('negative controls: repair, rebuild, barrel pieces and the wreck on blocked ground', async () => {
+  // repair-own pass 399: the repaired vehicle's hit points (stat record +8) lowered again
+  const a = await run('eco/bay1.start.bin', 400, null, [399, (g) => { const r = g.m.u32(S(UNIT(35)) + 8); g.m.w16(r + 8, g.m.u16(r + 8) - 1); }]);
+  assert.ok(rest(a, 'bay1_p400.emu.bin') > 0, 'repair');
+  // rebuild: the finished building's hit points (+0x1c) lowered after the last pass
+  const b = await run('eco/rb2.start.bin', 300, null, [299, (g) => g.m.w16(S(BUILDING(6)) + 0x1c, 1)]);
+  assert.ok(rest(b, 'rb2_p300.emu.bin') > 0, 'rebuild');
+  // barrel pieces: a piece's lifetime word changed after the last pass
+  const c = await run('eco/barrel_hit.emu.bin', 200, null, [199, (g) => g.setw(0x149714 + 0x12, g.w(0x149714 + 0x12) ^ 1)]);
+  assert.ok(rest(c, 'barrel_p200.emu.bin') > 0, 'barrel');
+  // wreck on blocked ground: an object's +0xf (hit points) restored after the hits
+  const d = await session('eco/wr2.start.bin');
+  unitDies(d.g, S(UNIT(3)));
+  for (let i = 0; i < 0xc8; i++) { const o = S(0x1b188c) + 0x28 * i; if (d.g.m.u16(o) !== 0xffff) d.g.m.w8(o + 0xf, d.g.m.u8(o + 0xf) ^ 1); }
+  assert.ok(rest(d, 'wreck_blocked.emu.bin') > 0, 'wreck');
 });
 
 test('negative controls: a destroyed building', async () => {

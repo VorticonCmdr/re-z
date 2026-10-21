@@ -1067,7 +1067,7 @@ function productionDone(g, ebp, fort) {
   m.w16(ebp + 0x34, 0x44);
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
   const eax = m.u8(ebp + 7) | (team << 8);
-  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [oracle: prod2]
+  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [oracle: prod2]; [approx] for a building drawn this pass (the blitter's ESI)
   if (fort) {
     const [a, b, c] = team === 1 || team === 3 ? [0x47, 0x68, 0x70] : [0x48, 4, 0xffd0];
     g.setw(0x132f94, a); g.setw(0x132f96, b); g.setw(0x132f98, c);
@@ -1990,7 +1990,7 @@ function productionDoneVehicle(g, ebp) {
   m.w16(ebp + 0x34, 0x44);
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
   const eax = m.u8(ebp + 7) | (team << 8);
-  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI
+  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [approx] for a building drawn this pass (the blitter's ESI)
   produceVehicle(g, ebp, eax, esi); // PUSHAD/POPAD
   if (g.b(0x1fb7d8) !== 0) { // 0x4216b
     g.setd(0x17e72c, g.d(0x17e72c) + m.u32(ebp + 0x2a));

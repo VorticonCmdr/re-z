@@ -9,458 +9,458 @@ import { debris3f890 } from './destroy.js';
 export function destroyType0(g, ebp) {
   const m = g.m;
   let ax = 0, bx = 0, edi = 0, eax = 0;
-  eax = g.b(0xff33a); // 3f8e6 movzx eax, byte ptr [0xff33a]
-  const saved = eax; // 3f8ed push eax
-  g.setb(0xff33a, 0); // 3f8ee mov byte ptr [0xff33a], 0
-  ax = m.u16(ebp); // 3f8f5 mov ax, word ptr [ebp]
-  bx = m.u16(ebp + 2); // 3f8f9 mov bx, word ptr [ebp + 2]
-  g.setw(0xf3e93, ax); // 3f8fd mov word ptr [0xf3e93], ax
-  g.setw(0xf3e95, bx); // 3f903 mov word ptr [0xf3e95], bx
-  g.setb(0xff32f, 0); // 3f90a mov byte ptr [0xff32f], 0
-  g.setb(0xff32d, 12); // 3f911 mov byte ptr [0xff32d], 0xc
-  g.setb(0xff32e, 4); // 3f918 mov byte ptr [0xff32e], 4
-  edi = S(0x1bf104); // 3f91f mov edi, 0x1bf104
-  m.w32(ebp + 0x2e, edi); // 3f924 mov dword ptr [ebp + 0x2e], edi
-  m.w16(edi + 0x6, ax); // 3f927 mov word ptr [edi + 6], ax
-  m.w16(edi + 0x8, bx); // 3f92b mov word ptr [edi + 8], bx
-  m.w16(edi + 0x2, ax); // 3f92f mov word ptr [edi + 2], ax
-  m.w16(edi + 0x4, bx); // 3f933 mov word ptr [edi + 4], bx
-  m.w16(edi + 0x0, 10); // 3f937 mov word ptr [edi], 0xa
-  g.setd(0x132ff5, edi); // 3f93c mov dword ptr [0x132ff5], edi
-  edi += 0xc; // 3f942 add edi, 0xc
-  g.setb(0x132ff9, 10); // 3f945 mov byte ptr [0x132ff9], 0xa
-  g.setd(0x132ff1, edi); // 3f94c mov dword ptr [0x132ff1], edi
-  ax = (ax + 0x3d) & 0xffff; // 3f952 add ax, 0x3d
-  bx = (bx + 0x10) & 0xffff; // 3f956 add bx, 0x10
-  g.setb(0xff342, 0); // 3f95a mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2884); // 3f961 mov word ptr [0xf3ebf], 0xb44
-  debris3f890(g, ax, bx); // 3f96a call 0x3f890
-  ax = g.w(0xf3e93); // 3f96f mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3f975 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x3d) & 0xffff; // 3f97c add ax, 0x3d
-  bx = (bx + 0x20) & 0xffff; // 3f980 add bx, 0x20
-  g.setb(0xff342, 0); // 3f984 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2885); // 3f98b mov word ptr [0xf3ebf], 0xb45
-  debris3f890(g, ax, bx); // 3f994 call 0x3f890
-  ax = g.w(0xf3e93); // 3f999 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3f99f mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x12) & 0xffff; // 3f9a6 add ax, 0x12
-  bx = (bx + 0x5) & 0xffff; // 3f9aa add bx, 5
-  g.setb(0xff342, 0); // 3f9ae mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2905); // 3f9b5 mov word ptr [0xf3ebf], 0xb59
-  debris3f890(g, ax, bx); // 3f9be call 0x3f890
-  ax = g.w(0xf3e93); // 3f9c3 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3f9c9 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 3f9d0 add ax, 0x10
-  bx = (bx + 0x20) & 0xffff; // 3f9d4 add bx, 0x20
-  g.setb(0xff342, 0); // 3f9d8 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2907); // 3f9df mov word ptr [0xf3ebf], 0xb5b
-  debris3f890(g, ax, bx); // 3f9e8 call 0x3f890
-  ax = g.w(0xf3e93); // 3f9ed mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3f9f3 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x6) & 0xffff; // 3f9fa add ax, 6
-  bx = (bx + 0x10) & 0xffff; // 3f9fe add bx, 0x10
-  g.setb(0xff342, 0); // 3fa02 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2910); // 3fa09 mov word ptr [0xf3ebf], 0xb5e
-  debris3f890(g, ax, bx); // 3fa12 call 0x3f890
-  ax = g.w(0xf3e93); // 3fa17 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fa1d mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x20) & 0xffff; // 3fa24 add ax, 0x20
-  bx = (bx + 0x0) & 0xffff; // 3fa28 add bx, 0
-  g.setb(0xff342, 11); // 3fa2c mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3fa33 mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3fa3c call 0x3f890
-  ax = g.w(0xf3e93); // 3fa41 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fa47 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 3fa4e add ax, 0x10
-  bx = (bx + 0x0) & 0xffff; // 3fa52 add bx, 0
-  g.setb(0xff342, 11); // 3fa56 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fa5d mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fa66 call 0x3f890
-  ax = g.w(0xf3e93); // 3fa6b mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fa71 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 3fa78 add ax, 0x10
-  bx = (bx + 0x20) & 0xffff; // 3fa7c add bx, 0x20
-  g.setb(0xff342, 11); // 3fa80 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fa87 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fa90 call 0x3f890
-  ax = g.w(0xf3e93); // 3fa95 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fa9b mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3faa2 add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 3faa6 add bx, 0x10
-  g.setb(0xff342, 11); // 3faaa mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fab1 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3faba call 0x3f890
-  ax = g.w(0xf3e93); // 3fabf mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fac5 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x20) & 0xffff; // 3facc add ax, 0x20
-  bx = (bx + 0x20) & 0xffff; // 3fad0 add bx, 0x20
-  g.setb(0xff342, 11); // 3fad4 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3fadb mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3fae4 call 0x3f890
-  eax = saved; // 3fae9 pop eax
-  g.setb(0xff33a, eax & 0xff); // 3faea mov byte ptr [0xff33a], al
-  return; // 3faef ret 
+  eax = g.b(0xff33a); // 3f8e6
+  const saved = eax; // 3f8ed
+  g.setb(0xff33a, 0); // 3f8ee
+  ax = m.u16(ebp); // 3f8f5
+  bx = m.u16(ebp + 2); // 3f8f9
+  g.setw(0xf3e93, ax); // 3f8fd
+  g.setw(0xf3e95, bx); // 3f903
+  g.setb(0xff32f, 0); // 3f90a
+  g.setb(0xff32d, 12); // 3f911
+  g.setb(0xff32e, 4); // 3f918
+  edi = S(0x1bf104); // 3f91f
+  m.w32(ebp + 0x2e, edi); // 3f924
+  m.w16(edi + 0x6, ax); // 3f927
+  m.w16(edi + 0x8, bx); // 3f92b
+  m.w16(edi + 0x2, ax); // 3f92f
+  m.w16(edi + 0x4, bx); // 3f933
+  m.w16(edi + 0x0, 10); // 3f937
+  g.setd(0x132ff5, edi); // 3f93c
+  edi += 0xc; // 3f942
+  g.setb(0x132ff9, 10); // 3f945
+  g.setd(0x132ff1, edi); // 3f94c
+  ax = (ax + 0x3d) & 0xffff; // 3f952
+  bx = (bx + 0x10) & 0xffff; // 3f956
+  g.setb(0xff342, 0); // 3f95a
+  g.setw(0xf3ebf, 2884); // 3f961
+  debris3f890(g, ax, bx); // 3f96a
+  ax = g.w(0xf3e93); // 3f96f
+  bx = g.w(0xf3e95); // 3f975
+  ax = (ax + 0x3d) & 0xffff; // 3f97c
+  bx = (bx + 0x20) & 0xffff; // 3f980
+  g.setb(0xff342, 0); // 3f984
+  g.setw(0xf3ebf, 2885); // 3f98b
+  debris3f890(g, ax, bx); // 3f994
+  ax = g.w(0xf3e93); // 3f999
+  bx = g.w(0xf3e95); // 3f99f
+  ax = (ax + 0x12) & 0xffff; // 3f9a6
+  bx = (bx + 0x5) & 0xffff; // 3f9aa
+  g.setb(0xff342, 0); // 3f9ae
+  g.setw(0xf3ebf, 2905); // 3f9b5
+  debris3f890(g, ax, bx); // 3f9be
+  ax = g.w(0xf3e93); // 3f9c3
+  bx = g.w(0xf3e95); // 3f9c9
+  ax = (ax + 0x10) & 0xffff; // 3f9d0
+  bx = (bx + 0x20) & 0xffff; // 3f9d4
+  g.setb(0xff342, 0); // 3f9d8
+  g.setw(0xf3ebf, 2907); // 3f9df
+  debris3f890(g, ax, bx); // 3f9e8
+  ax = g.w(0xf3e93); // 3f9ed
+  bx = g.w(0xf3e95); // 3f9f3
+  ax = (ax + 0x6) & 0xffff; // 3f9fa
+  bx = (bx + 0x10) & 0xffff; // 3f9fe
+  g.setb(0xff342, 0); // 3fa02
+  g.setw(0xf3ebf, 2910); // 3fa09
+  debris3f890(g, ax, bx); // 3fa12
+  ax = g.w(0xf3e93); // 3fa17
+  bx = g.w(0xf3e95); // 3fa1d
+  ax = (ax + 0x20) & 0xffff; // 3fa24
+  bx = (bx + 0x0) & 0xffff; // 3fa28
+  g.setb(0xff342, 11); // 3fa2c
+  g.setw(0xf3ebf, 1210); // 3fa33
+  debris3f890(g, ax, bx); // 3fa3c
+  ax = g.w(0xf3e93); // 3fa41
+  bx = g.w(0xf3e95); // 3fa47
+  ax = (ax + 0x10) & 0xffff; // 3fa4e
+  bx = (bx + 0x0) & 0xffff; // 3fa52
+  g.setb(0xff342, 11); // 3fa56
+  g.setw(0xf3ebf, 1222); // 3fa5d
+  debris3f890(g, ax, bx); // 3fa66
+  ax = g.w(0xf3e93); // 3fa6b
+  bx = g.w(0xf3e95); // 3fa71
+  ax = (ax + 0x10) & 0xffff; // 3fa78
+  bx = (bx + 0x20) & 0xffff; // 3fa7c
+  g.setb(0xff342, 11); // 3fa80
+  g.setw(0xf3ebf, 1222); // 3fa87
+  debris3f890(g, ax, bx); // 3fa90
+  ax = g.w(0xf3e93); // 3fa95
+  bx = g.w(0xf3e95); // 3fa9b
+  ax = (ax + 0x0) & 0xffff; // 3faa2
+  bx = (bx + 0x10) & 0xffff; // 3faa6
+  g.setb(0xff342, 11); // 3faaa
+  g.setw(0xf3ebf, 1222); // 3fab1
+  debris3f890(g, ax, bx); // 3faba
+  ax = g.w(0xf3e93); // 3fabf
+  bx = g.w(0xf3e95); // 3fac5
+  ax = (ax + 0x20) & 0xffff; // 3facc
+  bx = (bx + 0x20) & 0xffff; // 3fad0
+  g.setb(0xff342, 11); // 3fad4
+  g.setw(0xf3ebf, 1210); // 3fadb
+  debris3f890(g, ax, bx); // 3fae4
+  eax = saved; // 3fae9
+  g.setb(0xff33a, eax & 0xff); // 3faea
+  return; // 3faef
 }
 
 // FUN_0003faf0 (static 0x3faf0..0x3fd4e)
 export function destroyType1(g, ebp) {
   const m = g.m;
   let ax = 0, bx = 0, edi = 0, eax = 0;
-  eax = g.b(0xff33a); // 3faf0 movzx eax, byte ptr [0xff33a]
-  const saved = eax; // 3faf7 push eax
-  g.setb(0xff33a, 0); // 3faf8 mov byte ptr [0xff33a], 0
-  ax = m.u16(ebp); // 3faff mov ax, word ptr [ebp]
-  bx = m.u16(ebp + 2); // 3fb03 mov bx, word ptr [ebp + 2]
-  g.setw(0xf3e93, ax); // 3fb07 mov word ptr [0xf3e93], ax
-  g.setw(0xf3e95, bx); // 3fb0d mov word ptr [0xf3e95], bx
-  g.setb(0xff32f, 0); // 3fb14 mov byte ptr [0xff32f], 0
-  g.setb(0xff32d, 12); // 3fb1b mov byte ptr [0xff32d], 0xc
-  g.setb(0xff32e, 4); // 3fb22 mov byte ptr [0xff32e], 4
-  edi = S(0x1bc904); // 3fb29 mov edi, 0x1bc904
-  m.w32(ebp + 0x2e, edi); // 3fb2e mov dword ptr [ebp + 0x2e], edi
-  m.w16(edi + 0x6, ax); // 3fb31 mov word ptr [edi + 6], ax
-  m.w16(edi + 0x8, bx); // 3fb35 mov word ptr [edi + 8], bx
-  m.w16(edi + 0x2, ax); // 3fb39 mov word ptr [edi + 2], ax
-  m.w16(edi + 0x4, bx); // 3fb3d mov word ptr [edi + 4], bx
-  m.w16(edi + 0x0, 12); // 3fb41 mov word ptr [edi], 0xc
-  g.setd(0x132ff5, edi); // 3fb46 mov dword ptr [0x132ff5], edi
-  edi += 0xc; // 3fb4c add edi, 0xc
-  g.setb(0x132ff9, 12); // 3fb4f mov byte ptr [0x132ff9], 0xc
-  g.setd(0x132ff1, edi); // 3fb56 mov dword ptr [0x132ff1], edi
-  ax = (ax + 0x10) & 0xffff; // 3fb5c add ax, 0x10
-  bx = (bx + 0x40) & 0xffff; // 3fb60 add bx, 0x40
-  g.setb(0xff342, 0); // 3fb64 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2119); // 3fb6b mov word ptr [0xf3ebf], 0x847
-  debris3f890(g, ax, bx); // 3fb74 call 0x3f890
-  ax = g.w(0xf3e93); // 3fb79 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fb7f mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xe) & 0xffff; // 3fb86 add ax, 0xe
-  bx = (bx + 0x30) & 0xffff; // 3fb8a add bx, 0x30
-  g.setb(0xff342, 0); // 3fb8e mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2110); // 3fb95 mov word ptr [0xf3ebf], 0x83e
-  debris3f890(g, ax, bx); // 3fb9e call 0x3f890
-  ax = g.w(0xf3e93); // 3fba3 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fba9 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xd) & 0xffff; // 3fbb0 add ax, 0xd
-  bx = (bx + 0x3f) & 0xffff; // 3fbb4 add bx, 0x3f
-  g.setb(0xff342, 0); // 3fbb8 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2115); // 3fbbf mov word ptr [0xf3ebf], 0x843
-  debris3f890(g, ax, bx); // 3fbc8 call 0x3f890
-  ax = g.w(0xf3e93); // 3fbcd mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fbd3 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xc) & 0xffff; // 3fbda add ax, 0xc
-  bx = (bx + 0x46) & 0xffff; // 3fbde add bx, 0x46
-  g.setb(0xff342, 0); // 3fbe2 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2117); // 3fbe9 mov word ptr [0xf3ebf], 0x845
-  debris3f890(g, ax, bx); // 3fbf2 call 0x3f890
-  ax = g.w(0xf3e93); // 3fbf7 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fbfd mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x16) & 0xffff; // 3fc04 add ax, 0x16
-  bx = (bx + 0x37) & 0xffff; // 3fc08 add bx, 0x37
-  g.setb(0xff342, 0); // 3fc0c mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2113); // 3fc13 mov word ptr [0xf3ebf], 0x841
-  debris3f890(g, ax, bx); // 3fc1c call 0x3f890
-  ax = g.w(0xf3e93); // 3fc21 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fc27 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xa) & 0xffff; // 3fc2e add ax, 0xa
-  bx = (bx + 0xf) & 0xffff; // 3fc32 add bx, 0xf
-  g.setb(0xff342, 7); // 3fc36 mov byte ptr [0xff342], 7
-  g.setw(0xf3ebf, 2099); // 3fc3d mov word ptr [0xf3ebf], 0x833
-  debris3f890(g, ax, bx); // 3fc46 call 0x3f890
-  ax = g.w(0xf3e93); // 3fc4b mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fc51 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3fc58 add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 3fc5c add bx, 0x10
-  g.setb(0xff342, 11); // 3fc60 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3fc67 mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3fc70 call 0x3f890
-  ax = g.w(0xf3e93); // 3fc75 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fc7b mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x8) & 0xffff; // 3fc82 add ax, 8
-  bx = (bx + 0x20) & 0xffff; // 3fc86 add bx, 0x20
-  g.setb(0xff342, 11); // 3fc8a mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fc91 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fc9a call 0x3f890
-  ax = g.w(0xf3e93); // 3fc9f mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fca5 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3fcac add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 3fcb0 add bx, 0x10
-  g.setb(0xff342, 11); // 3fcb4 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3fcbb mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3fcc4 call 0x3f890
-  ax = g.w(0xf3e93); // 3fcc9 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fccf mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3fcd6 add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 3fcda add bx, 0x10
-  g.setb(0xff342, 11); // 3fcde mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fce5 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fcee call 0x3f890
-  ax = g.w(0xf3e93); // 3fcf3 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fcf9 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3fd00 add ax, 0
-  bx = (bx + 0x40) & 0xffff; // 3fd04 add bx, 0x40
-  g.setb(0xff342, 11); // 3fd08 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3fd0f mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3fd18 call 0x3f890
-  ax = g.w(0xf3e93); // 3fd1d mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fd23 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3fd2a add ax, 0
-  bx = (bx + 0x30) & 0xffff; // 3fd2e add bx, 0x30
-  g.setb(0xff342, 11); // 3fd32 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3fd39 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fd42 call 0x3f890
-  eax = saved; // 3fd47 pop eax
-  g.setb(0xff33a, eax & 0xff); // 3fd48 mov byte ptr [0xff33a], al
-  return; // 3fd4d ret 
+  eax = g.b(0xff33a); // 3faf0
+  const saved = eax; // 3faf7
+  g.setb(0xff33a, 0); // 3faf8
+  ax = m.u16(ebp); // 3faff
+  bx = m.u16(ebp + 2); // 3fb03
+  g.setw(0xf3e93, ax); // 3fb07
+  g.setw(0xf3e95, bx); // 3fb0d
+  g.setb(0xff32f, 0); // 3fb14
+  g.setb(0xff32d, 12); // 3fb1b
+  g.setb(0xff32e, 4); // 3fb22
+  edi = S(0x1bc904); // 3fb29
+  m.w32(ebp + 0x2e, edi); // 3fb2e
+  m.w16(edi + 0x6, ax); // 3fb31
+  m.w16(edi + 0x8, bx); // 3fb35
+  m.w16(edi + 0x2, ax); // 3fb39
+  m.w16(edi + 0x4, bx); // 3fb3d
+  m.w16(edi + 0x0, 12); // 3fb41
+  g.setd(0x132ff5, edi); // 3fb46
+  edi += 0xc; // 3fb4c
+  g.setb(0x132ff9, 12); // 3fb4f
+  g.setd(0x132ff1, edi); // 3fb56
+  ax = (ax + 0x10) & 0xffff; // 3fb5c
+  bx = (bx + 0x40) & 0xffff; // 3fb60
+  g.setb(0xff342, 0); // 3fb64
+  g.setw(0xf3ebf, 2119); // 3fb6b
+  debris3f890(g, ax, bx); // 3fb74
+  ax = g.w(0xf3e93); // 3fb79
+  bx = g.w(0xf3e95); // 3fb7f
+  ax = (ax + 0xe) & 0xffff; // 3fb86
+  bx = (bx + 0x30) & 0xffff; // 3fb8a
+  g.setb(0xff342, 0); // 3fb8e
+  g.setw(0xf3ebf, 2110); // 3fb95
+  debris3f890(g, ax, bx); // 3fb9e
+  ax = g.w(0xf3e93); // 3fba3
+  bx = g.w(0xf3e95); // 3fba9
+  ax = (ax + 0xd) & 0xffff; // 3fbb0
+  bx = (bx + 0x3f) & 0xffff; // 3fbb4
+  g.setb(0xff342, 0); // 3fbb8
+  g.setw(0xf3ebf, 2115); // 3fbbf
+  debris3f890(g, ax, bx); // 3fbc8
+  ax = g.w(0xf3e93); // 3fbcd
+  bx = g.w(0xf3e95); // 3fbd3
+  ax = (ax + 0xc) & 0xffff; // 3fbda
+  bx = (bx + 0x46) & 0xffff; // 3fbde
+  g.setb(0xff342, 0); // 3fbe2
+  g.setw(0xf3ebf, 2117); // 3fbe9
+  debris3f890(g, ax, bx); // 3fbf2
+  ax = g.w(0xf3e93); // 3fbf7
+  bx = g.w(0xf3e95); // 3fbfd
+  ax = (ax + 0x16) & 0xffff; // 3fc04
+  bx = (bx + 0x37) & 0xffff; // 3fc08
+  g.setb(0xff342, 0); // 3fc0c
+  g.setw(0xf3ebf, 2113); // 3fc13
+  debris3f890(g, ax, bx); // 3fc1c
+  ax = g.w(0xf3e93); // 3fc21
+  bx = g.w(0xf3e95); // 3fc27
+  ax = (ax + 0xa) & 0xffff; // 3fc2e
+  bx = (bx + 0xf) & 0xffff; // 3fc32
+  g.setb(0xff342, 7); // 3fc36
+  g.setw(0xf3ebf, 2099); // 3fc3d
+  debris3f890(g, ax, bx); // 3fc46
+  ax = g.w(0xf3e93); // 3fc4b
+  bx = g.w(0xf3e95); // 3fc51
+  ax = (ax + 0x0) & 0xffff; // 3fc58
+  bx = (bx + 0x10) & 0xffff; // 3fc5c
+  g.setb(0xff342, 11); // 3fc60
+  g.setw(0xf3ebf, 1210); // 3fc67
+  debris3f890(g, ax, bx); // 3fc70
+  ax = g.w(0xf3e93); // 3fc75
+  bx = g.w(0xf3e95); // 3fc7b
+  ax = (ax + 0x8) & 0xffff; // 3fc82
+  bx = (bx + 0x20) & 0xffff; // 3fc86
+  g.setb(0xff342, 11); // 3fc8a
+  g.setw(0xf3ebf, 1222); // 3fc91
+  debris3f890(g, ax, bx); // 3fc9a
+  ax = g.w(0xf3e93); // 3fc9f
+  bx = g.w(0xf3e95); // 3fca5
+  ax = (ax + 0x0) & 0xffff; // 3fcac
+  bx = (bx + 0x10) & 0xffff; // 3fcb0
+  g.setb(0xff342, 11); // 3fcb4
+  g.setw(0xf3ebf, 1210); // 3fcbb
+  debris3f890(g, ax, bx); // 3fcc4
+  ax = g.w(0xf3e93); // 3fcc9
+  bx = g.w(0xf3e95); // 3fccf
+  ax = (ax + 0x0) & 0xffff; // 3fcd6
+  bx = (bx + 0x10) & 0xffff; // 3fcda
+  g.setb(0xff342, 11); // 3fcde
+  g.setw(0xf3ebf, 1222); // 3fce5
+  debris3f890(g, ax, bx); // 3fcee
+  ax = g.w(0xf3e93); // 3fcf3
+  bx = g.w(0xf3e95); // 3fcf9
+  ax = (ax + 0x0) & 0xffff; // 3fd00
+  bx = (bx + 0x40) & 0xffff; // 3fd04
+  g.setb(0xff342, 11); // 3fd08
+  g.setw(0xf3ebf, 1210); // 3fd0f
+  debris3f890(g, ax, bx); // 3fd18
+  ax = g.w(0xf3e93); // 3fd1d
+  bx = g.w(0xf3e95); // 3fd23
+  ax = (ax + 0x0) & 0xffff; // 3fd2a
+  bx = (bx + 0x30) & 0xffff; // 3fd2e
+  g.setb(0xff342, 11); // 3fd32
+  g.setw(0xf3ebf, 1222); // 3fd39
+  debris3f890(g, ax, bx); // 3fd42
+  eax = saved; // 3fd47
+  g.setb(0xff33a, eax & 0xff); // 3fd48
+  return; // 3fd4d
 }
 
 // FUN_0003fdc4 (static 0x3fdc4..0x400a6)
 export function destroyType4(g, ebp) {
   const m = g.m;
   let ax = 0, bx = 0, edi = 0, eax = 0;
-  eax = g.b(0xff33a); // 3fdc4 movzx eax, byte ptr [0xff33a]
-  const saved = eax; // 3fdcb push eax
-  g.setb(0xff33a, 0); // 3fdcc mov byte ptr [0xff33a], 0
-  ax = m.u16(ebp); // 3fdd3 mov ax, word ptr [ebp]
-  bx = m.u16(ebp + 2); // 3fdd7 mov bx, word ptr [ebp + 2]
-  g.setw(0xf3e93, ax); // 3fddb mov word ptr [0xf3e93], ax
-  g.setw(0xf3e95, bx); // 3fde1 mov word ptr [0xf3e95], bx
-  g.setb(0xff32f, 0); // 3fde8 mov byte ptr [0xff32f], 0
-  g.setb(0xff32d, 12); // 3fdef mov byte ptr [0xff32d], 0xc
-  g.setb(0xff32e, 4); // 3fdf6 mov byte ptr [0xff32e], 4
-  edi = S(0x1ba104); // 3fdfd mov edi, 0x1ba104
-  m.w32(ebp + 0x2e, edi); // 3fe02 mov dword ptr [ebp + 0x2e], edi
-  m.w16(edi + 0x6, ax); // 3fe05 mov word ptr [edi + 6], ax
-  m.w16(edi + 0x8, bx); // 3fe09 mov word ptr [edi + 8], bx
-  m.w16(edi + 0x2, ax); // 3fe0d mov word ptr [edi + 2], ax
-  m.w16(edi + 0x4, bx); // 3fe11 mov word ptr [edi + 4], bx
-  m.w16(edi + 0x0, 23); // 3fe15 mov word ptr [edi], 0x17
-  g.setd(0x132ff5, edi); // 3fe1a mov dword ptr [0x132ff5], edi
-  edi += 0xc; // 3fe20 add edi, 0xc
-  g.setb(0x132ff9, 23); // 3fe23 mov byte ptr [0x132ff9], 0x17
-  g.setd(0x132ff1, edi); // 3fe2a mov dword ptr [0x132ff1], edi
-  ax = (ax + 0xd) & 0xffff; // 3fe30 add ax, 0xd
-  bx = (bx + 0x1d) & 0xffff; // 3fe34 add bx, 0x1d
-  g.setb(0xff342, 0); // 3fe38 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2875); // 3fe3f mov word ptr [0xf3ebf], 0xb3b
-  debris3f890(g, ax, bx); // 3fe48 call 0x3f890
-  ax = g.w(0xf3e93); // 3fe4d mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fe53 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x26) & 0xffff; // 3fe5a add ax, 0x26
-  bx = (bx + 0x37) & 0xffff; // 3fe5e add bx, 0x37
-  g.setb(0xff342, 0); // 3fe62 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2897); // 3fe69 mov word ptr [0xf3ebf], 0xb51
-  debris3f890(g, ax, bx); // 3fe72 call 0x3f890
-  ax = g.w(0xf3e93); // 3fe77 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fe7d mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xe) & 0xffff; // 3fe84 add ax, 0xe
-  bx = (bx + 0x2f) & 0xffff; // 3fe88 add bx, 0x2f
-  g.setb(0xff342, 0); // 3fe8c mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2121); // 3fe93 mov word ptr [0xf3ebf], 0x849
-  debris3f890(g, ax, bx); // 3fe9c call 0x3f890
-  ax = g.w(0xf3e93); // 3fea1 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fea7 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0xa) & 0xffff; // 3feae add ax, 0xa
-  bx = (bx + 0xe) & 0xffff; // 3feb2 add bx, 0xe
-  g.setb(0xff342, 7); // 3feb6 mov byte ptr [0xff342], 7
-  g.setw(0xf3ebf, 2091); // 3febd mov word ptr [0xf3ebf], 0x82b
-  debris3f890(g, ax, bx); // 3fec6 call 0x3f890
-  ax = g.w(0xf3e93); // 3fecb mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fed1 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 3fed8 add ax, 0x10
-  bx = (bx + 0x40) & 0xffff; // 3fedc add bx, 0x40
-  g.setb(0xff342, 0); // 3fee0 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2107); // 3fee7 mov word ptr [0xf3ebf], 0x83b
-  debris3f890(g, ax, bx); // 3fef0 call 0x3f890
-  ax = g.w(0xf3e93); // 3fef5 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fefb mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x1a) & 0xffff; // 3ff02 add ax, 0x1a
-  bx = (bx + 0x54) & 0xffff; // 3ff06 add bx, 0x54
-  g.setb(0xff342, 0); // 3ff0a mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2123); // 3ff11 mov word ptr [0xf3ebf], 0x84b
-  debris3f890(g, ax, bx); // 3ff1a call 0x3f890
-  ax = (ax - 0x3) & 0xffff; // 3ff1f sub ax, 3
-  debris3f890(g, ax, bx); // 3ff23 call 0x3f890
-  ax = (ax - 0x3) & 0xffff; // 3ff28 sub ax, 3
-  debris3f890(g, ax, bx); // 3ff2c call 0x3f890
-  ax = (ax - 0x3) & 0xffff; // 3ff31 sub ax, 3
-  debris3f890(g, ax, bx); // 3ff35 call 0x3f890
-  ax = (ax - 0x3) & 0xffff; // 3ff3a sub ax, 3
-  debris3f890(g, ax, bx); // 3ff3e call 0x3f890
-  ax = (ax - 0x3) & 0xffff; // 3ff43 sub ax, 3
-  debris3f890(g, ax, bx); // 3ff47 call 0x3f890
-  ax = g.w(0xf3e93); // 3ff4c mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3ff52 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x22) & 0xffff; // 3ff59 add ax, 0x22
-  bx = (bx + 0x1e) & 0xffff; // 3ff5d add bx, 0x1e
-  g.setb(0xff342, 0); // 3ff61 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2903); // 3ff68 mov word ptr [0xf3ebf], 0xb57
-  debris3f890(g, ax, bx); // 3ff71 call 0x3f890
-  ax = (ax + 0x4) & 0xffff; // 3ff76 add ax, 4
-  debris3f890(g, ax, bx); // 3ff7a call 0x3f890
-  ax = (ax + 0x4) & 0xffff; // 3ff7f add ax, 4
-  debris3f890(g, ax, bx); // 3ff83 call 0x3f890
-  ax = (ax + 0x4) & 0xffff; // 3ff88 add ax, 4
-  debris3f890(g, ax, bx); // 3ff8c call 0x3f890
-  ax = (ax + 0x4) & 0xffff; // 3ff91 add ax, 4
-  debris3f890(g, ax, bx); // 3ff95 call 0x3f890
-  ax = (ax + 0x4) & 0xffff; // 3ff9a add ax, 4
-  debris3f890(g, ax, bx); // 3ff9e call 0x3f890
-  ax = g.w(0xf3e93); // 3ffa3 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3ffa9 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 3ffb0 add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 3ffb4 add bx, 0x10
-  g.setb(0xff342, 11); // 3ffb8 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 3ffbf mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 3ffc8 call 0x3f890
-  ax = g.w(0xf3e93); // 3ffcd mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3ffd3 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 3ffda add ax, 0x10
-  bx = (bx + 0x30) & 0xffff; // 3ffde add bx, 0x30
-  g.setb(0xff342, 11); // 3ffe2 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 3ffe9 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 3fff2 call 0x3f890
-  ax = g.w(0xf3e93); // 3fff7 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 3fffd mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 40004 add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 40008 add bx, 0x10
-  g.setb(0xff342, 11); // 4000c mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 40013 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 4001c call 0x3f890
-  ax = g.w(0xf3e93); // 40021 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 40027 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 4002e add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 40032 add bx, 0x10
-  g.setb(0xff342, 11); // 40036 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 4003d mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 40046 call 0x3f890
-  ax = g.w(0xf3e93); // 4004b mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 40051 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x18) & 0xffff; // 40058 add ax, 0x18
-  bx = (bx + 0x38) & 0xffff; // 4005c add bx, 0x38
-  g.setb(0xff342, 11); // 40060 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 40067 mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 40070 call 0x3f890
-  ax = g.w(0xf3e93); // 40075 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 4007b mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 40082 add ax, 0
-  bx = (bx + 0x30) & 0xffff; // 40086 add bx, 0x30
-  g.setb(0xff342, 11); // 4008a mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 40091 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 4009a call 0x3f890
-  eax = saved; // 4009f pop eax
-  g.setb(0xff33a, eax & 0xff); // 400a0 mov byte ptr [0xff33a], al
-  return; // 400a5 ret 
+  eax = g.b(0xff33a); // 3fdc4
+  const saved = eax; // 3fdcb
+  g.setb(0xff33a, 0); // 3fdcc
+  ax = m.u16(ebp); // 3fdd3
+  bx = m.u16(ebp + 2); // 3fdd7
+  g.setw(0xf3e93, ax); // 3fddb
+  g.setw(0xf3e95, bx); // 3fde1
+  g.setb(0xff32f, 0); // 3fde8
+  g.setb(0xff32d, 12); // 3fdef
+  g.setb(0xff32e, 4); // 3fdf6
+  edi = S(0x1ba104); // 3fdfd
+  m.w32(ebp + 0x2e, edi); // 3fe02
+  m.w16(edi + 0x6, ax); // 3fe05
+  m.w16(edi + 0x8, bx); // 3fe09
+  m.w16(edi + 0x2, ax); // 3fe0d
+  m.w16(edi + 0x4, bx); // 3fe11
+  m.w16(edi + 0x0, 23); // 3fe15
+  g.setd(0x132ff5, edi); // 3fe1a
+  edi += 0xc; // 3fe20
+  g.setb(0x132ff9, 23); // 3fe23
+  g.setd(0x132ff1, edi); // 3fe2a
+  ax = (ax + 0xd) & 0xffff; // 3fe30
+  bx = (bx + 0x1d) & 0xffff; // 3fe34
+  g.setb(0xff342, 0); // 3fe38
+  g.setw(0xf3ebf, 2875); // 3fe3f
+  debris3f890(g, ax, bx); // 3fe48
+  ax = g.w(0xf3e93); // 3fe4d
+  bx = g.w(0xf3e95); // 3fe53
+  ax = (ax + 0x26) & 0xffff; // 3fe5a
+  bx = (bx + 0x37) & 0xffff; // 3fe5e
+  g.setb(0xff342, 0); // 3fe62
+  g.setw(0xf3ebf, 2897); // 3fe69
+  debris3f890(g, ax, bx); // 3fe72
+  ax = g.w(0xf3e93); // 3fe77
+  bx = g.w(0xf3e95); // 3fe7d
+  ax = (ax + 0xe) & 0xffff; // 3fe84
+  bx = (bx + 0x2f) & 0xffff; // 3fe88
+  g.setb(0xff342, 0); // 3fe8c
+  g.setw(0xf3ebf, 2121); // 3fe93
+  debris3f890(g, ax, bx); // 3fe9c
+  ax = g.w(0xf3e93); // 3fea1
+  bx = g.w(0xf3e95); // 3fea7
+  ax = (ax + 0xa) & 0xffff; // 3feae
+  bx = (bx + 0xe) & 0xffff; // 3feb2
+  g.setb(0xff342, 7); // 3feb6
+  g.setw(0xf3ebf, 2091); // 3febd
+  debris3f890(g, ax, bx); // 3fec6
+  ax = g.w(0xf3e93); // 3fecb
+  bx = g.w(0xf3e95); // 3fed1
+  ax = (ax + 0x10) & 0xffff; // 3fed8
+  bx = (bx + 0x40) & 0xffff; // 3fedc
+  g.setb(0xff342, 0); // 3fee0
+  g.setw(0xf3ebf, 2107); // 3fee7
+  debris3f890(g, ax, bx); // 3fef0
+  ax = g.w(0xf3e93); // 3fef5
+  bx = g.w(0xf3e95); // 3fefb
+  ax = (ax + 0x1a) & 0xffff; // 3ff02
+  bx = (bx + 0x54) & 0xffff; // 3ff06
+  g.setb(0xff342, 0); // 3ff0a
+  g.setw(0xf3ebf, 2123); // 3ff11
+  debris3f890(g, ax, bx); // 3ff1a
+  ax = (ax - 0x3) & 0xffff; // 3ff1f
+  debris3f890(g, ax, bx); // 3ff23
+  ax = (ax - 0x3) & 0xffff; // 3ff28
+  debris3f890(g, ax, bx); // 3ff2c
+  ax = (ax - 0x3) & 0xffff; // 3ff31
+  debris3f890(g, ax, bx); // 3ff35
+  ax = (ax - 0x3) & 0xffff; // 3ff3a
+  debris3f890(g, ax, bx); // 3ff3e
+  ax = (ax - 0x3) & 0xffff; // 3ff43
+  debris3f890(g, ax, bx); // 3ff47
+  ax = g.w(0xf3e93); // 3ff4c
+  bx = g.w(0xf3e95); // 3ff52
+  ax = (ax + 0x22) & 0xffff; // 3ff59
+  bx = (bx + 0x1e) & 0xffff; // 3ff5d
+  g.setb(0xff342, 0); // 3ff61
+  g.setw(0xf3ebf, 2903); // 3ff68
+  debris3f890(g, ax, bx); // 3ff71
+  ax = (ax + 0x4) & 0xffff; // 3ff76
+  debris3f890(g, ax, bx); // 3ff7a
+  ax = (ax + 0x4) & 0xffff; // 3ff7f
+  debris3f890(g, ax, bx); // 3ff83
+  ax = (ax + 0x4) & 0xffff; // 3ff88
+  debris3f890(g, ax, bx); // 3ff8c
+  ax = (ax + 0x4) & 0xffff; // 3ff91
+  debris3f890(g, ax, bx); // 3ff95
+  ax = (ax + 0x4) & 0xffff; // 3ff9a
+  debris3f890(g, ax, bx); // 3ff9e
+  ax = g.w(0xf3e93); // 3ffa3
+  bx = g.w(0xf3e95); // 3ffa9
+  ax = (ax + 0x0) & 0xffff; // 3ffb0
+  bx = (bx + 0x10) & 0xffff; // 3ffb4
+  g.setb(0xff342, 11); // 3ffb8
+  g.setw(0xf3ebf, 1210); // 3ffbf
+  debris3f890(g, ax, bx); // 3ffc8
+  ax = g.w(0xf3e93); // 3ffcd
+  bx = g.w(0xf3e95); // 3ffd3
+  ax = (ax + 0x10) & 0xffff; // 3ffda
+  bx = (bx + 0x30) & 0xffff; // 3ffde
+  g.setb(0xff342, 11); // 3ffe2
+  g.setw(0xf3ebf, 1222); // 3ffe9
+  debris3f890(g, ax, bx); // 3fff2
+  ax = g.w(0xf3e93); // 3fff7
+  bx = g.w(0xf3e95); // 3fffd
+  ax = (ax + 0x0) & 0xffff; // 40004
+  bx = (bx + 0x10) & 0xffff; // 40008
+  g.setb(0xff342, 11); // 4000c
+  g.setw(0xf3ebf, 1222); // 40013
+  debris3f890(g, ax, bx); // 4001c
+  ax = g.w(0xf3e93); // 40021
+  bx = g.w(0xf3e95); // 40027
+  ax = (ax + 0x0) & 0xffff; // 4002e
+  bx = (bx + 0x10) & 0xffff; // 40032
+  g.setb(0xff342, 11); // 40036
+  g.setw(0xf3ebf, 1210); // 4003d
+  debris3f890(g, ax, bx); // 40046
+  ax = g.w(0xf3e93); // 4004b
+  bx = g.w(0xf3e95); // 40051
+  ax = (ax + 0x18) & 0xffff; // 40058
+  bx = (bx + 0x38) & 0xffff; // 4005c
+  g.setb(0xff342, 11); // 40060
+  g.setw(0xf3ebf, 1210); // 40067
+  debris3f890(g, ax, bx); // 40070
+  ax = g.w(0xf3e93); // 40075
+  bx = g.w(0xf3e95); // 4007b
+  ax = (ax + 0x0) & 0xffff; // 40082
+  bx = (bx + 0x30) & 0xffff; // 40086
+  g.setb(0xff342, 11); // 4008a
+  g.setw(0xf3ebf, 1222); // 40091
+  debris3f890(g, ax, bx); // 4009a
+  eax = saved; // 4009f
+  g.setb(0xff33a, eax & 0xff); // 400a0
+  return; // 400a5
 }
 
 // FUN_000400a6 (static 0x400a6..0x4011b)
 export function destroyType7(g, ebp) {
   const m = g.m;
   let ax = 0, bx = 0, edi = 0, eax = 0;
-  g.setb(0xff32f, 0); // 400a6 mov byte ptr [0xff32f], 0
-  g.setb(0xff32d, 12); // 400ad mov byte ptr [0xff32d], 0xc
-  g.setb(0xff32e, 0); // 400b4 mov byte ptr [0xff32e], 0
-  g.setw(0xf3ebf, 1692); // 400bb mov word ptr [0xf3ebf], 0x69c
-  g.setb(0xff342, 11); // 400c4 mov byte ptr [0xff342], 0xb
-  ax = m.u16(ebp); // 400cb mov ax, word ptr [ebp]
-  bx = m.u16(ebp + 2); // 400cf mov bx, word ptr [ebp + 2]
-  ax = (ax + 0x14) & 0xffff; // 400d3 add ax, 0x14
-  bx = (bx + 0x14) & 0xffff; // 400d7 add bx, 0x14
-  debris3f890(g, ax, bx); // 400db call 0x3f890
-  ax = (ax + 0x1e) & 0xffff; // 400e0 add ax, 0x1e
-  g.setw(0xf3ebf, 1704); // 400e4 mov word ptr [0xf3ebf], 0x6a8
-  debris3f890(g, ax, bx); // 400ed call 0x3f890
-  bx = (bx + 0x1e) & 0xffff; // 400f2 add bx, 0x1e
-  g.setw(0xf3ebf, 1716); // 400f6 mov word ptr [0xf3ebf], 0x6b4
-  debris3f890(g, ax, bx); // 400ff call 0x3f890
-  ax = (ax - 0x19) & 0xffff; // 40104 sub ax, 0x19
-  bx = (bx - 0x4) & 0xffff; // 40108 sub bx, 4
-  g.setw(0xf3ebf, 1728); // 4010c mov word ptr [0xf3ebf], 0x6c0
-  debris3f890(g, ax, bx); // 40115 call 0x3f890
-  return; // 4011a ret 
+  g.setb(0xff32f, 0); // 400a6
+  g.setb(0xff32d, 12); // 400ad
+  g.setb(0xff32e, 0); // 400b4
+  g.setw(0xf3ebf, 1692); // 400bb
+  g.setb(0xff342, 11); // 400c4
+  ax = m.u16(ebp); // 400cb
+  bx = m.u16(ebp + 2); // 400cf
+  ax = (ax + 0x14) & 0xffff; // 400d3
+  bx = (bx + 0x14) & 0xffff; // 400d7
+  debris3f890(g, ax, bx); // 400db
+  ax = (ax + 0x1e) & 0xffff; // 400e0
+  g.setw(0xf3ebf, 1704); // 400e4
+  debris3f890(g, ax, bx); // 400ed
+  bx = (bx + 0x1e) & 0xffff; // 400f2
+  g.setw(0xf3ebf, 1716); // 400f6
+  debris3f890(g, ax, bx); // 400ff
+  ax = (ax - 0x19) & 0xffff; // 40104
+  bx = (bx - 0x4) & 0xffff; // 40108
+  g.setw(0xf3ebf, 1728); // 4010c
+  debris3f890(g, ax, bx); // 40115
+  return; // 4011a
 }
 
 // FUN_0004011b (static 0x4011b..0x402d1)
 export function destroyType8(g, ebp) {
   const m = g.m;
   let ax = 0, bx = 0, edi = 0, eax = 0;
-  eax = g.b(0xff33a); // 4011b movzx eax, byte ptr [0xff33a]
-  const saved = eax; // 40122 push eax
-  g.setb(0xff33a, 0); // 40123 mov byte ptr [0xff33a], 0
-  ax = m.u16(ebp); // 4012a mov ax, word ptr [ebp]
-  bx = m.u16(ebp + 2); // 4012e mov bx, word ptr [ebp + 2]
-  g.setw(0xf3e93, ax); // 40132 mov word ptr [0xf3e93], ax
-  g.setw(0xf3e95, bx); // 40138 mov word ptr [0xf3e95], bx
-  g.setb(0xff32f, 0); // 4013f mov byte ptr [0xff32f], 0
-  g.setb(0xff32d, 12); // 40146 mov byte ptr [0xff32d], 0xc
-  g.setb(0xff32e, 4); // 4014d mov byte ptr [0xff32e], 4
-  edi = S(0x1c1904); // 40154 mov edi, 0x1c1904
-  m.w32(ebp + 0x2e, edi); // 40159 mov dword ptr [ebp + 0x2e], edi
-  m.w16(edi + 0x6, ax); // 4015c mov word ptr [edi + 6], ax
-  m.w16(edi + 0x8, bx); // 40160 mov word ptr [edi + 8], bx
-  m.w16(edi + 0x2, ax); // 40164 mov word ptr [edi + 2], ax
-  m.w16(edi + 0x4, bx); // 40168 mov word ptr [edi + 4], bx
-  m.w16(edi + 0x0, 8); // 4016c mov word ptr [edi], 8
-  g.setd(0x132ff5, edi); // 40171 mov dword ptr [0x132ff5], edi
-  edi += 0xc; // 40177 add edi, 0xc
-  g.setb(0x132ff9, 8); // 4017a mov byte ptr [0x132ff9], 8
-  g.setd(0x132ff1, edi); // 40181 mov dword ptr [0x132ff1], edi
-  ax = (ax + 0x12) & 0xffff; // 40187 add ax, 0x12
-  bx = (bx + 0xe) & 0xffff; // 4018b add bx, 0xe
-  g.setb(0xff342, 0); // 4018f mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2875); // 40196 mov word ptr [0xf3ebf], 0xb3b
-  debris3f890(g, ax, bx); // 4019f call 0x3f890
-  ax = g.w(0xf3e93); // 401a4 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 401aa mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 401b1 add ax, 0x10
-  bx = (bx + 0x12) & 0xffff; // 401b5 add bx, 0x12
-  g.setb(0xff342, 0); // 401b9 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 1488); // 401c0 mov word ptr [0xf3ebf], 0x5d0
-  debris3f890(g, ax, bx); // 401c9 call 0x3f890
-  ax = g.w(0xf3e93); // 401ce mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 401d4 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x29) & 0xffff; // 401db add ax, 0x29
-  bx = (bx + 0x0) & 0xffff; // 401df add bx, 0
-  g.setb(0xff342, 0); // 401e3 mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2891); // 401ea mov word ptr [0xf3ebf], 0xb4b
-  debris3f890(g, ax, bx); // 401f3 call 0x3f890
-  ax = g.w(0xf3e93); // 401f8 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 401fe mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 40205 add ax, 0x10
-  bx = (bx + 0x16) & 0xffff; // 40209 add bx, 0x16
-  g.setb(0xff342, 0); // 4020d mov byte ptr [0xff342], 0
-  g.setw(0xf3ebf, 2914); // 40214 mov word ptr [0xf3ebf], 0xb62
-  debris3f890(g, ax, bx); // 4021d call 0x3f890
-  ax = g.w(0xf3e93); // 40222 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 40228 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x20) & 0xffff; // 4022f add ax, 0x20
-  bx = (bx + 0x0) & 0xffff; // 40233 add bx, 0
-  g.setb(0xff342, 11); // 40237 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 4023e mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 40247 call 0x3f890
-  ax = g.w(0xf3e93); // 4024c mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 40252 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 40259 add ax, 0x10
-  bx = (bx + 0x0) & 0xffff; // 4025d add bx, 0
-  g.setb(0xff342, 11); // 40261 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 40268 mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 40271 call 0x3f890
-  ax = g.w(0xf3e93); // 40276 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 4027c mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x10) & 0xffff; // 40283 add ax, 0x10
-  bx = (bx + 0x20) & 0xffff; // 40287 add bx, 0x20
-  g.setb(0xff342, 11); // 4028b mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1222); // 40292 mov word ptr [0xf3ebf], 0x4c6
-  debris3f890(g, ax, bx); // 4029b call 0x3f890
-  ax = g.w(0xf3e93); // 402a0 mov ax, word ptr [0xf3e93]
-  bx = g.w(0xf3e95); // 402a6 mov bx, word ptr [0xf3e95]
-  ax = (ax + 0x0) & 0xffff; // 402ad add ax, 0
-  bx = (bx + 0x10) & 0xffff; // 402b1 add bx, 0x10
-  g.setb(0xff342, 11); // 402b5 mov byte ptr [0xff342], 0xb
-  g.setw(0xf3ebf, 1210); // 402bc mov word ptr [0xf3ebf], 0x4ba
-  debris3f890(g, ax, bx); // 402c5 call 0x3f890
-  eax = saved; // 402ca pop eax
-  g.setb(0xff33a, eax & 0xff); // 402cb mov byte ptr [0xff33a], al
-  return; // 402d0 ret 
+  eax = g.b(0xff33a); // 4011b
+  const saved = eax; // 40122
+  g.setb(0xff33a, 0); // 40123
+  ax = m.u16(ebp); // 4012a
+  bx = m.u16(ebp + 2); // 4012e
+  g.setw(0xf3e93, ax); // 40132
+  g.setw(0xf3e95, bx); // 40138
+  g.setb(0xff32f, 0); // 4013f
+  g.setb(0xff32d, 12); // 40146
+  g.setb(0xff32e, 4); // 4014d
+  edi = S(0x1c1904); // 40154
+  m.w32(ebp + 0x2e, edi); // 40159
+  m.w16(edi + 0x6, ax); // 4015c
+  m.w16(edi + 0x8, bx); // 40160
+  m.w16(edi + 0x2, ax); // 40164
+  m.w16(edi + 0x4, bx); // 40168
+  m.w16(edi + 0x0, 8); // 4016c
+  g.setd(0x132ff5, edi); // 40171
+  edi += 0xc; // 40177
+  g.setb(0x132ff9, 8); // 4017a
+  g.setd(0x132ff1, edi); // 40181
+  ax = (ax + 0x12) & 0xffff; // 40187
+  bx = (bx + 0xe) & 0xffff; // 4018b
+  g.setb(0xff342, 0); // 4018f
+  g.setw(0xf3ebf, 2875); // 40196
+  debris3f890(g, ax, bx); // 4019f
+  ax = g.w(0xf3e93); // 401a4
+  bx = g.w(0xf3e95); // 401aa
+  ax = (ax + 0x10) & 0xffff; // 401b1
+  bx = (bx + 0x12) & 0xffff; // 401b5
+  g.setb(0xff342, 0); // 401b9
+  g.setw(0xf3ebf, 1488); // 401c0
+  debris3f890(g, ax, bx); // 401c9
+  ax = g.w(0xf3e93); // 401ce
+  bx = g.w(0xf3e95); // 401d4
+  ax = (ax + 0x29) & 0xffff; // 401db
+  bx = (bx + 0x0) & 0xffff; // 401df
+  g.setb(0xff342, 0); // 401e3
+  g.setw(0xf3ebf, 2891); // 401ea
+  debris3f890(g, ax, bx); // 401f3
+  ax = g.w(0xf3e93); // 401f8
+  bx = g.w(0xf3e95); // 401fe
+  ax = (ax + 0x10) & 0xffff; // 40205
+  bx = (bx + 0x16) & 0xffff; // 40209
+  g.setb(0xff342, 0); // 4020d
+  g.setw(0xf3ebf, 2914); // 40214
+  debris3f890(g, ax, bx); // 4021d
+  ax = g.w(0xf3e93); // 40222
+  bx = g.w(0xf3e95); // 40228
+  ax = (ax + 0x20) & 0xffff; // 4022f
+  bx = (bx + 0x0) & 0xffff; // 40233
+  g.setb(0xff342, 11); // 40237
+  g.setw(0xf3ebf, 1222); // 4023e
+  debris3f890(g, ax, bx); // 40247
+  ax = g.w(0xf3e93); // 4024c
+  bx = g.w(0xf3e95); // 40252
+  ax = (ax + 0x10) & 0xffff; // 40259
+  bx = (bx + 0x0) & 0xffff; // 4025d
+  g.setb(0xff342, 11); // 40261
+  g.setw(0xf3ebf, 1210); // 40268
+  debris3f890(g, ax, bx); // 40271
+  ax = g.w(0xf3e93); // 40276
+  bx = g.w(0xf3e95); // 4027c
+  ax = (ax + 0x10) & 0xffff; // 40283
+  bx = (bx + 0x20) & 0xffff; // 40287
+  g.setb(0xff342, 11); // 4028b
+  g.setw(0xf3ebf, 1222); // 40292
+  debris3f890(g, ax, bx); // 4029b
+  ax = g.w(0xf3e93); // 402a0
+  bx = g.w(0xf3e95); // 402a6
+  ax = (ax + 0x0) & 0xffff; // 402ad
+  bx = (bx + 0x10) & 0xffff; // 402b1
+  g.setb(0xff342, 11); // 402b5
+  g.setw(0xf3ebf, 1210); // 402bc
+  debris3f890(g, ax, bx); // 402c5
+  eax = saved; // 402ca
+  g.setb(0xff33a, eax & 0xff); // 402cb
+  return; // 402d0
 }
