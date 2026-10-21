@@ -14,7 +14,7 @@ const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
 const last = addrs.map((a) => s.g.d(parseInt(a, 16)));
 for (let p = 0; p < Number(nArg); p++) {
   s.addTicks(4);
-  try { s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); break; }
+  try { s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); if (process.env.STACK) console.log(e.stack); break; }
   addrs.forEach((a, i) => {
     const v = s.g.d(parseInt(a, 16));
     if (v !== last[i]) { console.log(`pass ${p}: ${a} ${last[i].toString(16)} -> ${v.toString(16)}`); last[i] = v; }
