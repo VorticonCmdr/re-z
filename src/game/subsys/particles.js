@@ -7,11 +7,11 @@
 import { S, D_CODE } from '../memory.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
-import { callCode, CODE_CALLBACKS, randEax, s16, s8 } from './fxcommon.js';
+import { callCode, CODE_CALLBACKS, randEax, s16, s8, mapCell } from './fxcommon.js';
 import { putPixel } from './control.js';
-import { Draw } from './draw.js';
+import { Draw, fxPixel } from './draw.js';
 import { playSample, nearView } from './sound.js';
-import { explosion } from './blast.js';
+import { explosion, blast } from './blast.js';
 
 const FREE = 0xfc18;
 
@@ -41,14 +41,17 @@ export function freeParticle(g) {
 // FUN_0006beaf: spawn CX particles of the kind whose init routine is in [0xf409c]; position
 // and parameters in 0xf3d47/0xf3d49, 0xff32d (+0x18), 0xff32e (+0x1b), 0xf3ebf (+0x1c),
 // 0xff342 (+0x1a), 0xff32c (+0xf), 0xff32f (+0x10/+0x11), trail 0x132ff1/0x132ff5/0x132ff9.
+// Returns the last particle started (the EBP the caller sees afterwards), or null (EBP unchanged).
 export function spawnParticles(g, cx) {
-  if (g.b(0xff33a) !== 0) return;
+  let last = null;
+  if (g.b(0xff33a) !== 0) return last;
   let ecx = cx & 0xffff;
   if (ecx === 0) g.unsupported(0x6bf60, 'FUN_0006beaf with CX = 0 (DEC/JNZ wraps)');
   const m = g.m;
   for (; ecx > 0; ecx--) {
     const ebp = freeParticle(g);
-    if (ebp === null) return;
+    if (ebp === null) return last;
+    last = ebp;
     m.w16(ebp, 0);
     m.w16(ebp + 2, 0);
     m.w16(ebp + 4, 0);
@@ -69,6 +72,7 @@ export function spawnParticles(g, cx) {
     m.w16(ebp + 0x1e, 0);
     callCode(g, g.d(0xf409c), { ebp }, 0x6bf5a);
   }
+  return last;
 }
 
 // FUN_0006bf68: smoke puffs (12 at detail [0xff36d] >= 1, 6 below 0, else 3 + rand & 7)
@@ -118,7 +122,7 @@ function smokeParticles(g, cx) {
 // FUN_0006a7f5: debris particles (init 0x6a804)
 export function spawnDebris(g, cx) {
   g.setd(0xf409c, S(0x6a804));
-  spawnParticles(g, cx);
+  return spawnParticles(g, cx);
 }
 CODE_CALLBACKS.set(0x6a804, (g, { ebp }) => {
   const m = g.m;
@@ -216,6 +220,105 @@ export function sparkInit(g, ebp) {
   m.w32(ebp + 0x14, S(0x6c05a));
   m.w16(ebp + 0x12, 0xc8);
 }
+
+// FUN_0006adb4: CX rock chunks (init 0x6adc3: a spark thrown 2 higher, spinning (+0x20 =
+// (rand & 0x3f) - 0x20), life 0xc8; expiry 0x6adef: (rand & 3) + 4 debris particles of sprite
+// [0x13308a] and 2/4/6/8 of [0x13308c] at its position, then freed)
+export function spawnRocks(g, cx) {
+  g.setd(0xf409c, S(0x6adc3));
+  spawnParticles(g, cx);
+}
+CODE_CALLBACKS.set(0x6adc3, (g, { ebp }) => {
+  const m = g.m;
+  sparkInit(g, ebp);
+  m.w8(ebp + 0xc, (m.u8(ebp + 0xc) - 2) & 0xff);
+  m.w32(ebp + 0x14, S(0x6adef));
+  m.w16(ebp + 0x12, 0xc8);
+  m.w16(ebp + 0x20, ((rand(g, 0x6adde) & 0x3f) - 0x20) & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+});
+CODE_CALLBACKS.set(0x6adef, (g, { ebp }) => {
+  const m = g.m;
+  g.setw(0xf3d47, (m.u16(ebp + 6) + g.w(0x1398c0) - 0x98) & 0xffff);
+  g.setw(0xf3d49, (m.u16(ebp + 8) + g.w(0x1398c2) - 0x54) & 0xffff);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32e, 0);
+  g.setb(0xff32d, 4);
+  g.setb(0xff342, 5);
+  g.setw(0xf3ebf, g.w(0x13308a));
+  spawnDebris(g, (rand(g, 0x6ae4f) & 3) + 4);
+  g.setw(0xf3ebf, g.w(0x13308c));
+  const d = g.b(0xff36d);
+  spawnDebris(g, d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 6 : 8);
+  m.w16(ebp, FREE);
+});
+
+// FUN_0006af81: CX falling parts of a destroyed object (init 0x6af90: a spark thrown 2 higher,
+// spinning, drag 4, life 0x190; landing 0x6b541: a blast of 0 at its position ([0x13c967]);
+// outside the map freed; on water sample 8 and a splash explosion, else sample 0xb, an
+// explosion of 0 ([0x13c96c], [0x13c967]) and 4 / 8 / 16 / 32 debris particles)
+export function spawnFallingParts(g, cx) {
+  g.setd(0xf409c, S(0x6af90));
+  spawnParticles(g, cx);
+}
+function fallingPartInit(g, ebp, ret) {
+  const m = g.m;
+  sparkInit(g, ebp);
+  m.w8(ebp + 0xc, (m.u8(ebp + 0xc) - 2) & 0xff);
+  m.w32(ebp + 0x14, S(0x6b541));
+  m.w16(ebp + 0x12, 0x190);
+  m.w16(ebp + 0x20, ((rand(g, ret) & 0x3f) - 0x20) & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+  m.w8(ebp + 0xd, 4);
+  m.w8(ebp + 0xe, 4);
+}
+CODE_CALLBACKS.set(0x6af90, (g, { ebp }) => fallingPartInit(g, ebp, 0x6afab));
+// FUN_0006afc4: the same particle for the parts of a tree (init 0x6afd3, the same code)
+export function spawnTreeParts(g, cx) {
+  g.setd(0xf409c, S(0x6afd3));
+  spawnParticles(g, cx);
+}
+CODE_CALLBACKS.set(0x6afd3, (g, { ebp }) => fallingPartInit(g, ebp, 0x6afee));
+CODE_CALLBACKS.set(0x6b541, (g, { ebp }) => {
+  const m = g.m;
+  const pos = () => [(m.u16(ebp + 6) + g.w(0x1398c0)) & 0xffff, (m.u16(ebp + 8) + g.w(0x1398c2)) & 0xffff];
+  let [ax, bx] = pos();
+  g.setb(0x13c967, 1);
+  blast(g, ax, bx, 0, ebp);
+  g.setb(0x13c967, 0);
+  [ax, bx] = pos();
+  const esi = mapCell(ax, bx) + 0x4000;
+  if ((esi | 0) <= (S(0xfa910) | 0) || (esi | 0) > (S(0xfe910) | 0)) {
+    m.w32(ebp + 0x14, S(0x6c05a));
+    m.w16(ebp, FREE);
+    return;
+  }
+  const c = m.u8(esi) & 0x7f;
+  const water = c === 9 || c === 0x26 || c === 0x2a || c === 0x27 || c === 0x28;
+  if (water) {
+    m.w32(ebp + 0x14, S(0x6c05a));
+    m.w16(ebp, FREE);
+  }
+  if (nearView(g, ax, bx)) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, water ? 8 : 0xb));
+  }
+  g.setb(0x13c96c, 1);
+  g.setb(0x13c967, 1);
+  explosion(g, ax, bx, 0, ebp);
+  g.setb(0x13c967, 0);
+  g.setb(0x13c96c, 0);
+  if (water) return;
+  g.setw(0xf3d47, (m.u16(ebp + 6) + g.w(0x1398c0) - 0x9a) & 0xffff);
+  g.setw(0xf3d49, (m.u16(ebp + 8) + g.w(0x1398c2) - 0x50) & 0xffff);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32e, 0);
+  g.setb(0xff32d, 4);
+  g.setw(0xf3ebf, 0xfa);
+  const d = g.b(0xff36d);
+  spawnDebris(g, d === 0 ? 4 : d === 1 ? 8 : d === 2 ? 0x10 : 0x20);
+  m.w16(ebp, FREE);
+});
 
 // FUN_0006aa75: CX burning pieces (init 0x6aa84: a spark thrown higher (+0xc = -13, half the
 // horizontal speed, drag 1), kind flags | 0x30, spinning (+0x20 = (rand & 0x3f) - 0x20), life
@@ -440,6 +543,7 @@ function project(g) {
 // FUN_0006c1b4 do_pixel_fx
 export function doPixelFx(g) {
   const m = g.m;
+  g.fxLog = g.fxDraws = []; // the pass's effect draws (src/game/subsys/draw.js fxPixel)
   videoCall(g, 0xf436c, 0x6c1b4);
   g.setw(0x1398d0, 1);
   g.setw(0x1398d2, 0x1d7);
@@ -486,8 +590,12 @@ const drawSkipped = (g) => g.m.u8((g.d(0xf4158) + S(0xc00ea)) >>> 0) !== 0;
 // only their bank switching and these colour bytes are game memory
 function pixelDriver(g, ptr, site, ax, bx, dl) {
   const t = (g.d(ptr) - D_CODE) >>> 0;
-  if (t === 0x3d5d9) { putPixel(g, ax, bx); return; }
+  if (t === 0x3d5d9) { fxPixel(g, ax, bx, dl); putPixel(g, ax, bx); return; }
   if (t === 0x3d646) {
+    fxPixel(g, ax, bx, dl);
+    fxPixel(g, ax + 1, bx, dl);
+    fxPixel(g, ax + 1, bx + 1, dl);
+    fxPixel(g, ax, bx + 1, dl);
     putPixel(g, ax, bx);
     putPixel(g, ax + 1, bx);
     putPixel(g, ax + 1, bx + 1);
@@ -499,6 +607,10 @@ function pixelDriver(g, ptr, site, ax, bx, dl) {
     const tb = m.u32(S(0x105e32) + g.w(0x1078bc) * 4);
     if (m.u8((tb + dl * 4) >>> 0) === 0xff) return;
     for (let i = 0; i < 3; i++) g.setb(0x13c6fb + i, m.u8((tb + dl * 4 + i) >>> 0));
+    fxPixel(g, ax, bx, g.b(0x13c6fb));
+    fxPixel(g, ax, bx + 1, g.b(0x13c6fc));
+    fxPixel(g, ax + 1, bx, g.b(0x13c6fc));
+    fxPixel(g, ax + 1, bx + 1, g.b(0x13c6fd));
     putPixel(g, ax, bx);
     putPixel(g, ax, bx + 1);
     putPixel(g, ax + 1, bx);

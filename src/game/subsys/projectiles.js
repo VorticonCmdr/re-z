@@ -12,7 +12,7 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
 import { unitsNearSector, mapCell, s16, s8 } from './fxcommon.js';
-import { playSample, panToScreenX, nearView } from './sound.js';
+import { playSample, panToScreenX, nearView, setChannelVolume } from './sound.js';
 import { explosion } from './blast.js';
 import { Draw } from './draw.js';
 import { idle62979 as duck } from './idle.js';
@@ -63,7 +63,7 @@ export function createProjectile(g, ebp, ax, bx, cx, dx, esi) {
   if (nearView(g, ax, bx) && g.b(0x138da1) !== 0xff && g.b(0x13446b) !== 0) {
     const al = playSample(g, g.b(0x138da1));
     panToScreenX(g, al); // FUN_000456fe
-    if (g.b(0x138da2) !== 0xff && al !== 0xff) g.unsupported(0x598f8, 'second projectile sample setting (FUN_00022b87)');
+    if (g.b(0x138da2) !== 0xff && (al & 0xff) !== 0xff) setChannelVolume(g, al, g.b(0x138da2)); // FUN_00022b87
   }
   const rec = initRecord(g, ebp, ax, bx, cx, dx, esi);
   if (rec === null) return null;
@@ -90,6 +90,37 @@ export function createProjectile(g, ebp, ax, bx, cx, dx, esi) {
   m.w16(rec + 0xc, q);
   m.w16(rec + 0xe, q);
   m.w32(rec + 0x10, tbl);
+  m.w16(rec + 0x26, 0);
+  m.w8(rec + 0x1f, (m.u8(S(0x10714b) + (m.u8(g.d(0xf40c0)) & 0x7f)) + 1) & 0xff);
+  return rec;
+}
+
+// FUN_00059561 (EBP = the shooter): a missile from (ax, bx) to (cx, dx), ESI = size; sample
+// [0x138d9f] near the shooter; kind by [0xf3e93]: 0x2a -> +0x21 = 0x15, 0x29 -> 0x25, else 3;
+// +0x2a = 0, speed +0x17 = 0x10, angle FUN_00012131 into +0x18 (1/256 turns), no arc (+0xc,
+// +0x10 = 0), start height from the shooter's cell. Returns the record or null (CF).
+export function createMissile(g, ebp, ax, bx, cx, dx, esi) {
+  const m = g.m;
+  ax &= 0xffff; bx &= 0xffff; cx &= 0xffff; dx &= 0xffff;
+  if (ax === cx && bx === dx) return null;
+  if (esi === 0) return null;
+  scatterTarget(g, ebp, cx, dx); // FUN_000597bf
+  g.setd(0xf40c0, m.u32(ebp + 0x10));
+  if (nearView(g, ax, bx) && g.b(0x138d9f) !== 0xff && g.b(0x13446b) !== 0) {
+    const al = playSample(g, g.b(0x138d9f));
+    panToScreenX(g, al); // FUN_000456fe
+    if (g.b(0x138da2) !== 0xff && (al & 0xff) !== 0xff) setChannelVolume(g, al, g.b(0x138da2)); // FUN_00022b87
+  }
+  const rec = initRecord(g, ebp, ax, bx, cx, dx, esi);
+  if (rec === null) return null;
+  const k = g.w(0xf3e93);
+  m.w8(rec + 0x21, k === 0x2a ? 0x15 : k === 0x29 ? 0x25 : 3);
+  m.w8(rec + 0x2a, 0);
+  m.w8(rec + 0x17, 0x10);
+  const a = angleTo(ax, bx, cx, dx);
+  m.w8(rec + 0x18, Math.floor(((a << 8) >>> 0) / 0x168) & 0xff);
+  m.w16(rec + 0xc, 0);
+  m.w32(rec + 0x10, 0);
   m.w16(rec + 0x26, 0);
   m.w8(rec + 0x1f, (m.u8(S(0x10714b) + (m.u8(g.d(0xf40c0)) & 0x7f)) + 1) & 0xff);
   return rec;
@@ -279,7 +310,11 @@ function projectile(g, ebp) {
   if (!(cxr > dx || (cxr === dx && bxr > ax))) { impact(g, ebp); return; }
   // 0x58b1a
   const k = m.u8(ebp + 0x21);
-  if (k & 1) { g.unsupported(0x58c43, 'projectile kind +0x21 bit 0 (FUN_000590c5)'); return; }
+  if (k & 1) { // 0x58c43
+    if (missileFlight(g, ebp)) { impact(g, ebp); return; }
+    dodge(g, ebp);
+    return;
+  }
   if (k & 0x40) { g.unsupported(0x58c54, 'projectile kind +0x21 bit 6 (FUN_000591f3)'); return; }
   if (m.u8(ebp + 0x2a) === 1) { g.unsupported(0x58c65, 'projectile +0x2a = 1 (FUN_000592bb)'); return; }
   if (s16(m.u16(ebp + 0xc)) < 0) {
@@ -317,10 +352,106 @@ function projectile(g, ebp) {
   d2.done();
   if (m.u8(ebp + 0x21) & 4) {
     m.w8(ebp + 0x21, m.u8(ebp + 0x21) & 0xfb);
-    g.unsupported(0x58c37, 'projectile launch smoke (FUN_000599ec)');
-    return;
+    launchSmoke(g, ebp); // FUN_000599ec
   }
   dodge(g, ebp); // FUN_00058f24
+}
+
+// FUN_000590c5: a missile's pass (+0x21 bit 0): frame +0x10 = (+0x10 + 1) & 3, speed +0x17 +
+// 0x10 up to 0xff; a trail (FUN_00059383: with +0x21 bit 4 kind 0x2a for the first 5 passes
+// only, else kind 0); +0x26 + 1; terrain higher than +0x1f stops it (CF, the impact); else
+// drawn rotated (sprite 0x14e1 with bit 4, 0x1531 with bit 5, else 0x656 + frame; zoom 1,
+// angle 0xff - +0x18, colour slot +0x1e & 3) and the launch flash of the first pass at the
+// old position + (6, 4)
+function missileFlight(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x10, (m.u8(ebp + 0x10) + 1) & 3);
+  if (m.u8(ebp + 0x17) <= 0xef) m.w8(ebp + 0x17, m.u8(ebp + 0x17) + 0x10);
+  if (m.u8(ebp + 0x21) & 0x10) {
+    g.setw(0xf3e93, 0x2a);
+    if (m.s16(ebp + 0x26) < 5) {
+      g.setw(0xf3e95, m.u8(ebp + 0x18));
+      missileTrail(g, ebp);
+    }
+  } else {
+    g.setw(0xf3e93, 0);
+    missileTrail(g, ebp);
+  }
+  m.w16(ebp + 0x26, m.u16(ebp + 0x26) + 1);
+  const x = g.w(0xf3dbb), y = g.w(0xf3dbd);
+  const terrain = m.u8(S(0x10714b) + (m.u8(mapCell(x, y) + 0x4000) & 0x7f));
+  m.w16(ebp, x);
+  m.w16(ebp + 2, y);
+  if (terrain > m.u8(ebp + 0x1f)) return true;
+  let cx = m.u32(ebp + 0x10);
+  if (m.u8(ebp + 0x21) & 0x10) cx = 0x14e1;
+  else if (m.u8(ebp + 0x21) & 0x20) cx = 0x1531;
+  else cx = (cx + 0x656) >>> 0;
+  g.setw(0xd052c, 1);
+  const d = new Draw(g);
+  d.colour(m.u8(ebp + 0x1e) & 3);
+  d.done();
+  g.setd(0xf4130, (0xff - m.u8(ebp + 0x18)) >>> 0);
+  const d2 = new Draw(g);
+  d2.rotozoom((x - g.w(0xf3f60)) & 0xffff, (y - g.w(0xf3f64)) & 0xffff, cx & 0xffff); // FUN_000466a8
+  d2.done();
+  if (m.u8(ebp + 0x21) & 4) {
+    m.w8(ebp + 0x21, m.u8(ebp + 0x21) & 0xfb);
+    g.setw(0xf3e9b, g.w(0xf3e9b) + 6);
+    g.setw(0xf3e9d, g.w(0xf3e9d) + 4);
+    launchSmoke(g, ebp);
+  }
+  return false;
+}
+
+// FUN_00059383: up to two trail records (FUN_0005942f: first free of 400 at 0x16e424) at the
+// position + (4, 4) (+ (1, 3) for angles below 0x80): frame 0, countdown 1, delay 1, +7 = 1 for
+// kind [0xf3e93] = 0x2a, +8 = [0xf3e95]; the second halfway back to the previous position
+// when that lies more than 8 px away
+function missileTrail(g, ebp) {
+  const m = g.m;
+  let ax = g.w(0xf3dbb), bx = g.w(0xf3dbd);
+  for (let edi = 2; ; ) {
+    let esi = S(0x16e424);
+    let n = 0x190;
+    for (; n > 0; n--, esi += 0xa) if (m.u16(esi) === 0xffff) break;
+    if (n === 0) return;
+    let x = (ax + 4) & 0xffff, y = (bx + 4) & 0xffff;
+    if (m.u8(ebp + 0x18) < 0x80) { x = (x + 1) & 0xffff; y = (y + 3) & 0xffff; }
+    m.w16(esi, x);
+    m.w16(esi + 2, y);
+    m.w8(esi + 4, 0);
+    m.w8(esi + 5, 1);
+    m.w8(esi + 6, 1);
+    m.w8(esi + 7, g.w(0xf3e93) === 0x2a ? 1 : 0);
+    m.w8(esi + 8, g.w(0xf3e95) & 0xff);
+    if (--edi === 0) return;
+    let cx = s16((m.u16(ebp) - g.w(0xf3dbb)) & 0xffff);
+    let dx = s16((m.u16(ebp + 2) - g.w(0xf3dbd)) & 0xffff);
+    for (;;) {
+      if (cx > 8 || cx < -8 || dx > 8 || dx < -8) {
+        cx >>= 1; // SAR CX,1
+        ax = (ax + cx) & 0xffff;
+        dx >>= 1;
+        bx = (bx + dx) & 0xffff;
+        break; // JMP 0x59396: the next record
+      }
+      return;
+    }
+  }
+}
+
+// FUN_000599ec: the muzzle flash of the first flight pass: sprite 0x161 + (rand & 3) at the
+// position before the step ([0xf3e9b], [0xf3e9d]) - 6 on the screen, unless +0x21 bit 1 (the
+// RNG is called only then)
+function launchSmoke(g, ebp) {
+  if (g.m.u8(ebp + 0x21) & 2) return;
+  const ax = (g.w(0xf3e9b) - g.w(0xf3f60)) & 0xffff;
+  const bx = (g.w(0xf3e9d) - g.w(0xf3f64)) & 0xffff;
+  const cx = ((rand(g, 0x59a15) & 3) + 0x161) & 0xffff;
+  const d = new Draw(g);
+  d.sprite(0xf42f0, (ax - 6) & 0xffff, (bx - 6) & 0xffff, cx);
+  d.done();
 }
 
 // 0x589df: the impact: an explosion of size +0x19 at the position (0x58a60: [0x13c942] =

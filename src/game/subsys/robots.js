@@ -14,8 +14,9 @@ import { stateWalk, stateWalkBack } from './walk.js';
 import { stateSalute } from './flags.js';
 // order step and order-started states: src/game/subsys/unitorders.js
 import { orderStep, stateTurn, stateAcknowledge } from './unitorders.js';
-import { stateFire } from './combat.js';
-import { stateAimedFire, stateRapidFire, stateGrenade } from './engage.js';
+import { stateFire, stateRocket } from './combat.js';
+import { stateGoingDown } from './damage.js';
+import { stateAimedFire, stateRapidFire, stateGrenade, stateGrenadeAt } from './engage.js';
 import { takeGroupOrder } from './states.js';
 import { IDLE_ANIMS, stateIdleToggle, stateIdleHold } from './idle.js';
 
@@ -317,10 +318,13 @@ export const STATE_HANDLERS = new Map([
   [0x23, stateIdleToggle], // FUN_00062047: the same bytes as FUN_0006200e
   [0x26, stateIdleHold], // FUN_00062116 (idle.js)
   [0x14, stateFire], // FUN_00075884 (combat.js)
+  [0x15, stateRocket], // FUN_000759ec (combat.js)
   [0xf, stateWaitPath], // FUN_00076e64 (states.js)
   [5, stateAimedFire], // FUN_0007444c (engage.js)
   [0x39, stateRapidFire], // FUN_0007432f (engage.js)
   [0x31, stateGrenade], // FUN_00062b22 (engage.js)
+  [0x42, stateGrenadeAt], // FUN_000758d0 (engage.js)
+  [0x44, stateGoingDown], // FUN_00061818 (damage.js)
 ]);
 
 register(0x5f8ad, doRobots);

@@ -137,8 +137,9 @@ export const INGAME_CLASSES = {
   isr: [[0x13a5e2 + D3, 0x13a5e6 + D3]],
   mixer: [[0x144f74 + D3, 0x144f94 + D3], [0x1e47ac + D3, 0x1e4890 + D3],
     // the channels the game keeps for its looped samples (water 0x11d731, factory 0x11d73a) and
-    // the XMIDI trigger callback's flag 0x11de8e (the port runs the XMIDI service)
-    [0x11d731 + D3, 0x11d732 + D3], [0x11d73a + D3, 0x11d73b + D3], [0x11de8e + D3, 0x11de92 + D3],
+    // the XMIDI trigger callback's flag 0x11de8e and the queued-branch flag 0x11de7c it clears
+    // (FUN_0002314e; the port runs the XMIDI service, the oracle stubs Miles)
+    [0x11d731 + D3, 0x11d732 + D3], [0x11d73a + D3, 0x11d73b + D3], [0x11de8e + D3, 0x11de92 + D3], [0x11de7c + D3, 0x11de80 + D3],
     [0x134471 + D3, 0x134472 + D3], // the channel of the last one-shot effect sample (playSample)
     // the per-channel stop flags 0x10cc06 + channel (FUN_000229b5 and the looped-sample stops)
     [0x10cc06 + D3, 0x10cc10 + D3]],

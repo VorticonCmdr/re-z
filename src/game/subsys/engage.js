@@ -16,7 +16,7 @@ import { selectedUnit, randomUnusedBit, stopUnit } from './orders.js';
 import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
-import { createProjectile } from './projectiles.js';
+import { createProjectile, createMissile } from './projectiles.js';
 import { orderDone } from './walk.js';
 import { stateIdle } from './states.js';
 
@@ -227,7 +227,7 @@ function approach(g, ebp, esi, ax, bx) {
     followPath(g, ebp); // FUN_0007a2d3
     m.w8(ebp + 0x5f, 1);
     m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x80);
-    if (m.u8(ebp + 0x79) === 1) g.unsupported(0x734e2, 'vehicle approaches an enemy (driving state)');
+    if (m.u8(ebp + 0x79) === 1) driveState(g, ebp, true); // 0x734e2
     return;
   }
   // 0x73540
@@ -237,7 +237,20 @@ function approach(g, ebp, esi, ax, bx) {
   m.w16(ebp + 0x48, w);
   m.w8(ebp + 0x5f, 1);
   m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x80);
-  if (m.u8(ebp + 0x79) === 1) g.unsupported(0x7355e, 'vehicle approaches an enemy (driving state)');
+  if (m.u8(ebp + 0x79) === 1) driveState(g, ebp, false); // 0x7355e
+}
+
+// 0x734e2 (leader, routed) / 0x7355e (member, straight): a vehicle takes its driving state
+// by type (0x18 0x35, 0x19 0x36, 0x1e 0x37, 0x20 0x38, 0x22 0x3a, 0x24 0x3b; 0x26: 0x3c as
+// leader, 9 as member; others 9) and its stat record +0x17 = (| 1) & ~2
+function driveState(g, ebp, leader) {
+  const m = g.m;
+  const T = { 0x18: 0x35, 0x19: 0x36, 0x1e: 0x37, 0x20: 0x38, 0x22: 0x3a, 0x24: 0x3b };
+  if (leader) T[0x26] = 0x3c;
+  const s = T[m.u8(ebp + 0x30)];
+  m.w8(ebp + 0x35, s === undefined ? 9 : s);
+  const edi = m.u32(ebp + 8);
+  m.w8(edi + 0x17, (m.u8(edi + 0x17) | 1) & 0xfd);
 }
 
 // FUN_0007b224: reaction delay +0x66 (ESI = the target): 0x7f for target word 0xd80 or a
@@ -553,7 +566,7 @@ function fireContinue(g, ebp) {
 
 // FUN_000636af: the nearest live member of group ESI other than EBP (32-bit squares; the later
 // one on a tie), or null (CF)
-function nearestMember(g, ebp, grp) {
+export function nearestMember(g, ebp, grp) {
   const m = g.m;
   g.setd(0x1390b8, 0x7fffffff);
   for (let i = 0; i < 0x15; i++) {
@@ -1005,18 +1018,59 @@ function distanceByteCF(g, ebp, cx, dx) {
   return m.u8((g.d(0xf4028) + bx) >>> 0);
 }
 
+// 0x7485a (FUN_0007483c for the shell types): a target that walks (states 2 / 7), drives
+// (stat record +0x17 bit 0) or is in state 8 and passes the aim roll (FUN_00063613) is led
+// along its facing: n = ((distance byte from (ax, bx) << 4) / [0xff302] (8 when 0)) & 0x3f
+// steps (at least one), each of the first word of the next node of its chain +0x20
+// ([0xf3e97]); [0xf3e93] = +0x88, [0x115e64] = 1
+function shellLead(g, ebp, esi, ax, bx, cx, dx) {
+  const m = g.m;
+  if (esi === 0xffffffff) return [cx, dx];
+  g.setb(0xf3e93, m.u8(esi + 0x88));
+  const st = m.u8(esi + 0x35);
+  if (st !== 2 && st !== 7) {
+    if (m.u8(esi + 0x79) === 1) {
+      if (!(m.u8(m.u32(esi + 8) + 0x17) & 1)) return [cx, dx];
+    } else if (st !== 8) return [cx, dx];
+  }
+  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
+  const sqb = (a, b) => {
+    const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
+    return (v * v) & 0xffff;
+  };
+  let d = (sqb(ax, cx) + sqb(bx, dx)) & 0xffff;
+  if (d > 0x3ff) d = 0x3ff;
+  let div = g.b(0xff302);
+  if (div === 0) { g.setb(0xff302, 8); div = 8; }
+  const q = Math.floor((m.u8((g.d(0xf4028) + d) >>> 0) << 4) / div);
+  if (q > 0xff) g.unsupported(0x748f3, 'DIV overflow in the shell lead');
+  g.setb(0x115e64, 1);
+  let n = q & 0x3f;
+  let edi = m.u32(esi + 0x20);
+  const f = m.u8(esi + 0x39);
+  if (f > 7) g.unsupported(0x7491b, 'shell lead: facing beyond the jump table');
+  const DX = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]][f & 7];
+  for (;;) {
+    const w = m.u16(edi);
+    edi = m.u32(edi + 4);
+    g.setw(0xf3e97, w);
+    cx = (cx + DX[0] * w) & 0xffff;
+    dx = (dx + DX[1] * w) & 0xffff;
+    if (n === 0) break;
+    if (--n === 0) break;
+  }
+  return [cx, dx];
+}
+
 // FUN_0007483c: aim ahead of a moving target. Types 0x16 / 0x21 / 0x22 (0x7499a): when the
 // target walks (states 2 / 7), drives (stat record +0x17 bit 0) or is in state 8 and the aim
 // roll succeeds (FUN_00063613), the aim point moves along the target's facing by
 // (distance byte from (ax, bx) << 4) / [0xff302] (8 when 0) * speed / 8, the speed being
 // +0x6 >> 2 (vehicles: the record's +7 >> 2). Other types: shell prediction, not translated.
-function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
+export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
   const m = g.m;
   const t = m.u8(ebp + 0x30);
-  if (t !== 0x16 && t !== 0x21 && t !== 0x22) {
-    g.unsupported(0x7485a, 'turret shell prediction (FUN_0007483c)');
-    return [cx, dx];
-  }
+  if (t !== 0x16 && t !== 0x21 && t !== 0x22) return shellLead(g, ebp, esi, ax, bx, cx, dx);
   if (esi === 0xffffffff) return [cx, dx];
   g.setb(0xf3e93, m.u8(esi + 6) >> 2);
   const st = m.u8(esi + 0x35);
@@ -1101,7 +1155,10 @@ function fireShell(g, ebp) {
   const m = g.m;
   g.setb(0x138afc, 0);
   const t = m.u8(ebp + 0x30);
-  if (t !== 0x22) { g.unsupported(0x5825c, `vehicle type 0x${t.toString(16)} fires (FUN_00058255)`); return false; }
+  if (t === 0x18) return fireMissiles(g, ebp); // 0x584bf
+  if (t === 0x20) { g.unsupported(0x58310, 'type 0x20 fires (FUN_0001f6b8)'); return false; }
+  if (t === 0x24) return false; // 0x5830e: STC
+  if (t !== 0x22) return fireGeneric(g, ebp);
   const edi = m.u32(ebp + 8);
   // FUN_0005872b (0x587a6)
   const f = m.u8(ebp + 0x39), tu = m.u8(edi + 0x15);
@@ -1149,6 +1206,144 @@ function fireShell(g, ebp) {
   return true;
 }
 
+// FUN_00058255 for the shell types (0x284..): muzzle (FUN_0005872b + FUN_000587ef), the turret
+// target (FUN_00074a95, [0xff302] = +0x76), the spread (0x80 - accuracy, boosted without +0x67
+// bit 7) >> 2 (FUN_00063764; not for 0x26), the direction computed and dropped, then (0x26:
+// FUN_0005968b, not translated) the shell sample and the shell FUN_00059895 of size [0xff302]
+// (the new record's +0x1f + 1); CLC also when no record was free
+function fireGeneric(g, ebp) {
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
+  const edi = m.u32(ebp + 8);
+  const p = muzzleOffset(g, ebp, edi, muzzle(g, ebp, edi));
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  const r = turretTarget(g, ebp, p.cx, p.dx, p.ax, p.bx);
+  if (r === null) return false;
+  let a = m.u8(ebp + 2);
+  if (!(m.u8(ebp + 0x67) & 0x80)) {
+    a = ((a >> 2) + a) & 0xff;
+    if (a & 0x80) a = 0x7f;
+  }
+  let cx = r.cx, dx = r.dx;
+  if (t !== 0x26) [cx, dx] = aimSpread(g, ebp, p.ax, p.bx, cx, dx, ((0x80 - a) & 0xffff) >> 2);
+  if (t === 0x26) { g.unsupported(0x582f0, 'type 0x26 fires (FUN_0005968b)'); return false; }
+  shellSample(g, ebp);
+  const rec = createProjectile(g, ebp, p.ax, p.bx, cx, dx, g.b(0xff302));
+  if (rec !== null) m.w8(rec + 0x1f, (m.u8(rec + 0x1f) + 1) & 0xff);
+  return true;
+}
+
+// FUN_000586e3: missile EDX (0..2) of a launcher: the body table 0x138b84 [+0x39] (dwords) +
+// the tube table 0x138c04 [EDX * 8 + turret] (dwords) - (0, 8) + the position; [0xf3e99] = the
+// turret facing; CX/DX the record target
+function missileMuzzle(g, ebp, edi, n) {
+  const m = g.m;
+  const f = m.u8(ebp + 0x39);
+  const tu = m.u8(edi + 0x15);
+  g.setw(0xf3e99, tu);
+  const k = ((n << 3) + tu) & 0xff;
+  const ax = (m.u32(S(0x138b84) + f * 8) + m.u32(S(0x138c04) + k * 8) + m.u16(ebp + 0x2c)) & 0xffff;
+  const bx = (m.u32(S(0x138b88) + f * 8) + m.u32(S(0x138c08) + k * 8) - 8 + m.u16(ebp + 0x2e)) & 0xffff;
+  return { ax, bx, cx: m.u16(edi + 0xe), dx: m.u16(edi + 0x10) };
+}
+
+// FUN_000584bf (type 0x18, three missiles): each from its tube (FUN_000586e3) re-aims the turret
+// target (FUN_00074a95, skipped with [0x138afc]; CF ends the volley), then a missile
+// (FUN_00059561, kind [0xf3e93] = 0x29; the first with sample 0x20 and its muzzle/target kept
+// in 0x138d3c..0x138d42, the others from there moved by the tables 0x138cc4 / 0x138ce4
+// [[0xf3e99]] without sample); each new record +0x1f + 1. Returns true (CLC) after the third.
+export function fireMissiles(g, ebp) {
+  const m = g.m;
+  let edi = m.u32(ebp + 8);
+  for (let n = 0; n < 3; n++) {
+    if (n) edi = m.u32(ebp + 8);
+    let p = missileMuzzle(g, ebp, edi, n);
+    g.setb(0xff302, m.u8(ebp + 0x76));
+    if (g.b(0x138afc) === 0) {
+      const r = turretTarget(g, ebp, p.cx, p.dx, p.ax, p.bx);
+      if (r === null) return false;
+      p = { ...p, cx: r.cx, dx: r.dx };
+    }
+    const esi = g.b(0xff302);
+    if (n === 0) {
+      g.setw(0xf3e93, 0x29);
+      g.setb(0x138d9f, 0x20);
+      g.setw(0x138d3c, p.ax);
+      g.setw(0x138d3e, p.bx);
+      g.setw(0x138d40, p.cx);
+      g.setw(0x138d42, p.dx);
+    } else {
+      const o = S(n === 1 ? 0x138cc4 : 0x138ce4) + g.w(0xf3e99) * 4;
+      const ox = m.u16(o), oy = m.u16(o + 2);
+      p = {
+        ax: (g.w(0x138d3c) + ox) & 0xffff, bx: (g.w(0x138d3e) + oy) & 0xffff,
+        cx: (g.w(0x138d40) + ox) & 0xffff, dx: (g.w(0x138d42) + oy) & 0xffff,
+      };
+      g.setw(0xf3e93, 0x29);
+      g.setb(0x138d9f, 0xff);
+    }
+    const rec = createMissile(g, ebp, p.ax, p.bx, p.cx, p.dx, esi);
+    if (rec !== null) m.w8(rec + 0x1f, (m.u8(rec + 0x1f) + 1) & 0xff);
+    g.setw(0xf3e93, 0);
+  }
+  return true;
+}
+
+// FUN_0005872b: the muzzle (AX, BX) and the record target (CX, DX) of vehicle EBP (EDI = its
+// stat record). 0x26: body table 0x13bd80 [+0x39]; 0x22: body table 0x13bd90 [+0x39] + turret
+// table 0x138d1c [+0x15]; others: FUN_0006373b with the turret facing as +0x39 (table
+// 0x139484) + the turret tables 0x13bb8f + 6 / 0x13bb90 - 3 (bytes, CBW), y - 6
+export function muzzle(g, ebp, edi) {
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
+  const cx = m.u16(edi + 0xe), dx = m.u16(edi + 0x10);
+  if (t === 0x26) {
+    const f = m.u8(ebp + 0x39);
+    return { ax: (s8(m.u8(S(0x13bd80) + f * 2)) + m.u16(ebp + 0x2c)) & 0xffff, bx: (s8(m.u8(S(0x13bd81) + f * 2)) + m.u16(ebp + 0x2e)) & 0xffff, cx, dx };
+  }
+  if (t === 0x22) {
+    const f = m.u8(ebp + 0x39), tu = m.u8(edi + 0x15);
+    return {
+      ax: (m.u16(ebp + 0x2c) + s8(m.u8(S(0x13bd90) + f * 2)) + m.u16(S(0x138d1c) + tu * 4)) & 0xffff,
+      bx: (m.u16(ebp + 0x2e) + s8(m.u8(S(0x13bd91) + f * 2)) + m.u16(S(0x138d1e) + tu * 4)) & 0xffff,
+      cx, dx,
+    };
+  }
+  const tu = m.u8(edi + 0x15);
+  const ox = s8((m.u8(S(0x13bb8f) + tu * 2) + 6) & 0xff);
+  const oy = s8((m.u8(S(0x13bb90) + tu * 2) - 3) & 0xff);
+  // FUN_0006373b (EDI = [EBP + 8] again, the same record)
+  const ax = (m.u16(S(0x139484) + tu * 4) + m.u16(ebp + 0x2c) + ox) & 0xffff;
+  const bx = (m.u16(S(0x139486) + tu * 4) + m.u16(ebp + 0x2e) + oy - 6) & 0xffff;
+  const r = m.u32(ebp + 8);
+  return { ax, bx, cx: m.u16(r + 0xe), dx: m.u16(r + 0x10) };
+}
+
+// FUN_000587ef: the muzzle offset of the shell types by turret facing (0x6: 0x138b02, 0x1e:
+// 0x138b42, 0x19: 0x138b62, 0x26: 0x138b22; words per facing pair)
+export function muzzleOffset(g, ebp, edi, p) {
+  const m = g.m;
+  const tbl = { 0x6: 0x138b02, 0x1e: 0x138b42, 0x19: 0x138b62, 0x26: 0x138b22 }[m.u8(ebp + 0x30)];
+  if (tbl === undefined) return p;
+  const tu = m.u8(edi + 0x15);
+  return { ...p, ax: (p.ax + m.u16(S(tbl) + tu * 4)) & 0xffff, bx: (p.bx + m.u16(S(tbl + 2) + tu * 4)) & 0xffff };
+}
+
+// FUN_00058362: the shell sample [0x138da1] by type (0x19: 0x12, 0x1e: 0x15, 0x6: 0x16, else none)
+function shellSample(g, ebp) {
+  const s = { 0x19: 0x12, 0x1e: 0x15, 0x6: 0x16 }[g.m.u8(ebp + 0x30)];
+  g.setb(0x138da1, s === undefined ? 0xff : s);
+}
+
+// 0x5776a: a shell from the muzzle to the record target, size +0x76 (FUN_00059895); the new
+// record's +0x1f + 1 (EBP is the record after the call)
+export function shellAtRecordTarget(g, ebp, edi) {
+  const p = muzzleOffset(g, ebp, edi, muzzle(g, ebp, edi));
+  shellSample(g, ebp);
+  const rec = createProjectile(g, ebp, p.ax, p.bx, p.cx, p.dx, g.m.u8(ebp + 0x76));
+  if (rec !== null) g.m.w8(rec + 0x1f, (g.m.u8(rec + 0x1f) + 1) & 0xff);
+}
+
 // ---- grenades --------------------------------------------------------------------------
 
 // FUN_00062b22, state 0x31 (grenade throw): 3 passes per frame; frame 3 is the throw
@@ -1167,6 +1362,26 @@ export function stateGrenade(g, ebp) {
   throwGrenade(g, ebp);
 }
 
+// FUN_000758d0, state 0x42 (a grenade at the order point of the group fire order 0xc,
+// FUN_0007aacb): 3 passes per frame; frame 3 throws at +0x68/+0x6a (+0x42/+0x44 = it, +0x46 =
+// -1: no re-aim; reload +0x78 = (0x64 - +0x75) * 2, FUN_00062b4d); after it the unit stands
+export function stateGrenadeAt(g, ebp) {
+  const m = g.m;
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (c !== 0) return;
+  m.w8(ebp + 0x3c, 3);
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  if (f < 3) return;
+  if (f > 3) { stopUnit(g, ebp); return; }
+  m.w8(ebp + 0x78, ((0x64 - m.u8(ebp + 0x75)) * 2) & 0xff);
+  m.w16(ebp + 0x42, m.u16(ebp + 0x68));
+  m.w16(ebp + 0x44, m.u16(ebp + 0x6a));
+  m.w16(ebp + 0x46, 0xffff);
+  throwGrenade(g, ebp);
+}
+
 // FUN_00062b4d: the target: with the order word 0xd80 the order point +0x52/+0x54 with a spread
 // (0x80 - accuracy) >> 1 (FUN_00063764); else the aim point +0x42/+0x44 + 8, re-aimed at unit
 // +0x46 when its high byte is 0x55 (an accurate roll; +0x46 high byte cleared); from the hand
@@ -1177,18 +1392,24 @@ function throwGrenade(g, ebp) {
   nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)); // only [0x13c96e]
   let cx, dx;
   if (m.u16(ebp + 0x50) === 0xd80) {
-    g.unsupported(0x62bad, 'grenade at the order point (+0x50 = 0xd80)');
-    return;
+    // 0x62bad: the order point +0x52/+0x54 with the spread (0x80 - accuracy) >> 1
+    let a = m.u8(ebp + 2);
+    if (!(m.u8(ebp + 0x67) & 0x80)) {
+      a = ((a >> 2) + a) & 0xff;
+      if (a & 0x80) a = 0x7f;
+    }
+    [cx, dx] = aimSpread(g, ebp, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), m.u16(ebp + 0x52), m.u16(ebp + 0x54), ((0x80 - a) & 0xffff) >> 1);
+  } else {
+    const w46 = m.u16(ebp + 0x46);
+    if (!(w46 & 0x8000)) {
+      if ((w46 >> 8) !== 0x55) return; // JNZ 0x62c25: no throw
+      m.w16(ebp + 0x46, w46 & 0xff);
+      aim(g, ebp, unitAt(w46 & 0xff)); // FUN_0007426e (+0x46 pushed and popped)
+      m.w16(ebp + 0x46, w46 & 0xff);
+    }
+    cx = (m.u16(ebp + 0x42) + 8) & 0xffff;
+    dx = (m.u16(ebp + 0x44) + 8) & 0xffff;
   }
-  const w46 = m.u16(ebp + 0x46);
-  if (!(w46 & 0x8000)) {
-    if ((w46 >> 8) !== 0x55) return; // JNZ 0x62c25: no throw
-    m.w16(ebp + 0x46, w46 & 0xff);
-    aim(g, ebp, unitAt(w46 & 0xff)); // FUN_0007426e (+0x46 pushed and popped)
-    m.w16(ebp + 0x46, w46 & 0xff);
-  }
-  cx = (m.u16(ebp + 0x42) + 8) & 0xffff;
-  dx = (m.u16(ebp + 0x44) + 8) & 0xffff;
   let esi = m.u8(ebp) >>> 3;
   if (esi === 0) esi = 1;
   const f = m.u8(ebp + 0x39);

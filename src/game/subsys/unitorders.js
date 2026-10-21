@@ -275,8 +275,15 @@ function groupFire(g, ebp) {
     const di = m.u16(ebp + 0x52);
     const k = m.u8(ebp + 0x79);
     if (k === 3 || k === 0xf || k === 0x10) {
-      g.unsupported(k === 3 ? 0x7a8a6 : k === 0xf ? 0x7a834 : 0x7a86d, `order 0xc of a type-4 unit with +0x79 = 0x${k.toString(16)}`);
-      return undefined;
+      // 0x7a8a6 / 0x7a834 / 0x7a86d: the same loop with FUN_0007a8df / 0x7a780 / 0x7a6cc;
+      // these paths leave [0x1396e5] as it was (read, not reset)
+      const f = k === 3 ? memberEngage3 : (u) => memberEngageF(g, u, si, di, k === 0xf ? 0x49 : 0x4a);
+      for (let ecx = 0x15; ecx > 0; ecx--, ebx++) {
+        const u = m.u8(ebx);
+        if (u !== 0xff) f === memberEngage3 ? f(g, S(UNIT0) + ((0xb8 * u) & 0xffff), si, di) : f(S(UNIT0) + ((0xb8 * u) & 0xffff));
+        if (g.b(0x13b9d0) !== 0) break;
+      }
+      return m.u8(ebp + 0x35);
     }
     g.setb(0x1396e5, 0);
     if (m.u8(ebp + 0x98) & 8) {
@@ -312,6 +319,47 @@ function memberEngage(g, ebp, si, di) {
   m.w8(ebp + 0x35, 0x14);
   m.w8(ebp + 0x32, 3);
   m.w8(ebp + 0x3c, (m.u8(ebp + 0x5c) & 1) ? 2 : 1);
+}
+
+// FUN_0007a8df (order 0xc, +0x79 = 3): any listed member (no activity test) outside the
+// NO_ENGAGE states faces the target (+0x68/+0x6a) and takes state 0x15 (frame 0, +0x3c = 1)
+// unless already in it; the group loop stops after the first listed member ([0x13b9d0] = 1
+// on every path)
+function memberEngage3(g, ebp, si, di) {
+  const m = g.m;
+  if (!NO_ENGAGE.includes(m.u8(ebp + 0x35))) {
+    m.w16(ebp + 0x68, si);
+    m.w16(ebp + 0x6a, di);
+    m.w8(ebp + 0x39, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), si, di));
+    if (m.u8(ebp + 0x35) !== 0x15) {
+      m.w8(ebp + 0x35, 0x15);
+      m.w8(ebp + 0x32, 0);
+      m.w8(ebp + 0x3c, 1);
+    }
+  }
+  g.setb(0x13b9d0, 1);
+}
+
+// 0x7a780 (+0x79 = 0xf, state 0x49) / FUN_0007a6cc (+0x79 = 0x10, state 0x4a): as
+// FUN_0007a9f7 without the activity test, the fire state `st` (frame 0, +0x3c = 1)
+function memberEngageF(g, ebp, si, di, st) {
+  const m = g.m;
+  if (NO_ENGAGE.includes(m.u8(ebp + 0x35))) return;
+  m.w16(ebp + 0x68, si);
+  m.w16(ebp + 0x6a, di);
+  m.w8(ebp + 0x39, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), si, di));
+  const eax = g.b(0x1396e5) !== 0 ? 0 : groupSum78d2a(g, ebp);
+  if (eax !== 0) {
+    // FUN_0007aacb: without own +0x95 the facing becomes the caller's DL (no MOV DL,[+0x39]
+    // on these paths: the order step's EDX, not modelled)
+    if (m.u8(ebp + 0x95) === 0) { g.unsupported(0x7aad4, 'facing from the order step\'s DL (0x7a780 / 0x7a6cc)'); return; }
+    memberSwitch42(g, ebp, 0);
+    return;
+  }
+  if (m.u8(ebp + 0x35) === st) return;
+  m.w8(ebp + 0x35, st);
+  m.w8(ebp + 0x32, 0);
+  m.w8(ebp + 0x3c, 1);
 }
 
 // FUN_0007aacb: without own +0x95 units the member turns back to facing DL; else state 0x42

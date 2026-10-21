@@ -48,7 +48,10 @@ export function bulletHitsUnit(g, ebp, eax) {
       if (s8(al) < s8(ah)) {
         // the bullet's damage goes to the hit points directly (FUN_000853bf)
         if (damageDirect(g, eax, m.u8(ebp + 0xa))) {
-          g.unsupported(0x5a4a3, 'unit destroyed by a bullet (FUN_0008479d)');
+          // 0x5a4a3: FUN_0008479d with [0x138d9c] = 1 (no vehicle pieces)
+          g.setb(0x138d9c, 1);
+          unitKilled(g, eax);
+          g.setb(0x138d9c, 0);
         }
         return true;
       }
@@ -197,10 +200,51 @@ export function groupAlarm(g, esi) {
 // landing 0x6a8dd) at the unit, [0xf4154] = the unit
 export function unitKilled(g, ebp) {
   const m = g.m;
-  if (m.u8(ebp + 0x79) === 1 && g.b(0x138d9c) === 0) {
-    g.unsupported(0x847b0, 'vehicle destroyed (FUN_0008479d by type)');
+  const vehicle = m.u8(ebp + 0x79) === 1 && g.b(0x138d9c) === 0;
+  killed84827(g, ebp);
+  if (!vehicle) return;
+  // 0x847b5: the piece just thrown ([0xf4154]) flies higher (+0xc = -12); particles on; the
+  // type's burning pieces (0x22 FUN_0008490b, 0x1e 0x84a26, 6 0x84b1b, 0x18 0x84d30, 0x19
+  // 0x84c3b, 0x20 0x84dfa, 0x24 0x84ec4; 0x26 FUN_00084f8e is a RET)
+  m.w8(g.d(0xf4154) + 0xc, 0xf4);
+  g.setb(0xff33a, 0);
+  const P = {
+    0x22: [[0x1641, 3, 4], [0x1637, 0, 1]],
+    0x1e: [[0x166b, 7, 1], [0x1673, 0, 1], [0x215, 7, 1]],
+    6: [[0x616, 7, 1], [0x200, 0, 1], [0x209, 7, 1], [0x215, 7, 1]],
+    0x19: [[0x14d9, 7, 1], [0x14c5, 0, 1], [0x215, 7, 1]],
+    0x18: [[0x74d, 7, 1], [0x735, 0, 1]],
+    0x20: [[0x162f, 7, 1], [0x1638, 0, 1]],
+    0x24: [[0x16ba, 7, 1], [0x1640, 0, 1]],
+  }[m.u8(ebp + 0x30)];
+  if (P === undefined) {
+    if (m.u8(ebp + 0x30) !== 0x26) killed84827(g, ebp); // 0x847f5: JMP 0x84827 again
     return;
   }
+  const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
+  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 6));
+    panToScreenX(g, g.b(0x134471));
+    g.setb(0x107dc8, 1);
+  }
+  g.setw(0xf3d47, ax - 0x98);
+  g.setw(0xf3d49, bx - 0x54);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  for (const [spr, lim, n] of P) {
+    g.setw(0xf3ebf, spr);
+    g.setb(0xff342, lim);
+    g.setb(0xff32f, 1);
+    spawnBurningPieces(g, n); // FUN_0006aa75
+  }
+}
+
+// FUN_00084827: the death without remains ([0x13c941], [0xff334]), then a body part (debris
+// particle with sprite 0x76f, frames 7, colour slot +0x62 & 3; its landing 0x6a8dd) at the
+// unit; [0xf4154] = the EBP after the spawn (the part, or the unit when none was free)
+function killed84827(g, ebp) {
+  const m = g.m;
   g.setb(0x13c941, 1);
   g.setb(0xff334, 1);
   unitDies(g, ebp); // FUN_000604cc
@@ -213,8 +257,8 @@ export function unitKilled(g, ebp) {
   g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
   g.setw(0xf3ebf, 0x76f);
   g.setb(0xff342, 7);
-  spawnDebris(g, 1); // FUN_0006a7f5
-  g.setd(0xf4154, ebp);
+  const part = spawnDebris(g, 1); // FUN_0006a7f5 (EBP = the new particle)
+  g.setd(0xf4154, part === null ? ebp : part);
 }
 
 // FUN_000845fe (EBP = a destroyed vehicle): the explosion sound (sample 6 near the view,
@@ -249,6 +293,26 @@ export function vehicleDestroyed(g, ebp) {
   if (lim !== null) g.setb(0xff342, lim);
   g.setb(0xff32f, 1);
   spawnBurningPieces(g, 1); // FUN_0006aa75
+}
+
+// FUN_00061818, state 0x44 (a soldier going down, two passes per frame: [0xfe91b] = 0
+// passes): at frame 8 (jungle planet 4: 10) sample 0x67 near the view; at frame 0xe (jungle:
+// 0x11) the death FUN_00060a52 with [0xff334] = 1 (no remains)
+export function stateGoingDown(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  const jungle = m.u8(S(0xd2402) + ((0xf0 * g.b(0xf3d63)) & 0xffff)) === 4;
+  if (f === (jungle ? 0xa : 8) && nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x67));
+  }
+  if (f === (jungle ? 0x11 : 0xe)) {
+    g.setb(0xff334, 1);
+    unitDies(g, ebp);
+    g.setb(0xff334, 0);
+  }
 }
 
 // FUN_000604cc -> FUN_00060a52 (EDI = EBP = the unit): the unit dies

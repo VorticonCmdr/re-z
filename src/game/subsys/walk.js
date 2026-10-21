@@ -1,8 +1,9 @@
 // Unit state handlers 2 (walking, FUN_00078f98) and 7 (walking back to the formation spot,
 // FUN_000763c7), with the line steppers (table 0x139320), the terrain check callback
 // ([0xf3fd8] = 0x63517) and the arrival / blocked continuations. Static addresses in comments.
+import { enemyInRange, memberEngage, nearestMember } from './engage.js';
+import { orderTarget } from './cpuorders.js';
 import { attackGoesOn } from './orderdone.js';
-import { enemyInRange, memberEngage } from './engage.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
@@ -698,20 +699,37 @@ export function unitTarget(g, ebp) {
     if (edi === 0) return { cf: true, cx: 0, dx: 0, edi: 0 };
     return { cf: false, cx: m.u16(edi), dx: m.u16(edi + 2), edi };
   };
-  if (m.u8(ebp + 0x31) & 8) { g.unsupported(0x4b5f0, 'unit target: +0x31 bit 3 (FUN_000495af)'); return none; }
+  if (m.u8(ebp + 0x31) & 8) {
+    // 0x4b5f0: the object +0x36 (FUN_000495af: record 0x1b188c + 0x28 * DL, CF when x = -1);
+    // gone: +0x31 bit 3 and +0x5b cleared
+    const o = S(0x1b188c) + ((0x28 * m.u8(ebp + 0x36)) & 0xffff);
+    if (m.u16(o) !== 0xffff) return { cf: false, cx: m.u16(o), dx: m.u16(o + 2), edi: 0xffffffff };
+    m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xf7);
+    m.w8(ebp + 0x5b, 0);
+    return none;
+  }
   if (m.u8(ebp + 0x87) & 0xc) return node();
   if (s8(m.u8(ebp + 0x5c)) > 0) { // a member: its leader's position
     const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     const ld = S(0x162e54) + ((0xb8 * m.u8(grp + 0x13)) & 0xffff);
     return { cf: false, cx: m.u16(ld + 0x2c), dx: m.u16(ld + 0x2e), edi: 0xffffffff, eax: ld, ebx: (0x48 * m.u8(ebp + 0x5d)) & 0xffff };
   }
-  if (m.u8(ebp + 0x31) & 0x10) { g.unsupported(0x4b64b, 'unit target: +0x31 bit 4'); return none; }
+  const unitPos = (esi) => ({ cf: false, cx: m.u16(esi + 0x2c), dx: m.u16(esi + 0x2e), edi: 0xffffffff });
+  if (m.u8(ebp + 0x31) & 0x10) {
+    // 0x4b64b: a turret target: the nearest member of group +0x52 (FUN_000636af; with a path
+    // node the node), the unit +0x52, else the node
+    const w = m.u16(ebp + 0x50);
+    if (w === 0xef1f) return unitPos(S(0x162e54) + m.u16(ebp + 0x52));
+    if (w !== 0xfb2e || m.u32(ebp + 0x14) !== 0) return node();
+    const esi = nearestMember(g, ebp, S(0x1857a4) + m.u16(ebp + 0x52));
+    return esi === null ? none : unitPos(esi);
+  }
   if (!(m.u8(ebp + 0x62) & 8)) return node();
   if ((m.u8(ebp + 0x98) & 0x80) && m.u32(ebp + 0x14) !== 0) return node();
   if (m.u16(ebp + 0x50) === 0xd80) return { cf: false, cx: m.u16(ebp + 0x52), dx: m.u16(ebp + 0x54), edi: 0xffffffff };
   if (m.u32(ebp + 0x14) !== 0) return node();
-  g.unsupported(0x4b636, 'unit target: FUN_00073324');
-  return none;
+  const esi = orderTarget(g, ebp); // 0x4b636: FUN_00073324
+  return esi === null ? none : unitPos(esi);
 }
 
 // FUN_000634d5: the blocking cell is one height class above or below (+0x61, table +0x18):

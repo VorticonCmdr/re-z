@@ -2,14 +2,14 @@
 // 0x18 bytes at 0x1c4104: +0 live pointer to the animation (+0 part count | 0x80 flag,
 // +6/+8 origin, +0xa/+0xb, +0xc.. steps of count x 10-byte parts), +4 the object being
 // built, +8/+0xa position, +0xc step, +0x10 object for the speech, +0x14 start delay.
-// Parts are drawn at once with the rotozoom routine (draw-time state: see drawBoundary); the
+// Parts are drawn at once with the rotozoom routine (src/game/subsys/draw.js Draw); the
 // state effects (part copy 0x1ebba8, 0xf4130, 0xd052c, 0x132ffc/0x132ffe, counters, sounds,
 // completion) are ported.
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { callCode, s16, s8 } from './fxcommon.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
-import { drawBoundary } from './particles.js';
+import { Draw } from './draw.js';
 import { speechRequest } from './speech.js';
 
 // sample 0x2e/0x2c near (AX, BX) with the 100-pass repeat guard 0x10cd23
@@ -113,7 +113,12 @@ export function playShwing(g) {
       bx = s16(bx + 0xc8);
       if (bx <= g.sw(0xf4100)) continue;
       if (s16(bx - 0x10e) >= g.sw(0xf4108)) continue;
-      drawBoundary(g, 0x3ecfa, 'shwing part (rotozoom [0xf4308])');
+      // 0x3ece9: at the screen position, sprite CX (+ [0x133096] for CX <= 0x10, signed)
+      let cx = c;
+      if (s16(cx) <= 0x10) cx = (cx + g.w(0x133096)) & 0xffff;
+      const d = new Draw(g);
+      d.rotozoom(s16(ax - 0xc8) & 0xffff, s16(bx - 0xc8) & 0xffff, cx);
+      d.done();
     }
     const slot = g.d(0x132888);
     if (g.w(0x132ffa) === 7) {
@@ -154,4 +159,13 @@ export function playShwing(g) {
   if (g.d(0x10cd23) !== 0) g.setd(0x10cd23, g.d(0x10cd23) - 1);
 }
 
-register(0x3eb7d, playShwing);
+// the effect draws of the pass end here (opened by do_pixel_fx)
+function playShwingStep(g) {
+  try {
+    playShwing(g);
+  } finally {
+    g.fxLog = null;
+  }
+}
+
+register(0x3eb7d, playShwingStep);

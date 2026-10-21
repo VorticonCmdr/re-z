@@ -1170,6 +1170,34 @@ export class Playfield {
     this.blit(fb, g.d(0x135274), g.d(0x135278), g.d(0x13527c));
   }
 
+  // The effect draws of the pass in their order: [0, ax, bx, cx] sprite core 0x3cf5a, [1, slot]
+  // colour slot, [2, ax, bx, cx, angle, zoom] rotozoom 0x466a8 with [0xf4130] / [0xd052c] as
+  // they were, [3, x, y, colour] the SVGA put-pixel FUN_0003d5d9 (no clipping: the callers
+  // clip; linear offset y * 640 + x of the page, screen origin 0)
+  drawFx(fb) {
+    const st = this.st;
+    const angle = st.f4130, zoom = st.d052c;
+    for (const op of this.fxDraws) {
+      switch (op[0]) {
+        case 0: this.blit(fb, op[1], op[2], op[3]); break;
+        case 1: this.setColour(op[1]); break;
+        case 2:
+          st.f4130 = op[4];
+          st.d052c = op[5];
+          this.rotozoom(fb, op[1], op[2], op[3]);
+          break;
+        case 3: {
+          const o = op[2] * fb.width + op[1];
+          if (o >= 0 && o < fb.pixels.length) fb.pixels[o] = op[3];
+          break;
+        }
+        default: throw new Error(`fx draw op ${op[0]}`);
+      }
+    }
+    st.f4130 = angle;
+    st.d052c = zoom;
+  }
+
   // Routines of the pass that draw into the viewport but are not translated: their entry
   // conditions are evaluated and g.unsupported() is raised when one of them would draw.
   // Each takes its condition from the routine's first instructions (see the doc).
@@ -1240,7 +1268,11 @@ export class Playfield {
     this.checkGates(['losDebug']);
     run('objects', this.drawObjects);
     run('spritelist', this.drawSpriteList);
-    this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing']);
+    // do_pixel_fx, do_bullets, do_missile_trails, do_projectiles, play_shwing: replayed from the
+    // draws the simulation recorded in the pass (src/game/subsys/draw.js fxPixel); without a
+    // recording (a captured loop head) they are gated as before
+    if (this.fxDraws) run('fx', this.drawFx);
+    else this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing']);
     // selection HUD (src/render/selection.js), main-loop steps 0x1621f..0x164ea
     run('lock', () => drawLock(this, fb)); // print_lock 0x5eb6a
     run('dragBox', () => drawDragBox(this, fb)); // draw_drag_box 0x68a38

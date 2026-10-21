@@ -6,6 +6,8 @@ import { rand } from '../core.js';
 import { stopUnit } from './orders.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { targetReaction } from './engage.js';
+import { takeGroupOrder } from './states.js';
+import { createMissile } from './projectiles.js';
 
 const UNIT0 = 0x162e54;
 const s16 = (v) => (v << 16) >> 16;
@@ -30,6 +32,44 @@ export function stateFire(g, ebp) {
   if (k === 0xf) { g.unsupported(0x75980, 'fire state 0x14 of a +0x79 = 0xf unit (FUN_00075980)'); return; }
   if (k === 0x10) { g.unsupported(0x75abe, 'fire state 0x14 of a +0x79 = 0x10 unit (FUN_00075abe)'); return; }
   rifleShot(g, ebp);
+  m.w8(ebp + 0x78, (0x64 - m.u8(ebp + 0x75)) & 0xff);
+}
+
+// FUN_000759ec, state 0x15 (rocket soldiers, +0x79 = 3, set by the group fire order 0x7a8a6):
+// +0x3c counts down; when it runs out the frame +0x32 advances: frame 2 waits 2 more passes,
+// beyond 2 the unit takes the group order (FUN_0007b659) and stands (FUN_000775fd); frames
+// below 2 fire when reloaded (+0x78 = 0: FUN_00075b38; the reload +0x78 = 0x64 - +0x75 is
+// stored twice), else the frame is held
+export function stateRocket(g, ebp) {
+  const m = g.m;
+  const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
+  m.w8(ebp + 0x3c, c);
+  if (!(c & 0x80)) return;
+  const f = (m.u8(ebp + 0x32) + 1) & 0xff;
+  m.w8(ebp + 0x32, f);
+  if (f === 2) { m.w8(ebp + 0x3c, 2); return; }
+  if (s8(f) > 2) {
+    takeGroupOrder(g, ebp);
+    stopUnit(g, ebp);
+    return;
+  }
+  m.w8(ebp + 0x3c, 0);
+  if (m.u8(ebp + 0x78) !== 0) { m.w8(ebp + 0x32, (f - 1) & 0xff); return; }
+  rocketShot(g, ebp);
+  m.w8(ebp + 0x78, (0x64 - m.u8(ebp + 0x75)) & 0xff);
+}
+
+// FUN_00075b38: a missile (FUN_00059561, kind [0xf3e93] = 0, sample 0x1d) from the position +
+// the launcher table 0x13ad10 [+0x39] to +0x68/+0x6a, size +0x76
+function rocketShot(g, ebp) {
+  const m = g.m;
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  const f = m.u8(ebp + 0x39);
+  const ax = (m.u16(ebp + 0x2c) + m.u16(S(0x13ad10) + f * 4)) & 0xffff;
+  const bx = (m.u16(ebp + 0x2e) + m.u16(S(0x13ad12) + f * 4)) & 0xffff;
+  g.setw(0xf3e93, 0);
+  g.setb(0x138d9f, 0x1d);
+  createMissile(g, ebp, ax, bx, m.u16(ebp + 0x68), m.u16(ebp + 0x6a), g.b(0xff302));
   m.w8(ebp + 0x78, (0x64 - m.u8(ebp + 0x75)) & 0xff);
 }
 
