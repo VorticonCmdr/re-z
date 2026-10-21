@@ -72,7 +72,14 @@ const QUIT1 = '10d4d4=a8:4,10d4d8=1:4,10d4dc=1,f3f68=1:4,fe933=1,10d441=1:4,10d4
 // the debris blasts a rock face (FUN_00044288) and damages a building (FUN_0003f7cb)
 const CM1 = '1635b5=1,1637dd=1,163a05=1,163c2d=1';
 
+// a flag capture by the computer's soldier: territory 6 (flag cell (12, 65)) is owned by the local
+// team 0, unit 10 (team 1) stands on its flag: FUN_00078390 captures it in pass 0 (owner, zone maps,
+// salute) and the local player's loss message (FUN_00046364: sample 8) plays
+const FLAG1 = '17df44=0,1635b0=c0:2,1635b2=410:2';
+
 const C = {
+  flag1_head1: [20, 0, 0, 0, 2541, 258, 0, 256, 3, 4, 1, 0],
+  flag1_head6: [20, 0, 0, 0, 7430, 253, 0, 256, 3, 15, 1, 1],
   cm1_head125: [20, 0, 0, 0, 2851, 302, 0, 256, 3, 16, 1, 1],
   cm1_head168: [20, 0, 0, 0, 3704, 302, 0, 256, 3, 18, 1, 1],
   cm1_next: [20, 1, 0, 22, 7754, 2315, 7, 256, 3, 12, 0, 1],
@@ -138,6 +145,19 @@ test('win by check_movable: a team without units loses its fort to team 4 (oracl
   const { level } = await runLevelEnd(s, 3);
   assert.equal(level, 2);
   check(s.g.m.u8a, 'cm1_next', C.cm1_next);
+});
+
+test('flag capture by a team-1 soldier on a team-0 flag and the local loss message (oracle)', async () => {
+  const snaps = {
+    1: (mem) => check(mem, 'flag1_head1', C.flag1_head1),
+    6: (mem) => check(mem, 'flag1_head6', C.flag1_head6),
+  };
+  const { s } = await play(FLAG1, 7, snaps);
+  assert.equal(s.g.b(0x17df44), 1, 'territory 6 now belongs to team 1');
+  assert.notEqual(s.g.d(0x10cc4f), 0, 'the loss message ran');
+  let diff = 0;
+  await play('1635b0=c0:2,1635b2=410:2', 7, { 1: (mem) => { diff = classifyIngame(mem, oracle('flag1_head1'), NAMES).rest.length; } });
+  assert.ok(diff > 0, 'without the owner poke the capture does not happen: loop head 1 differs');
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {
