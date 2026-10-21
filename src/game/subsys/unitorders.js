@@ -9,6 +9,7 @@ import { stopUnit } from './orders.js';
 import { leaveSlot, followPath, newWaypoint, directionTo } from './movement.js';
 import { groupSum78d2a } from './control.js';
 import { buildingAt } from './unitsprites.js';
+import { setGroupOrderWord } from '../spawn.js';
 import { planRoute } from './route.js';
 import { takeGroupOrder } from './states.js';
 
@@ -207,7 +208,7 @@ function detourBuildingPath(g, ebp) {
   const r = buildingAt(g, m.u16(ecx), m.u16(ecx + 2), false);
   if (!r) return;
   if (m.u8(g.d(0xf4154) + 4) !== 0) return;
-  g.unsupported(0x7adf1, 'move target inside a type-0 building (FUN_00060829)');
+  newWaypoint(g, ebp, r.ax, (r.bx + 0x40) & 0xffff, false); // 0x7adf1: FUN_00060829 at the entrance + 0x40 (the pool-full CF is not read)
 }
 
 // FUN_0007adfb: unit type 0x24 with a destroyed building at the target
@@ -215,7 +216,8 @@ function detourRuinPath(g, ebp) {
   const m = g.m;
   if (m.u8(ebp + 0x30) !== 0x24) return;
   const ecx = m.u32(ebp + 0x14);
-  if (buildingAt(g, m.u16(ecx), m.u16(ecx + 2), true)) g.unsupported(0x7ae13, 'type 0x24 target in a ruin (FUN_00060829)');
+  const r = buildingAt(g, m.u16(ecx), m.u16(ecx + 2), true);
+  if (r) newWaypoint(g, ebp, r.ax, (r.bx + 0x40) & 0xffff, false); // 0x7ae13: FUN_00060829
 }
 
 // 0x7ac64: a leader starting a move: group bookkeeping
@@ -231,8 +233,9 @@ function leaderOrderStart(g, ebp) {
     const hit = r && m.u8(g.d(0xf4154) + 4) === 0;
     g.setd(0xf4154, saved);
     if (hit) {
-      g.unsupported(0x7aca4, 'group move target inside a type-0 building (FUN_00069da3)');
-      return;
+      // 0x7aca4: +0xb1 bit 0 set, f4154 restored, the order marker word (0xacb) of FUN_00069da3
+      m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) | 1);
+      setGroupOrderWord(g, ebp); // then the common tail 0x7acc0
     }
   }
   const ebx = g.d(0xf3f84);
