@@ -154,7 +154,7 @@ test('pause: P pauses and P continues; P, Q, Enter leaves the level (exit code 0
   for (let i = 0; i < 5; i++) assert.equal(step(s), 'continue');
 });
 
-test('keyboard commands in the tail: Up/Down mark the message lines, A toggles 0x1d5aba; unported commands stop (strict)', async () => {
+test('keyboard commands in the tail: Up/Down mark the message lines, A selects the view next pass; unported commands stop (strict)', async () => {
   const { s } = await session(5);
   const g = s.g;
   g.setd(0x1c5177, 0);
@@ -162,15 +162,19 @@ test('keyboard commands in the tail: Up/Down mark the message lines, A toggles 0
   s.addTicks(s.ticksPerPass());
   assert.equal(s.pass(), 'continue'); // not rendered: the message box drawing is not translated
   assert.equal(g.d(0x1c5177), 0xaa);
-  keys(s, 0x3b, 0xbb); // F1: control panel pages are not translated
-  assert.throws(() => step(s), /0x18793/);
+  keys(s, 0x3b, 0xbb); // F1 (src/game/subsys/fkeys.js; frames checked in tests/unit/fkeys.test.js)
+  s.addTicks(s.ticksPerPass());
+  assert.equal(s.pass(), 'continue');
+  assert.notEqual(g.d(0x11d700), 0, 'the F1 list was built');
   const t = await session(5);
   const a0 = t.s.g.b(0x1d5aba);
   keys(t.s, A, A | 0x80);
   assert.equal(step(t.s), 'continue');
   assert.equal(t.s.g.b(0x1d5aba), a0 ^ 1);
-  // the request is taken by FUN_00068b00 in the next pass (all units in the view): not translated
-  assert.throws(() => step(t.s), /0x68b0d/);
+  // the request is taken by FUN_00068b00 in the next pass (all squads in the view; frames
+  // checked against the oracle in tests/unit/selection.test.js)
+  assert.equal(step(t.s), 'continue');
+  assert.equal(t.s.g.b(0x1d5aba), 0);
 });
 
 test('host keyboard: KeyboardEvent.code -> scan codes of the keyboard controller', () => {

@@ -54,8 +54,7 @@ export async function devStartState(fs) {
 // INT 33h button state for a DOM button mask (left = 1, right = 2)
 const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
-// overlay: an element for the state the port does not draw itself (the dialogs' boxes, the
-// front end between two levels); onExit(session, restart) is called when the level was left
+// onDialog(name) names the dialog running (pause, quit, menu) or null; onExit(session, restart) is called when the level was left
 export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, strict = true, fs = null, env = null, sound = new SoundOutput() } = {}) {
   // sound: rendered from the simulation's audio outputs once the player is enabled (a user
   // gesture); until then the output renders nothing
@@ -114,9 +113,9 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
         session.addTicks(n);
         const r = session.pass();
         audio.pump();
-        // a dialog (pause, quit confirmation) keeps the last frame on the screen; the port does
-        // not draw the dialog boxes (onDialog names the dialog)
-        if (r === 'continue') {
+        // a dialog frame (pause, quit confirmation, in-game menu) shows the page the dialog drew
+        // (src/host/session.js renderPages); onDialog names the dialog
+        if (r === 'continue' || r === 'modal') {
           session.render();
           presenter.present();
         }
@@ -168,10 +167,11 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
 // canvas); the level runs in a Session as in runGame. `audio` must be enabled from a user
 // gesture before (the films' sound). Callbacks: onError(err, state), onStatus(state),
 // onDialog(name), onEnded(state) when the program ended (Quit to DOS).
-export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onError, onStatus, onDialog, onEnded } = {}) {
+export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves = null, onError, onStatus, onDialog, onEnded } = {}) {
   const input = new HostInput();
   const vga = new Vga();
-  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input,
+  // saves (src/ui/saves.js): the files kept in the browser and the store for written ones
+  const { g, frames } = startBoot({ zedExe, fs, audio: sound.provider(bootAudio()), video: { vga }, input, saves,
     mouse: { int33: input.int33 }, strict });
   const fb = new Framebuffer();
   const presenter = new Presenter(canvas, fb);
@@ -258,12 +258,16 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onErr
           s.addTicks(n);
           const r = s.pass();
           audio.pump();
-          if (r === 'continue') {
+          if (r === 'continue' || r === 'modal') {
             s.render();
             presenter.present();
           }
           if (onDialog) onDialog(s.inDialog ? s.g.dialog || 'dialog' : null, s);
-          if (r === 'exit') { // back to the front end: teardown, menus, the next level
+          if (r === 'exit' && s.exit.from === 'restart') { // Ctrl+R: the level loaded again at once
+            s.restart(); // the fade's frames are not shown [approx, host]
+            s.render();
+            presenter.present();
+          } else if (r === 'exit') { // back to the front end: teardown, menus, the next level
             state.exits = (state.exits || 0) + 1;
             state.mode = 'front';
             input.queue.length = 0;

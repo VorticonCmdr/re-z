@@ -131,6 +131,9 @@ export function drawStateFromLoopHead(mem, sprites, opts = {}) {
     if (!c) continue;
     clockRecs.push(a);
     if (c.kind !== 'time' || m.u16(a + 0x34) !== 0) continue;
+    // a session that ran the pass recorded the counter the clock showed (src/game/subsys/draw.js)
+    const rec = opts.drawn && opts.drawn.clock22;
+    if (rec && rec[a] !== undefined) { m.w32(a + 0x22, rec[a]); continue; }
     const rate = pf.productionRate(a);
     const post = m.s32(a + 0x22);
     const show = (v) => Math.floor(Math.floor(v / rate) / 17);
@@ -278,7 +281,16 @@ export function drawStateFromLoopHead(mem, sprites, opts = {}) {
   // The building panel (draw_building_box 0x25974, active while [0x11eab4] != 0) previews
   // a unit through 0x270e6, which resets and reuses the sprite list after do_sprite_list:
   // the loop-head list is then not the one drawn.
-  if (g.d(0x11eab4) !== 0) amb(0x270e6, S(0xf4978), 'sprite list reused by the building panel');
+  // A session that ran the pass keeps the list as do_sprite_list drew it (opts.drawn.spriteList,
+  // src/game/subsys/building.js keepSpriteList): restored here.
+  const kept = opts.drawn && opts.drawn.spriteList;
+  if (kept) {
+    m.set(S(0xf4978), kept.list);
+    m.set(S(0xf55fa), kept.chain);
+    m.w32(S(0xf4010), kept.f4010);
+    m.w32(S(0xf401c), kept.f401c);
+    m.w8(S(0x10cc16), kept.b10cc16);
+  } else if (g.d(0x11eab4) !== 0) amb(0x270e6, S(0xf4978), 'sprite list reused by the building panel');
 
   // Panels (src/render/panel.js): the displayed panel area equals the loop-head buffers only if
   // nothing wrote them after the panel copy 0x2e5df of the last pass. Detectable violations:
@@ -299,6 +311,12 @@ export function drawStateFromLoopHead(mem, sprites, opts = {}) {
     const st0 = g.d(0x129d8c) === 1 ? 0x129dd5 : 0x129d94;
     if (g.d(0x11eab4) !== 0 && g.d(st0) !== 0) amb(0x36c31, S(st0), 'face drawn into the main panel after the copy');
   }
+
+  // draw_drag_box 0x68a38 (drawn iff [0xff37c] != 0 at the loop head: only check_drag_box and
+  // the click handler change it, both before the draw) ends its polyline with DEC/AND 3 of
+  // the dash phase 0x13c6fe (0x80508); show_current_order's path drawing, the other polyline,
+  // is gated. [static]
+  if (g.b(0xff37c) !== 0) m.w8(S(0x13c6fe), (m.u8(S(0x13c6fe)) + 1) & 3);
 
   return { mem: copy, ambiguous };
 }

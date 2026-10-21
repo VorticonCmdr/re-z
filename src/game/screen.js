@@ -16,6 +16,7 @@ import * as vesa from './screen-vesa.js';
 import { pointerSprite } from './pointer.js';
 import { setVideoDispatch } from './timer.js';
 import { timePoint } from './timepoint.js';
+import { IMPL } from './pass.js';
 import { drive } from './flow.js';
 import { vgaOf } from './vga.js';
 
@@ -1108,7 +1109,9 @@ export function fn81c84(g) {
   if (g.b(0xf3e93) === 0) fn825e4(g, 0x300);
   g.setb(0xfe974, 0);
   fn485ad(g, 3);
-  callPtr(g, 0xf433c);
+  // EAX = 0x300 after FUN_000825e4 (never a pointer x: the old save-under is restored)
+  if (g.b(0xf3e93) === 0) callPtr(g, 0xf433c, 0x300, 0);
+  else callPtr(g, 0xf433c);
   g.setb(0xfe976, 0);
   g.setb(0xff352, 0);
   g.setw(0xf4104, 0x110);
@@ -1153,11 +1156,23 @@ export function fn88eb2(g) {
   fn825e4(g, 0x300);
   fadeSequence(g, 0, 2);
   fn229b5(g);
-  if (g.b(0x13898e) === 1) { g.unsupported(0x88ee1, 'loading screen FUN_000892cf'); return; }
+  if (g.b(0x13898e) === 1) { // a saved game is loaded (front end Load Game): the teardown's picture
+    IMPL.get(0x892cf)(g); // FUN_000892cf (src/game/subsys/leave.js levelTeardown)
+    g.setb(0xff352, saved);
+    return;
+  }
   if (g.b(0x13d771) !== 0) {
     g.setb(0xfe974, 0);
     fn485ad(g, 3);
-    callPtr(g, 0xf433c);
+    if (g.b(0xfe976) === 0) callPtr(g, 0xf433c); // no saved pointer: AX, BX do not matter
+    else {
+      // a saved pointer (the level restarted from the game, Ctrl+R): AX = what FUN_000229b5
+      // returned, its channel count [0x11de82] when the sound runs; only a different x is safe
+      // to decide without BX (the old save-under is restored)
+      const ax = g.d(0x11de82) & 0xffff;
+      if (g.d(0x11de54) === 0 || ax === g.w(0xf3da1)) { g.unsupported(0x88f0c, 'loading screen: the pointer save-under with AX, BX unknown'); return; }
+      callPtr(g, 0xf433c, ax, 0);
+    }
     g.setb(0xfe976, 0);
     fn69f5b(g);
     g.setb(0x10d4cc, 1);

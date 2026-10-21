@@ -28,7 +28,7 @@
 import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import { Panels } from './panel.js';
-import { drawCurrentOrder, drawLock, drawCommandSelect, drawTargetAcquired, drawSelectedName, drawPointedName } from './selection.js';
+import { drawDragBox, drawCurrentOrder, drawLock, drawCommandSelect, drawTargetAcquired, drawSelectedName, drawPointedName } from './selection.js';
 
 export const VIEW_W = 544;
 export const VIEW_H = 368;
@@ -69,6 +69,8 @@ export class Playfield {
     this.sprites = sprites;
     this.onDemand = []; // sprite indices whose cache pointer was -1 (the original loads them)
     this.skip = new Set(); // subsystem names to skip (negative controls only)
+    this.overlay = null; // Uint16Array 640x400 of the pass's screen draws (see render)
+    this.beforeCursor = null; // (fb) => void, called before the pointer is drawn
     // Dependence on the draw state inherited from the previous pass (seeded from memory):
     // remapped team-colour pixels (source 0x10..0x1f) and silhouette draws made before the
     // first colour selection of the render. Zero means the seed did not affect the frame.
@@ -709,10 +711,43 @@ export class Playfield {
     }
   }
 
+  // 0x4106f (type 4, factory) in view: base [0x1328a8 + frame*4] (owner < 4: [0x1330c5] in its
+  // colour at +0x10/+0x40), light 0x83b + (+0x10 bit 3 clear) at +0x10/+0x30 (0x419aa: +0x10
+  // advances before the draw, so the loop-head value is the drawn one), level badge 0x3f5b3,
+  // chimney 0x82b + [+0x14] at +0xa/-2, part 0xb38 + [+0x11] at +0xd/+0xd, six lamps
+  // 0xb57 + bit (+0x13, 0 drawn as 1) from +0x22/+0xe every 4 px, part 0xb51 + [+0x12] at
+  // +0x26/+0x27 (each part with the view test of 0x4180e). The counters a powered owner
+  // (team <= 3) or a running production (+0xa) changes after their draws are gated in the
+  // simulation (src/game/subsys/draw.js factoryInView), so the loop-head values are drawn.
   building4106f(fb, a) {
+    const g = this.g;
+    const m = this.m;
     const p = this.buildingPos(a, -0x70);
     if (!p) return;
-    this.g.unsupported(0x4106f, 'building handler 0x4106f in view');
+    const [x, y] = p;
+    if (m.u16(a + 0x1c) === 0) { g.unsupported(0x41343, 'destroyed factory in view'); return; }
+    const team = m.u8(m.u32(a + 0x1e) + 8);
+    if (team <= 3 || (m.u8(a + 0xa) !== 0 && m.u8(a + 0xa) !== 0xff)) {
+      g.unsupported(0x4185b, 'powered or producing factory in view');
+      return;
+    }
+    this.blit(fb, x, y, m.u16(S(0x1328a8) + g.w(0x1078bc) * 4));
+    const at = (dx, dy) => [sx16((m.u16(a) + dx - g.w(0xf3f60)) & 0xffff), sx16((m.u16(a + 2) + dy - g.w(0xf3f64)) & 0xffff)];
+    this.blit(fb, ...at(0x10, 0x30), 0x83b + ((m.u8(a + 0x10) & 8) === 0 ? 1 : 0));
+    {
+      const cx = (Math.floor(m.u16(a + 0xc) / 0x3e8) + g.w(0x1330c2) - 1) & 0xffff;
+      const t = m.u8(a + 4);
+      const by = m.u16(S(0x132fc7) + t * 4);
+      if (by !== 0xffff) {
+        const bax = sx16((m.u16(S(0x132fc5) + t * 4) + m.u16(a) - g.w(0xf3f60)) & 0xffff);
+        this.blit(fb, bax, sx16((by + m.u16(a + 2) - g.w(0xf3f64)) & 0xffff), cx);
+      }
+    }
+    this.blit(fb, ...at(0xa, -2), (0x82b + m.u8(a + 0x14)) & 0xffff);
+    this.buildingPart(fb, x, y, 0xd, 0xd, 0xb38 + m.u8(a + 0x11));
+    let dl = m.u8(a + 0x13) || 1;
+    for (let i = 0; i < 6; i++, dl >>= 1) this.buildingPart(fb, x, y, 0x22 + 4 * i, 0xe, 0xb57 + (dl & 1));
+    this.buildingPart(fb, x, y, 0x26, 0x27, 0xb51 + m.u8(a + 0x12));
   }
 
   // ---- mouse pointer: [0xf4360] = 0x80f5c, called by swap_wait after the page flip ----
@@ -1147,7 +1182,7 @@ export class Playfield {
     };
     return {
       // pre-list
-      gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4, // 0x4d639
+      gunPlacement: () => g.b(0x13529f) !== 0 && g.sb(0xfe92e) < 4 && !(this.drawn && this.drawn.gunGrid), // 0x4d639 (drawn by the pass: replayed)
       losDebug: () => g.b(0xff356) !== 0, // 0x6cac4 (do_robots, do_explosions, stop_gun_placement)
       // post-list
       pixelFx: () => { for (let i = 0; i < g.d(0xf41ac); i++) if (m.u16(S(0x149714) + i * 0x2c) !== 0xfc18) return true; return false; }, // 0x6c1b4
@@ -1155,19 +1190,28 @@ export class Playfield {
       missileTrails: () => any(0x16e424, 400, 10), // 0x59465
       projectiles: () => any(0x16db8c, 50, 0x2c), // 0x5896f
       shwing: () => { for (let i = 0; i < 64; i++) if (m.u32(S(0x1c4104) + i * 0x18) !== 0) return true; return false; }, // play_shwing 0x3eb7d
-      dragBox: () => g.b(0xff37c) !== 0, // 0x68a38
       objectName: () => g.d(0xf3f68) === 0 && g.d(0x1dfc91) !== 0 && (m.u8(m.u32(g.d(0x1dfc91) + 4) + 0x12) & 0x20) !== 0, // 0x19256
-      cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0, // draw_cursor_object 0x4d79b
+      cursorObject: () => g.sb(0xff37d + g.b(0xfe91d)) >= 0 && !(this.drawn && this.drawn.cursorObject), // draw_cursor_object 0x4d79b
       messages1: () => g.d(0x11d751) !== 0, // 0x1bfd4
       messages2: () => g.d(0x11d755) !== 0, // 0x1c0ed
       waypoints: () => g.b(0x11d633) !== 0 && g.d(0x11d648) !== 0, // display_waypoints 0x18c6a
-      buildingBox: () => g.d(0x11eab4) !== 0, // draw_building_box 0x25974
-      hardware: () => g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
+      buildingBox: () => g.d(0x11eab4) !== 0 && !this.overlay, // draw_building_box 0x25974 (drawn by the pass: overlay)
+      hardware: () => !this.overlay && g.d(0xf3f68) === 0 && g.d(0x11eab8) !== 0 && g.b(0x11d63a) === 0 && g.b(0x10d43d + g.b(0xfe91d)) !== 0, // 0x27333
       chat: () => g.b(0x11587b) !== 0 && g.w(0x1c4734 + 0x16d) !== 0xffff, // 0x4366e
-      messageBox: () => g.d(0x1c5177) !== 0, // 0x4366e second part
+      // 0x4366e second part: only a line that holds a message is drawn (0x43742)
+      messageBox: () => g.d(0x1c5177) !== 0 && m.u16(S(0x1c4734) + ((0x49 * (g.d(0x1c517b) & 0xff)) & 0xffff)) !== 0xffff,
       network: () => g.b(0xfe91e) !== 0, // 0x43280, sync_wait 0x46a5c, 0x8b755 (multiplayer)
       recorder: () => g.b(0x1a4709) !== 0, // show_recorder_status 0x17d93
     };
+  }
+
+  // drawing the simulation recorded in this pass (Draw.log: [0, ax, bx, cx] blits, [1, slot] colours)
+  replayDraws(fb, log) {
+    if (!log) return;
+    for (const e of log) {
+      if (e[0] === 1) this.setColour(e[1]);
+      else this.blit(fb, e[1], e[2], e[3]);
+    }
   }
 
   checkGates(names) {
@@ -1189,6 +1233,7 @@ export class Playfield {
     run('bridges', this.drawBridges);
     run('forts', this.drawForts);
     this.checkGates(['gunPlacement']);
+    run('gunGrid', () => this.replayDraws(fb, this.drawn && this.drawn.gunGrid)); // FUN_0004d639 (src/game/subsys/gunplace.js)
     run('buildings', this.drawBuildings);
     run('squashed', this.drawSquashedRobots);
     run('currentOrder', () => drawCurrentOrder(this, fb)); // show_current_order 0x4d149
@@ -1198,18 +1243,28 @@ export class Playfield {
     this.checkGates(['pixelFx', 'bullets', 'missileTrails', 'projectiles', 'shwing']);
     // selection HUD (src/render/selection.js), main-loop steps 0x1621f..0x164ea
     run('lock', () => drawLock(this, fb)); // print_lock 0x5eb6a
-    this.checkGates(['dragBox']);
+    run('dragBox', () => drawDragBox(this, fb)); // draw_drag_box 0x68a38
     run('commandSelect', () => drawCommandSelect(this, fb)); // call_command_select 0x1a23d
     run('targetAcquired', () => drawTargetAcquired(this, fb)); // target_aquired 0x729c1
     run('selectedName', () => drawSelectedName(this, fb)); // show_selected_name 0x19059
     run('pointedName', () => drawPointedName(this, fb, this.g.d(0x1dfc8d))); // draw_pointed_name 0x19098
     this.checkGates(['objectName', 'cursorObject', 'messages1', 'messages2', 'waypoints']);
+    run('cursorObject', () => this.replayDraws(fb, this.drawn && this.drawn.cursorObject)); // draw_cursor_object 0x4d79b
     run('confCursor', this.drawConfCursor);
     run('madeGuns', this.drawMadeGunsList);
     this.checkGates(['buildingBox', 'hardware', 'chat', 'messageBox', 'network', 'recorder']);
+    // what the pass drew straight onto the draw page (draw_building_box 0x25974): the session's
+    // screen layer (src/host/session.js; 0xffff = not drawn)
+    run('overlay', () => {
+      const o = this.overlay;
+      if (!o) return;
+      const px = fb.pixels;
+      for (let i = 0; i < o.length; i++) if (o[i] !== 0xffff) px[i] = o[i];
+    });
     // panel step 0x170a2 (FUN_00036b19 -> panel copy 0x2e5df), after every viewport drawer and
     // before swap_wait, so the pointer is drawn over the panels
     run('panels', () => this.panels.render(fb));
+    if (this.beforeCursor) this.beforeCursor(fb); // the page without the pointer (dialog pages)
     run('cursor', this.drawCursor);
     return fb;
   }

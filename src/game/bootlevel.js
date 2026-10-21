@@ -21,6 +21,7 @@ import { drive } from './flow.js';
 import { DOSBOX_VIDEO, dosboxVbeModeInfo } from './screen-vesa.js';
 import { scriptedInput, BOOT_CAPTURE_SCRIPT, bootAudio, newGameScript } from './boot-input.js';
 import { timePoint } from './timepoint.js';
+import { fn825e4Frames } from './screen.js';
 
 // [obs] the retrace calibration word FUN_000824a7 measured in DOSBox ([0xf3d8d]): 0x1c in
 // level_load, 0x10 in level_start (docs/evidence/level-init.md); 0x34 when the level teardown
@@ -172,6 +173,7 @@ export function* levelEndToNextFrames(g, { input = null } = {}) {
 // the end.
 export function restartLevel(g, exit, opts) { return drive(restartLevelFrames(g, exit, opts)); }
 export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScript()) } = {}) {
+  if (exit && exit.exit === 0x5637a) return yield* restartSameLevelFrames(g); // Ctrl+R
   if (!exit || exit.exit !== 0x13ae4) throw new Error('restartLevel: not an exit to the new-game loop head');
   if (exit.from !== 'quit') g.unsupported(0x13ae4, `exit from ${exit.from}`);
   const saved = { frame: g.env.frame, retrace: g.env.video.retraceCalibration };
@@ -190,6 +192,21 @@ export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScri
     g.env.frame = saved.frame;
   }
   timePoint(g, 0x55e16);
+  loadLevel(g);
+  g.env.video.retraceCalibration = RETRACE.start;
+  timePoint(g, 0x56018);
+  startLevel(g);
+  return g.b(0xf3d63);
+}
+
+// Ctrl+R confirmed (0x18639): OPTIONS.CFG (FUN_0001eae4), [0x1d5f4c] = 0, the fade to black
+// (FUN_000825e4, frame-stepped), CALL 0x5637a (the level loaded again) and JMP 0x56018 (started)
+function* restartSameLevelFrames(g) {
+  writeOptions(g);
+  g.setb(0x1d5f4c, 0);
+  yield* fn825e4Frames(g, 0x300);
+  timePoint(g, 0x55e16);
+  g.env.video.retraceCalibration = RETRACE.load;
   loadLevel(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);

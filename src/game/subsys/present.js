@@ -20,9 +20,12 @@ export function presentFrame(g, ecx = 0) {
   if (codeTarget(g, 0xf433c) !== 0x812b7) g.unsupported(0xf433c, 'pointer save-under entry');
   // the second save (0x80f5c) overwrites the buffer completely unless it is skipped or clipped;
   // only then would the pixels of this first save (old page at (0, 0)) remain
+  // EAX = 0, EBX = 0xfffffd44: the 16 x 16 pixels at (0, 0) of the new draw page (the frame
+  // displayed until now); they stay in the buffer where the second save (0x80f5c) does not
+  // write them (the pointer clipped or not saved) [approx, environment: the host's last frame
+  // stands for that page, the pointer drawn on it included]
   const full = secondSaveIsFull(g);
-  if (!full) g.unsupported(0x813c7, 'save-under at (0, 0) not overwritten: old page pixels needed');
-  saveUnder(g, 0, 0xfd44, switched, () => new Uint8Array(256)); // EAX = 0, EBX = 0xfffffd44
+  saveUnder(g, 0, 0xfd44, switched, full ? () => new Uint8Array(256) : framePixelsOf(g));
   g.setb(0xfe976, 0);
   if (codeTarget(g, 0xf4360) !== 0x80f5c) g.unsupported(0xf4360, 'pointer draw entry');
   drawPointer(g, ecx, switched);
@@ -123,6 +126,17 @@ function saveUnder(g, ax, bx, switched, pixels) {
   }
 }
 
+function framePixelsOf(g) {
+  return (x, y, w, h) => {
+    const px = g.env && g.env.video && g.env.video.framePixels;
+    if (!px) {
+      g.unsupported(0x5b4d4, 'pointer save-under needs g.env.video.framePixels');
+      return new Uint8Array(w * h);
+    }
+    return px(x, y, w, h);
+  };
+}
+
 // CALL [0xf433c] (= 0x812b7) on its own with AX, BX (the dialogs and the level teardown)
 export function pointerSaveUnder(g, ax, bx) {
   saveUnder(g, ax & 0xffff, bx & 0xffff, { bank: false }, (x, y, w, h) => {
@@ -140,45 +154,71 @@ function commit(d, switched) {
   d.done();
 }
 
-// FUN_0005b4d4 (unclipped path): 16 rows of 16 pixels from page [0x131365] into EDI; the
-// globals 0x138db8..0x138dc8 it uses are saved and restored by 0x812b7. Bank: the first
-// row's bank, +1 when the window pointer passes 0xb0000 after a row group (0x5b759) or
-// inside a straddling row (0x5b786, row table 0x131af1 = 0)
+// FUN_0005b4d4: 16 rows of 16 pixels at (x, y) of page [0x131365] into the buffer EDI (stride
+// 16), clipped to [0xf40fc]..[0xf4104] x [0xf4100]..[0xf4108]: only the visible part is
+// copied, to its place in the buffer (the rest keeps what was there). A top clip sets the row
+// to 0 (not [0xf4100]: MOV [0x138dbc],0). Bank: the first row's, +1 when the window pointer
+// passes 0xb0000 after a row group (0x5b759 / 0x5b7d2) or inside a straddling row (0x5b786,
+// row table 0x131af1 = 0). The globals 0x138db8..0x138dc8 are saved and restored by 0x812b7.
 function copyScreen(g, x, y, edi, switched, pixels) {
-  if (!(y < (g.d(0xf4108) | 0) && x < (g.d(0xf4104) | 0))) return;
-  if (y < (g.d(0xf4100) | 0) || y + 16 > (g.d(0xf4108) | 0) || x < (g.d(0xf40fc) | 0) || x + 16 > (g.d(0xf4104) | 0)) {
-    g.unsupported(0x5b54f, 'clipped pointer save-under');
-    return;
+  let db8 = x | 0, dbc = y | 0;
+  let dc4 = 0x10, dc0 = 0x10;
+  if (!(dbc < (g.d(0xf4108) | 0)) || dbc + dc4 <= 0) return;
+  if (!(db8 < (g.d(0xf4104) | 0)) || db8 + dc0 <= 0) return;
+  let esi = edi; // the buffer (ESI until the XCHG of the row copies)
+  let srcY = dbc, srcX = db8;
+  const top = (dbc - (g.d(0xf4100) | 0)) | 0;
+  if (top < 0) {
+    dc4 += top;
+    esi += -top * dc0;
+    srcY -= top;
+    dbc = 0;
   }
-  const src = pixels(x, y, 16, 16);
-  g.m.set(edi, src.subarray(0, 256));
+  if (dbc + dc4 > (g.d(0xf4108) | 0)) dc4 = ((g.d(0xf4108) | 0) - dbc) | 0;
+  if ((db8 - (g.d(0xf40fc) | 0)) < 0) {
+    const n = ((g.d(0xf40fc) | 0) - db8) | 0;
+    dc0 -= n;
+    esi += n;
+    srcX += n;
+    db8 = 0;
+  } else {
+    const over = (db8 + dc0 - (g.d(0xf4104) | 0)) | 0;
+    if (over > 0) dc0 -= over;
+  }
+  if (dc4 <= 0 || dc0 <= 0) { g.unsupported(0x5b5f7, 'pointer save-under with an empty clipped area'); return; }
+  // the pixels: the visible dc0 x dc4 part, written row by row at stride 16
+  const src = pixels(srcX, srcY, dc0, dc4);
+  for (let r = 0; r < dc4; r++) g.m.set(esi + r * 0x10, src.subarray(r * dc0, r * dc0 + dc0));
+  // the bank effects of the screen side
   const d = new Draw(g);
   const pf = d.pf;
-  let row = y + (g.d(0x13134d) | 0);
-  const lin = row * 0x280 + x + (g.d(0x131349) | 0);
+  db8 = (db8 + (g.d(0x131349) | 0)) | 0;
+  dbc = (dbc + (g.d(0x13134d) | 0)) | 0;
+  const lin = (Math.imul(dbc, 0x280) + db8) >>> 0;
   pf.selectBank(((lin >>> 16) + g.d(0x131365)) & 0xffff);
   let p = 0xa0000 + (lin & 0xffff);
-  let h = 16;
   const bump = () => pf.selectBank((pf.st.bank + 1) & 0xffff);
-  while (h > 0) {
-    const n = g.b(0x131af1 + row);
-    if (n === 0) {
-      for (let i = 0; i < 16; i++) {
+  const groupEnd = () => { if (p >= 0xb0000) { bump(); p -= 0x10000; } };
+  while (dc4 > 0) {
+    const n = g.b(0x131af1 + dbc);
+    if (n === 0) { // 0x5b786: byte by byte, SI wrapping
+      for (let i = 0; i < dc0; i++) {
         p = (p & 0xffff0000) | ((p + 1) & 0xffff);
         if ((p & 0xffff) === 0) bump();
       }
-      p += 0x280 - 16;
-      if (p >= 0xb0000) { bump(); p -= 0x10000; }
-      row++;
-      h--;
+      p += 0x280 - dc0;
+      groupEnd();
+      dbc++;
+      dc4--;
       continue;
     }
-    const k = h < n ? h : n;
+    // 0x5b759 / 0x5b7d2: DL rows; each moves its bytes and adds 0x280 - width
+    const k = dc4 < n ? dc4 : n;
     p += k * 0x280;
-    if (p >= 0xb0000) { bump(); p -= 0x10000; }
-    if (h < n) break;
-    row += k;
-    h -= k;
+    groupEnd();
+    if (dc4 < n) break;
+    dbc += k;
+    dc4 -= k;
   }
   commit(d, switched);
 }

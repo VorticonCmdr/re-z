@@ -45,6 +45,9 @@ export class Session {
     this.audioCalls = [];
     this.passes = 0;
     this.prev = undefined; // see pass()
+    // what the pass draws straight onto the draw page (the building panel; Draw { screen: true },
+    // src/game/subsys/draw.js): a 640x400 layer, 0xffff = not drawn, composed by render()
+    this.overlay = { width: 640, height: 400, pixels: new Uint16Array(640 * 400).fill(0xffff) };
     const session = this;
     this.g.env = {
       timing: {
@@ -65,6 +68,17 @@ export class Session {
       video: {
         setDac: (i, r, gg, b) => { session.dac[i * 3] = r; session.dac[i * 3 + 1] = gg; session.dac[i * 3 + 2] = b; },
         framePixels: (x, y, w, h) => session.pixels(x, y, w, h),
+        // the dialogs draw onto the draw page of a two-page model (FUN_0003dc2c copied the
+        // displayed page there: env.video.pageCopy); else the pass's layer
+        screen: () => (session.pages ? session.pages.get(session.g.d(0x131365)) : session.overlay),
+        pageCopy: () => session.enterPages(),
+        // swap_wait of a main-loop pass (src/game/subsys/frame.js): render the frame from the
+        // state at the swap, before the tail's input commands (deselect, menu, ...) run
+        // (a rendering failure does not stop the simulation: render() reports it)
+        frameDone: () => {
+          try { session.renderNow(); session.renderError = null; } catch (e) { session.renderError = e; }
+          session.rendered = true;
+        },
       },
     };
     if (env) {
@@ -134,6 +148,7 @@ export class Session {
     if (this.exit) throw new Error('the level was left: restart() first');
     if (this.levelEnd) throw new Error('the level ended: levelEndFrames() first');
     if (this.g.modal) {
+      this.rendered = false;
       const r = runModalFrame(this.g);
       this.dialogFrames = (this.dialogFrames || 0) + 1;
       return this.result(r);
@@ -142,7 +157,17 @@ export class Session {
     // snapshot (src/render/loophead.js opts.prev): target_aquired's counter, and whether a
     // button press reaches this pass
     this.prev = { fe928: this.g.b(0xfe928), press: this.mouse.some((e) => e.mouse && (e.mouse.ax & 0xa) !== 0) };
-    const r = runPass(this.g);
+    this.overlay.pixels.fill(0xffff);
+    this.pages = null; // back in the game: the frames come from the renderer again
+    this.g.drawn = {}; // facts of the drawing the renderer cannot take from the loop head
+    this.rendered = false;
+    this.inPass = true;
+    let r;
+    try {
+      r = runPass(this.g);
+    } finally {
+      this.inPass = false;
+    }
     this.passes++;
     return this.result(r);
   }
@@ -204,10 +229,47 @@ export class Session {
   // the frame drawn during the last pass: the whole 640x400 screen (viewport, control panel and
   // bottom bar, pointer; src/render/playfield.js, panel.js)
   render() {
+    if (this.pages && !this.inPass) return this.renderPages();
+    if (this.rendered) { // rendered at the pass's swap_wait
+      if (this.renderError) throw this.renderError;
+      return this.fb;
+    }
+    return this.renderNow();
+  }
+
+  // A dialog started (FUN_0003dc2c copied the displayed page to the draw page): both SVGA pages
+  // (banks [0x131365] / [0x131369]) hold the last frame without the pointer (the save-under
+  // restore erased it first); the dialogs draw onto the draw page, swap_wait flips them.
+  enterPages() {
+    if (this.pages) {
+      const disp = this.pages.get(this.g.d(0x131369));
+      if (disp) this.pages.get(this.g.d(0x131365)).pixels.set(disp.pixels);
+      return;
+    }
+    const plain = this.framePlain || this.fb.pixels;
+    const page = () => { const f = new Framebuffer(); f.pixels.set(plain.subarray(0, f.pixels.length)); return f; };
+    this.pages = new Map([[this.g.d(0x131365), page()], [this.g.d(0x131369), page()]]);
+  }
+
+  // a dialog frame: the displayed page and the pointer swap_wait drew on it
+  renderPages() {
+    const disp = this.pages.get(this.g.d(0x131369));
+    if (disp) this.fb.pixels.set(disp.pixels);
+    const pf = new Playfield(this.g.m, new MemorySprites(this.g), { strict: this.g.strict });
+    pf.initState();
+    pf.drawCursor(this.fb);
+    this.fb.setPalette6(this.dac);
+    return this.fb;
+  }
+
+  renderNow() {
     const sprites = new MemorySprites(this.g);
-    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev });
+    const { mem, ambiguous } = drawStateFromLoopHead(this.g.m, sprites, { prev: this.prev, drawn: this.g.drawn });
     this.ambiguous = ambiguous;
     const pf = new Playfield(mem, sprites, { strict: this.g.strict });
+    pf.overlay = this.passes > 0 || this.inPass ? this.overlay.pixels : null;
+    pf.drawn = this.g.drawn;
+    pf.beforeCursor = (fb) => { (this.framePlain || (this.framePlain = new Uint8Array(fb.pixels.length))).set(fb.pixels); };
     // the last pass's recorded building drawing; before the first pass none (the level start's
     // first frame) [approx: the frame shown before pass 0 has no buildings of these types]
     pf.buildingDraws = this.g.buildingDraws || new Map();

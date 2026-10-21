@@ -11,6 +11,10 @@ import { presentFrame } from './present.js';
 export function swapWait(g) {
   // ECX at the call [obs: 0 at 0x176b5 in p200, p400, select_move 200/205/230]
   swapWaitWith(g, g.b(0xfe96c), 0);
+  // the frame of this pass is complete: the host renders it now, before the tail's keyboard
+  // and mouse commands change what its drawers read (src/host/session.js)
+  const v = g.env && g.env.video;
+  if (v && v.frameDone) v.frameDone(g);
 }
 
 // the same with the caller's AL and ECX (the dialogs call [0xf4348] themselves)

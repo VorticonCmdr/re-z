@@ -10,6 +10,7 @@ import { Presenter } from '../render/present.js';
 import { parseOptions, DEFAULT_OPTIONS } from '../formats/options.js';
 import { gammaTable, applyGamma, PaletteFader } from '../formats/palette.js';
 import { devStartState, bootFiles, runGame, runFlow } from './game.js';
+import { savedFiles } from './saves.js';
 import { AudioPlayer } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -111,14 +112,11 @@ async function main() {
   if (mem) {
     const demo = new URLSearchParams(location.search).has('demo');
     const hints = {
-      quit: 'Quit the level? Enter = yes, Esc = no',
-      pause: 'Paused: P = continue, Q = quit the level',
-      dialog: 'In-game dialog',
-      keys: 'P pause, Ctrl+Q or P then Q: quit the level',
+            keys: 'M menu, P pause, Ctrl+Q quit the level',
     };
     const game = runGame($('screen'), mem, {
       strict: !demo,
-      onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
+      onDialog: () => { $('hint').textContent = hints.keys; }, // the dialogs are drawn on the canvas
       onExit: () => {
         window.__z.exits = (window.__z.exits || 0) + 1;
         $('hint').textContent = 'The level was left (the dev start state has no front end to return to).';
@@ -195,19 +193,18 @@ async function startFlow(fs, provider, params) {
     console.warn('audio not available:', err);
   }
   const hints = {
-    quit: 'Quit the level? Enter = yes, Esc = no',
-    pause: 'Paused: P = continue, Q = quit the level',
-    dialog: 'In-game dialog',
-    keys: 'P pause, Ctrl+Q or P then Q: quit the level',
+    keys: 'M menu, P pause, Ctrl+Q quit the level',
     front: 'Esc skips the films',
   };
+  const saves = await savedFiles(); // saved games and options kept in this browser (IndexedDB)
   const game = runFlow($('screen'), {
+    saves,
     zedExe: files.zedExe,
     fs: files.sfs,
     sound: files.sound,
     audio,
     strict: !demo,
-    onDialog: (d) => { $('hint').textContent = d ? hints[d] || hints.dialog : hints.keys; },
+    onDialog: () => { $('hint').textContent = hints.keys; }, // the dialogs are drawn on the canvas
     onEnded: () => {
       window.__z.ended = true;
       $('hint').textContent = 'The game has ended (Quit to DOS). Reload the page to start again.';
