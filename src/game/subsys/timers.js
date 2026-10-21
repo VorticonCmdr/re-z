@@ -5,7 +5,7 @@ import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
 import { randAlt } from '../core.js';
 import { setTeamColours } from './control.js';
-import { speechRequest } from './speech.js';
+import { speechRequest, compMessage } from './speech.js';
 import { randomUnusedBit } from './orders.js';
 import { unitDies } from './damage.js';
 import { teamGivesUp } from './fort.js';
@@ -49,8 +49,21 @@ function crapTimer(g) {
   if (ecx < 0xb4 || ecx < s32(g.d(0x10cc1f))) return;
   const share = s16(teamShare(g, g.b(0xfe91d)));
   if (share >= (g.b(0xfe91e) !== 0 ? 0xc : 0x19)) return;
-  g.unsupported(0x45389, 'losing commentary (FUN_000456ae)');
+  losingCommentary(g);
   g.setd(0x10cc1f, (g.d(0xd6a5c) + 0xa) >>> 0);
+}
+
+// FUN_000456ae: the computer voice's losing remark: a random unused one of 10 (FUN_00046086, mask
+// 0x3ff, used bits 0x10d2bb; the message word table 0x1157a7), [0x134471] = 0xff, spoken with
+// FUN_000463b2 when the digital sound is on [static]
+function losingCommentary(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  let [eax, bits] = randomUnusedBit(g, 0x3ff, g.w(0x10d2bb));
+  g.setw(0x10d2bb, bits);
+  if ((eax | 0) > 9) eax = 0;
+  const msg = g.w(0x1157a7 + eax * 2);
+  g.setb(0x134471, 0xff);
+  if (g.b(0x13446b) !== 0) compMessage(g, msg);
 }
 
 // FUN_0004539c fort_timer: the player holds >= 75%: next own group leader taunts

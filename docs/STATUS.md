@@ -1,6 +1,7 @@
 # Current status
 
 _Last updated: 2026-10-21 (graphics: every pass of every level's strict run equals the oracle's video in SVGA and VGA; VGA dialogs, Game Control's mode switch, stepped loading screen)._
+_Last updated: 2026-10-21 (economy: production, repair, destroyed buildings, barrels); earlier 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
 
 ## Working route in the browser
 
@@ -99,11 +100,12 @@ equal with no classified byte, through the fight: rifle and machine-gun fire, gr
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut; unit against unit: engagement, target reaction, call for help, fire states 5 / 0x39, grenades and projectiles, the jeep's turret and machine gun, damage, death, wrecks, group exit | strict r500 replay through the first fight; combat880 strict through soldier and vehicle deaths (replaycombat.test.js); oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders", "Unit combat" |
-| win / lose a level | fort capture FUN_000781f5 (0x12832..0x12b38, check_movable), do_fort_sequence to its last step 0xaa, the jump to 0x1a3a5, victory results + next level, defeat film + mission report FUN_0008967a (retry via 0x55cec, quit code 0x2e), flag capture with the local loss message, boo / cheer, fort-debris blasts on objects, rocks, roads, buildings, fort hit points | done for single player; building destroyed by an explosion (FUN_0003ea87), crates destroyed, multiplayer, demo end 0x1a717 gated; Scenes On films play through the JV player (not covered by the oracle) | `tests/unit/endgame.test.js` [oracle] (win1, cm1, lose1, quit1, flag1), browser test "win: ..." (docs/re/NOTES.md "Winning and losing a level", docs/evidence/levels.md "Win and lose") |
+| win / lose a level | fort capture FUN_000781f5 (0x12832..0x12b38, check_movable), do_fort_sequence to its last step 0xaa, the jump to 0x1a3a5, victory results + next level, defeat film + mission report FUN_0008967a (retry via 0x55cec, quit code 0x2e), flag capture with the local loss message, boo / cheer, fort-debris blasts on objects, rocks, roads, buildings, fort hit points | done for single player (a building destroyed by an explosion, barrels and gun objects: see Economy below); multiplayer, demo end 0x1a717 gated; Scenes On films play through the JV player (not covered by the oracle) | `tests/unit/endgame.test.js` [oracle] (win1, cm1, lose1, quit1, flag1), browser test "win: ..." (docs/re/NOTES.md "Winning and losing a level", docs/evidence/levels.md "Win and lose") |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; Ctrl+R (restart box, level loaded again) against the oracle | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done (Load Game loads a saved game: 0x88ee1 / 0x143ab); Multi-Player 0x519b1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | in-game menu and dialogs | menu 0x8a832, Game Control 0x8bcf4, Sound Control 0x8cdea, quit box 0x8b317, pause sign 0x180ed, save 0x8e206 / load 0x8dbeb dialogs, writer 0x1c5f8 / reader 0x1d1a1, L / S keys | done, also the front end's Load Game (SVGA->VGA switch in Game Control, failed writes gated) | dialog frames = oracle SVGA pages; SAVE0.Z byte-identical to the oracle's; a load gives the oracle's tables (tests/unit/dialogs.test.js, savegame.test.js) |
-| player input | production panel 0x25974 / clicks, drag box, A, Space, Delete, selection lists, order path, F1..F5 0x18793.., panel / bottom-bar hot spots, radar click 0x6735b, tooltip 0x35b51, rings 0x4cb2f, edge scrolling, clipped pointer save-under | done, with gun placement (queue 0x424eb, Ok 0xf7, held gun 0x4d79b, grid 0x4d639, placement 0xfc); gated: computer gun placement 0x9c4ab, fort-slot placement in multiplayer 0x4dcd8, other squads' list commands 0x6d611, vehicle orders | frames and memory = in-game oracle (tests/unit/production.test.js, selection.test.js, fkeys.test.js, panelbuttons.test.js, gunplace.test.js) |
+| player input | production panel 0x25974 / clicks, drag box, A, Space, Delete, selection lists, order path, F1..F5 0x18793.., panel / bottom-bar hot spots, radar click 0x6735b, tooltip 0x35b51, rings 0x4cb2f, edge scrolling, clipped pointer save-under | done, with gun placement (queue 0x424eb, Ok 0xf7, held gun 0x4d79b, grid 0x4d639, placement 0xfc); gated: fort-slot placement in multiplayer 0x4dcd8, other squads' list commands 0x6d611, vehicle orders | frames and memory = in-game oracle (tests/unit/production.test.js, selection.test.js, fkeys.test.js, panelbuttons.test.js, gunplace.test.js) |
+| economy | production completion (squad, vehicle, fort factory), the computer player's item choice (first and later) and gun placement, finished-gun queue, repair facility (bay entry, steps, send-off, orders), building damage effects, destruction (per-type debris routines generated from the listing), rebuilding, wreck on blocked ground, barrels, gun objects | done (type 3 / 5 / 6 / 7 destroy routines, the random gun-placement search, barrel pieces landing in view are [static] or gated) | `tests/unit/economy.test.js` [oracle] (ten level runs to their combat gates, scenarios with poked state, function calls), docs/re/NOTES.md "Economy" |
 | misc remaining steps, level init | | in progress (agents) | |
 
 ## Campaign levels (docs/evidence/levels.md)
@@ -116,23 +118,23 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | (DOSBox replays) | 400+ |
-| 2 | desert | exact | 2881 | 2882: 0x42078 vehicle factory production complete (level flow) |
+| 2 | desert | exact | 4258 | 4259: 0x76af4 gun path (combat) |
 | 3 | desert | exact | 2611 | 2612: 0x76af4 gun path (combat) |
 | 4 | desert | exact | 358 | 359: 0x40c5f FUN_00046371 (speech) |
 | 5 | volcanic | exact | 2372 | 2380: 0x7ae1d attack order handler +0x5a = 5 (combat); N 2372: the speech bytes 0x11d738.. differ from 2373 (oracle Miles stub) |
-| 6 | volcanic | exact | 2720 | 2721: 0x42078 vehicle factory production complete (level flow) |
-| 7 | volcanic | exact | 2326 | 2327: 0x42078 vehicle factory production complete (level flow) |
-| 8 | volcanic | exact | 2100 | 2258: 0x42078 vehicle factory production complete (level flow); N 2100: speech bytes from 2200 |
+| 6 | volcanic | exact | 5159 | 5160: 0x7ae1d attack order handler +0x5a = 5 (combat) |
+| 7 | volcanic | exact | 3280 | 3281: 0x60110 unit state 0x13 handler (combat: fire) |
+| 8 | volcanic | exact | 3947 | 3948: 0x76af4 gun path (combat); equal outside the speech-stub bytes from 2200 |
 | 9 | arctic | exact | 13 | 14: 0x40f92 building top cycle sound |
-| 10 | arctic | exact | 2521 | 2522: 0x42078 vehicle factory production complete (level flow) |
+| 10 | arctic | exact | 4400 | 4401: 0x60110 unit state 0x13 handler (combat: fire) |
 | 11 | arctic | exact | 1726 | 1727: 0x7ae1d attack order handler (combat) |
 | 12 | arctic | exact | 1282 | 1283: 0x75a2e state 0x49 (combat) |
-| 13 | jungle | exact | 2589 | 2590: 0x42078 vehicle factory production complete (level flow) |
-| 14 | jungle | exact | 2321 | 2322: 0x42078 vehicle factory production complete (level flow) |
-| 15 | jungle | exact | 3011 | 3012: 0x42078 vehicle factory production complete (level flow) |
-| 16 | jungle | exact | 2123 | 2124: 0x42078 vehicle factory production complete (level flow) |
+| 13 | jungle | exact | 4605 | 4606: 0x7455d unit state 0x47 handler (combat) |
+| 14 | jungle | exact | 4870 | 4871: 0x75a76 unit state 0x4a handler (combat) |
+| 15 | jungle | exact | 3455 | 3456: 0x76af4 gun path (combat) |
+| 16 | jungle | exact | 2841 | 2842: 0x76af4 gun path (combat) |
 | 17 | city | exact | 1350 | 1795: 0x456a7 speech FUN_000463b2; N 1350: the speech countdown 0x11d630 differs from 1400 (oracle Miles stub) |
-| 18 | city | exact | 2843 | 2844: 0x42078 vehicle factory production complete (level flow) |
+| 18 | city | exact | 4683 | 4684: 0x76af4 gun path (combat) |
 | 19 | city | exact | 786 | 787: 0x75a76 state 0x4a (combat) |
 | 20 | city | exact | 0 | 0: 0x77cc6 / state 0x3b (the ring 0x4cb2f now translated; not rechecked) |
 
@@ -148,14 +150,21 @@ trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit ta
 0x4b5f0 / 0x4b64b / 0x4b636. Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
-loading gated). Gated: vehicle production
-completion, the repair step, vehicle gun fire, a building destroyed by an explosion, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
+loading gated). Economy (docs/re/NOTES.md "Economy"; tests/unit/economy.test.js: the rows 2, 6, 7, 8, 10, 13..16 and 18 above end
+one pass before their first combat gate; two-stage evidence: levelplay from the start to N, then the economy test continues from the oracle's own state at N, equal outside
+the classes of that test (speechStub, scratchEsi: rows 6, 8, 10, 13, 14, 16, 18 show them); the strict stops are measured from the level start with tools/dev/level_run.mjs): production completion of the
+vehicle factory (FUN_0004236f, 0x42078), the computer player's later item choice (FUN_00097f41 / 00027779 / 0009c791), its gun
+placement (FUN_0009c4ab: fort slots and the random search), the losing commentary FUN_000456ae, the repair facility (bay entry
+FUN_00078287 / 00078531, repair step 0x40587, send-off 0x40629, orders to a facility 0x7adf1 / 0x7ae13 / 0x7aca4), a building
+destroyed (FUN_0003ea87 with its per-type debris routines, generated from the listing by tools/gen_destroyfx.py), its damage
+effects (0x82c08 / 0x82c83), rebuilding (0x3f153 / 0x3f1bd) and the wreck on blocked ground (0x7882e), barrels (FUN_00083cda) and
+gun objects (FUN_00083c05). Gated: vehicle gun fire, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
 
 Movement gates ported (docs/re/NOTES.md "Movement gates"): the blocked robot slide FUN_00063367, the robot
 pathfinder search 0x4a388..0x4a4bc, the no-way path FUN_0004a2ba, FUN_0004b57b's object / attack target
 paths, state 0x44, unit kind 0x24 trip step and end (bridge cells), parking, walk end with +0x34 / +0x62
-bit 5. The stops now left in the table belong to combat (state 0x42, order 0xc, vehicle fire), level flow
-(production completion) and the panel.
+bit 5. The stops now left in the table belong to combat (states 0x13 / 0x47 / 0x49 / 0x4a, order 0xc, gun path 0x76af4), the panel
+and speech (levels 4, 9, 17).
 
 ## Supported build
 
@@ -351,6 +360,12 @@ and pathfinder), and a flag capture changes territory, all in the browser.
   level 8) and an object destroyed (0x839f8, level 17 pass ~390) with the screen; (6) a vehicle
   destroyed by a bullet (0x5a4a3) and by a blast (0x850e9); (7) gun fire (0x76888) on level 3
   pass ~2970 / level 9 pass ~1743.
+- Economy captures wanted (DOSBox, final verify phase; the evidence is the oracle with poked states): (1) a repair facility run in a real level (levels 11..19
+  have type-0 buildings): a damaged vehicle driven onto the bay cell, the entry voice, the repair steps, the send-off, with the screen and DAC; (2) the vehicle
+  factory finishing a vehicle with the factory in view (the sprite blitter's ESI left in [0x136354] at FUN_0004fb02, now an oracle-environment class); (3) a
+  building destroyed in a real fight with its debris trail recorded and then rebuilt (the oracle test pokes the counter +0x45 after calling FUN_0003ea87); (4) the
+  computer player placing a gun by the random search FUN_0009c707 (a region without the fort bit; DL / CX of FUN_0004db9f are derived statically); (5) barrel
+  pieces landing in view (the particle loop's BX at the landing, gated 0x6b886); (6) a building of type 3 / 5 / 6 / 7 destroyed (no level has one).
 - Captures wanted: the first computer-player planning pass (idle level 1, loop head with [0x14382c] = 0 and [0xfe91b] = 0xff, [0xf3f78] = 0x121) segmented plus the loop heads before and after; p201 segmented; a start_random spawn; combat (explosions, bullets, sand
   spurts); a death particle burst and damaged fort; a fort-capture sequence with DAC; a
   sample start with AIL returns; detail level 3 birds; a gun/building completing.

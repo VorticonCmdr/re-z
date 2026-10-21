@@ -12,12 +12,15 @@ import { spawnProduced } from '../spawn.js';
 import { setOrderCursor, issueCommand } from './orders.js';
 import { compMessage } from './speech.js';
 import { gunFinished } from './gunplace.js';
+import { orderHere } from './repairbay.js';
+import { releaseSlots, freeShwing } from './kind24.js';
+import { dropChains } from './movement.js';
 import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
 import { nearView, playSample, panToScreenX } from './sound.js';
-import { blastObject } from './blast.js';
+import { blastObject, explosion } from './blast.js';
 import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
@@ -25,6 +28,7 @@ import { drawPage, svgaOf } from '../svga.js';
 import { hline as hlinePixels, vline as vlinePixels } from '../../render/selection.js';
 
 export const s16 = (v) => (v << 16) >> 16;
+const s8 = (v) => (v << 24) >> 24;
 const SCRATCH_FB = new Framebuffer(); // pixels are discarded
 
 // Static targets of the video driver entries that are the sprite core (0x3cf5a and its
@@ -860,6 +864,7 @@ function productionClock(g, d, ebp, ax, bx) {
 // (negative: also spawns, 0xfffe: only when destroyed), +0xc frame, +0xd frames, +0xe flags
 // (1 loop, 2 active, 4 finished), +0xf/+0x10 frame delay. Active records go to the sprite
 // list (current record in 0xf40c0); sprite 0x6f6 draws a secondary random number per pass.
+let curBuilding = 0; // EBP of the building handler running (the callers' EBP at FUN_00082b15)
 function buildingEffects(g, edi, ax) {
   const m = g.m;
   g.setw(0x13c952, ax);
@@ -886,7 +891,10 @@ function buildingEffects(g, edi, ax) {
           g.setd(0xf4010, p + 8);
         }
       }
-      if (spr === 0x6f6 && (randAlt(g) & 0x1f) === 0) g.unsupported(0x82c08, 'smoke spawn FUN_0002c251');
+      if (spr === 0x6f6 && (randAlt(g) & 0x1f) === 0) { // 0x82be1: smoke at the record's position + (5, 0)
+        const rec = g.d(0xf40c0);
+        smoke(g, (m.u16(rec) + 5) & 0xffff, m.u16(rec + 2));
+      }
       m.w8(edi + 0xf, m.u8(edi + 0xf) - 1);
       if (m.u8(edi + 0xf) !== 0) continue;
       m.w8(edi + 0xf, m.u8(edi + 0x10));
@@ -910,7 +918,13 @@ function buildingEffects(g, edi, ax) {
     if (bx > ax) continue;
     m.w8(edi + 0xe, m.u8(edi + 0xe) | 2);
     if (c !== 1) continue;
-    g.unsupported(0x82c83, 'building effect spawn (FUN_00082e0c, FUN_0002c251)');
+    // 0x82c72: an explosion of strength 0 at the record's position (with [0x13c967] = 1: no owner), then
+    // smoke there unless the record is the "destroyed" one (+0xa = 0xfffe); EBP is the handler's building
+    const x = m.u16(edi), y = m.u16(edi + 2);
+    g.setb(0x13c967, 1);
+    explosion(g, x, y, 0, curBuilding);
+    g.setb(0x13c967, 0);
+    if (m.u16(edi + 0xa) !== 0xfffe) smoke(g, x, y);
   }
 }
 
@@ -1054,7 +1068,7 @@ function productionDone(g, ebp, fort) {
   m.w16(ebp + 0x34, 0x44);
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
   const eax = m.u8(ebp + 7) | (team << 8);
-  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [oracle: prod2]
+  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [oracle: prod2]; [approx] for a building drawn this pass (the blitter's ESI)
   if (fort) {
     const [a, b, c] = team === 1 || team === 3 ? [0x47, 0x68, 0x70] : [0x48, 4, 0xffd0];
     g.setw(0x132f94, a); g.setw(0x132f96, b); g.setw(0x132f98, c);
@@ -1062,8 +1076,11 @@ function productionDone(g, ebp, fort) {
   produceUnits(g, ebp, eax, esi); // PUSHAD/POPAD
   if (fort) { g.setw(0x132f94, 0x20); g.setw(0x132f96, 0x32); g.setw(0x132f98, 0x30); }
   if (!fort) {
-    if (g.b(0x1fb7d8) !== 0) {
-      g.unsupported(0x413ad, 'factory item placed by FUN_000424eb: the next item (0x9c3f7)');
+    if (g.b(0x1fb7d8) !== 0) { // 0x413ad: a gun without a place: its cost goes back, the next choice
+      g.setd(0x17e72c, g.d(0x17e72c) + m.u32(ebp + 0x2a));
+      const al = cpuChooseItem(g, ebp, false); // FUN_0009c3f7
+      g.setb(0x1fb7d8, 0);
+      m.w8(ebp + 7, al);
       return;
     }
     m.w32(ebp + 0x2a, 0);
@@ -1098,7 +1115,7 @@ function produceUnits(g, ebp, eax, esi) {
   const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
   const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
   if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
-    gunFinished(g, ebp, al); // FUN_000424eb (CLC: 0x41c7b, ECX = -1 inside the caller's PUSHAD)
+    if (gunFinished(g, ebp, al)) g.setb(0x1fb7d8, 1); // FUN_000424eb (CF: no place for the computer team's gun)
     return;
   }
   g.setd(0xf4154, ebp);
@@ -1301,7 +1318,7 @@ function sortCandidates(g, cl) {
 // FUN_0009c851 (fort, sorted) / FUN_0009c811 (factory): territory strengths (FUN_00096c38,
 // FUN_000964ac), the candidates, then the one at count * team1 / (team0 + team1) * 5/4
 // (clamped to the last)
-function cpuPick(g, ebp, off, list, sort) {
+function cpuPick(g, ebp, off, list, sort, site = sort ? 0x9c881 : 0x9c83c) {
   const m = g.m;
   fn96c38(g);
   teamStrengthTotals(g);
@@ -1309,23 +1326,75 @@ function cpuPick(g, ebp, off, list, sort) {
   if (sort) sortCandidates(g, ecx & 0xff);
   ecx &= 0xff;
   const ebx = (g.d(0xd6a60) + g.d(0xd6a64)) >>> 0;
-  if (ebx === 0) { g.unsupported(sort ? 0x9c881 : 0x9c83c, 'DIV by zero (no strength on the map)'); return 0xff; }
+  if (ebx === 0) { g.unsupported(site, 'DIV by zero (no strength on the map)'); return 0xff; }
   let eax = Math.floor((g.d(0xd6a64) * ecx) / ebx); // MUL ECX (64-bit) / EBX
-  if (eax > 0xffffffff) { g.unsupported(sort ? 0x9c881 : 0x9c83c, 'DIV overflow'); return 0xff; }
+  if (eax > 0xffffffff) { g.unsupported(site, 'DIV overflow'); return 0xff; }
   eax = (eax + (eax >>> 2)) >>> 0;
   if (eax >= ecx) eax = (ecx - 1) >>> 0;
   return m.u8((eax + S(0x1fb390)) >>> 0);
 }
 
+// FUN_00097f41: the region's own strength share, [region + 0x19] * (100 - the computer player's
+// share 100 * [0x143844] / ([0x143844] + [0x14383c])) / 100 (CDQ; DIV: a negative [0x143844] * 100
+// or a quotient overflow is a #DE)
+function fn97f41(g, region) {
+  const a = Math.imul(g.d(0x143844), 0x64) | 0;
+  let ebx = (g.d(0x143844) + g.d(0x14383c)) >>> 0;
+  if (ebx === 0) ebx = 1;
+  if (a < 0) { g.unsupported(0x97f67, 'DIV overflow (negative [0x143844] * 100)'); return 0; }
+  const pct = Math.floor(a / ebx);
+  const edx = (0x64 - pct) >>> 0;
+  const prod = BigInt(g.m.u32(region + 0x19)) * BigInt(edx);
+  if ((prod >> 32n) >= 0x64n) { g.unsupported(0x97f7b, 'DIV overflow'); return 0; }
+  return Number(prod / 100n);
+}
+
+// FUN_00027779: team AL's guns (units with +0x79 = 2) in the region ESI (FUN_0009c1c5 of their
+// position) and the buildings' current guns there ([0xf3e93] = AL, count in [0xf4138])
+function gunCount27779(g, al, esi) {
+  const m = g.m;
+  let n = 0;
+  let u = S(0x162e54);
+  for (let i = 0; i < 0xf0; i++, u += 0xb8) {
+    const ah = m.u8(u + 0x31);
+    if (!(ah & 4) || (ah & 3) !== al || m.u8(u + 0x79) !== 2) continue;
+    if (regionAt(g, m.u16(u + 0x2c), m.u16(u + 0x2e)) === esi) n++;
+  }
+  g.setb(0xf3e93, al);
+  g.setd(0xf4138, n);
+  for (let i = 0; i < 0x23; i++) {
+    const b = S(0x17c0d8) + i * 0x50;
+    if (m.u8(b + 4) === 0xff || m.u16(b + 0x1c) === 0) continue;
+    if (m.u32(b + 0x1e) !== esi) continue;
+    if (m.u8(esi + 8) !== g.b(0xf3e93)) continue;
+    if (m.u8(b + 7) === 0xff) continue;
+    if (isGun(g, m.u8(b + 7))) g.setd(0xf4138, g.d(0xf4138) + 1);
+  }
+  return g.d(0xf4138);
+}
+
+// the later choice shared by FUN_0009c3a6 / 0009c3f7 / 0009c451: while the region still holds
+// enough of its own strength (FUN_00097f41 >= 500) and fewer than `limit` guns (FUN_00027779, a
+// signed byte compare) and the gun limit (FUN_00027748) is not reached, the next item from the
+// tier byte `off` and the class list 0x1437ea (FUN_0009c791); null: the first-choice path instead
+function cpuLaterChoice(g, ebp, off, limit) {
+  const m = g.m;
+  const region = m.u32(ebp + 0x1e);
+  if (fn97f41(g, region) < 0x1f4) return null;
+  if (s8(gunCount27779(g, 1, region) & 0xff) >= limit) return null;
+  if (gunLimit(g, ebp)) return null;
+  return cpuPick(g, ebp, off, S(0x1437ea), false, 0x9c7bc);
+}
+
 // FUN_0009c451 (fort) / FUN_0009c3f7 (factory): computer player's next item. First choice
-// (+6 bit 1 clear, or [0x1fb7d8] set): from the tier lists 0x1437de / 0x1437d1. The later
-// choice for a building with +0xc > 1000 (FUN_00097f41, guns in the region FUN_00027779 /
-// FUN_00027748, list 0x1437ea) is not translated.
+// (+6 bit 1 clear, or [0x1fb7d8] set): from the tier lists 0x1437de / 0x1437d1. A building with
+// +0xc > 1000 that has chosen before takes the later choice (cpuLaterChoice: tier +0x4a, fewer
+// than 4 guns for the fort / 2 for the factory)
 function cpuChooseItem(g, ebp, fort) {
   const m = g.m;
   if (g.b(0x1fb7d8) === 0 && (m.u8(ebp + 6) & 2) && m.u32(ebp + 0xc) > 1000) {
-    g.unsupported(fort ? 0x9c478 : 0x9c41e, 'computer player: later item choice (0x97f41, 0x27779, 0x9c791)');
-    return 0xff;
+    const r = cpuLaterChoice(g, ebp, 0x4a, fort ? 4 : 2);
+    if (r !== null) return r;
   }
   m.w8(ebp + 6, m.u8(ebp + 6) | 2);
   return fort ? cpuPick(g, ebp, 0x4b, S(0x1437de), true) : cpuPick(g, ebp, 0x4a, S(0x1437d1), false);
@@ -1615,13 +1684,91 @@ function building403fe(g, d, ebp) {
   if (rate === 0) return;
   if (m.s8(ebp + 0x3b) >= 0x11) {
     m.w8(ebp + 0x3b, 0);
-    g.unsupported(0x40587, 'repair facility: the repair step of the vehicle +8 (0x40587..0x4061d)');
-    return;
+    const r = repairStep(g, ebp);
+    if (r === 'stop') return;
+    if (r === 'off') { repairDone(g, ebp); return; }
   }
-  const v = (m.u32(ebp + 0x22) - rate) | 0;
-  m.w32(ebp + 0x22, v >>> 0);
-  if (v > 0) return;
-  g.unsupported(0x40629, 'repair facility: the repaired vehicle is sent off (0x40629: FUN_00057379, 0x7a326, FUN_00046a75)');
+  const cur = m.s32(ebp + 0x22);
+  m.w32(ebp + 0x22, (cur - rate) >>> 0);
+  if (cur > (rate | 0)) return; // SUB, JG
+  repairDone(g, ebp);
+}
+
+// FUN_00042188: the seconds left of the building's counter +0x22 at its rate (EDX): 0 at rate 0;
+// a negative counter makes the CDQ / DIV overflow
+function secondsLeft42188(g, ebp) {
+  const rate = productionRate(g, ebp, 0x41c8a);
+  if (rate === 0) return 0;
+  const v = g.m.s32(ebp + 0x22);
+  if (v < 0) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return 0; }
+  return Math.floor(Math.floor(v / rate) / 0x11);
+}
+
+// 0x40587..0x4061d: every 0x11 passes the repair step: the vehicle (word +8: its unit offset) must
+// still be there and of the building's team (else it is sent off without full hit points,
+// [0x1c4c78] = 1) and active (else the repair ends: +8 = 0xffff, +0x22 = 0); its hit points (+8 of
+// its stat record, maximum +0xa) rise by (missing / seconds left) + 1 (16 bit, signed minimum 1).
+// 'next': continue with the counter subtraction, 'stop': return, 'off': send the vehicle off [static]
+function repairStep(g, ebp) {
+  const m = g.m;
+  if (m.u16(ebp + 8) !== 0xffff) {
+    const u = S(0x162e54) + m.u16(ebp + 8);
+    if ((m.u8(u + 0x31) & 3) !== (m.u8(m.u32(ebp + 0x1e) + 8) & 3)) {
+      g.setb(0x1c4c78, 1);
+      return 'off';
+    }
+    if (m.u8(u + 0x31) & 4) {
+      const rec = m.u32(u + 8);
+      if (s16(m.u16(rec + 0xa)) > s16(m.u16(rec + 8))) {
+        const missing = (m.u16(rec + 0xa) - m.u16(rec + 8)) & 0xffff;
+        const secs = secondsLeft42188(g, ebp) & 0xffff;
+        if (secs !== 0) {
+          let ax = (Math.floor(missing / secs) + 1) & 0xffff;
+          if (s16(ax) < 1) ax = 1;
+          m.w16(rec + 8, m.u16(rec + 8) + ax);
+        }
+      }
+      return 'next';
+    }
+  }
+  m.w16(ebp + 8, 0xffff);
+  m.w32(ebp + 0x22, 0);
+  return 'stop';
+}
+
+// 0x40629: the repaired vehicle leaves: its hit points full (unless sent off by the mismatch),
+// its group takes an order 1 at its place (FUN_00057379, FUN_0007b3b5), the chains are dropped
+// (FUN_0007a326) and command 1 sends it to (x + 8, y + 0x42) (marker 0xabb); +0xa5 = 0x66; the
+// computer voice "vehicle repaired" (FUN_000463a5: message 7) in single player [static]
+function repairDone(g, ebp) {
+  const m = g.m;
+  m.w32(ebp + 0x22, 0);
+  const u = S(0x162e54) + m.u16(ebp + 8);
+  m.w16(ebp + 8, 0xffff);
+  m.w8(u + 0x67, m.u8(u + 0x67) & 0xbf);
+  const rec = m.u32(u + 8);
+  if (g.b(0x1c4c78) === 0) m.w16(rec + 8, m.u16(rec + 0xa));
+  m.w8(u + 0x5a, 0);
+  const grp = (S(0x1857a4) + ((0x48 * m.u8(u + 0x5d)) & 0xffff)) >>> 0;
+  orderHere(g, u, grp); // FUN_00057379 (then FUN_0007b3b5)
+  dropChains(g, u); // FUN_0007a326
+  g.setb(0x134e88, 1);
+  g.setb(0xff210, 1);
+  g.setd(0xf4048, u);
+  g.setw(0xf3e0f, (m.u16(u + 0x2c) + 8) & 0xffff);
+  g.setw(0xf3e11, (m.u16(u + 0x2e) + 0x42) & 0xffff);
+  g.setw(0xf3e13, 4);
+  setOrderCursor(g, u, 0xabb);
+  issueCommand(g);
+  g.setb(0x134e88, 0);
+  m.w8(u + 0x98, m.u8(u + 0x98) | 4);
+  m.w8(u + 0xa5, 0x66);
+  m.w8(u + 0x98, m.u8(u + 0x98) | 0x10);
+  if (m.s8(u + 0x5c) < 0) {
+    const g2 = (S(0x1857a4) + ((0x48 * m.u8(u + 0x5d)) & 0xffff)) >>> 0;
+    m.w8(g2 + 9, m.u8(g2 + 9) | 0x20);
+  }
+  if (g.b(0xfe91e) === 0 || (m.u8(u + 0x31) & 3) === g.b(0xfe91d)) compMessage(g, 7); // FUN_000463a5
 }
 
 // FUN_0003f75b: the type 0 terrain pattern 0x1328f8 stamped at (AX, BX) (size from 0xd6150/51)
@@ -1831,8 +1978,79 @@ function factory41ded(g, d, ebp) {
   const v = (m.u32(ebp + 0x22) - g.d(0xf4138)) | 0;
   m.w32(ebp + 0x22, v >>> 0);
   if (v >= 0) return;
-  g.unsupported(0x42078, 'vehicle factory: production complete (0x416a1, 0x4236f, next item)');
+  productionDoneVehicle(g, ebp);
 }
+
+// 0x42078: the vehicle is done: its time again (FUN_000416a1: +0x22 is not zeroed first), the
+// "made" countdown +0x34 = 0x44, the vehicle (FUN_0004236f), then the next item: a placed gun
+// ([0x1fb7d8]) or the computer player's choice FUN_0009c3a6, else the same item again unless the gun
+// limit refuses it (then none) [static]
+function productionDoneVehicle(g, ebp) {
+  const m = g.m;
+  productionTime(g, ebp);
+  m.w16(ebp + 0x34, 0x44);
+  const team = m.u8(m.u32(ebp + 0x1e) + 8);
+  const eax = m.u8(ebp + 7) | (team << 8);
+  const esi = S(0xd6120) + ((0x4a * m.u8(ebp + 4)) & 0xffff); // the handler lookup's ESI [approx] for a building drawn this pass (the blitter's ESI)
+  produceVehicle(g, ebp, eax, esi); // PUSHAD/POPAD
+  if (g.b(0x1fb7d8) !== 0) { // 0x4216b
+    g.setd(0x17e72c, g.d(0x17e72c) + m.u32(ebp + 0x2a));
+    const al = cpuChooseItem9c3a6(g, ebp);
+    g.setb(0x1fb7d8, 0);
+    m.w8(ebp + 7, al);
+    return;
+  }
+  m.w32(ebp + 0x2a, 0);
+  if (g.b(0xfe91e) === 0 && team === 1) {
+    m.w8(ebp + 7, cpuChooseItem9c3a6(g, ebp));
+    return;
+  }
+  const al = m.u8(ebp + 7);
+  if (al !== 0xff && !gunCheck(g, ebp, al)) return; // 0xf4138 kept (PUSH/POP)
+  m.w8(ebp + 7, 0xff);
+  m.w32(ebp + 0x22, 0);
+  m.w16(ebp + 0xa, 0);
+}
+
+// FUN_0004236f: the vehicle of item AL for team AH leaves building EBP at (+0x17, +0x20): as
+// FUN_00041aa6 (a gun class goes to FUN_000424eb), but a single vehicle: it is announced
+// (FUN_0003e964, EAX = the building) for the local team and walks to (x + 0x17 + 8, y + 0x20 + 0x38)
+function produceVehicle(g, ebp, eax, esi) {
+  const m = g.m;
+  if (g.d(0xf3f68) !== 0) return;
+  g.setb(0x1fb7d8, 0);
+  const al = eax & 0xff, ah = (eax >> 8) & 0xff;
+  const base = g.d(0xf3f94);
+  const rec = (((al * 0x52) >>> 0) + base + 0x4650) >>> 0;
+  const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
+  const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
+  if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
+    if (gunFinished(g, ebp, al)) g.setb(0x1fb7d8, 1); // FUN_000424eb
+    return;
+  }
+  if (g.b(0x10d43d + ah) !== 0xff) return;
+  g.setw(0xf3f43, (m.u16(ebp) + 0x17) & 0xffff);
+  g.setw(0xf3f45, (m.u16(ebp + 2) + 0x20) & 0xffff);
+  g.setb(0xff20a, ah);
+  g.setb(0xff209, (ah * 0x78) & 0xff);
+  g.setb(0xff37b, 1);
+  const ok = spawnProduced(g, esi, eax);
+  g.setb(0xff37b, 0);
+  if (!ok) return;
+  const u = S(0x162e54) + ((0xb8 * m.u8(g.d(0xf3f7c) + 0x13)) & 0xffff);
+  if ((team3(m, ebp)) === g.b(0xfe91d)) madeMessage(g, ebp, u);
+  g.setb(0x134e88, 1);
+  g.setb(0xff210, 1);
+  g.setd(0xf4048, u);
+  g.setw(0xf3e0f, (g.w(0xf3f43) + 8) & 0xffff);
+  g.setw(0xf3e11, (g.w(0xf3f45) + 0x38) & 0xffff);
+  g.setw(0xf3e13, 4);
+  setOrderCursor(g, u, 0xabb);
+  issueCommand(g);
+  g.setb(0x134e88, 0);
+  m.w8(u + 0x98, m.u8(u + 0x98) | 0x10);
+}
+const team3 = (m, ebp) => m.u8(m.u32(ebp + 0x1e) + 8) & 3;
 
 // FUN_000421f4: chimney smoke (+0x13 counts down; at 0 reloaded with (randAlt & 3) + 8)
 function smoke421f4(g, ebp) {
@@ -1847,8 +2065,8 @@ function smoke421f4(g, ebp) {
 function cpuChooseItem9c3a6(g, ebp) {
   const m = g.m;
   if (g.b(0x1fb7d8) === 0 && (m.u8(ebp + 6) & 2)) {
-    g.unsupported(0x9c3c4, 'computer player: later item choice (0x97f41, 0x27779, 0x9c791)');
-    return 0xff;
+    const r = cpuLaterChoice(g, ebp, 0x49, 2);
+    if (r !== null) return r;
   }
   m.w8(ebp + 6, m.u8(ebp + 6) | 2);
   return cpuPick(g, ebp, 0x49, S(0x1437d8), false);
@@ -1885,6 +2103,23 @@ function building413ca(g, d, ebp) {
 }
 
 export const REPLAYED = new Set([0x41ded, 0x403fe, 0x4106f]);
+// FUN_0003f715 (EBP = EDI = the building): a build-up record (the first free of 0x1c4104, FUN_00025954)
+// takes the building (+4), its position (+8 / +0xa), the debris list of its destruction (+0x2e of the
+// building: +0, step count +0xb -> +0xc); the list's +0x10 = the building, +0x14 = 0 (shwing.js plays it)
+function rebuildStart(g, ebp) {
+  const m = g.m;
+  const esi = freeShwing(g);
+  if (esi === null) return;
+  m.w32(esi + 4, ebp);
+  const list = m.u32(ebp + 0x2e);
+  m.w16(esi + 8, m.u16(ebp));
+  m.w16(esi + 0xa, m.u16(ebp + 2));
+  m.w32(esi, list);
+  m.w8(esi + 0xc, m.u8(list + 0xb));
+  m.w32(list + 0x10, ebp);
+  m.w16(list + 0x14, 0);
+}
+
 export function drawBuildings(g) {
   const m = g.m;
   countArmedUnits(g);
@@ -1898,12 +2133,17 @@ export function drawBuildings(g) {
     const ebp = S(0x17c0d8) + i * 0x50;
     if (m.u8(ebp + 4) === 0xff) continue;
     d.log = null;
+    curBuilding = ebp;
     if (m.u16(ebp + 0x1c) === 0 && m.u32(ebp + 0x45) !== 0xffffffff) {
       const rate = repairRate(g);
-      if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) g.unsupported(0x3f153, 'rebuild effect FUN_00025682');
+      if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) releaseSlots(g, m.u32(ebp + 0x3c)); // 0x3f153: FUN_00025682
       const v = (m.u32(ebp + 0x45) - repairRate(g)) | 0;
       m.w32(ebp + 0x45, v >>> 0);
-      if (v < 0) g.unsupported(0x3f1bd, 'building rebuilt (FUN_0003f715)');
+      if (v < 0) { // 0x3f1bd: the building is rebuilt: its build-up animation (FUN_0003f715), the next countdown
+        rebuildStart(g, ebp);
+        const r = m.u16(ebp + 0x49);
+        m.w32(ebp + 0x45, r === 0xffff ? 0xffffffff : ((((r * 0x11) & 0xffff) * 0x64) >>> 0));
+      }
     }
     g.setb(0x115e5a, m.u8(m.u32(ebp + 0x1e) + 8));
     if (m.u16(ebp + 0x1c) !== 0 && g.d(0x1c5420) === 0 && m.u16(ebp + 0x1a) !== m.u16(ebp + 0x1c)) {

@@ -408,7 +408,7 @@ function fn4039f(g, ebp, esi) {
   addAnimList(g, m.u16(ebp), m.u16(ebp + 2), cx, S(0x132d00), m.u32(ebp + 0x16));
 }
 
-const BUILDING_INIT = {
+export const BUILDING_INIT = {
   0x40ff3: (g, ebp, esi) => buildingStamp(g, ebp, esi, true, 0x132918, 0x132a74),
   0x40b4e: (g, ebp, esi) => buildingStamp(g, ebp, esi, false, 0x13290c, 0x132c0e),
   0x4104e: (g, ebp) => fn4104e(g, ebp),

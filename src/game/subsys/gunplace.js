@@ -12,6 +12,8 @@ import { findTerritory } from '../territory.js';
 import { markerNear } from './walk.js';
 import { spawnProduced } from '../spawn.js';
 import { compMessage } from './speech.js';
+import { rand } from '../core.js';
+import { mapCell } from './fxcommon.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -114,7 +116,7 @@ function blockedCell(g, ax, bx) {
 // FUN_0004db9f (EAX, EBX map; DL class, CX sprite): CF = the gun cannot stand on that cell
 // (another territory, the fort's slots in single player, guns, buildings, a marker, objects,
 // impassable ground); else [0x13529b] / [0x13529d] = the cell
-function cellInvalid(g, eax, ebx, dl, cx) {
+export function cellInvalid(g, eax, ebx, dl, cx) {
   g.setb(0x1352a1, 0);
   g.setd(0x1352a8, (eax & 0xfff0) >>> 0);
   g.setd(0x1352ac, (ebx & 0xfff0) >>> 0);
@@ -274,15 +276,24 @@ function queueItem(g, ebp, al) {
   m.w8(ebp + 0x4b, al);
 }
 
-// FUN_000424eb: a finished gun of factory EBP (AL = item): a computer team's is placed at
-// once (FUN_0009c4ab, gated); the player's is queued with the "hardware manufactured" message
-// ([0x11eab8] = 0xdd for the bar FUN_00027333) and the computer voice (FUN_000463b2(3))
+// FUN_000424eb: a finished gun of factory EBP (AL = item). Returns CF (the computer team found no
+// place: the caller sets [0x1fb7d8]). A computer team's gun is placed at once (FUN_0009c4ab, with
+// [0xff37d] = the item meanwhile); the player's is queued with the "hardware manufactured"
+// message ([0x11eab8] = 0xdd for the bar FUN_00027333) and the computer voice (FUN_000463b2(3))
 export function gunFinished(g, ebp, al) {
   const m = g.m;
   const team = m.u8(m.u32(ebp + 0x1e) + 8);
   if (g.b(0xfe91e) === 0 && team === 1) {
-    g.unsupported(0x42503, 'computer team gun placement (FUN_0009c4ab)');
-    return;
+    const old = g.b(0xff37d); // XCHG [0xff37d], AL
+    g.setb(0xff37d, al);
+    const saved = g.d(0x11eac4);
+    // DL at FUN_0004db9f: what the production rate FUN_00041ca9 (DIV word) left in DX: 100 * hit points
+    // modulo the maximum [static]
+    const dl = (100 * m.u16(ebp + 0x1c)) % m.u16(ebp + 0x1a) & 0xff;
+    const cf = cpuPlaceGun(g, old, m.u32(ebp + 0x1e), dl);
+    g.setd(0x11eac4, saved);
+    g.setb(0xff37d, old);
+    return cf;
   }
   if ((team & 3) === g.b(0xfe91d) && (g.d(0x11eab8) | 0) < 0x88) {
     g.setd(0x10cc0e, 0);
@@ -292,6 +303,100 @@ export function gunFinished(g, ebp, al) {
     if (g.d(0xf3f68) === 0) compMessage(g, 3);
   }
   queueItem(g, ebp, al);
+  return false;
+}
+
+// FUN_0009c4ab (AL = [0xff37d]'s old value, ESI = EDI = the building's region): the computer
+// player's finished gun [0xff37d] is placed. A region with the fort bit (+0x18) first tries the six
+// fort slots of the level (letters 0x10d1a3 -> 0x10d299, offsets 0x135244 from the fort corner
+// [0xf3d1b]) not covered by a gun (FUN_0004dda6); else the random search over the terrain classes
+// 0x2d, 0x35, 0x36, 0x37 (FUN_0009c707: the first cell of the region with the class that
+// FUN_0004db9f accepts, its class cleared) accepted when the main RNG & 0x7f is below [0x1f94b0].
+// CF: no place [static]
+function cpuPlaceGun(g, al, region, dl) {
+  const m = g.m;
+  g.setb(0xf4138, al);
+  g.setd(0xf4140, (m.u16(region + 4) << 4) >>> 0);
+  g.setd(0xf4144, (m.u16(region + 6) << 4) >>> 0);
+  if (m.u8(region + 0x18) & 1) {
+    for (let n = 0; n < 6; n++) {
+      const letter = (g.b(0x10d1a3 + 6 * g.b(0xf3d63) + n) - 0x41) & 0xff;
+      const slot = (g.b(0x10d299 + letter) - 0x41) & 0xff;
+      const ax = w16(g.w(0x135244 + slot * 4) + g.w(0xf3d1b) + 0xc);
+      const bx = w16(g.w(0x135246 + slot * 4) + g.w(0xf3d1d) + 0xc);
+      if (gunsInBox(g, ax, bx)) continue;
+      g.setd(0x11eac4, region);
+      g.setb(0x1437cf, 0);
+      cpuSpawnGun(g, ax, bx);
+      return false;
+    }
+  }
+  g.setw(0x143814, 0xffff);
+  g.setw(0x143816, 0xffff);
+  g.setw(0x143818, g.b(0x1f94b0));
+  for (const cl of [0x2d, 0x35, 0x36, 0x37]) {
+    const cell = findGunCell(g, cl, region, dl);
+    if (cell === null) continue;
+    g.setw(0x143814, cell[0]);
+    g.setw(0x143816, cell[1]);
+    if (s16(rand(g, 0x9c5a4) & 0x7f) < s16(g.w(0x143818))) return cpuSpawnGun(g, g.w(0x143814), g.w(0x143816)) || false;
+  }
+  if (g.w(0x143814) === 0xffff) return true;
+  return cpuSpawnGun(g, g.w(0x143814), g.w(0x143816)) || false;
+}
+
+// FUN_0009c707: the first cell (row by row, 16 pixels) of the region (EDI: x0, y0, x1, y1 in
+// 16-pixel units) whose terrain class (+0x4000 of the map cell, low 7 bits) is `cl` and that
+// FUN_0004db9f accepts for the computer team ([0x1437cf] = 1); its class bits are cleared
+function findGunCell(g, cl, region, dl) {
+  const m = g.m;
+  g.setb(0x1437d0, cl);
+  const x1 = (m.u16(region + 4) << 4) >>> 0, y1 = (m.u16(region + 6) << 4) >>> 0;
+  g.setd(0xf4140, x1);
+  g.setd(0xf4144, y1);
+  let eax = (m.u16(region) << 4) >>> 0, ebx = (m.u16(region + 2) << 4) >>> 0;
+  for (;;) {
+    const esi = mapCell(eax, ebx);
+    if ((m.u8(esi + 0x4000) & 0x7f) === g.b(0x1437d0)) {
+      g.setd(0x11eac4, region);
+      g.setb(0x1437cf, 1);
+      const bad = cellInvalid(g, eax, ebx, dl, cl); // CX = the class (CH = 0), DL from the caller
+      g.setb(0x1437cf, 0);
+      if (!bad) {
+        m.w8(esi + 0x4000, m.u8(esi + 0x4000) & 0x80);
+        return [eax & 0xffff, ebx & 0xffff];
+      }
+    }
+    eax = (eax + 0x10) >>> 0;
+    if (eax < x1) continue;
+    eax = (m.u16(region) << 4) >>> 0;
+    ebx = (ebx + 0x10) | 0;
+    if (ebx < (y1 | 0)) continue;
+    return null;
+  }
+}
+
+// FUN_0009c653: the gun item [0xff37d] stands at (AX - 0xc, BX - 0xc) (a further 4 less unless its
+// class is 2), team 1: FUN_0004fb02 with [0xff37b] = [0x1396e4] = 1, +0x81 of the new unit = 0
+function cpuSpawnGun(g, ax, bx) {
+  const m = g.m;
+  const item = g.b(0xff37d);
+  const cls = gunClass(g, item);
+  ax = w16(ax - 0xc); bx = w16(bx - 0xc);
+  if (cls !== 2) { ax = w16(ax - 4); bx = w16(bx - 4); }
+  g.setw(0xf3f43, ax);
+  g.setw(0xf3f45, bx);
+  g.setb(0xff20a, 1);
+  g.setb(0xfea7b + item, cls);
+  g.setb(0xff37b, 1);
+  g.setb(0x1396e4, 1);
+  g.setb(0xff209, 0);
+  spawnProduced(g, 0, item); // FUN_0004fb02 (ESI = 0, EAX = the item: [static] AL of the caller)
+  const ebp = g.d(0x13635c);
+  m.w16(ebp + 0x81, 0);
+  g.setb(0x1396e4, 0);
+  g.setb(0xff37b, 0);
+  return false;
 }
 
 // command 0xf7 (FUN_00047383): the first queued gun of factory [0xf4048] becomes team

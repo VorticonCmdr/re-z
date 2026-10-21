@@ -5,6 +5,7 @@
 import { S, D_CODE } from '../memory.js';
 import { register, checkQuitKeys } from '../pass.js';
 import { buildingAt } from './unitsprites.js';
+import { gunFinished } from './gunplace.js';
 import { playfieldLeftClick, unlock, selectedUnit, dragSelect } from './orders.js';
 import { loadSprite } from '../sprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
@@ -474,7 +475,17 @@ function stopGunPlacement(g) {
     if (m.s8(ebp + 4) < 0) continue;
     if (m.u8(m.u32(ebp + 0x1e) + 8) !== 1) continue;
     if (m.u8(ebp + 0x4b) === 0xff) continue;
-    g.unsupported(0x4df9b, 'building production queue advance (FUN_0004dfa9)');
+    // FUN_0004dfa9: the queued items leave the queue one by one and are placed as finished guns
+    // (FUN_000424eb) until one finds no place (CF) [static; a computer team's buildings never queue in
+    // single player (FUN_000424eb places at once), so this does not run there]
+    for (;;) {
+      const al = m.u8(ebp + 0x4b);
+      if (al === 0xff) break;
+      m.w16(ebp + 0x4b, m.u16(ebp + 0x4c));
+      m.w8(ebp + 0x4d, m.u8(ebp + 0x4e));
+      m.w8(ebp + 0x4e, 0xff);
+      if (gunFinished(g, ebp, al)) break;
+    }
   }
 }
 

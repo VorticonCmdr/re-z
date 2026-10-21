@@ -21,7 +21,12 @@ for (let p = 0; p <= Number(maxArg); p++) {
   const f = `${prefix}.head_${p}.bin`;
   if (fs.existsSync(f)) {
     const o = new Uint8Array(fs.readFileSync(f));
-    const { rest } = classifyIngame(mem.u8a, o);
+    let { rest } = classifyIngame(mem.u8a, o);
+    // IGNORE=lo-hi[,lo-hi] (static hex): bytes of the oracle's stubbed Miles (e.g. speech state 11d738-11d73c)
+    for (const r of (process.env.IGNORE || '').split(',').filter(Boolean)) {
+      const [a, b] = r.split('-').map((x) => parseInt(x, 16) + (parseInt(x, 16) >= 0xd0000 ? 0x1fe000 : 0x20f000));
+      rest = rest.filter((l) => l < a || l >= b);
+    }
     console.log(`loop head ${p}: ${rest.length} differing bytes outside the classes`);
     if (rest.length) {
       const runs = [];
