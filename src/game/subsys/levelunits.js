@@ -13,6 +13,8 @@ import { directionTo } from './movement.js';
 import { freeParticle } from './particles.js';
 import { ducksTileset1 } from './random.js';
 import { stateKind24 } from './kind24.js';
+import { nearView, playSample } from './sound.js';
+import { unitDies } from './damage.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -285,3 +287,25 @@ addState(0x19, stateGather);
 
 // FUN_0002515f: state 0x3b, units of kind 0x24 (src/game/subsys/kind24.js)
 addState(0x3b, stateKind24);
+
+// FUN_00061818: state 0x44, a soldier going under in deep water (after the turn state 0x2a of
+// the drowning start in the sprite producer): on even passes ([0xfe91b] = 0) the frame +0x32
+// counts up; at frame 8 (jungle planet, LEVELS.DAT +0x6e = 4: 0xa) near the view (FUN_00082d00)
+// [0x134471] = 0xff, or the channel of sample 0x67 with [0x13446b]; at frame 0xe (jungle 0x11)
+// the unit dies (FUN_00060a52 with [0xff334] = 1: no remains)
+addState(0x44, (g, ebp) => {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  m.w8(ebp + 0x32, m.u8(ebp + 0x32) + 1);
+  const jungle = g.b(0xd2402 + ((0xf0 * g.b(0xf3d63)) & 0xffff)) === 4;
+  const f = m.u8(ebp + 0x32);
+  if (f === (jungle ? 0xa : 8) && nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x67) & 0xff);
+  }
+  if (f === (jungle ? 0x11 : 0xe)) {
+    g.setb(0xff334, 1);
+    unitDies(g, ebp); // FUN_00060a52 (EDI = EBP)
+    g.setb(0xff334, 0);
+  }
+});
