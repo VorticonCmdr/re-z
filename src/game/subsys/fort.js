@@ -11,6 +11,7 @@ import { spawnParticles, spawnDebris } from './particles.js';
 import { blast } from './blast.js';
 import { unitDies } from './damage.js';
 import { buildingAt } from './unitsprites.js';
+import { closePanel } from './building.js';
 import { issueCommand, setOrderCursor } from './orders.js';
 
 // FUN_0002c251: rising smoke at (AX, BX) (stationary effect with two follow-up stages)
@@ -182,7 +183,7 @@ function sequenceBusy(g) {
 // FUN_00026940: close the building box (FUN_00026950 with [0x11eab4] set; PUSHAD: EAX kept)
 function closeBuildingBox(g) {
   if (g.d(0x11eab4) === 0) return;
-  g.unsupported(0x2694a, 'building box open when a fort is taken (FUN_00026950)');
+  closePanel(g); // FUN_00026950 (src/game/subsys/building.js) [static]
 }
 
 // FUN_00012832 / 12935 / 12a3a / 12b38: fort n taken by team EAX (a unit of that team on a fort

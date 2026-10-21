@@ -1091,9 +1091,22 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
     (0x46bd3); otherwise team-1 commands are queued (FUN_000965f4).
 - 0x98bd5 (the flag pickup's unit without a CPU record, FUN_0009a641 = -1): the original's writes through
   EAX = -1 are modelled literally in low memory (0xf, 0x10, 0x3 dword) [static].
-- Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9870d, 0x9b2ec (retreat
-  without own territory), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch),
-  0x9a153 (group +0xc = -1), 0x9b6b7 (FUN_0009b6c2, list 0x1fb3b0 is empty in level 1).
+- Planning gates ported later [oracle: tests/unit/endgame.test.js cpu1, nt1, rf1]:
+  - 0x97aeb: FUN_00097ac6's FUN_00078d2a takes its EBP argument (the unit), CF when the group sum is 0.
+  - 0x9870d: FUN_00098682's FUN_00078d2a runs with the EBP both callers (0x976ed, 0x983bd's caller chain) leave:
+    the spare unit record 0x16dad4 [oracle: level 1, planning at pass 1; one state].
+  - 0x9b2ec / 0x9a153: FUN_0009b988 towards territory -1 (a CPU group without an own territory) reads
+    [-1 + 0x12 / 0x13 / 0x18] = low memory 0x11 / 0x12 / 0x17 (DOSBox IVT bytes, extended table in
+    src/game/dos.js DOSBOX_IVT_LOW, identical in the three full RAM dumps).
+  - 0x9b6b7: FUN_0009b6c2 (reinforce a territory) with 9b88c / 9b8ec (spare strength of the CPU groups of a
+    neighbour), 9b798 (order), 9b721 (loops over EDI and never advances EBP: only CPU record 0 is
+    looked at, 0xf0 times), 9b7d9 (passes the group pointer as the team in DL to FUN_0009b48f). The list
+    0x1fb3b0 holds the enemies the CPU leaders saw (FUN_0009c181, reset at every do_robots), so the
+    oracle test pokes it at the call ('@9b671#1:poke:', port g.markHook); 9b721 and 9b7d9 run equal, 9b798 /
+    9b988 [static] only.
+  - 0x9b1bf (a leader in a vehicle, JMP 0x646f2) stays gated: it is the coroutine switch of the pathfinder
+    (movement's).
+- Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch).
   Translated but not oracle-executed (static only): parts of 9bb7a (0x9bc06), state-2
   gathering and regroupAttack (0x97c1d, 0x97cd9), defence reinforcement 0x976eb, 972f1/973a7
   (front defence), 98d5d building attack, 978db/98483, 97720 timeout.
@@ -2775,3 +2788,16 @@ tests/unit/endgame.test.js. Not DOSBox.
   FUN_000462a4, a crate destroyed (FUN_00083cda), object type 0x1f destroyed (FUN_00083c05), the
   particle loop's AX/BX at a fort debris expiry by life (only the landing is modelled), multiplayer
   fort paths, the demo level end 0x1a717, building box open at a capture (FUN_00026950).
+
+- Demo paths of the level end and the front end [static]: the demo flag [0x1cd2f6] (and [0x10d40e]) is set only
+  by the command-line scan FUN_0001ac34 (argument [0x1c5171] against the list 0x1a4608), so 0x1a717 (demo
+  level end: FUN_000891f8, a random film, JMP 0x13ae4) cannot be reached without that argument (the browser
+  has none). The menu time-out 0x55e20 is dead: [0xff312] is written only with 0xff (0x513b2) and decremented
+  only when it is not 0xff. 0x55f45 (the intro film function) has no caller in the listing's xrefs. They
+  stay gated (g.unsupported) at their addresses.
+- The results screen's score and rank [oracle: endgame.test.js score4]: FUN_0008a2d6 (level * 1000 + kills -
+  losses scaled by par / time) and FUN_0008a252 (rank) leave 0xfa8 and 50 for level 4 with 9 kills, 3 losses and
+  500 s; the counters themselves are reset by the next level's start.
+- The building panel left open at a capture (FUN_00026940 -> FUN_00026950) calls src/game/subsys/building.js
+  closePanel [static]; the computer voice messages (FUN_000463b2) are speech.js compMessage (flag loss: 8; the
+  music.js notice: 0x10).

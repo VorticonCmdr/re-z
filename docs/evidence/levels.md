@@ -200,3 +200,13 @@ no poke (no level end in 170 passes), the RNG word, the used-phrases mask 0x10d2
 Found by the comparisons: the fort capture's fort-ground and visibility writes, the FUN_00044505
 spawner pointer [0x1330b8], the FUN_0007b224 ESI of FUN_00073324, the end-of-report pointer register
 (FUN_0002340e's EAX).
+
+More win / lose and CPU scenarios in the same test (same method; `--script "@ADDR#N:poke:ADDR=HEX[:SIZE],..."` writes memory at a code hit,
+the port's `g.markHook` does it at the CPU turn's marker):
+
+| name | poke | what runs | compared |
+|---|---|---|---|
+| cpu1 | planning forced at pass 0, territory 1 flags 0xc0 | FUN_00097ac6 -> FUN_00078d2a | heads 1, 3 |
+| nt1 | planning forced, the CPU's only territory given to team 0 | territory -1 (low memory reads) | heads 2, 6 |
+| rf1 | planning forced, unit 0 in neutral territory 4 (+0xa = 0x40), target list entry poked at the call | FUN_0009b6c2, 9b88c, 9b8ec, 9b721, 9b7d9 | heads 1, 3 |
+| score4 | level 4, last sequence step, 9 kills / 3 losses / 500 s | results screen score 0xfa8, rank 50 | the next level's start |

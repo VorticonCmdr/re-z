@@ -48,8 +48,8 @@ function check(mem, name, counts) {
 
 // runs the level with `pokes` until the level ends (at most `max` passes); `snaps`: pass -> fn(mem)
 // at that loop head (before the pass); `perturb(g)` after the pokes
-async function play(pokes, max, snaps = {}, perturb) {
-  const { c, error } = await levelSetupFromCapture(1);
+async function play(pokes, max, snaps = {}, perturb, level = 1) {
+  const { c, error } = await levelSetupFromCapture(level);
   if (error) throw error;
   const s = await endgameSession(c);
   applyPokes(s.g, pokes);
@@ -96,7 +96,13 @@ const RF1_HOOK = (g) => {
   g.markHook = (a) => { if (a === 0x99baa && !done) { done = true; applyPokes(g, '1fb134=1:4,1fb3b0=0,1fb3b1=ff'); } };
 };
 
+// the results screen's score and rank: level 4 with the fort sequence at its last step and 9 kills, 3 losses
+// and 500 s of level time poked; the score (FUN_0008a2d6: 4000 + (9 - 3) * (par << 8) / 500 >> 8 = 0xfa8) and
+// the rank (FUN_0008a252: 50) are in the memory the next level's start leaves
+const SCORE4 = '10d4d4=a8:4,10d4d8=0:4,10d4dc=2,f3f68=1:4,fe933=2,10d441=0:4,10d43e=2,10d43a=0,d6a50=9:4,d6a54=3:4,d6a5c=1f4:4';
+
 const C = {
+  score4_next: [20, 1, 0, 22, 8177, 2312, 7, 256, 3, 0, 0, 1],
   rf1_head1: [20, 0, 0, 0, 1298, 206, 0, 256, 3, 2, 1, 0],
   rf1_head3: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
   nt1_head2: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
@@ -216,6 +222,18 @@ test('computer planning reinforcing a territory (FUN_0009b6c2 chain) equals the 
   let diff = 0;
   await play(RF1, 4, { 3: (mem) => { diff = classifyIngame(mem, oracle('rf1_head3'), NAMES).rest.length; } });
   assert.ok(diff > 0, 'without the target list entry the planning differs: loop head 3');
+});
+
+test('the results screen: score and rank of a level 4 win equal the oracle', async () => {
+  const { s } = await play(SCORE4, 5, {}, undefined, 4);
+  const { level } = await runLevelEnd(s, 3);
+  assert.equal(level, 5);
+  assert.equal(s.g.w(0xd6a5a), 0xfa8, 'the score');
+  assert.equal(s.g.d(0x115e60), 50, 'the rank');
+  check(s.g.m.u8a, 'score4_next', C.score4_next);
+  const t = await play(SCORE4.replace('d6a54=3:4', 'd6a54=4:4'), 5, {}, undefined, 4);
+  await runLevelEnd(t.s, 3);
+  assert.notEqual(t.s.g.w(0xd6a5a), 0xfa8, 'one more loss changes the score');
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {

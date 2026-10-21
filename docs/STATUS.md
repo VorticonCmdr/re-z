@@ -149,7 +149,7 @@ trees, objects, rocks and roads, vehicle death pieces, bullet kills, the unit ta
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
 loading gated). Gated: vehicle production
-completion, the repair step, vehicle gun fire, a building destroyed by an explosion.
+completion, the repair step, vehicle gun fire, a building destroyed by an explosion, a leader in a vehicle ordered by the CPU (0x9b1bf, the pathfinder coroutine switch).
 
 ## Supported build
 
