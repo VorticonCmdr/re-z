@@ -1,27 +1,57 @@
-// Production and repair (src/game/subsys/draw.js productionDone / productionDoneVehicle,
-// gunplace.js cpuPlaceGun, repairbay.js) against the in-game Unicorn oracle [oracle]: the port
-// starts from an oracle loop-head dump of a campaign level (local/captures/oracle/play/NN_pN.emu.bin,
-// docs/evidence/levels.md "Play"), runs N passes strictly (Session, no input, 4 ticks per pass at
-// the swap wait) and its whole memory (live 0x21f000..0x860000) is compared with the oracle's loop
-// head after the same N passes (tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741
-// --ingame --swapticks 4 --tickins 2000000 --headsnaps N; fixtures local/captures/oracle/eco/*.bin,
-// sha256 in eco/meta.json). 0 differing bytes outside the classes of tests/unit/levels.js
-// INGAME_CLASSES; the per-class counts are asserted. What each run exercises is in `what`.
+// Production, the computer player's item choice and gun placement, the repair facility and
+// destroyed buildings against the Unicorn oracle [oracle]. Fixtures are in local/captures/oracle
+// (never committed): the starts are oracle loop-head dumps (play/NN_pN.emu.bin, docs/evidence/levels.md
+// "Play"), the results come from tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741
+// --ingame --swapticks 4 --tickins 2000000 --headsnaps N (loop heads) or --entry FUNC --regs ..
+// --retaddr .. (one function called with registers, tools/dev/fn_cmp.mjs); sha256 in eco/meta.json.
+//   run cases: the port starts from the dump, runs N passes strictly (Session, no input, 4 ticks per
+//   pass at the swap wait) and its whole memory (live 0x21f000..0x860000) is compared with the
+//   oracle's loop head after N passes outside the classes of tests/unit/levels.js INGAME_CLASSES
+//   (counts asserted) and the two classes below; each run ends one pass before the level's
+//   first untranslated path (docs/STATUS.md).
+//   call cases: FUN_0003ea87 (a building destroyed) called on a building of the dump.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_ROOT, gameFile } from './fixtures.js';
-import { classifyIngame, INGAME_CLASSES } from './levels.js';
+import { INGAME_CLASSES } from './levels.js';
 import { nodeSyncFS } from './nodefs.js';
 import { buildMemory } from '../../src/game/image.js';
 import '../../src/game/level.js';
+import { S } from '../../src/game/memory.js';
 import { Session } from '../../src/host/session.js';
+import { buildingDestroyed } from '../../src/game/subsys/destroy.js';
 
-const NAMES = Object.keys(INGAME_CLASSES);
 const ORACLE = path.join(DATA_ROOT, 'local/captures/oracle');
 const LO = 0x21f000;
+const D3 = 0x1fe000;
+
+// classes of the oracle's stubbed Miles / sprite blitter (as INGAME_CLASSES: static addresses + D3)
+const CLASSES = {
+  ...INGAME_CLASSES,
+  // the looped ambient samples' channel bytes 0x11d730..0x11d73b, the speech countdown 0x11d630 and the
+  // atmosphere counters 0x13c96e: they follow the sample status the oracle's Miles stub never changes
+  speechStub: [[0x11d630 + D3, 0x11d631 + D3], [0x11d730 + D3, 0x11d73c + D3], [0x13c96e + D3, 0x13c970 + D3]],
+  // [0x136354] = ESI at FUN_0004fb02: the building type record, or, for a building drawn this pass, what the
+  // sprite blitter FUN_0003cf5a left in ESI (a pointer behind the last sprite's pixels; not modelled)
+  scratchEsi: [[0x136354 + D3, 0x136358 + D3]],
+};
+const NAMES = Object.keys(CLASSES);
+
+function classify(mem, o) {
+  const cls = new Int8Array(o.length).fill(-1);
+  NAMES.forEach((k, i) => { for (const [a, b] of CLASSES[k]) cls.fill(i, Math.max(a, LO) - LO, Math.max(Math.min(b, LO + o.length) - LO, 0)); });
+  const counts = Object.fromEntries(NAMES.map((k) => [k, 0]));
+  const rest = [];
+  for (let i = 0; i < o.length; i++) {
+    if (mem[LO + i] === o[i]) continue;
+    if (cls[i] >= 0) counts[NAMES[cls[i]]]++;
+    else rest.push(LO + i);
+  }
+  return { counts, rest };
+}
 
 function fixture(rel) {
   const [dir, name] = rel.split('/');
@@ -38,12 +68,16 @@ function fixture(rel) {
 }
 
 let exe;
-// the port at the oracle's loop head `start`, `passes` passes later; after = [p, fn(g)] after pass p
-async function run(start, passes, perturb, after) {
+async function session(start) {
   exe ??= await gameFile('hd:ZED.EXE');
   const { mem } = buildMemory(exe);
   mem.set(LO, fixture(start));
-  const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
+  return new Session(mem, { strict: true, fs: await nodeSyncFS() });
+}
+
+// the port at the oracle's loop head `start`, `passes` passes later; after = [p, fn(g)] after pass p
+async function run(start, passes, perturb, after) {
+  const s = await session(start);
   if (perturb) perturb(s.g);
   for (let p = 0; p < passes; p++) {
     s.addTicks(4);
@@ -53,44 +87,85 @@ async function run(start, passes, perturb, after) {
   return s;
 }
 
-const S3 = (a) => a + 0x1fe000;
-const UNIT = (i) => S3(0x162e54) + 0xb8 * i;
-const BUILDING = (i) => S3(0x17c0d8) + 0x50 * i;
+const UNIT = (i) => 0x162e54 + 0xb8 * i; // static
+const BUILDING = (i) => 0x17c0d8 + 0x50 * i;
 
-// [name, start, passes, oracle head, counts per class (INGAME_CLASSES order) | null, what]
-const CASES = [];
-export function addCase(c) { CASES.push(c); }
-const meta = path.join(ORACLE, 'eco/meta.json');
-if (fs.existsSync(meta)) for (const c of JSON.parse(fs.readFileSync(meta, 'utf8')).cases) CASES.push(c);
+// [name, start, passes, oracle result, counts per class (CLASSES order), what]
+const RUNS = [
+  ['l2-vehicle', 'play/02_p2881.emu.bin', 60, 'l2_vehicle_p60.emu.bin', [0,0,0,0,562,2,0,252,3,6,1,0,0,0], 'level 2: the vehicle factory finishes a vehicle at passes 1 and 41 (FUN_0004236f)'],
+  ['l6-later', 'play/06_p2720.emu.bin', 250, 'l6_later_p250.emu.bin', [0,0,0,0,1391,0,0,251,3,11,1,0,0,0], 'level 6: the computer player\'s later item choice (FUN_00097f41, 00027779, 0009c791) at pass ~210'],
+  ['l6-cpugun', 'eco/g6_h1000.emu.bin', 170, 'l6_cpugun_p170.emu.bin', [0,0,0,0,2625,2,0,251,3,16,1,0,0,0], 'level 6: the computer player places a finished gun on a fort slot at pass 167 (FUN_0009c4ab)'],
+  ['l2', 'play/02_p2881.emu.bin', 1377, 'l2_p1377.emu.bin', [0,0,0,0,7467,56,0,252,3,14,1,0,0,0], 'level 2 to the gun path 0x76af4'],
+  ['l6', 'play/06_p2720.emu.bin', 2439, 'l6_p2439.emu.bin', [0,0,0,0,7937,53,0,251,3,19,1,0,4,0], 'level 6 to the attack order 0x7ae1d (3330 passes in: the losing commentary FUN_000456ae)'],
+  ['l7', 'play/07_p2326.emu.bin', 954, 'l7_p954.emu.bin', [0,0,0,0,4569,56,0,244,3,14,1,0,0,0], 'level 7 to state 0x13'],
+  ['l8', 'play/08_p2100.emu.bin', 1847, 'l8_p1847.emu.bin', [0,0,0,0,7919,55,0,252,3,20,1,0,4,3], 'level 8 to the gun path 0x76af4'],
+  ['l10', 'play/10_p2521.emu.bin', 1879, 'l10_p1879.emu.bin', [0,0,0,0,4025,70,0,253,3,14,1,0,3,3], 'level 10 to state 0x13'],
+  ['l13', 'play/13_p2589.emu.bin', 2016, 'l13_p2016.emu.bin', [0,0,0,0,7203,81,0,254,3,18,1,0,3,0], 'level 13 to state 0x47'],
+  ['l14', 'play/14_p2321.emu.bin', 2549, 'l14_p2549.emu.bin', [0,0,0,0,1428,132,0,250,3,13,1,1,1,0], 'level 14 to state 0x4a'],
+  ['l15', 'play/15_p3011.emu.bin', 444, 'l15_p444.emu.bin', [0,0,0,0,1440,50,0,251,3,12,1,0,0,0], 'level 15 to the gun path 0x76af4'],
+  ['l16', 'play/16_p2123.emu.bin', 718, 'l16_p718.emu.bin', [0,0,0,0,8547,5,0,251,3,16,1,0,4,0], 'level 16 to the gun path 0x76af4'],
+  ['l18', 'play/18_p2843.emu.bin', 1840, 'l18_p1840.emu.bin', [0,0,0,0,8387,176,0,247,3,17,1,1,0,0], 'level 18 to the gun path 0x76af4'],
+];
 
-for (const c of CASES) {
-  test(`economy ${c.name}: ${c.passes} passes from ${c.start} equal to the oracle outside the classified bytes (${c.what})`, async () => {
-    const s = await run(c.start, c.passes);
-    const r = classifyIngame(s.g.m.u8a, fixture('eco/' + c.oracle), NAMES);
-    if (process.env.PLAY_PRINT) console.log(c.name, JSON.stringify(NAMES.map((k) => r.counts[k])));
+for (const [name, start, passes, oracle, counts, what] of RUNS) {
+  test(`economy ${name}: ${passes} passes from ${start} equal to the oracle outside the classified bytes (${what})`, async () => {
+    const s = await run(start, passes);
+    const r = classify(s.g.m.u8a, fixture('eco/' + oracle));
+    if (process.env.PLAY_PRINT) console.log(name, JSON.stringify(NAMES.map((k) => r.counts[k])));
     assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
-    assert.deepEqual(NAMES.map((k) => r.counts[k]), c.counts);
+    if (counts || !process.env.PLAY_PRINT) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
   });
 }
 
-// Negative controls: each production path leaves bytes the comparison depends on.
-const byName = (n) => CASES.find((c) => c.name === n);
-test('negative controls: the vehicle factory completion, the later item choice and the computer gun placement are detected when undone', async () => {
-  const rest = (s, c) => classifyIngame(s.g.m.u8a, fixture('eco/' + c.oracle), NAMES).rest.length;
-  const need = (n) => { const c = byName(n); assert.ok(c, `case ${n} in eco/meta.json`); return c; };
-  // level 2: the vehicle factory 1 finishes at pass 1 (FUN_0004236f): the order marker word the
-  // produced vehicle was sent with (+0xa3) undone after that pass
-  const a = need('l2-vehicle');
-  const sa = await run(a.start, a.passes, null, [1, (g) => g.setw(UNIT(g.m.u8(g.d(0xf3f7c) + 0x13)) + 0xa3, 0)]);
-  assert.ok(rest(sa, a) > 0);
-  // level 6: the computer player's later item choice (FUN_00097f41 / 00027779 / 0009c791): the
-  // candidate list byte it leaves at 0x1fb390 undone at the first pass after it
-  const b = need('l6-later');
-  const sb = await run(b.start, b.passes, (g) => g.setb(0x1437ea, g.b(0x1437ea) ^ 1));
-  assert.ok(rest(sb, b) > 0);
-  // level 6 pass 167 after its head 1000: the fort's gun placed by the computer (FUN_0009c4ab /
-  // 0009c653): the new gun's +0x81 (set to 0 by FUN_0009c653) changed
-  const c = need('l6-cpugun');
-  const sc = await run(c.start, c.passes, null, [166, (g) => g.m.w16(g.d(0x13635c) + 0x81, 1)]);
-  assert.ok(rest(sc, c) > 0);
+// FUN_0003ea87 on one building of a dump (the oracle called with EBP = the building,
+// tools/oracle/emu_m2.py --entry 3ea87 --regs ebp=sADDR --retaddr 60000); [name, start, building (static), oracle result, counts, what]
+const CALLS = [
+  ['destroy-type4', 'play/06_p2720.emu.bin', BUILDING(6), 'destroy_t4.emu.bin', [0,0,0,0,0,60,0,0,0,0,0,0,0,0], 'a factory (type 4)'],
+  ['destroy-type1', 'play/06_p2720.emu.bin', BUILDING(0), 'destroy_t1.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a vehicle factory (type 1)'],
+  ['destroy-type8', 'play/06_p2720.emu.bin', BUILDING(8), 'destroy_t8.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a power station (type 8)'],
+  ['destroy-type2', 'play/06_p2720.emu.bin', BUILDING(10), 'destroy_t2.emu.bin', [0,0,0,0,0,3,0,0,0,0,0,0,0,0], 'a fort factory record (type 2)'],
+  ['destroy-type0', 'play/13_p2589.emu.bin', BUILDING(13), 'destroy_t0.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a repair facility (type 0)'],
+  ['destroy-units', 'eco/destroy_k1.start.bin', BUILDING(6), 'destroy_k1.emu.bin', [0,0,0,0,0,159,0,0,0,0,0,0,0,0], 'level 6 factory with a soldier, a vehicle and a gun inside (poked into its footprint)'],
+  ['destroy-repair', 'eco/destroy_k2.start.bin', BUILDING(13), 'destroy_k2.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'level 13 repair facility holding vehicle 6 (+8 poked)'],
+];
+for (const [name, start, bld, oracle, counts, what] of CALLS) {
+  test(`economy ${name}: FUN_0003ea87 on ${what} equals the oracle outside the classified bytes`, async () => {
+    const s = await session(start);
+    buildingDestroyed(s.g, S(bld));
+    const r = classify(s.g.m.u8a, fixture('eco/' + oracle));
+    if (process.env.PLAY_PRINT) console.log(name, JSON.stringify(NAMES.map((k) => r.counts[k])));
+    assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
+    if (counts || !process.env.PLAY_PRINT) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
+  });
+}
+
+// Negative controls: each path leaves bytes the comparison depends on; undoing one is detected.
+const rest = (s, oracle) => classify(s.g.m.u8a, fixture('eco/' + oracle)).rest.length;
+test('negative controls: vehicle production, the later item choice, the computer gun placement', async () => {
+  // level 2, pass 1 (the last of 2): the factory's vehicle leaves (FUN_0004236f): the new group's +0x3f
+  // (set to 4 by the join) undone right after it
+  const a = await run('play/02_p2881.emu.bin', 2, null, [1, (g) => g.m.w8(g.d(0xf3f7c) + 0x3f, 0)]);
+  assert.ok(rest(a, 'l2_vehicle_p2.emu.bin') > 0, 'vehicle production');
+  // level 6, 15 passes from its loop head 200: the later choice at pass 10 (FUN_00097f41 / 00027779 /
+  // 0009c791): the candidate list FUN_0009c896 built (0x1fb390) changed after the last pass
+  const b = await run('eco/l6_h200.start.bin', 15, null, [14, (g) => g.setb(0x1fb390, g.b(0x1fb390) ^ 1)]);
+  assert.ok(rest(b, 'l6_later_p15.emu.bin') > 0, 'later choice');
+  // level 6 pass 167: the placed gun's +0x81 (FUN_0009c653 sets it to 0) changed after the last pass
+  const c = await run('eco/g6_h1000.emu.bin', 170, null, [169, (g) => g.m.w16(g.d(0x13635c) + 0x81, 1)]);
+  assert.ok(rest(c, 'l6_cpugun_p170.emu.bin') > 0, 'cpu gun');
+});
+
+test('negative controls: a destroyed building', async () => {
+  // the terrain under the destroyed factory (the stamp FUN_0003f786): a map byte under it flipped
+  const a = await session('play/06_p2720.emu.bin');
+  buildingDestroyed(a.g, S(BUILDING(6)));
+  const m = a.g.m;
+  const x = m.u16(S(BUILDING(6))), y = m.u16(S(BUILDING(6)) + 2);
+  m.w8(S(0xf6910) + 0x4000 + (x >>> 4) + ((y + 0x20) & 0xfff0) * 8, 0x55);
+  assert.ok(rest(a, 'destroy_t4.emu.bin') > 0, 'terrain stamp');
+  // the units in the footprint (FUN_000638dc / FUN_0008479d): the soldier alive again
+  const b = await session('eco/destroy_k1.start.bin');
+  buildingDestroyed(b.g, S(BUILDING(6)));
+  b.g.m.w8(S(UNIT(12)) + 0x31, b.g.m.u8(S(UNIT(12)) + 0x31) | 4);
+  assert.ok(rest(b, 'destroy_k1.emu.bin') > 0, 'units in the footprint');
 });

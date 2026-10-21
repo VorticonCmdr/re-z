@@ -15,6 +15,7 @@ import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
 import { speechRequest } from './speech.js';
 import { fortTaken } from './fort.js';
+import { buildingDestroyed } from './destroy.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -596,7 +597,7 @@ function objectProbe(g, ax, bx) {
 // building without its damage sprite yet (+0x4f = 0xff) takes it from table 0x10cde6 by
 // tenths of its health ([0xf4138] = health * 100 / max); at 0 health the attacker's team
 // record gets the "building destroyed" speech (FUN_000462a4, not with [0x13c967]) and
-// FUN_0003ea87 runs (gated)
+// FUN_0003ea87 runs (destroy.js)
 function buildingDamage(g, ax, bx, dl, ebp) {
   const m = g.m;
   const saved = g.d(0x13ad0c);
@@ -624,7 +625,7 @@ function buildingDamage(g, ax, bx, dl, ebp) {
       m.w16(b + 0x1c, h);
       if (h === 0) {
         if (g.b(0x13c967) === 0) buildingDestroyedSpeech(g, S(0x162e54) + ((m.u8(ebp + 0x20) * 0xb8) & 0xffff));
-        g.unsupported(0x3f884, 'building destroyed (FUN_0003ea87)');
+        buildingDestroyed(g, b); // FUN_0003ea87
       }
     }
   }
