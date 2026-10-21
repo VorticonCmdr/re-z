@@ -12,7 +12,7 @@ import { spawnProduced } from '../spawn.js';
 import { setOrderCursor, issueCommand } from './orders.js';
 import { compMessage } from './speech.js';
 import { gunFinished } from './gunplace.js';
-import { orderDone } from './walk.js';
+import { orderHere } from './repairbay.js';
 import { dropChains } from './movement.js';
 import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
@@ -1064,8 +1064,11 @@ function productionDone(g, ebp, fort) {
   produceUnits(g, ebp, eax, esi); // PUSHAD/POPAD
   if (fort) { g.setw(0x132f94, 0x20); g.setw(0x132f96, 0x32); g.setw(0x132f98, 0x30); }
   if (!fort) {
-    if (g.b(0x1fb7d8) !== 0) {
-      g.unsupported(0x413ad, 'factory item placed by FUN_000424eb: the next item (0x9c3f7)');
+    if (g.b(0x1fb7d8) !== 0) { // 0x413ad: a gun without a place: its cost goes back, the next choice
+      g.setd(0x17e72c, g.d(0x17e72c) + m.u32(ebp + 0x2a));
+      const al = cpuChooseItem(g, ebp, false); // FUN_0009c3f7
+      g.setb(0x1fb7d8, 0);
+      m.w8(ebp + 7, al);
       return;
     }
     m.w32(ebp + 0x2a, 0);
@@ -1100,7 +1103,7 @@ function produceUnits(g, ebp, eax, esi) {
   const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
   const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
   if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
-    gunFinished(g, ebp, al); // FUN_000424eb (CLC: 0x41c7b, ECX = -1 inside the caller's PUSHAD)
+    if (gunFinished(g, ebp, al)) g.setb(0x1fb7d8, 1); // FUN_000424eb (CF: no place for the computer team's gun)
     return;
   }
   g.setd(0xf4154, ebp);
@@ -1735,17 +1738,7 @@ function repairDone(g, ebp) {
   if (g.b(0x1c4c78) === 0) m.w16(rec + 8, m.u16(rec + 0xa));
   m.w8(u + 0x5a, 0);
   const grp = (S(0x1857a4) + ((0x48 * m.u8(u + 0x5d)) & 0xffff)) >>> 0;
-  // FUN_00057379
-  m.w8(u + 0x5a, 1);
-  m.w8(grp + 0x3a, 1);
-  const bx = (m.u16(u + 0x2c) + 8) & 0xffff;
-  m.w16(u + 0x50, bx);
-  m.w16(grp + 0x2c, bx);
-  const by = (m.u16(u + 0x2e) + 8) & 0xffff;
-  m.w16(u + 0x52, by);
-  m.w16(grp + 0x2e, by);
-  g.setd(0xf3f84, grp);
-  orderDone(g, u); // FUN_0007b3b5 (PUSHAD)
+  orderHere(g, u, grp); // FUN_00057379 (then FUN_0007b3b5)
   dropChains(g, u); // FUN_0007a326
   g.setb(0x134e88, 1);
   g.setb(0xff210, 1);
@@ -2020,7 +2013,7 @@ function produceVehicle(g, ebp, eax, esi) {
   const kind = (((0x2c * m.u8(rec + 0x1c)) & 0xffff) + base) >>> 0;
   const wpn = (((0x2a * m.u8(kind + 0x22)) & 0xffff) + base + 0x55f0) >>> 0;
   if (g.b(0x132faa + m.u8(wpn + 1)) !== 0) {
-    gunFinished(g, ebp, al); // FUN_000424eb
+    if (gunFinished(g, ebp, al)) g.setb(0x1fb7d8, 1); // FUN_000424eb
     return;
   }
   if (g.b(0x10d43d + ah) !== 0xff) return;

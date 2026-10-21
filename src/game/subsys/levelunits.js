@@ -16,6 +16,7 @@ import { stateKind24 } from './kind24.js';
 import { nearView, playSample } from './sound.js';
 import { unitDies } from './damage.js';
 import { TERRAIN_HANDLERS } from '../units.js';
+import { repairBayHandler } from './repairbay.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -314,3 +315,6 @@ TERRAIN_HANDLERS.set(0x78351, (g, ebp) => {
 TERRAIN_HANDLERS.set(0x7832d, (g, ebp) => {
   if (ebp !== S(0x16dad4)) g.setd(0xf40c0, 0x81);
 });
+
+// 0x78287 (class 0x66): a damaged robot vehicle on a repair facility's bay cell (src/game/subsys/repairbay.js)
+TERRAIN_HANDLERS.set(0x78287, repairBayHandler);
