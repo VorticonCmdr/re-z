@@ -245,8 +245,13 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
         state.runner.resume();
         state.frontFrames = input.frames;
         audio.pump();
-        presenter.fb = fb;
-        presentVga(fb, vga, g.env.video.dac);
+        if (state.session && g.b(0xff352) !== 0) { // SVGA: the level's pages (the fades of leaving or restarting a level)
+          state.session.render();
+          presenter.fb = state.session.fb;
+        } else {
+          presenter.fb = fb;
+          presentVga(fb, vga, g.env.video.dac);
+        }
         presenter.present();
         if (state.runner.done) frontDone(state.runner.value);
       } else if (state.mode === 'level') {
@@ -263,11 +268,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
             presenter.present();
           }
           if (onDialog) onDialog(s.inDialog ? s.g.dialog || 'dialog' : null, s);
-          if (r === 'exit' && s.exit.from === 'restart') { // Ctrl+R: the level loaded again at once
-            s.restart(); // the fade's frames are not shown [approx, host]
-            s.render();
-            presenter.present();
-          } else if (r === 'exit') { // back to the front end: teardown, menus, the next level
+          if (r === 'exit') { // back to the front end: teardown, menus, the next level (Ctrl+R: fade, the level loaded again)
             state.exits = (state.exits || 0) + 1;
             state.mode = 'front';
             input.queue.length = 0;

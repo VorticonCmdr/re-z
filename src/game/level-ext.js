@@ -16,7 +16,7 @@ const espStart = (g) => (g.d(0xf4034) - 4) >>> 0; // calls in 0x13dfd..0x14741 (
 export const EXT = {
   spawnStartingForces,
   loadLevelSprites,
-  loadingScreen: V.fn88eb2,
+  loadingScreenFrames: V.fn88eb2Frames,
   cpuPlayersInitLoad: (g) => T.cpuPlayersInit(g, espLoad(g)),
   cpuPlayersInit: (g) => T.cpuPlayersInit(g, espStart(g)),
   fn2b533: (g) => T.fn2b533(g, espStart(g)),

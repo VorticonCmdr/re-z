@@ -96,8 +96,12 @@ export class FrameRunner {
   }
   resume(maxSteps = 16) {
     for (let n = 0; n < maxSteps && !this.done && this.input.budget > 0; n++) {
+      const b0 = this.input.budget;
       const s = this.it.next();
       this.steps++;
+      // a wait that cannot go through the frame driver (g.env.frame unset: the level load and the Ctrl+R restart
+      // run so; the loading screen yields per retrace, src/game/screen.js fn88eb2Frames) takes one tick of host time
+      if (this.input.budget === b0 && typeof this.g.env.frame !== 'function') this.input.budget--;
       if (s.done) { this.done = true; this.value = s.value; break; }
       this.last = s.value;
     }

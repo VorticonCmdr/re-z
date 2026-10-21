@@ -29,6 +29,7 @@ const u0 = 0x162e54 + 0x1fe000 - 0x1fe000; // unit 0 (static address)
 const S_ = (a) => a + (a >= 0xd0000 ? 0x1fe000 : 0x20f000);
 console.log(`unit 0 at map ${g.m.u16(S_(0x162e54) + 0x2c)},${g.m.u16(S_(0x162e54) + 0x2e)} scroll ${g.w(0xf3f60)},${g.w(0xf3f64)}`);
 const ev = (process.env.SCN || '').split(';').filter(Boolean).map((e) => { const [k, rest] = e.split(':'); const [ax, bx, x, y] = rest.split(',').map(Number); return { k: +k, ax, bx, cx: x * 8, dx: y * 8 }; });
+for (const kv of (process.env.POKE || '').split(',').filter(Boolean)) { const [a, v] = kv.split('='); g.setb(parseInt(a, 16), parseInt(v, 16)); } // POKE='11d636=1,...' static addresses, bytes
 const N = Number(nArg);
 let last = 0;
 for (let p = 0; p < N; p++) {
@@ -48,7 +49,7 @@ for (let p = 0; p < N; p++) {
     }
   }
 }
-console.log(`${last} passes; selected ${g.w(0xf3ce1)}, cursor ${g.w(0xf3cdb)},${g.w(0xf3cdd)}`);
+console.log(`${last} passes; selected ${g.w(0xf3ce1)}, cursor ${g.w(0xf3cdb)},${g.w(0xf3cdd)}, scroll ${g.w(0xf3f60)},${g.w(0xf3f64)}, radar hold [0xd6876] ${g.b(0xd6876)}`);
 if (process.env.DUMP) fs.writeFileSync(`${process.env.DUMP}.mem`, g.m.u8a.subarray(0x21f000, 0x860000));
 if (process.env.MEM) {
   const { classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');

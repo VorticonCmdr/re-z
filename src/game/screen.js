@@ -1186,10 +1186,11 @@ export function fn69f5b(g) {
 }
 
 // FUN_00088eb2: the loading screen of level_load (single player, [0x13d771] set)
-export function fn88eb2(g) {
+// frame-stepped: a yield per retrace of the fades (src/game/flow.js); the sync wrapper below drives it
+export function* fn88eb2Frames(g) {
   const saved = g.b(0xff352);
   fn5f3c9(g);
-  fn825e4(g, 0x300);
+  yield* fn825e4Frames(g, 0x300);
   fadeSequence(g, 0, 2);
   fn229b5(g);
   if (g.b(0x13898e) === 1) { // a saved game is loaded (front end Load Game): the teardown's picture
@@ -1262,7 +1263,7 @@ export function fn88eb2(g) {
     g.setb(0xfe976, 0);
     callPtr(g, 0xf4348, 0);
     fn8162e(g);
-    fn82505(g, S(0x1b3af0), 0x100);
+    yield* fn82505Frames(g, S(0x1b3af0), 0x100);
     g.m.copy(S(0x1dc9d0), S(0x1b3af0), 0x300);
     startMusic(g, 2);
     stopMusic(g);
@@ -1270,6 +1271,7 @@ export function fn88eb2(g) {
   }
   g.setb(0xff352, saved);
 }
+export const fn88eb2 = (g) => drive(fn88eb2Frames(g));
 export { fn88eb2 as loadingScreen };
 
 setVideoDispatch(callPtr, { fn5ace1 });

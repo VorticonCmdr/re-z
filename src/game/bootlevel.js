@@ -8,13 +8,13 @@
 // (sound.js), the mouse driver and the user's input (boot-input.js). Everything can be
 // overridden through `env`.
 import './level.js'; // first: screen.js and level-ext.js import each other through level.js
-import { loadLevel, startLevel } from './level.js';
+import { loadLevelFrames, startLevel } from './level.js';
 import { Game } from './core.js';
 import { buildMemory } from './image.js';
 import { bootToMain } from './boot.js';
 import { DOS4GW_REFERENCE, writeFreeMemory, dosboxMouse } from './dos4gw.js';
 import { mainInit, mainLoopHeadFrames, writeOptions } from './boot-main.js';
-import { levelTeardown } from './subsys/leave.js';
+import { levelTeardownFrames } from './subsys/leave.js';
 import { frontEndFrames, newGame } from './frontend.js';
 import { levelEndFrames } from './levelend.js';
 import { drive } from './flow.js';
@@ -68,9 +68,9 @@ export function mainToLevelCall(g) {
 // the level set-up after the start-level call: level_load and level_start. The level code runs
 // with the environment of the level comparisons: its frame waits are modelled by the video
 // environment (swapTicks), not by the boot input driver.
-function levelSetup(g) {
+function* levelSetup(g) {
   g.env.frame = undefined;
-  loadLevel(g);
+  yield* loadLevelFrames(g); // the loading screen yields per retrace of its fades
   g.env.video.retraceCalibration = RETRACE.start;
   startLevel(g);
 }
@@ -90,7 +90,7 @@ export function startBoot(env, levelNo = null) {
     bootToMain(g);
     if ((yield* mainToLevelCallFrames(g)) === 'quit') return 'quit';
     if (levelNo !== null && g.b(0xf3d63) !== levelNo) g.unsupported(0x55e16, `level ${levelNo} (the menu path starts level ${g.b(0xf3d63)})`);
-    levelSetup(g);
+    yield* levelSetup(g);
     return g.b(0xf3d63);
   }
   return { g, frames: frames() };
@@ -114,7 +114,7 @@ export function* nextLevelFrames(g) {
   if (!r || r.exit) return r;
   yield* newGame(g); // 0x55cec
   timePoint(g, 0x55e16);
-  loadLevel(g);
+  yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
   startLevel(g);
@@ -157,7 +157,7 @@ export function* levelEndToNextFrames(g, { input = null } = {}) {
     g.env.frame = saved;
   }
   timePoint(g, 0x55e16);
-  loadLevel(g);
+  yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
   startLevel(g);
@@ -183,7 +183,7 @@ export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScri
     writeOptions(g); // FUN_0001eae4
     g.setd(0x11598d, exit.code);
     timePoint(g, 0x892cf);
-    levelTeardown(g); // FUN_000892cf
+    yield* levelTeardownFrames(g); // FUN_000892cf
     timePoint(g, exit.code === 0x2b ? 0x18214 : 0x17916); // JMP 0x13ae4 after the teardown
     timePoint(g, 0x13ae4);
     yield* mainLoopHeadFrames(g); // 0x13ae4
@@ -192,7 +192,7 @@ export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScri
     g.env.frame = saved.frame;
   }
   timePoint(g, 0x55e16);
-  loadLevel(g);
+  yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
   startLevel(g);
@@ -207,7 +207,7 @@ function* restartSameLevelFrames(g) {
   yield* fn825e4Frames(g, 0x300);
   timePoint(g, 0x55e16);
   g.env.video.retraceCalibration = RETRACE.load;
-  loadLevel(g);
+  yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
   startLevel(g);

@@ -26,6 +26,7 @@ import { fKey } from './fkeys.js';
 import { closePanel } from './building.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
+import { drive } from '../flow.js';
 import { gameMenu as gameMenuDialog } from './gamemenu.js';
 import { writeOptions } from '../boot-main.js';
 
@@ -471,12 +472,13 @@ function* gameMenu(g) {
 
 // FUN_000892cf: fade out, back to VGA, the picture [0x1d6323] (loader.lbm) on the screen and its
 // palette; [0xff352] and the word [0xf4108] are restored to the values at the entry
-export function levelTeardown(g) {
+// Frame-stepped (src/game/flow.js): the fade out and the picture's fade in yield per retrace.
+export function* levelTeardownFrames(g) {
   const f4108 = g.w(0xf4108);
   g.setb(0x1d5f4c, 0);
   const ff352 = g.b(0xff352);
   if (g.b(0x1d633c) === 0) {
-    screen.fn825e4(g, 0x300);
+    yield* screen.fn825e4Frames(g, 0x300);
     g.setb(0xfe974, 0);
     screen.fn485ad(g, 3);
     // AX = 0x300 (FUN_000825e4 keeps EAX): never a pointer x, so the old save-under is
@@ -506,7 +508,7 @@ export function levelTeardown(g) {
   screen.fn8162e(g);
   if (g.b(0x1d6339) === 0 && g.b(0x1d633c) === 0) {
     g.setb(0x115668, 1);
-    screen.fn82505(g, S(0x1b3af0), 0x100);
+    yield* screen.fn82505Frames(g, S(0x1b3af0), 0x100);
   } else { // 0x893e6: the palette at once
     g.m.copy(S(0x1b37f0), S(0x1b3af0), 0x300);
     screen.fn8269d(g);
@@ -515,6 +517,7 @@ export function levelTeardown(g) {
   g.setw(0xf4108, f4108);
 }
 
+export const levelTeardown = (g) => drive(levelTeardownFrames(g));
 register(0x892cf, levelTeardown); // called by the loading screen FUN_00088eb2 (screen.js)
 
 // CALL [0xf433c] = 0x812b7 from translated code that does not pass AX, BX (e.g. FUN_00081c84):

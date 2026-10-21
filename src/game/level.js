@@ -4,6 +4,7 @@
 import { S } from './memory.js';
 import { loadFile, levelDir, fileExists, allocTemp, freeTemp } from './files.js';
 import { EXT as X } from './level-ext.js';
+import { drive } from './flow.js';
 export { startLevel } from './levelstart.js';
 
 const b8 = (v) => v & 0xff;
@@ -13,7 +14,8 @@ const copyS = (g, dst, src, n) => g.m.copy(S(dst), S(src), n);
 const levelRec = (g) => (0xf0 * g.b(0xf3d63)) & 0xffff;
 
 // FUN_0005637a, single-player path. Returns at the point where the original jumps to 0x56018.
-export function loadLevel(g) {
+// Frame-stepped (src/game/flow.js): the loading screen yields per retrace of its fades; loadLevel drives it.
+export function* loadLevelFrames(g) {
   copyLevelNames(g);
   g.setb(0xff31e, 1);
   if (g.b(0xfe91e) !== 0) {
@@ -21,7 +23,7 @@ export function loadLevel(g) {
     return;
   }
   g.setb(0x13d771, 1);
-  loadLevelFiles(g);
+  yield* loadLevelFiles(g);
   g.setb(0x13d771, 0);
   rosterInit(g, 0xfe98b);
   // CALL 0x56448 is a bare RET in single player
@@ -30,6 +32,8 @@ export function loadLevel(g) {
   rosterClasses(g);
   freeTemp(g);
 }
+
+export const loadLevel = (g) => drive(loadLevelFrames(g));
 
 // FUN_0004ec28: copy the level's file names from its LEVELS.DAT record (13 bytes each)
 function copyLevelNames(g) {
@@ -44,9 +48,9 @@ function copyLevelNames(g) {
 }
 
 // FUN_0004e93b
-function loadLevelFiles(g) {
+function* loadLevelFiles(g) {
   levelDir(g);
-  loadingScreen(g);
+  yield* X.loadingScreenFrames(g); // FUN_00088eb2
   loadCpuPlayers(g);
   loadRobots(g);
   loadMap(g);
@@ -335,4 +339,3 @@ function memberCount(g, edi) {
   g.setb(edi - 0xfea7c + 0xfec5b, bl);
 }
 
-const loadingScreen = (g) => X.loadingScreen(g); // FUN_00088eb2

@@ -244,11 +244,12 @@ export function digits69d5a(g, edx, cx) {
   if (g.b(0x1ef16e) !== 0) g.m.w8(edi, 0x2d);
 }
 
-// FUN_00044211 (SVGA): text at (AX, BX) in the VGA planar font; with [0xf436c] = RET the
-// SVGA path only stores the position (the character loop has no drawing left)
+// FUN_00044211: text at (AX, BX); the character loop (0x44249) has no drawing left (it only walks the string,
+// [static]): the SVGA path ([0xf436c] = RET) stores the position, the VGA path also runs FUN_00081513
 export function text44211(g, ax, bx) {
   g.setw(0xf3e93, ax);
   g.setw(0xf3e95, bx);
+  if (g.b(0xff352) === 0) { g.vgaCallPtr(0xf436c); return; } // VGA: FUN_00081513 (GC write mode 0, no set/reset, no rotation, all bits)
   if (codeTarget(g, 0xf436c) !== RET_STUB) g.unsupported(0x4421f, 'VGA text [0xf436c]');
 }
 

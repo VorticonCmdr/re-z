@@ -3,7 +3,7 @@
 import { S } from '../memory.js';
 import { register, IMPL } from '../pass.js';
 import { polyline } from './polyline.js';
-import { Draw, s16 } from './draw.js';
+import { Draw, s16, digits69d5a, text44211 } from './draw.js';
 import { groupSum78d2a, putPixel } from './control.js';
 import { drawDragBox as dragBoxCore } from './dragbox.js';
 import { markerNear } from './walk.js';
@@ -686,7 +686,27 @@ export function showObjectsValues(g) {
 export function showResource(g) {
   if (g.b(0x11d636) === 0) return;
   if (g.b(0xff352) !== 0) return;
-  g.unsupported(0x1b22c, 'resource display (VGA)');
+  // 0x1b22c: the credit line "<[0x17e72c] * [0xf3d81] / 0xdd> <ratio>" at 0x1a4208, drawn by FUN_00044211
+  // (no drawing left in its character loop: the string and the VGA register state remain) [static]
+  let edi = S(0x1a4208);
+  const q = (BigInt(g.d(0x17e72c)) * BigInt(g.d(0xf3d81))) / 0xddn;
+  if (q > 0xffffffffn) { g.unsupported(0x1b241, 'show_resource: DIV overflow'); return; }
+  digits69d5a(g, Number(q), 8);
+  g.m.copy(edi, S(0xff397), 8);
+  edi += 8;
+  g.m.w8(edi, 0x20); g.m.w8(edi + 1, 0x20);
+  edi += 2;
+  g.m.w8(edi, 0);
+  const ebx = (g.d(0x14385c) - g.d(0x17e72c)) | 0; // SUB EBX, [..]; JLE (signed; both are small)
+  if (ebx > 0) {
+    const q1 = Math.floor(g.d(0x17e72c) / ebx);
+    if (q1 >= 0x80000000) { g.unsupported(0x1b27d, 'show_resource: CDQ makes the DIV overflow'); return; }
+    digits69d5a(g, Math.floor(q1 / 0x11), 5);
+    g.m.copy(edi, S(0xff397), 5);
+    edi += 5;
+    g.m.w8(edi, 0);
+  }
+  text44211(g, 0x40, 8);
 }
 
 // FUN_00025974 draw_building_box: src/game/subsys/building.js
