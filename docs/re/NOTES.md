@@ -545,6 +545,37 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
 - speechStart reads the tick counter 0xf3f13. In seg_200 the ISR advanced it inside the
   check_hotspots segment before the read, so that case runs with the segment-end timer
   counters. [obs]
+- Gun placement (src/game/subsys/gunplace.js; tests/unit/gunplace.test.js). [oracle: gp1, gph,
+  gpf, from r260 loop head 100 with --poke 17c30f=a,17c32a=20,17c32b=0]
+  - A finished item whose weapon class has [0x132faa + class] set is a gun (FUN_00041aa6 ->
+    FUN_000424eb): a computer team's (team 1, single player) goes to FUN_0009c4ab (gated
+    0x42503); the player's enters the factory queue +0x4b..+0x4e (FUN_00042579, newest first)
+    with the "Gun Manufactured" bar ([0x11eab8] = 0xdd, [0x11eabc] = 0x11edb3 when the bar is
+    below 0x88) and computer voice 3.
+  - Ok in the factory panel with a queued gun (0x26888 -> FUN_000268a4): command 0xf7
+    (FUN_00047383) takes the first queued gun: [0xff37d + team] = item, [0x1ee584 + team * 4] =
+    the factory, [0x11eac4 + team * 4] = its territory record; [0x11ed93] = 2, the panel closes.
+  - draw_cursor_object 0x4d79b: the gun sprite [0x11ead8 + class * 4] on the pointer's 16-pixel
+    cell (class 2: +4, +4); outside the fort's box (0x90 x 0xa0) FUN_0004db9f + FUN_0004de84 +
+    FUN_000690d3 decide, else the fort slot under the pointer (FUN_0004db5e, offsets
+    0x135244 + slot * 4, class 4/5/6 adjustments 0x13bdc0/0x13bde0/0x13be00) with the territory,
+    FUN_0004dda6 (guns) and FUN_00029137 (objects 0x1b188c). Invalid: a red cross (sprite 8),
+    [0x13529b] = 0xffff. FUN_0004db9f: territory of the cell = [0x11eac4 + team * 4]; inside the
+    fort's 0x90 x 0x90 box only in multiplayer ([0x1437cf], gated 0x4dcd8); buildings, guns, a
+    marker (FUN_0002b70a), objects, impassable terrain (table 0x10582d).
+  - [approx] 0x4dafc calls FUN_0004db9f with DL / CX as the sprite blitter [0xf42ec] left them
+    (the oracle: CX = 0x260, DL = 0 after the 32-pixel gun sprite); the port passes the class
+    and sprite. Only [0x13529a] / [0x135298] differ; both are written again (0x4d8da / 0x4d8e0)
+    before any single-player use.
+  - A click while holding (0x6872b): on a valid cell command 0xfc with (x, y + 4 unless class
+    2/4/5), team | class << 8; FUN_000472f8 creates the gun through FUN_0004fb02 with
+    [0x1396e4] = [0xff37b] = 1 (FUN_0004ffdb; the vehicle leads a new group, FUN_00076278 at
+    0x500ea) and clears the held item and the grid flag. On an invalid cell [0x11ed93] counts
+    down; at 0 the grid flag [0x13529f] = 0x20 and [0x11ed93] = 2.
+  - FUN_0004d639 (grid): while [0x13529f] and [0xfe92e] < 4, outside the fort's box, sprite
+    0x4e7 on each cell of the 4 x 4 block around the pointer that FUN_0004db9f accepts (and
+    not a fort slot). Both drawers are recorded during the pass (Draw.log, g.drawn.cursorObject /
+    gunGrid) and replayed by the renderer at their steps (render/playfield.js).
 ## Level initialisation (docs/evidence/level-init.md)
 
 - FUN_0005637a (load) and 0x56018..0x14741 (start) are translated; both captures are
