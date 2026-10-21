@@ -461,6 +461,8 @@ function remainsObject(g, unit, ax, bx, cl) {
       spawnSparks(g, 0x40); // FUN_0004950d
       return null;
     }
+    ax = x; // FUN_0006096f leaves AX / BX snapped (ADD 7, AND 0xfff0): the object takes those
+    bx = y;
   }
   // FUN_00049af3: the first free object record (+0 word negative)
   let esi = S(0x1b188c);

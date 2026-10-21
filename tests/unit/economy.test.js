@@ -24,6 +24,7 @@ import { S } from '../../src/game/memory.js';
 import { Session } from '../../src/host/session.js';
 import { buildingDestroyed } from '../../src/game/subsys/destroy.js';
 import { buildingDamage, objectDamage } from '../../src/game/subsys/blast.js';
+import { unitDies } from '../../src/game/subsys/damage.js';
 
 const ORACLE = path.join(DATA_ROOT, 'local/captures/oracle');
 const LO = 0x21f000;
@@ -132,6 +133,8 @@ const CALLS = [
   ['destroy-type0', 'play/13_p2589.emu.bin', (g) => buildingDestroyed(g, BUILD(13)), 'destroy_t0.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a repair facility (type 0)'],
   ['destroy-units', 'eco/destroy_k1.start.bin', (g) => buildingDestroyed(g, BUILD(6)), 'destroy_k1.emu.bin', [0,0,0,0,0,159,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on the level 6 factory with a soldier, a vehicle and a gun inside (poked into its footprint)'],
   ['destroy-repair', 'eco/destroy_k2.start.bin', (g) => buildingDestroyed(g, BUILD(13)), 'destroy_k2.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on the level 13 repair facility holding vehicle 6 (+8 poked)'],
+  ['wreck-free', 'eco/wr1.start.bin', (g) => unitDies(g, S(UNIT(3))), 'wreck_free.emu.bin', [0,0,0,0,0,85,0,0,0,0,0,0,0,0], 'FUN_000604cc on a destroyed vehicle (level 17 unit 3, hit points -1, poked): the wreck object on snapped, free ground (FUN_00060901 / FUN_000786ab)'],
+  ['wreck-blocked', 'eco/wr2.start.bin', (g) => unitDies(g, S(UNIT(3))), 'wreck_blocked.emu.bin', [0,0,0,0,0,112,0,0,0,0,0,0,0,0], 'the same with another vehicle (unit 4) under the wreck: 0x7882e, four object hits of 0x7f'],
   ['barrel-hit', 'play/06_p2720.emu.bin', (g) => objectDamage(g, 1068, 1328, 0x7f, S(0x1c0000)), 'barrel_hit.emu.bin', [0,0,0,0,0,143,0,0,0,0,0,0,0,0], 'FUN_000838df on the barrel 14 (0x15f at (1072, 1344)): FUN_00083cda, the explosion, 20 pieces'],
   ['gun-object-hit', 'eco/q1f.start.bin', (g) => objectDamage(g, 1196, 1664, 0x7f, S(0x1c0000)), 'q1f_hit.emu.bin', [0,0,0,0,0,45,0,0,0,0,0,0,0,0], 'FUN_000838df on object 15 of level 17 (type 0x1f) with a unit manning it (poked): FUN_00083c05 kills it'],
 ];
