@@ -137,7 +137,7 @@ export function fn964ac(g) {
 }
 
 // FUN_0009bb7a: territories sharing a border segment with `esi` -> NEIGH, count [0x143820]
-function neighbours(g, esi) {
+export function neighbours(g, esi) {
   const m = g.m;
   g.setd(0x143820, 0);
   if (esi === 0xffffffff || m.u16(esi) === 0xffff) return 0;
@@ -390,8 +390,10 @@ function candidates(g, edx) {
       if (k === 0x22) continue;
       const s = m.u8(l.eax + 0x79);
       if (s === 0x10 || s === 0xf || s === 0) {
-        g.unsupported(0x9870d, 'FUN_00078d2a with the stale EBP of FUN_00098682');
-        continue;
+        // FUN_00078d2a at 0x9870d takes the EBP the callers leave: the spare unit record
+        // (end of the unit table, 0x16dad4) in the oracle's runs of both callers (0x976ed,
+        // 0x983bd) [oracle: level 1, planning at pass 1]; its group byte +0x5d is what is read
+        if (groupSum78d2a(g, S(0x16dad4)) === 0) continue;
       }
     }
     m.w32(edi, r);
@@ -771,14 +773,13 @@ export function fn98a90(g, rec, ebp) {
   g.setw(0xf3e13, 0);
   fn46a75(g);
   const crec = cpuRecord(g, u); // FUN_0009a641
-  if (crec === 0xffffffff) {
-    g.unsupported(0x98bd5, 'CPU flag pickup: the sent unit has no CPU record (writes through EAX = -1)');
-    return false;
-  }
-  m.w8(crec + 0x10, m.u8(crec + 0x10) | 4);
-  m.w8(crec + 0x11, 5);
-  m.w32(crec + 4, findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)));
-  m.w8(crec + 0x10, m.u8(crec + 0x10) | 0x18);
+  // FUN_0009a641's -1 (no record) is written through as the original does: the bytes at the
+  // 32-bit wrapped linear addresses 0xf, 0x10, 0x3 (a dword) in low DOS memory [static]
+  const lin = (o) => (crec + o) >>> 0;
+  m.w8(lin(0x10), m.u8(lin(0x10)) | 4);
+  m.w8(lin(0x11), 5);
+  m.w32(lin(4), findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)));
+  m.w8(lin(0x10), m.u8(lin(0x10)) | 0x18);
   return true;
 }
 

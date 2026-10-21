@@ -19,7 +19,7 @@ import { drive } from '../game/flow.js';
 import { runPass, runModalFrame, ticksPerFrame } from '../game/pass.js';
 import { installDigDriver } from '../game/ail.js';
 import { bootAudio } from '../game/boot-input.js';
-import { restartLevelFrames } from '../game/bootlevel.js';
+import { restartLevelFrames, levelEndToNextFrames } from '../game/bootlevel.js';
 import { dosboxLowMemory } from '../game/dos.js';
 import { Framebuffer } from '../render/framebuffer.js';
 import { MemorySprites, Playfield } from '../render/playfield.js';
@@ -161,9 +161,11 @@ export class Session {
   }
 
   // One main-loop pass, or one frame of a dialog. Returns 'continue', 'modal' (a dialog waits
-  // for frames) or 'exit' (the level was left: this.exit; restart() starts a new one).
+  // for frames), 'exit' (the level was left: this.exit; restart() starts a new one) or
+  // 'levelend' (the game ended the level: levelEndFrames() continues).
   pass() {
     if (this.exit) throw new Error('the level was left: restart() first');
+    if (this.levelEnd) throw new Error('the level ended: levelEndFrames() first');
     if (this.g.modal) {
       this.rendered = false;
       const r = runModalFrame(this.g);
@@ -194,7 +196,29 @@ export class Session {
       this.exit = r;
       return 'exit';
     }
+    if (typeof r === 'object' && r !== null && r.levelEnd !== undefined) {
+      this.levelEnd = r;
+      return 'levelend';
+    }
     return r;
+  }
+
+  // After 'levelend' (the game ended the level: a fort was taken): 0x1a3a5 with its films, the
+  // results screen or the mission report, then the next level (or the same one after a defeat),
+  // or the front end (src/game/bootlevel.js levelEndToNextFrames), frame-stepped with the frame
+  // driver opts.input (default: none, the waits do not stop). Returns the level number set up
+  // (the session continues at its first loop head), 'quit', or null.
+  *levelEndFrames(opts = {}) {
+    if (!this.levelEnd) throw new Error('levelEndFrames: the level did not end');
+    this.levelEnd = null;
+    this.pendingTicks = 0;
+    this.mouse.length = 0;
+    this.prev = undefined;
+    const level = yield* levelEndToNextFrames(this.g, opts);
+    if (typeof level !== 'number') return level;
+    this.levelsEnded = (this.levelsEnded || 0) + 1;
+    this.dacFromFadeState();
+    return level;
   }
 
   // After 'exit': the teardown, the front end (default input: New Game as soon as the menu is

@@ -14,6 +14,7 @@ import { crittersInBlast, unitsInBox } from './fx.js';
 import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
 import { speechRequest } from './speech.js';
+import { fortTaken } from './fort.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -652,12 +653,17 @@ function fortDamage(g, ax, bx, ebp) {
   const esi = w16(x + 0x10), edi = w16(y + 0x18);
   const ex = w16(g.w(0xf3d1b) - 0x10), ey = w16(g.w(0xf3d1d) - 0x10);
   if (esi >= ex && esi <= ex + 0xc0 && edi >= ey && edi <= ey + 0xc0) { // FUN_00028ffd
-    g.unsupported(0x8369b, 'explosion in the fort box (FUN_00083606)');
-    return;
+    g.setb(0x13ad0c, 1);
+    const hit = buildingAt(g, w16(g.w(0xf3d1b) + 0x20), w16(g.w(0xf3d1d) + 0x20), false); // FUN_00083606
+    g.setb(0x13ad0c, 0);
+    if (hit) m.w8(m.u32(g.d(0xf4154) + 0x1e) + 0x15, m.u8(ebp + 0x20));
   }
   const own = m.u8(ebp + 0x1e) & 3;
-  const [cx, dx] = own !== 1 ? [g.w(0xf3d1b), w16(g.w(0xf3d1d) - 0x10)] : [g.w(0xf3d1f), g.w(0xf3d21)];
-  if (inSquare(x, y, cx, dx)) g.unsupported(own !== 1 ? 0x836d4 : 0x83707, 'explosion damages a fort (0x83838 / 0x83844)');
+  const [cx, dx, hp, fort] = own !== 1 ? [g.w(0xf3d1b), w16(g.w(0xf3d1d) - 0x10), 0xf3d2b, 2] : [g.w(0xf3d1f), g.w(0xf3d21), 0xf3d2f, 1];
+  if (!inSquare(x, y, cx, dx)) return;
+  const v = w16(g.w(hp) - g.b(0xf3e99));
+  g.setw(hp, v);
+  if (v & 0x8000) fortTaken(g, fort, 4); // 0x83838 / 0x83844
 }
 
 // FUN_000838b1: (AX, BX) in the square (CX, DX) .. + 0xa0 (signed 16-bit compares)

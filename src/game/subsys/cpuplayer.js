@@ -16,7 +16,9 @@ import {
 
 const s16 = (v) => (v << 16) >> 16;
 const u16 = (v) => v & 0xffff;
-const mark = (g, a) => g.m.w32(S(0x67193), S(a));
+// the routine marker the original writes before each step; `g.markHook` (tests: the oracle's
+// '@ADDR#N:poke' events) runs at the same point
+const mark = (g, a) => { g.m.w32(S(0x67193), S(a)); if (g.markHook) g.markHook(a); };
 
 // FUN_0009a6b9: group record of CPU record `rec` (DIV BL / MUL BL on AX)
 export function cpuGroup(rec) {

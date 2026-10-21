@@ -12,7 +12,7 @@ import { decodeBlocks } from './jvdec.js';
 
 // FUN_0008a6f8 .. FUN_0008a7af: the file name "<CD>:\cuts\" + language letter + "_" + name
 // + ".jv" at 0x1402e0 (EAX = cutscene, EBX/ECX = table indices)
-function cutsceneName(g, eax, ebx, ecx) {
+export function cutsceneName(g, eax, ebx, ecx) {
   const m = g.m;
   let edi = S(0x1402e0);
   g.setd(0x1402a4, edi);

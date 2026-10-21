@@ -13,7 +13,8 @@ local/captures/l1s_runA/tick0.mem (a later point of a separate reference run: ap
 Files: C: = game/Z, D: = the CD image (game/cd/z.BIN, read in place).
 Input script (--script, ';'-separated): T:key:SCAN (key press+release at 70 Hz tick T),
 T:make:SCAN / T:brk:SCAN (one raw scan code, no automatic release, e.g. a held Ctrl),
-T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), or @ADDR#N instead of T
+T:mouse:AX,BX,CX,DX (driver event at tick T, driver coordinates), T:poke:ADDR=HEX[:SIZE],... (memory writes
+at that moment, static addresses), or @ADDR#N instead of T
 (when static ADDR executes for the N-th time).
 In-game start (e.g. a run capture's loop-head dump): --start-mem DUMP --lo 21f000 --entry 14741
 --ingame [--expect DUMP2]; the in-game environment is a model (Miles API stubs return 0).
@@ -912,6 +913,12 @@ def fire(ev):
         elif ev[1] == 'key':
             sc = int(ev[2], 0); key(sc); pending_release.append(sc)
             L('KEY %x at tick %d' % (sc, ticks[0]))
+        elif ev[1] == 'poke':  # static ADDR=VALUE[:SIZE] items, ',' separated: memory writes at this moment
+            for it in ev[2].split(','):
+                a, v = it.split('=')
+                v, _, n = v.partition(':')
+                mu.mem_write(live(int(a, 16)), int(v, 16).to_bytes(int(n or 1), 'little'))
+            L('POKE %s at tick %d' % (ev[2], ticks[0]))
         elif ev[1] == 'mouse':
             ax, bx, cx, dx = (int(v, 0) for v in ev[2].split(','))
             mouse_event(ax, bx, cx, dx)

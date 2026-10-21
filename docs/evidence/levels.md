@@ -178,3 +178,35 @@ the draw. Before the first pass nothing is recorded and these buildings are not 
 Frames of the other planets have not been compared with an oracle framebuffer (the oracle has no
 SVGA framebuffer model); capture wanted: a DOSBox screenshot + DAC at a loop head of level 12
 (and one per planet) with the unit table dump, for a pixel comparison like level 1's.
+
+## Win and lose (tests/unit/endgame.test.js, tests/unit/endgame.js)
+
+Start states [oracle]: level 1's first loop head (tests/unit/levels.js), one poke each, run by the
+port (Session, strict, 4 ticks per pass) and by tools/oracle/emu_m2.py --entry 14741 --ingame
+--swapticks 4 --tickins 2000000 (`--headsnaps` at the compared loop heads; `--script
+"@89617#3:make:0x1c;@89617#3:brk:0x9c" --stop 14741#N` = Enter at the results screen's 3rd poll;
+`@89850#3:make:0x13` = R in the mission report, 0x10 = Q; `--stop 13ae4` for the quit exit):
+
+| name | poke | what runs | compared |
+|---|---|---|---|
+| win1 | unit 0 at fort 2's cell (496, 192) | capture, 168 sequence passes, level end, results, level 2 | loop heads 81, 168 + the next level's head |
+| cm1 | team 1's four leaders inactive | check_movable gives fort 2 to team 4, rock / object / building blasts | heads 125, 168 + next head |
+| lose1 | unit 10 (team 1) at fort 1 (496, 1104), unit 9 (the gun) inactive | boo, unit orders, defeat film (off), mission report (R), level 1 again | heads 40, 168 + retry head |
+| quit1 | sequence slot at step 0xa8, owner 1, fort 1 | the mission report (Q): code 0x2e at 0x13ae4 | end |
+| flag1 | territory 6 owned by team 0, unit 10 on its flag (192, 1040) | FUN_00078390 capture + the local loss message | heads 1, 6 |
+
+0 differing bytes outside INGAME_CLASSES in every comparison (counts asserted). Negative controls:
+no poke (no level end in 170 passes), the RNG word, the used-phrases mask 0x10d2b1, no territory poke.
+Found by the comparisons: the fort capture's fort-ground and visibility writes, the FUN_00044505
+spawner pointer [0x1330b8], the FUN_0007b224 ESI of FUN_00073324, the end-of-report pointer register
+(FUN_0002340e's EAX).
+
+More win / lose and CPU scenarios in the same test (same method; `--script "@ADDR#N:poke:ADDR=HEX[:SIZE],..."` writes memory at a code hit,
+the port's `g.markHook` does it at the CPU turn's marker):
+
+| name | poke | what runs | compared |
+|---|---|---|---|
+| cpu1 | planning forced at pass 0, territory 1 flags 0xc0 | FUN_00097ac6 -> FUN_00078d2a | heads 1, 3 |
+| nt1 | planning forced, the CPU's only territory given to team 0 | territory -1 (low memory reads) | heads 2, 6 |
+| rf1 | planning forced, unit 0 in neutral territory 4 (+0xa = 0x40), target list entry poked at the call | FUN_0009b6c2, 9b88c, 9b8ec, 9b721, 9b7d9 | heads 1, 3 |
+| score4 | level 4, last sequence step, 9 kills / 3 losses / 500 s | results screen score 0xfa8, rank 50 | the next level's start |

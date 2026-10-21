@@ -4,6 +4,7 @@
 import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
 import { buildMemory } from '../game/image.js';
 import { startBoot } from '../game/bootlevel.js';
+import { levelEndFilmFiles } from '../game/levelend.js';
 import { Vga } from '../game/vga.js';
 import { HostInput, FrameRunner, presentVga } from '../host/frontend.js';
 import { Framebuffer } from '../render/framebuffer.js';
@@ -125,6 +126,11 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
           if (onExit) onExit(session, restart);
           return;
         }
+        if (r === 'levelend') { // the level end runs with the front end (runFlow), not here
+          stopped = true;
+          if (onError) onError(new Error('the level ended (a fort was taken): the results screen runs in the full game flow'), session);
+          return;
+        }
       }
     } catch (err) {
       stopped = true;
@@ -235,6 +241,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
         ticks -= n;
         input.addTicks(n);
         if (input.budget > 4) input.budget = 4;
+        if (state.loading) { requestAnimationFrame(frame); return; }
         state.runner.resume();
         state.frontFrames = input.frames;
         audio.pump();
@@ -266,6 +273,18 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
             input.queue.length = 0;
             input.budget = 0;
             state.runner = new FrameRunner(s.g, s.restartFrames({ input }), input);
+            if (onDialog) onDialog(null, s);
+          }
+          if (r === 'levelend') { // a fort was taken: films, results / mission report, next level
+            state.levelEnds = (state.levelEnds || 0) + 1;
+            state.mode = 'front';
+            input.queue.length = 0;
+            input.budget = 0;
+            // the films of this level end are fetched first (the file layer is synchronous)
+            const run = () => { state.runner = new FrameRunner(s.g, s.levelEndFrames({ input }), input); state.loading = false; };
+            state.loading = true;
+            state.runner = null;
+            fs.loadCutscenes(levelEndFilmFiles(s.g)).then(run, (err) => { state.mode = 'stopped'; if (onError) onError(err, state); });
             if (onDialog) onDialog(null, s);
           }
         }

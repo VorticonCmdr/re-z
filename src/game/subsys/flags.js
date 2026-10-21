@@ -55,7 +55,7 @@ export function flagCell(g, ebp) {
   else {
     g.setb(0x1fb12e, 1);
     if (g.b(0x10cc46) !== 4 && g.b(0xfe91d) === g.b(0x10cc46)) {
-      compMessage(g, 8); // FUN_00046364: the flag was lost
+      compMessage(g, 8); // FUN_00046364 -> FUN_000463b2 (src/game/subsys/speech.js)
     }
   }
   m.w16(esi + 0x16, 0x1fe);

@@ -121,6 +121,49 @@ export function* nextLevelFrames(g) {
   return { level: g.b(0xf3d63) };
 }
 
+// The level end as the host session runs it (src/host/session.js levelEndFrames): 0x1a3a5 and
+// the level it leads to. With `input` (a frame driver: src/host/frontend.js HostInput, or
+// scriptedInput) the frame waits of the level end (fades, films, the results screen's
+// key wait) and of the front end go to it. JMP 0x55cec (the next level, or the same level after a
+// defeat with [0xff381]) sets up that level; an exit to the new-game loop head 0x13ae4 (codes
+// 0x2e defeat without a retry, 0x2f after level 20, 0x30) runs 0x13ae4 (no teardown 0x892cf on
+// this way: the JMP comes straight from 0x1a3a5) and the front end, where the player starts a
+// level again (default input there: New Game as soon as the menu is ready). Returns the level
+// number set up, 'quit' (Quit to Dos in the menu) or null (a
+// gated branch, non-strict). The results screen's wait has no frame wait in the original; with
+// a frame driver each of its iterations takes one frame of it ([approx, host]: input and the
+// 70 Hz timer between the iterations).
+export function* levelEndToNextFrames(g, { input = null } = {}) {
+  const saved = g.env.frame;
+  if (input) g.env.frame = input.frame;
+  let r;
+  try {
+    const it = levelEndFrames(g);
+    for (;;) {
+      const s = it.next();
+      if (s.done) { r = s.value; break; }
+      if (s.value === 'poll' && g.env.frame) g.env.frame(g);
+      yield s.value;
+    }
+    if (!r) return null;
+    if (r.next) yield* newGame(g); // 0x55cec
+    else {
+      if (!input) g.env.frame = scriptedInput(newGameScript()).frame; // New Game when the menu is ready
+      timePoint(g, 0x13ae4);
+      yield* mainLoopHeadFrames(g); // 0x13ae4
+      if (frontEndResult(g, yield* frontEndFrames(g)) === 'quit') return 'quit'; // 0x5130d
+    }
+  } finally {
+    g.env.frame = saved;
+  }
+  timePoint(g, 0x55e16);
+  loadLevel(g);
+  g.env.video.retraceCalibration = RETRACE.start;
+  timePoint(g, 0x56018);
+  startLevel(g);
+  return g.b(0xf3d63);
+}
+
 // After the player left the level (runPass / runModalFrame returned `exit`, src/game/subsys/
 // leave.js): OPTIONS.CFG (FUN_0001eae4), [0x11598d] = the exit code, the teardown FUN_000892cf,
 // JMP 0x13ae4 (new-game loop head; the intro is skipped: [0x1e02b7] = 1), the front end with

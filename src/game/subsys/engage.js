@@ -264,7 +264,10 @@ function reactionDelay(g, ebp, esi) {
     if (al < 0xf) al = 0xf;
     m.w8(ebp + 0x66, al & 0xff);
   };
-  if (fn73324(g, ebp)) { near(); return; }
+  // ESI below is FUN_00073324's target (CALL 0x73324 sets it), not the caller's
+  const t = orderTarget(g, ebp);
+  if (t === null) { near(); return; }
+  esi = t;
   if (!(m.u8(ebp + 0x31) & 4)) { near(); return; }
   if (m.u8(esi + 0x79) === 2) { m.w8(ebp + 0x66, 0x7f); return; }
   const ebx = (sq16(m.u16(esi + 0x2c), m.u16(ebp + 0x2c)) + sq16(m.u16(esi + 0x2e), m.u16(ebp + 0x2e))) | 0;
@@ -274,8 +277,6 @@ function reactionDelay(g, ebp, esi) {
   m.w8(ebp + 0x66, eax);
 }
 
-// FUN_00073324: CF = no active enemy target of the order (+0x50/+0x52)
-const fn73324 = (g, ebp) => orderTarget(g, ebp) === null;
 
 // FUN_00063613: CF = the aim roll fails (rand & 0x7f above the accuracy +0x2 (+ +0x2 / 4
 // without +0x67 bit 7); a sum with bit 7 set never fails)

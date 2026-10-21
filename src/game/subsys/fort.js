@@ -7,7 +7,12 @@ import { register } from '../pass.js';
 import { CODE_CALLBACKS, randEax, spriteRoom, s16 } from './fxcommon.js';
 import { playSample, stopChannel, nearView } from './sound.js';
 import { spawnStationary } from './critters.js';
-import { spawnParticles } from './particles.js';
+import { spawnParticles, spawnDebris } from './particles.js';
+import { blast } from './blast.js';
+import { unitDies } from './damage.js';
+import { buildingAt } from './unitsprites.js';
+import { closePanel } from './building.js';
+import { issueCommand, setOrderCursor } from './orders.js';
 
 // FUN_0002c251: rising smoke at (AX, BX) (stationary effect with two follow-up stages)
 export function smoke(g, ax, bx) {
@@ -107,6 +112,33 @@ function fortFx(g, edi, ax) {
   }
 }
 
+// 0x6b734: expiry of a fort debris particle (0x6af43): the explosion sample once per pass when AX,
+// BX (the particle loop's registers) are near the view (FUN_00082d00), a blast of 0x32 at the
+// particle's position (FUN_00085003 with [0x13c967] = 1), debris particles (FUN_0006a7f5, 2 / 4 /
+// 8 / 16 by detail), the particle freed. Only AX of a landing is modelled (src/game/subsys/
+// particles.js): with AX outside the view's x range CF is certain; otherwise gated.
+CODE_CALLBACKS.set(0x6b734, (g, { ebp, ax }) => {
+  const m = g.m;
+  if (ax === null || ax === undefined) { g.unsupported(0x6b734, 'fort debris expiry by its life: AX/BX of the particle loop unknown'); return; }
+  const dx = s16(ax - g.w(0xf3f60));
+  const far = dx < -0x30 || dx > s16(g.w(0xf4104) + 0x20);
+  if (!far) { g.unsupported(0x6b739, 'fort debris expiry near the view: BX of the particle loop unknown'); return; }
+  const pos = () => [(m.u16(ebp + 6) + g.w(0x1398c0)) & 0xffff, (m.u16(ebp + 8) + g.w(0x1398c2)) & 0xffff];
+  let [x, y] = pos();
+  g.setb(0x13c967, 1);
+  blast(g, x, y, 0x32, ebp); // FUN_00085003
+  g.setb(0x13c967, 0);
+  [x, y] = pos();
+  g.setw(0xf3d47, x - 0x9a);
+  g.setw(0xf3d49, y - 0x50);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32e, 0);
+  g.setb(0xff32d, 4);
+  g.setw(0xf3ebf, 0xfa);
+  spawnDebris(g, detail(g, [2, 4, 8, 0x10])); // FUN_0006a7f5
+  m.w16(ebp, 0xfc18);
+});
+
 // ---------------------------------------------------------------- do_fort_sequence 0x1267b
 // Up to 4 running sequences, 0x14-byte records at 0x10d4d4: +0 step (0xffffffff = none),
 // +4 new owner, +8 fort. The step counter runs in 0xf3f68 (0x10d441, 0xfe933 per sequence).
@@ -122,12 +154,131 @@ export function doFortSequence(g) {
     g.m.w32(esi, g.d(0xf3f68));
     if (!done) continue;
     g.m.w32(esi, 0xffffffff);
-    if (g.b(0xfe91e) === 0) g.unsupported(0x126d8, 'end-of-level sequence (longjmp to 0x1a3a5)');
+    if (g.b(0xfe91e) === 0) {
+      // 0x126d8: ESP = [0xf4034], [0x1d5b05] = 1, JMP 0x1a3a5 (the level end). The epilogue that
+      // restores the three globals is skipped: they keep this sequence's values. The main loop
+      // stops here (src/game/pass.js runPass returns the level end).
+      g.setb(0x1d5b05, 1);
+      g.levelEnd = { levelEnd: 0x1a3a5, from: 0x126d8 };
+      return;
+    }
     g.unsupported(0x126eb, 'multiplayer fort sequence end');
   }
   g.setb(0xfe933, save[2]);
   g.setd(0x10d441, save[1]);
   g.setd(0xf3f68, save[0]);
+}
+
+// ---------------------------------------------------------------- a fort taken
+// Fort n (1..4) belongs to team n - 1; [0x10d43c + n] is its state (0 none, 1 standing, 2 taken)
+// and its corner the word pair FORT_POS[n] (copied from 0x1dcce0.. at every loop head).
+const FORT_POS = [0, 0xf3d1f, 0xf3d1b, 0xf3d23, 0xf3d27];
+
+// FUN_00012ca0: CF = no new fort sequence may start (single player: one is running)
+function sequenceBusy(g) {
+  if (g.b(0xfe91e) === 0) return g.d(0xf3f68) !== 0;
+  return !(g.sw(0x10d436) >= 2);
+}
+
+// FUN_00026940: close the building box (FUN_00026950 with [0x11eab4] set; PUSHAD: EAX kept)
+function closeBuildingBox(g) {
+  if (g.d(0x11eab4) === 0) return;
+  closePanel(g); // FUN_00026950 (src/game/subsys/building.js) [static]
+}
+
+// FUN_00012832 / 12935 / 12a3a / 12b38: fort n taken by team EAX (a unit of that team on a fort
+// cell, FUN_000781f5; EAX = 4 from check_movable 0x1a286 when the fort's team has no units):
+// [0x10d441] = EAX (the new owner), the fort sequence starts (FUN_00012726)
+export function fortTaken(g, n, eax) {
+  if (sequenceBusy(g)) return;
+  const st = g.b(0x10d43c + n);
+  if (st === 0 || st === 2) return;
+  if (n >= 3) g.setb(0xff37c + n, 0xff);
+  closeBuildingBox(g);
+  if (n === 2) g.setb(0xff37e, 0xff);
+  g.setd(0x10d441, eax);
+  g.setb(0xfe933, n);
+  g.setd(0xf3f68, 1);
+  g.setb(0x10d43c + n, 2);
+  if (n === 1) g.setb(0xff37d, 0xff);
+  if (g.b(0xfe91d) === n - 1) {
+    closeBuildingBox(g);
+    g.setb(0x13529f, 0);
+    g.setb(0x1d62fa, 1);
+  }
+  if (g.b(0xfe91e) !== 0) { g.unsupported(0x1289c + (n - 1) * 0x103, 'multiplayer fort taken (0x1d5b8e list, FUN_0002b5e4)'); return; }
+  const ax = g.w(FORT_POS[n]), bx = g.w(FORT_POS[n] + 2);
+  fortGround(g, ax, n === 2 ? bx + 0x10 : bx); // FUN_00012c61
+  // CALL 0x12830: RET
+  fortVisibility(g, n - 1); // FUN_0004f696
+  fortBuildingGone(g, ax, bx); // FUN_00012c39
+  startSequence(g); // FUN_00012726
+  if (!sequenceBusy(g)) g.setd(0xf3f68, 0);
+}
+
+// FUN_00012c61: the fort's ground (11 rows of 10 cells of plane 1 from (AX, BX - 0x20)): class
+// 0x10 becomes 0x13 (bit 7 kept)
+function fortGround(g, ax, bx) {
+  const m = g.m;
+  let edi = S(0xf6910) + ((ax & 0xffff) >>> 4) + (((bx - 0x20) & 0xfff0) << 3) + 0x4000;
+  for (let r = 0; r < 0xb; r++, edi += 0x80) {
+    for (let c = 0; c < 0xa; c++) {
+      const v = m.u8(edi + c);
+      if ((v & 0x7f) === 0x10) m.w8(edi + c, (v & 0x80) | 0x13);
+    }
+  }
+}
+
+// FUN_0004f696: AL = the fort's team: 0xff into the column 0x3e + team of 24 tables (two sets of
+// twelve: 0x105fda.. for every team, 0x106ee8.. for teams 0 / 2, 0x10703c.. for teams 1 / 3)
+function fortVisibility(g, al) {
+  const col = [0x3e, 0x3f, 0x40, 0x41][al];
+  if (col === undefined) { g.unsupported(0x4f696, `fort team ${al}`); return; }
+  const a = [0x105fda, 0x10601e, 0x106062, 0x1060a6, 0x106d94, 0x106dd8, 0x106e1c, 0x106e60, 0x1066fa, 0x10673e, 0x106782, 0x1067c6];
+  const b = col === 0x3e || col === 0x40
+    ? [0x106ee8, 0x106f2c, 0x106f70, 0x106fb4, 0x10684e, 0x106892, 0x1068d6, 0x10691a, 0x10612e, 0x106172, 0x1061b6, 0x1061fa]
+    : [0x10703c, 0x107080, 0x1070c4, 0x107108, 0x1069a2, 0x1069e6, 0x106a2a, 0x106a6e, 0x106282, 0x1062c6, 0x10630a, 0x10634e];
+  for (const t of b) g.setb(t + col, 0xff);
+  for (const t of a) g.setb(t + col, 0xff);
+}
+
+// FUN_00012c39: the building at (AX + 0x10, BX + 0x10) (FUN_00028e6e with forts, [0x13ad0c] = 1)
+// gets type 0xff
+function fortBuildingGone(g, ax, bx) {
+  g.setb(0x13ad0c, 1);
+  const hit = buildingAt(g, (ax + 0x10) & 0xffff, (bx + 0x10) & 0xffff, false);
+  g.setb(0x13ad0c, 0);
+  if (hit) g.m.w8(g.d(0xf4154) + 4, 0xff);
+}
+
+// FUN_00012726: a free record of 0x10d4d4 gets step 1, the owner and the fort; in single player
+// [0xf3f68] stays 1 (the saved globals are dropped); without a free record (FUN_0001279d CF)
+// the saved globals come back
+function startSequence(g) {
+  const save = [g.d(0xf3f68), g.d(0x10d441), g.b(0xfe933)];
+  let esi = S(0x10d4d4);
+  for (let n = 4; n > 0; n--, esi += 0x14) {
+    if (g.m.u32(esi) !== 0xffffffff) continue;
+    g.m.w8(esi + 8, g.b(0xfe933));
+    g.m.w32(esi, 1);
+    g.m.w32(esi + 4, g.d(0x10d441));
+    if (g.b(0xfe91e) === 0) { g.setd(0xf3f68, 1); return; }
+    break;
+  }
+  g.setd(0xf3f68, save[0]);
+  g.setd(0x10d441, save[1]);
+  g.setb(0xfe933, save[2]);
+}
+
+// FUN_000781f5 (terrain classes 0x64, 0x65, 0x6f, 0x70: the forts' cells): a unit of another team
+// on a standing fort takes it. Returns AL = 0.
+export function fortCell(g, ebp, al) {
+  if (ebp === S(0x16dad4)) return;
+  const ah = g.m.u8(ebp + 0x31) & 3;
+  const n = al === 0x64 ? 1 : al === 0x6f ? 3 : al === 0x70 ? 4 : 2;
+  if (g.b(0x10d43c + n) === 0) return;
+  if (ah === n - 1) return;
+  fortTaken(g, n, ah);
 }
 
 // FUN_000229b5: stop every sample channel
@@ -169,9 +320,71 @@ function teamDefeated(g, eax) {
   for (let n = 0xf0; n > 0; n--, ebp += 0xb8) {
     const ah = g.m.u8(ebp + 0x31);
     if (!(ah & 4) || (ah & 3) !== (eax & 0xff)) continue;
-    g.unsupported(0x1a86e, 'unit death of a defeated team (FUN_000604cc: unit logic)');
+    unitDies(g, ebp); // FUN_000604cc (with [0x10d44c] = 1)
   }
   g.setb(0x10d44c, 0);
+}
+
+// FUN_000134b2 (the boo, timers.js): the units of team EAX lose: with +0x67 bit 7 they die, the
+// others get command 0xf8 (FUN_00046a75 with [0x134e88] = [0x1436c4] = 1; [0xf4048] = the unit's
+// index as a word: DIV CL, SUB AH,AH)
+export function teamGivesUp(g, eax) {
+  if (g.b(0x10d439 + eax) === 0) {
+    g.setb(0x10d44c, 0);
+    return;
+  }
+  g.setb(0x10d44c, 1);
+  const m = g.m;
+  let ebp = S(0x162e54);
+  for (let n = 0xf0; n > 0; n--, ebp += 0xb8) {
+    const ah = m.u8(ebp + 0x31);
+    if (!(ah & 4) || (ah & 3) !== (eax & 0xff)) continue;
+    if (m.u8(ebp + 0x67) & 0x80) { unitDies(g, ebp); continue; }
+    g.setb(0xff210, 0xf8);
+    g.setw(0xf4048, (((ebp - S(0x162e54)) & 0xffff) / 0xb8) & 0xff);
+    g.setb(0x134e88, 1);
+    g.setb(0x1436c4, 1);
+    issueCommand(g); // FUN_00046a75
+    g.setb(0x1436c4, 0);
+    g.setb(0x134e88, 0);
+  }
+  g.setb(0x10d44c, 0);
+}
+
+// FUN_00063fa7: every active unit (not a gun, +0x79 = 2) of a team other than ESI & 3 inside the
+// box (EAX..ECX, EBX..EDX) gets the move order (command 1, extra 3, FUN_00046a75 with [0x134e88] =
+// 1) to the box's middle x and y + 0x12c (EBP != 0) or y - 0x12c, the order cursor 0xabb
+// (FUN_00069dbe)
+function clearFortArea(g, eax, ebx, ecx, edx, esi, ebp) {
+  const m = g.m;
+  eax &= 0xffff; ebx &= 0xffff; ecx &= 0xffff; edx &= 0xffff; esi &= 0xffff;
+  g.setd(0xf4138, eax);
+  g.setd(0xf413c, ebx);
+  g.setd(0xf4140, ecx);
+  g.setd(0xf4144, edx);
+  g.setd(0xf4134, esi);
+  g.setw(0x1396bd, 0);
+  g.setw(0x1396bf, ebp !== 0 ? 0x12c : 0xfed4);
+  g.setw(0x1396bd, (((ecx - eax) & 0xffff) >>> 1) & 0xffff); // SUB ECX,EAX; SHR ECX,1; MOV [..],CX
+  g.setw(0x1396bd, (g.w(0x1396bd) + eax) & 0xffff);
+  g.setw(0x1396bf, (g.w(0x1396bf) + ebx) & 0xffff);
+  let u = S(0x162e54);
+  for (let n = 0xf0; n > 0; n--, u += 0xb8) {
+    if (!(m.u8(u + 0x31) & 4)) continue;
+    const x = m.u16(u + 0x2c), y = m.u16(u + 0x2e);
+    if (x < eax || x > ecx || y < ebx || y > edx) continue;
+    if ((esi & 3) === (m.u8(u + 0x31) & 3)) continue;
+    if (m.u8(u + 0x79) === 2) continue;
+    g.setd(0xf4048, u);
+    g.setw(0xf3e0f, g.w(0x1396bd));
+    g.setw(0xf3e11, g.w(0x1396bf));
+    g.setw(0xf3e13, 3);
+    g.setb(0xff210, 1);
+    setOrderCursor(g, u, 0xabb); // FUN_00069dbe
+    g.setb(0x134e88, 1);
+    issueCommand(g); // FUN_00046a75
+    g.setb(0x134e88, 0);
+  }
 }
 
 // FUN_00012d99: camera target of the fort of team [0xfe91d]
@@ -245,7 +458,11 @@ function fortSequenceStep(g) {
     g.setb(0xfe91d, saved);
     return false;
   }
-  if (step === 3) g.unsupported(0x13495, 'fort blast damage (FUN_00063fa7: unit/building damage)');
+  if (step === 3) {
+    // 0x13495: the other teams' units in the fort area run away (FUN_00063fa7; EBP = 1 for fort 2)
+    clearFortArea(g, ax, bx, (ax + 0xa0) & 0xffff, (bx + 0xa0) & 0xffff, g.d(0x1e02bd), fort === 2 ? 1 : 0);
+    return false;
+  }
   if (step === 0xf) {
     g.setb(0x11d5d2, 1);
     boomSound(g, ax, bx);

@@ -6,6 +6,9 @@ import { randRange } from './fxcommon.js';
 import { randAlt } from '../core.js';
 import { setTeamColours } from './control.js';
 import { speechRequest } from './speech.js';
+import { randomUnusedBit } from './orders.js';
+import { unitDies } from './damage.js';
+import { teamGivesUp } from './fort.js';
 
 const s32 = (v) => v | 0;
 const s16 = (v) => (v << 16) >> 16;
@@ -105,7 +108,24 @@ function cheer(g) {
     return;
   }
   g.setd(0x10cc2b, ebp + 0xb8);
-  g.unsupported(0x45599, 'group cheers (FUN_00046596)');
+  teamSpeech(g, ebp, 0x3f, 0x10d2b1, 0x115801); // FUN_00046596
+  g.setb(0x1dccdf, g.b(0x1dccdf) - 1);
+}
+
+// FUN_00046596 (cheer: mask 0x3f, used bits 0x10d2b1, phrases 0x115801) / FUN_00046604 (boo: 0x7f,
+// 0x10d2b3, 0x11580d): unless speech is busy, a random unused phrase (FUN_00046086) spoken by
+// the leader `ebp` (FUN_00043e70 mode 4 with [0xf3f68] = 0 for the call, [0x129d94] = 2)
+function teamSpeech(g, ebp, mask, used, phrases) {
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const [eax, bits] = randomUnusedBit(g, mask, g.w(used));
+  g.setw(used, bits);
+  const bx = g.w(phrases + ((eax + eax) >>> 0));
+  g.setd(0xf4174, ebp);
+  const saved = g.d(0xf3f68);
+  g.setd(0xf3f68, 0);
+  g.setd(0x129d94, 2);
+  speechRequest(g, 4, bx);
+  g.setd(0xf3f68, saved);
 }
 
 // FUN_000455cf make_all_robots_boo
@@ -114,7 +134,25 @@ function boo(g) {
   if (s32(g.d(0x10cc30)) <= 0) return;
   g.setb(0x1dccde, g.b(0x1dccde) - 1);
   if (!(g.b(0x1dccde) & 0x80)) return;
-  g.unsupported(0x455fe, 'booing (FUN_000134b2, FUN_000604cc, FUN_00046604)');
+  // 0x455fe: every 0x12 passes the losing team's units go (FUN_000134b2), then the unit at the
+  // boo pointer [0x10cc34] dies when it is an active leader (whatever its team), and the next
+  // leader of team [0x10cc38] from there boos (FUN_00046604)
+  g.setb(0x1dccde, 0x11);
+  teamGivesUp(g, g.d(0x1e02bd));
+  if (g.d(0x10cc02) !== 0) return;
+  const m = g.m;
+  let ebp = g.d(0x10cc34);
+  if (m.u8(ebp + 0x5c) === 0xff && (m.u8(ebp + 0x31) & 4) && g.b(0xfe91e) === 0) {
+    unitDies(g, ebp); // FUN_000604cc
+    ebp = g.d(0x10cc34);
+  }
+  const l = nextLeader(g, ebp, g.b(0x10cc38));
+  if (l === null) {
+    g.setd(0x10cc30, 0xffffffff);
+    return;
+  }
+  g.setd(0x10cc34, l + 0xb8);
+  teamSpeech(g, l, 0x7f, 0x10d2b3, 0x11580d); // FUN_00046604
 }
 
 register(0x4533e, crapTimer);

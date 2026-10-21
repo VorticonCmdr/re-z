@@ -9,6 +9,7 @@ import { S } from './memory.js';
 import { rand } from './core.js';
 import { allocTemp, freeTemp } from './files.js';
 import { executeCommand } from './subsys/orders.js';
+import { groupSum78d2a } from './subsys/control.js';
 
 export const TERR = S(0x17de88); // 64 territory records of 0x1e bytes
 export const TERR_END = TERR + 0x40 * 0x1e; // ESI after a failed FUN_0009c1c5 scan
@@ -30,7 +31,7 @@ const s16 = (v) => (v << 16) >> 16;
 const cellPtr = (ax, bx) => PLANE0 + (u16(ax) >>> 4) + ((bx & 0xfff0) << 3);
 
 // FUN_00018d26: plane-1 cell pointer -> pixel position (cell x*16+8, y*16+6)
-function cellToPixel(p) {
+export function cellToPixel(p) {
   const i = (p - PLANE1) >>> 0;
   return [(((i & 0x7f) << 4) + 8) >>> 0, (((i >>> 7) << 4) + 6) >>> 0];
 }
@@ -243,13 +244,13 @@ export function fn9b988(g, ebp, esi, eax = 0) {
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 1);
   g.setw(0xf3e13, eax); // AX of the caller (0x9b9aa)
-  let ax = m.u8(esi + 0x12) << 4;
-  let bx = m.u8(esi + 0x13) << 4;
-  if (m.u8(esi + 0x18) & 1) {
+  let ax = terrByte(g, esi, 0x12) << 4;
+  let bx = terrByte(g, esi, 0x13) << 4;
+  if (terrByte(g, esi, 0x18) & 1) {
     ax = u16(g.w(0xf3d1b) + 0x50);
     bx = u16(g.w(0xf3d1d) + 0xdc);
   }
-  if (m.u8(esi + 0x18) & 2) {
+  if (terrByte(g, esi, 0x18) & 2) {
     ax = u16(g.w(0xf3d1f) + 0x50);
     bx = u16(g.w(0xf3d21) - 0x50);
   }
@@ -262,17 +263,28 @@ export function fn9b988(g, ebp, esi, eax = 0) {
   fn46a75(g);
 }
 
+// byte [esi + off] of a territory record; the territory -1 of a CPU group without a territory
+// (0xffffffff, FUN_0009b988's caller passes it on) wraps to the real-mode low memory, which comes
+// from the environment (g.env.lowMemory, as src/game/subsys/engage.js cpuHold)
+function terrByte(g, esi, off) {
+  const a = (esi + off) >>> 0;
+  if (a >= 0x1000) return g.m.u8(a);
+  const lm = g.env.lowMemory;
+  if (!lm || typeof lm.u8 !== 'function') {
+    g.unsupported(0x9b9b0, `territory -1: byte at linear 0x${a.toString(16)} needs env.lowMemory`);
+    return 0;
+  }
+  return lm.u8(a);
+}
+
 // FUN_00097ac6: CF = the territory's flags forbid this unit's state
 export function fn97ac6(g, esi, ebp) {
   const m = g.m;
-  const f = m.u8(esi + 0x18);
+  const f = terrByte(g, esi, 0x18);
   if (f & 0x20 && m.u8(ebp + 0x79) === 1) return true;
   if (!(f & 0x40)) return false;
   const s = m.u8(ebp + 0x79);
-  if (s === 0xf || s === 0x10 || s === 0) {
-    g.unsupported(0x97aeb, 'FUN_00078d2a from FUN_00097ac6');
-    return false;
-  }
+  if (s === 0xf || s === 0x10 || s === 0) return groupSum78d2a(g, ebp) === 0; // 0x97aea: JZ -> STC
   return false;
 }
 
@@ -1098,7 +1110,7 @@ export function fn44752(g) {
 export const buildBaseAreas = fn44752;
 
 // FUN_00044cbc: bit `ax` of the area bitmap of record `esi` (MSB first)
-function areaBit(g, esi, ax) {
+export function areaBit(g, esi, ax) {
   return (g.m.u8(esi + 0xa + (u16(ax) >>> 3)) & (0x80 >>> (ax & 7))) !== 0;
 }
 

@@ -4,11 +4,11 @@
 // near our fort, 8 = our units near the enemy fort), [0x115ea6] a countdown before the
 // same mood draws a new track, [0x13454b] the mood the level-progress table asks for.
 // A new track is requested through FUN_000231a8 (memory only, or a Miles call).
+import { compMessage } from './speech.js';
 import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { randAltEax } from './fxcommon.js';
 import { register } from '../pass.js';
-import { compMessage } from './speech.js';
 
 // FUN_00045ca1: squared distance (32-bit wrap) of (eax, ebx) to (ecx, edx); the x term is
 // left in [0xf40c0] first, then the sum.
@@ -43,7 +43,7 @@ function teamNear(g, ax, bx, cl, edx) {
 function fn45688(g) {
   if (g.d(0xf3f68) !== 0) return;
   g.setb(0x134471, 0xff);
-  if (g.b(0x13446b) !== 0) compMessage(g, 0x10); // FUN_000463b2
+  if (g.b(0x13446b) !== 0) compMessage(g, 0x10); // 0x456a7: EAX = 0x10
 }
 
 // FUN_00012564

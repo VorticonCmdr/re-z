@@ -9,6 +9,8 @@ import {
   TERR, TERR_END, UNITS, GROUPS, CPUGRP, findTerritory, groupLeader, cpuRecord, fn9b988, fn9b344, fn46a75,
 } from '../territory.js';
 import { cpuGroup } from './cpuplayer.js';
+import { neighbours } from './cpuplan.js';
+import { unitStrength } from '../territory.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const s16 = (v) => (v << 16) >> 16;
@@ -486,8 +488,7 @@ export function fn9b1df(g) {
     const tt = targetTerritory(g, ebp);
     if (tt === null || tt !== near) {
       g.setd(0xf4134, near);
-      if (near === 0xffffffff) g.unsupported(0x9b2ec, 'FUN_0009b988 towards territory -1 (no own territory)');
-      else fn9b988(g, ebp, near, 1);
+      fn9b988(g, ebp, near, 1); // near = -1 without an own territory: low memory is read (territory.js terrByte)
     }
     const grp = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     m.w8(grp + 0x3b, 0xff);
@@ -528,7 +529,7 @@ export function fn9b0ba(g) {
     for (let b = 0; b < 4; b++) if (b !== team) dx = (dx + m.u16(t + 0xa + b * 2)) & 0xffff;
     if (dx !== 0) continue;
     if (m.u8(ebp + 0x79) === 2) {
-      g.unsupported(0x9b1bf, 'JMP 0x646f2 (coroutine switch) for a leader in a vehicle');
+      g.unsupported(0x9b1bf, 'JMP 0x646f2: the original\'s fatal error screen (register dump, code 0xf, exit via 0x5130d) for a CPU leader in a vehicle (+0x79 = 2)');
       return;
     }
     fn9b988(g, ebp, m.u32(esi + 0xc), 0);
@@ -648,7 +649,6 @@ export function fn9a101(g) {
     const t = groupTargetTerritory(g, esi);
     if (t === null || m.u8(t + 8) === 1 || m.u16(t + 0x16) !== 0) continue;
     const terr = m.u32(esi + 0xc);
-    if (terr === 0xffffffff) { g.unsupported(0x9a153, 'FUN_0009b988 towards territory -1'); return; }
     fn9b988(g, unitAt(m.u8(esi + 0x13)), terr, 0);
   }
 }
@@ -700,6 +700,131 @@ export function fn9a164(g) {
   }
 }
 
+// FUN_0009b6c2: reinforce territory `esi`: among its neighbours (FUN_0009bb7a) the one with the
+// smallest strength surplus (+0xc - +0xa, signed) whose CPU groups can spare it (FUN_0009b88c)
+// is chosen; its best group is ordered to `esi`; else (FUN_0009b721) the CPU record 0 is asked
+// again, then the groups already heading for `esi` (FUN_0009b7d9)
+function fn9b6c2(g, esi) {
+  const m = g.m;
+  neighbours(g, esi); // FUN_0009bb7a
+  const n = g.d(0x143820);
+  if (n === 0) return;
+  let edx = esi;
+  let ebx = s16(m.u16(esi + 0xc) - m.u16(esi + 0xa));
+  for (let i = 0; i < n; i++) {
+    const edi = m.u32(S(0x1fb140) + 4 * i);
+    const ax = m.u16(edi + 0xc);
+    if (ax === 0) continue;
+    const eax = s16(ax - m.u16(edi + 0xa));
+    if (ebx > eax) continue;
+    if (fn9b88c(g, edi)) continue;
+    ebx = eax;
+    edx = edi;
+  }
+  if (edx !== esi && !fn9b798(g, esi, edx)) return;
+  if (!fn9b721(g, esi)) return;
+  fn9b7d9(g, esi);
+}
+
+// FUN_0009b88c: CF = no CPU record aiming at territory `edi` can spare strength; [edi + 0x14] = the
+// best record's index (0xff: none), [0x143824] its spare strength
+function fn9b88c(g, edi) {
+  const m = g.m;
+  m.w8(edi + 0x14, 0xff);
+  g.setd(0x143824, 0xffffffff);
+  for (let bl = 0, rec = CPUGRP; bl < 0xf0; bl++, rec += 0x16) {
+    if (m.u8(rec + 0x15) === 0 || m.u32(rec) !== edi) continue;
+    if (fn9b8ec(g, bl, edi)) continue;
+    const eax = g.d(0x1fb130) | 0;
+    if (eax < (g.d(0x143824) | 0)) continue;
+    g.setd(0x143824, eax >>> 0);
+    m.w8(edi + 0x14, bl);
+  }
+  return g.d(0x143824) === 0xffffffff;
+}
+
+// FUN_0009b8ec: CF = the group `bl`'s strength (sum of FUN_0009693c over its active members,
+// [0x1fb130], capped at 0xffff) cannot be spared by territory `edi`: nothing, or the territory's
+// strength of the members' team (+0xa + team * 2) minus it is negative, or below the CPU's minimum
+// ([0x17e727] * 16 times the territory's +9)
+function fn9b8ec(g, bl, edi) {
+  const m = g.m;
+  g.setd(0x1fb130, 0);
+  let ebp = 0;
+  for (let cl = 0, esi = GROUPS + 0x48 * bl + 0x13; cl < 0x15; cl++, esi++) {
+    if (m.u8(esi) === 0xff) continue;
+    ebp = unitAt(m.u8(esi));
+    if (!(m.u8(ebp + 0x31) & 4)) continue;
+    g.setd(0x1fb130, (g.d(0x1fb130) + unitStrength(g, ebp)) >>> 0);
+  }
+  if (g.d(0x1fb130) === 0) return true;
+  if ((g.d(0x1fb130) | 0) > 0xffff) g.setd(0x1fb130, 0xffff);
+  const bx = s16(m.u16(edi + (m.u8(ebp + 0x31) & 3) * 2 + 0xa) - g.w(0x1fb130));
+  if (bx < 0) return true;
+  const prod = ((g.b(0x17e727) << 4) * m.u8(edi + 9));
+  if (prod > 0xffff) return true;
+  return bx < s16(prod);
+}
+
+// FUN_0009b798: the CPU group chosen for territory `edx` (+0x14) goes there (FUN_0009b988 with the
+// caller's ESI = `esi`, EAX = 1); its target +0xc is set when unset. CF (true) = the group has no leader
+function fn9b798(g, esi, edx) {
+  const m = g.m;
+  const grp = GROUPS + 0x48 * m.u8(edx + 0x14);
+  if (m.u32(grp + 0xc) === 0xffffffff) m.w32(grp + 0xc, edx);
+  const l = m.u8(grp + 0x13);
+  if (l === 0xff) return true;
+  fn9b988(g, unitAt(l), esi, 1);
+  return false;
+}
+
+// FUN_0009b721: CF (true) = no group found. The original loop advances EDI (the territory
+// pointer) and never EBP: only the first CPU record (0x17e734) is looked at, 0xf0 times
+function fn9b721(g, esi) {
+  const m = g.m;
+  const rec = CPUGRP;
+  let edx = 0xffffffff;
+  let ebx = s16(m.u16(esi + 0xc) - m.u16(esi + 0xa));
+  for (let n = 0; n < 0xf0; n++) {
+    if (m.u8(rec + 0x15) === 0 || esi === m.u32(rec) || m.u32(rec) === 0xffffffff) continue;
+    if (!(m.u8(rec + 0x10) & 8) || (m.u8(rec + 0x10) & 0x10)) continue;
+    const edi = m.u32(rec);
+    if (m.s8(edi + 9) > m.s8(esi + 9)) continue;
+    const d = s16(m.u16(edi + 0xc) - m.u16(edi + 0xa));
+    if (d < 0) continue;
+    if (ebx > d) continue;
+    if (fn9b88c(g, edi)) continue;
+    ebx = d;
+    edx = edi;
+  }
+  if (edx === 0xffffffff) return true;
+  return fn9b798(g, esi, edx);
+}
+
+// FUN_0009b7d9: the ready, idle-attack records (+0x10 bit 3 set, bit 4 clear) aiming at `esi`: their
+// group is sent on (to its other target, or, the group having none or heading here, to the nearest
+// own territory of ... the group address' low byte as the team: the original passes EDX = the
+// group pointer to FUN_0009b48f, which compares DL)
+function fn9b7d9(g, esi) {
+  const m = g.m;
+  for (let bl = 0, edi = CPUGRP; bl < 0xf0; bl++, edi += 0x16) {
+    if (m.u8(edi + 0x15) === 0 || !(m.u8(edi + 0x10) & 8) || (m.u8(edi + 0x10) & 0x10) || esi !== m.u32(edi)) continue;
+    const eax = GROUPS + 0x48 * bl;
+    if (m.u8(eax + 0x13) === 0xff) continue;
+    const tgt = m.u32(eax + 0xc);
+    const ebp = unitAt(m.u8(eax + 0x13));
+    if (tgt !== 0xffffffff && esi !== tgt) {
+      if (m.u8(ebp + 0x31) & 4) fn9b988(g, ebp, tgt, 1);
+      continue;
+    }
+    if (!(m.u8(ebp + 0x31) & 4)) continue;
+    const t = findTerritory(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)); // CF not checked: TERR_END
+    const near = nearestOwned(g, t, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), eax & 0xff);
+    m.w32(eax + 0xc, near);
+    fn9b988(g, ebp, near, 1);
+  }
+}
+
 // FUN_0009b671: units listed at 0x1fb3b0 ([0x1fb134] entries) standing in a territory of
 // another team where the CPU strength +0xa is not below the player's +0xc (FUN_0009b6c2, gated)
 export function fn9b671(g) {
@@ -710,8 +835,7 @@ export function fn9b671(g) {
     const ebp = unitAt(m.u8(edi));
     const t = findTerritory(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
     if (t !== TERR_END && (m.u8(ebp + 0x31) & 3) !== m.u8(t + 8) && m.u16(t + 0xa) >= m.u16(t + 0xc)) {
-      g.unsupported(0x9b6b7, 'FUN_0009b6c2 (reinforce a listed unit\'s territory)');
-      return;
+      fn9b6c2(g, t);
     }
     n = (n - 1) >>> 0;
     if (n === 0) return;
