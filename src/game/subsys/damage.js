@@ -9,6 +9,7 @@ import { spawnParticles, spawnDebris, spawnSparks, spawnBurningPieces } from './
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { dropChains, leaveSlot, releaseSpot } from './movement.js';
 import { leaveGroup } from './board.js';
+import { objectDamage } from './blast.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -373,8 +374,19 @@ function wreck(g, edi) {
     const k = m.u8(edi + 0x79);
     if (!(g.b(0x138d9c) !== 0 && (k === 1 || k === 2)) && g.b(0xff334) !== 0) return true; // 0x61176
     if (g.b(0x10d44c) === 0 && !(m.u16(m.u32(edi + 8) + 8) & 0x8000)) {
-      g.unsupported(0x60d23, `remains of an undamaged unit of type 0x${cl.toString(16)}`);
-      return false;
+      // 0x60d23: a unit that was not destroyed (the stat record's health word not negative): its own
+      // kind of remains object, after FUN_000848a0 (unitDies with [0xff334] = 1, the debris of sprite
+      // 0x76f) unless [0x13c941]; the three words 0xf4138..0xf4144 are kept around it. Guns keep their
+      // type and leave no wreck placement ([0x1396bc] = 1, FUN_000611ae).
+      const NEW = new Map([[6, 8], [0x1e, 0x1d], [0x19, 0x1a], [0x18, 0x18], [0x22, 0x21], [0x26, 0x25], [0x20, 0x1f], [0x24, 0x23]]);
+      if (NEW.has(cl) || [5, 0x15, 0x16, 0x17].includes(cl)) {
+        const saved = [0xf4138, 0xf413c, 0xf4140, 0xf4144].map((a) => g.d(a));
+        if (g.b(0x13c941) === 0) undamagedPieces(g, edi); // FUN_000848a0
+        [0xf4138, 0xf413c, 0xf4140, 0xf4144].forEach((a, i) => g.setd(a, saved[i]));
+        if (NEW.has(cl)) cl = NEW.get(cl);
+        else g.setb(0x1396bc, 1);
+        return finishWreck(g, edi, cl, ax, bx);
+      }
     }
   }
   // 0x6100e
@@ -384,6 +396,29 @@ function wreck(g, edi) {
   if (cl === 0x17) cl = 0x42;
   if (cl === 0x22) burningWreck(g, edi, ax, bx); // FUN_000849d5
   if (cl === 0x18) cl = 0x1b;
+  return finishWreck(g, edi, cl, ax, bx);
+}
+
+// FUN_000848a0: an undamaged unit's remains: FUN_000604cc with [0xff334] = 1, then one debris piece
+function undamagedPieces(g, ebp) {
+  const m = g.m;
+  g.setb(0xff334, 1);
+  unitDies(g, ebp);
+  g.setb(0xff334, 0);
+  g.setw(0xf3d47, m.u16(ebp + 0x2c) - 0x98);
+  g.setw(0xf3d49, m.u16(ebp + 0x2e) - 0x54);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
+  g.setw(0xf3ebf, 0x76f);
+  g.setb(0xff342, 7);
+  spawnDebris(g, 1); // FUN_0006a7f5
+  g.setd(0xf4154, ebp);
+}
+
+// 0x6103b: the remains object of type `cl`
+function finishWreck(g, edi, cl, ax, bx) {
+  const m = g.m;
   const esi = remainsObject(g, edi, ax, bx, cl); // FUN_00060901
   if (esi === null) { m.w8(edi + 0x30, 0xff); return true; }
   // 0x6104d: the object takes the stat record's values
@@ -460,6 +495,8 @@ function remainsObject(g, unit, ax, bx, cl) {
       spawnSparks(g, 0x40); // FUN_0004950d
       return null;
     }
+    ax = x; // FUN_0006096f leaves AX / BX snapped (ADD 7, AND 0xfff0): the object takes those
+    bx = y;
   }
   // FUN_00049af3: the first free object record (+0 word negative)
   let esi = S(0x1b188c);
@@ -486,7 +523,10 @@ function placeWreck(g, esi, edi) {
   g.setd(0xf40c0, edi);
   const ax = (m.u16(esi) + 7) & 0xfff0, bx = (m.u16(esi + 2) + 7) & 0xfff0;
   const c = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8 + 0x4000;
+  // EBP of the original at the blocked exit 0x7882e: the dying unit (EDI) for a flagged cell, the unit in
+  // the way for the loop, the end of the unit table (0x16dad4) after it
   let blocked = [0, 1, 0x80, 0x81].some((o) => m.u8(S(0x10cb00) + (m.u8(c + o) & 0x7f)) !== 0);
+  let ebpAt = edi;
   for (let n = 0, u = UNITS; !blocked && n < 0xf0; n++, u += 0xb8) {
     if (!(m.u8(u + 0x31) & 4) || m.u8(u + 0x35) === 0x12 || u === edi) continue;
     const dx = ((m.u8(S(0x1394e8) + m.u8(u + 0x30)) << 3) + 0x10) & 0xff;
@@ -496,6 +536,7 @@ function placeWreck(g, esi, edi) {
     if (s16(ax + 0x10) < m.s16(u + 0x2c)) continue;
     if (s16(bx + 0x10) < m.s16(u + 0x2e)) continue;
     blocked = true;
+    ebpAt = u;
   }
   if (!blocked) {
     // FUN_00078891: inside a region box (records [0xf40a8], 0x60 x 0x88, cell word +8)
@@ -505,10 +546,21 @@ function placeWreck(g, esi, edi) {
       const ex = ((w & 0x7f) << 4) + 8, ey = ((w >> 7) << 4) + 8;
       if (ax > ex || bx > ey || ax < ex - 0x20 || bx < ey - 0x20) continue;
       blocked = true;
+      ebpAt = UNITS + 0xf0 * 0xb8;
       break;
     }
   }
-  if (blocked) { g.unsupported(0x7882e, 'wreck on blocked ground (0x7882e)'); return false; }
+  if (blocked) {
+    // 0x7882e: the wreck stays where it is (snapped); the four corners 12 pixels around it get an
+    // object hit of 0x7f (FUN_000838df with [0x13b65a] = 1: no cells restored)
+    m.w16(esi, ax);
+    m.w16(esi + 2, bx);
+    const y = (bx - 8) & 0xffff;
+    g.setb(0x13b65a, 1);
+    for (const [px, py] of [[-0xc, -0xc], [0xc, -0xc], [0xc, 0xc], [-0xc, 0xc]]) objectDamage(g, ax + px, y + py, 0x7f, ebpAt);
+    g.setb(0x13b65a, 0);
+    return true;
+  }
   m.w16(esi, ax);
   m.w16(esi + 2, bx);
   let rec = m.u32(g.d(0xf40c0) + 8);

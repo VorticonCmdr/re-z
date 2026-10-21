@@ -90,7 +90,7 @@ function crapTimer(g) {
   if (ecx < 0xb4 || ecx < s32(g.d(0x10cc1f))) return;
   const share = s16(teamShare(g, g.b(0xfe91d)));
   if (share >= (g.b(0xfe91e) !== 0 ? 0xc : 0x19)) return;
-  losingCommentary(g); // FUN_000456ae
+  losingCommentary(g);
   g.setd(0x10cc1f, (g.d(0xd6a5c) + 0xa) >>> 0);
 }
 

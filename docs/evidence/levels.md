@@ -222,3 +222,21 @@ the port's `g.markHook` does it at the CPU turn's marker):
 | nt1 | planning forced, the CPU's only territory given to team 0 | territory -1 (low memory reads) | heads 2, 6 |
 | rf1 | planning forced, unit 0 in neutral territory 4 (+0xa = 0x40), target list entry poked at the call | FUN_0009b6c2, 9b88c, 9b8ec, 9b721, 9b7d9 | heads 1, 3 |
 | score4 | level 4, last sequence step, 9 kills / 3 losses / 500 s | results screen score 0xfa8, rank 50 | the next level's start |
+
+
+## Economy (tests/unit/economy.test.js)
+
+Production, the computer player's item choice and gun placement, the repair facility, destroyed / damaged / rebuilt buildings, wrecks and barrels
+(docs/re/NOTES.md "Economy"). Fixtures (local/captures/oracle/eco, sha256 in eco/meta.json; never committed): oracle loop-head dumps continued by the oracle
+for N passes (tools/oracle/emu_m2.py --start-mem DUMP --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 --headsnaps N), starts from
+play/NN_pN.emu.bin; one function called with registers (--entry FUNC --regs .. --retaddr 60000); scenarios with poked bytes (a damaged building, units moved
+into a footprint, a vehicle on a repair bay, a destroyed building with its rebuild counter, a destroyed vehicle with another unit under it): the pokes are applied to
+the dump both runs start from (tests/unit/economy.test.js lists them). Method as "Play" above: 0 differing bytes outside INGAME_CLASSES and two classes of the
+test (speechStub: the looped ambient channel bytes 0x11d730..0x11d73b, the speech countdown 0x11d630 and the atmosphere counters 0x13c96e, which follow the
+sample status the oracle's Miles stub never changes; scratchEsi: [0x136354] = ESI at FUN_0004fb02, the sprite blitter's leftover for a building drawn
+that pass), the counts asserted. The ten level runs end one pass before the port's first combat gate: levels 2, 6, 7, 8, 10, 13, 14, 15, 16, 18 equal the oracle for
+4258, 5159, 3280, 3947, 4400, 4605, 4870, 3455, 2841, 4683 passes from the level start (the run starts at the play fixture of the level and the continuation is
+the oracle's own). Negative controls: the group record the vehicle production leaves, the candidate list of the later choice, the placed gun's +0x81, a map
+byte under a destroyed building and a killed unit made alive again are detected.
+Found by these comparisons: the wreck object (FUN_00060901) takes the position FUN_0006096f leaves snapped in AX / BX; the later-choice region share reads
+[region + 0x19] through a live pointer.

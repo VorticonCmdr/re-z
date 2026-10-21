@@ -51,7 +51,21 @@ export function enemyInRange(g, ebp, dh) {
     engage(g, ebp, dh);
     return;
   }
-  g.unsupported(0x630a4, 'vehicle / gun sees an enemy unit (FUN_0009c181, FUN_000612c6, 0x79fe6, FUN_0007a04e)');
+  // 0x630a4: a vehicle / gun heads for the enemy: the CPU target list, +0x34 = 0xff
+  chaseEnemy(g, ebp, dh, true);
+}
+
+// 0x630a4 / 0x77162: FUN_0009c181, (+0x34 = 0xff,) leave the slot, +0x89 = 2 (FUN_00079fe6), move to the enemy
+// (FUN_0007a04e)
+export function chaseEnemy(g, ebp, dh, early) {
+  const m = g.m;
+  cpuTargetList(g, ebp, dh); // FUN_0009c181
+  if (early) m.w8(ebp + 0x34, 0xff);
+  const esi = unitAt(dh);
+  const ax = m.u16(esi + 0x2c), bx = m.u16(esi + 0x2e);
+  leaveSlot(g, ebp); // FUN_000612c6
+  m.w8(ebp + 0x89, 2);
+  startMove(g, ebp, ax, bx);
 }
 
 // FUN_0009c35e: CF = a computer-player group holding its territory ignores the enemy. The

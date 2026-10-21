@@ -2858,6 +2858,8 @@ oracle outside the classes (tests/unit/levelplay.test.js); [scen] an oracle run 
   ail_script.mjs records them: 156 answers for level 5's 2514 passes); with them level 5 equals the oracle in all bytes
   outside the classes after 2514 and 2515 passes (5 bytes differed without), and levels 2..20 equal at their strict stops (the
   fixtures local/captures/oracle/play/NN_pN.emu.bin plus NN_pN.ail.json). No port bug.
+  The economy tests' `speechStub` class (tests/unit/economy.test.js: 0x11d630.., 0x11d730..0x11d73c, 0x13c96e) hides exactly this oracle
+  artifact; runs made with `--ail-returns` do not need it (their fixtures agree with the port in those bytes).
 
 ## Ctrl+R: restart the level (src/game/subsys/leave.js restartKey, src/game/bootlevel.js)
 
@@ -3005,3 +3007,84 @@ tests/unit/endgame.test.js. Not DOSBox.
 - The building panel left open at a capture (FUN_00026940 -> FUN_00026950) calls src/game/subsys/building.js
   closePanel [static]; the computer voice messages (FUN_000463b2) are speech.js compMessage (flag loss: 8; the
   music.js notice: 0x10).
+
+
+## Economy: production completion, item choice, repair, destroyed buildings, barrels (src/game/subsys/draw.js, gunplace.js, repairbay.js, destroy.js, destroyfx.js, barrel.js; tests/unit/economy.test.js)
+
+Evidence tags: [static] listing; [oracle] tools/oracle/emu_m2.py --ingame --swapticks 4 compared byte for byte (outside the classes
+of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed-Miles bytes 0x11d630 / 0x11d730..0x11d73b / 0x13c96e +
+[0x136354]); [obs] none (no DOSBox in this phase). Oracle fixtures: local/captures/oracle/eco (docs/evidence/levels.md "Economy").
+
+- Vehicle factory (type 1) production complete, 0x42078 [static] [oracle: level 2 passes 1 and 41, and the ten runs below]: FUN_000416a1
+  (the time of the next item, +0x22 not zeroed first), +0x34 = 0x44, FUN_0004236f for item AL / team AH: [0xf3f68] set: nothing; [0x1fb7d8] = 0;
+  a gun class ([0x132faa + class]: FUN_000424eb, below); the owner's [0x10d43d + team] != 0xff: nothing; else the vehicle appears at
+  (x + 0x17, y + 0x20) (FUN_0004fb02 with [0xff37b] = 1, ESI = the building's type record 0xd6120 + 0x4a * type: stored at
+  [0x136354]; for a building drawn this pass the blitter's ESI is left there instead: class scratchEsi), the new group's first member is
+  announced for the local team (FUN_0003e964 with EAX = the building) and gets command 1 to (x + 0x17 + 8, y + 0x20 + 0x38) with the
+  marker 0xabb. The next item: [0x1fb7d8] set (a gun without a place): [0x17e72c] += +0x2a, FUN_0009c3a6, [0x1fb7d8] = 0; else +0x2a = 0 and
+  for team 1 FUN_0009c3a6, else the same item again unless FUN_00027741 (gun limit) refuses it (item 0xff, +0x22 = +0xa = 0).
+  The squad version (types 4 and the fort factory) existed before.
+- Computer player's later item choice (FUN_0009c3a6 / 0009c3f7 / 0009c451 when +6 bit 1 is set, [0x1fb7d8] clear, and for the factory and fort +0xc >
+  1000) [static] [oracle: level 6 pass ~210 and the long runs]: FUN_00097f41 = region[+0x19] * (100 - 100 * [0x143844] / ([0x143844] + [0x14383c]))
+  / 100 (a negative [0x143844] * 100 or a quotient overflow is a #DE: gated), < 500 (unsigned): first choice; FUN_00027779 (team 1's units with
+  +0x79 = 2 in the region, FUN_0009c1c5 of their position, plus the buildings' current guns there; [0xf3e93] = 1, count in [0xf4138]) as a signed
+  byte >= 2 (4 for the fort): first choice; FUN_00027748 (gun limit): first choice; else FUN_0009c791 = the first-choice picker with the
+  tier byte +0x49 / +0x4a / +0x4a and the class list 0x1437ea (unsorted).
+- Finished guns, FUN_000424eb (src/game/subsys/gunplace.js gunFinished; CF returned): the computer team's gun is placed at once with
+  [0xff37d] = the item meanwhile (FUN_0009c4ab, [static] [oracle: level 6 pass 167, a fort slot]): a region with the fort bit (+0x18) tries
+  the six slots of the level (letters 0x10d1a3 + 6 * level -> 0x10d299 -> offsets 0x135244 from the fort corner [0xf3d1b]) not covered by a gun
+  (FUN_0004dda6), else the search over the terrain classes 0x2d, 0x35, 0x36, 0x37 (FUN_0009c707: the first cell of the region, row by row, whose class
+  FUN_0004db9f accepts with [0x1437cf] = 1, its class bits cleared; accepted when the main RNG & 0x7f < [0x1f94b0]); the gun is made with
+  FUN_0004fb02 ([0xff37b] = [0x1396e4] = 1, ESI = 0; FUN_0009c653: position - 0xc (- 0x10 unless class 2)). No place: CF, [0x1fb7d8] = 1. FUN_0004db9f
+  gets DL = what the production rate FUN_00041ca9 left in DX (100 * hit points modulo the maximum) and CX = the class [static: the random search
+  was not reached by the oracle runs]. The computer team's queue +0x4b never fills in single player; stop_gun_placement (FUN_0004df71 /
+  0004dfa9) places queued items one by one [static].
+- Losing commentary FUN_000456ae (crap_timer 0x45389, from 180 s when the player holds < 25 % of the regions) [static] [oracle: the long runs
+  past pass 3330]: a random unused one of 10 (FUN_00046086, mask 0x3ff, used bits 0x10d2bb) of the message word table 0x1157a7, FUN_000463b2 when
+  [0x13446b]. (A speech item; ported here because every level stops at it at 3330 passes otherwise.)
+- Repair facility (type 0) [static] [oracle: tests economy repair-own / repair-enemy with a poked damaged vehicle]: the bay is the cell of terrain class
+  0x66 at the building's cell + (1, 1) (+0x81 in the plane of cells); FUN_00078287 (handler of that class: not the spare unit, hit points below the
+  maximum, +0x79 = 1, an alive type-0 building at the unit's point with +0x22 = 0) -> FUN_00078531: the building whose bay cell is the unit's cell; of
+  another team the unit is sent away (order 1 at its place via FUN_00057379, chains dropped, command 1 to (x + 4, y + 0x38), marker 0xabb, +0xb1 bit 0
+  cleared); an own unit: the computer voice 6 (single player or the local team), +0x67 bit 6, +8 = its unit offset, +5 = its colour, +0x3b = 0, +0x22 =
+  ((missing / 0x14, at least 1) + 1) * 0x370 / [0xf3d81] (FUN_000416f5), +2 = +3, a selected vehicle gated (FUN_00067945). Repair step every 0x11 passes
+  (+0x3b): the vehicle must be active and of the building's team (else sent off with [0x1c4c78] = 1: no full hit points), its hit points (+8 of the stat record,
+  maximum +0xa) rise by missing / seconds left + 1 (FUN_00042188: +0x22 / rate / 0x11; a negative counter is a #DE) as 16-bit with a signed minimum 1;
+  +0x22 -= rate, <= 0: the vehicle leaves (full hit points, +0x67 bit 6 cleared, group order here, command 1 to (x + 8, y + 0x42), +0xa5 = 0x66, voice 7).
+  Orders into a type-0 building get a waypoint at its entrance + 0x40 in front of the path (FUN_00060829: 0x7adf1, destroyed ruins for kind 0x24 0x7ae13)
+  and the group order marker 0xacb (0x7aca4).
+- A building destroyed, FUN_0003ea87 (src/game/subsys/destroy.js) [static] [oracle: FUN_0003ea87 called on types 0, 1, 2, 4, 8 and with units and a repaired
+  vehicle inside; FUN_0003f7cb with the speech]: [0x11d5d2] = 1, the building panel closed if it showed it; type 2 (a fort's factory record): freed; else the
+  terrain restamped with its destroyed pattern (table 0x132a08, FUN_0003f786), the per-type effect routine (table 0x402d1: 0x3f8e6, 0x3faf0, 0x3fdc4, 0x400a6,
+  0x4011b; types 2 / 5 / 6 RET), generated from the listing instruction by instruction (tools/gen_destroyfx.py -> destroyfx.js: each moves the building's words
+  and immediates into the effect globals and spawns debris particles through FUN_0003f890 = one FUN_0006af34 particle at (x - 0xa0, y - 0x5c), the trail
+  pointer [0x132ff1] += 0xa), two small and one large smoke column (FUN_000402f5: stationary effects, secondary RNG), the destroyed-state effect record found
+  for the damage list (FUN_0003f8be), the vehicle repaired inside killed (FUN_000604cc) and every active unit inside the footprint killed (FUN_000638dc ->
+  FUN_0008479d). No building of types 3, 5, 6, 7 occurs in levels 2..19 (type 7's routine is [static] only).
+- Damage effects of a building (FUN_00082b15, draw.js buildingEffects) [static] [oracle: tests economy damaged-building, a factory at 300 of 2000 hit points,
+  poked]: a record whose threshold passed gets an explosion of strength 0 at its position ([0x13c967] = 1, FUN_00082e0c with the building as EBP) and smoke
+  FUN_0002c251 (not for the "destroyed" record 0xfffe); an active record with sprite 0x6f6 starts smoke at (x + 5, y) with probability 1 / 32 (secondary RNG).
+- Rebuilding [static] [oracle: a destroyed factory with +0x45 poked]: a building with 0 hit points and +0x45 != -1 counts +0x45 down by the region-share
+  rate FUN_0003f0e2 (100 + ...) every pass; every (rate * 0x1e) the first active "destroyed" record of its list +0x3c is finished (FUN_00025682); below 0 the
+  build-up record FUN_0003f715 (first free of 0x1c4104; the debris list of its destruction, +0x2e, is played back by play_shwing) starts and +0x45 =
+  (+0x49 * 0x11) * 0x64 (16-bit) again; the completion calls the type's initialiser through [type record + 0x36] (screen-panel.js BUILDING_INIT).
+- Wreck on blocked ground, 0x7882e [static] [oracle: wreck-free / wreck-blocked, a vehicle (kind 0x1e) with hit points -1 poked, FUN_000604cc]: FUN_00060901's object
+  takes the position FUN_0006096f leaves in AX / BX (snapped: +7 and & 0xfff0; a bug of the port found by the oracle); a flagged cell, another unit's box or a
+  region box (FUN_00078891) blocks it: the object stays snapped and the four points 12 pixels around it get an object hit of 0x7f (FUN_000838df with
+  [0x13b65a] = 1; EBP at that point: the dying unit, the unit in the way, or the end of the unit table).
+- Barrels and gun objects [static] [oracle: FUN_000838df on barrel 14 of level 6 and its 20 pieces for 200 passes; object 15 of level 17 with a manning unit poked]:
+  an object of type word 0x15e / 0x15f destroyed (FUN_00083cda, called before the rest of FUN_000839f8): its cell class 0x16, an explosion of 0x7f at (x - 0x10, y - 0x10)
+  ([0x13c966] = [0x13c967] = 1), 10 / 20 pieces of the particle kind FUN_0006b824 (init 0x6b833 after the common start FUN_0006aa34, landing callback 0x6b87f: the
+  explosion sample once per pass near the view, a blast of 0x28; on water freed, else a puff 0x1d9 with sparks and debris). The landing callback near the
+  view needs the particle loop's BX at the landing (not modelled: gated at 0x6b886 like the fort debris 0x6b739). Object type 0x1f destroyed (FUN_00083c05): the
+  units with state 0x3e or +0x87 bit 5 whose +0xaf is its index die.
+- Port inaccuracy [approx]: the production completion of a building drawn this pass stores the sprite blitter's ESI in [0x136354] in the original (a pointer
+  behind the last sprite's pixels); the port stores the type record (correct when the building is not drawn). Only the 4 bytes differ (test class scratchEsi);
+  nothing reads them after the level start. Environment, not port: a build-up record never used before has +0x10 = 0, so the completion speech
+  (FUN_000462e4) reads the object's team at linear 0x31, the real-mode vector table: 0x13 in the oracle's low memory (tick0.mem), no speech [oracle:
+  rebuild-first]; shwing.js uses that byte for object 0 [approx: the DOSBox IVT model does not hold it], other low addresses are gated.
+- Evidence structure: the levelplay rows (tests/unit/levelplay.test.js) cover the level start to N; tests/unit/economy.test.js continues from the oracle's own
+  state at N (play/NN_pN.emu.bin) to the pass before the first combat gate; tools/dev/level_run.mjs LEVEL 7000 1 measures the same strict stops from the level start.
+- Tools: tools/oracle/emu_m2.py --entry FUNC --regs eax=..,ebp=sADDR --retaddr ADDR (one function called with registers, stop at its return) and
+  tools/dev/fn_cmp.mjs (the port's translation called the same way, compared outside the classes); tools/dev/watch_var.mjs (passes where a dword changes);
+  tools/dev/level_bisect.mjs IGNORE=lo-hi (static byte ranges to leave out, the stubbed-Miles bytes).

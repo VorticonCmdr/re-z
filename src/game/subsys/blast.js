@@ -15,6 +15,8 @@ import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
 import { speechRequest } from './speech.js';
 import { fortTaken } from './fort.js';
+import { buildingDestroyed } from './destroy.js';
+import { barrelExplosion } from './barrel.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -509,10 +511,10 @@ function objectDestroyed(g, ax, bx, ebp) {
   g.setb(0xff342, 5);
   const d = g.b(0xff36d);
   spawnSparks(g, d === 0 ? 8 : d === 1 ? 0x10 : d === 2 ? 0x20 : 0x40);
+  barrelExplosion(g, ebp); // 0x83a6f: FUN_00083cda (a barrel; [0xf4134] is read again after it)
   const esi = g.d(0xf4134);
   const type = m.u32(esi + 4);
   const tw = m.u16(type);
-  if (tw === 0x15e || tw === 0x15f) { g.unsupported(0x83cfe, `barrel object 0x${tw.toString(16)} explodes (FUN_00083cda)`); return; }
   g.setw(0x13c94c, m.u16(esi));
   g.setw(0x13c94e, m.u16(esi + 2));
   const div = (type - S(0xd5974)) >>> 0;
@@ -553,7 +555,17 @@ function objectDestroyed(g, ax, bx, ebp) {
       c += 0x7e;
       put(2); put(3);
     }
-  } else if (q === 0x1f) { g.unsupported(0x83bb3, 'destroyed object kills its users (FUN_00083c05)'); return; }
+  } else if (q === 0x1f) {
+    // FUN_00083c05: the units manning it (state 0x3e or +0x87 bit 5, +0xaf = the object's index) die
+    const idx = Math.floor(((esi - S(0x1b188c)) & 0xffff) / 0x28);
+    if (idx > 0xff) g.unsupported(0x83c1b, 'DIV BL overflow (object index)');
+    for (let n = 0, u = S(0x162e54); n < 0xf0; n++, u += 0xb8) {
+      if (m.u8(u + 0x35) !== 0x3e && !(m.u8(u + 0x87) & 0x20)) continue;
+      if (m.u8(u + 0xaf) !== (idx & 0xff)) continue;
+      m.w8(u + 0x30, 0xff);
+      unitDies(g, u); // FUN_000604cc
+    }
+  }
   m.w16(esi, 0xffff);
   // FUN_00083c57
   let c = mapCell(g.w(0x13c94c), g.w(0x13c94e)) + 0x4000;
@@ -596,8 +608,8 @@ function objectProbe(g, ax, bx) {
 // building without its damage sprite yet (+0x4f = 0xff) takes it from table 0x10cde6 by
 // tenths of its health ([0xf4138] = health * 100 / max); at 0 health the attacker's team
 // record gets the "building destroyed" speech (FUN_000462a4, not with [0x13c967]) and
-// FUN_0003ea87 runs (gated)
-function buildingDamage(g, ax, bx, dl, ebp) {
+// FUN_0003ea87 runs (destroy.js)
+export function buildingDamage(g, ax, bx, dl, ebp) {
   const m = g.m;
   const saved = g.d(0x13ad0c);
   if (g.b(0x13c96b) === 0) {
@@ -624,7 +636,7 @@ function buildingDamage(g, ax, bx, dl, ebp) {
       m.w16(b + 0x1c, h);
       if (h === 0) {
         if (g.b(0x13c967) === 0) buildingDestroyedSpeech(g, S(0x162e54) + ((m.u8(ebp + 0x20) * 0xb8) & 0xffff));
-        g.unsupported(0x3f884, 'building destroyed (FUN_0003ea87)');
+        buildingDestroyed(g, b); // FUN_0003ea87
       }
     }
   }

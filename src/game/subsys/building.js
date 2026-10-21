@@ -816,8 +816,7 @@ export function productionCommandExec(g) {
   if (al !== m.u8(ebp + 0x40)) {
     if (!(g.b(0xfe91e) === 0 && m.u8(ebx + 8) === 1)) m.w32(ebp + 0x2a, 0);
   }
-  if (m.u8(ebp + 4) === 1) { g.unsupported(0x47100, 'command 0xff for a type-1 building'); return; }
-  productionTime(g, ebp);
+  productionTime(g, ebp); // type 1: FUN_000416a1, the others FUN_00041710: the same instructions
   m.w32(ebp + 0x2a, 0);
 }
 

@@ -59,6 +59,9 @@ ap.add_argument('--entry', default=None, help='start at this static EIP (e.g. 14
 ap.add_argument('--esp', default=None, help='live ESP with --entry (default [0xf4034] - 4)')
 ap.add_argument('--ingame', action='store_true', help='start state is inside the game: INT 9 handler 0x6e5c7, mouse '
                 'callback 0x11ec3 and the 70 Hz timer installed, SPRITES.RSC on DOS handle 5, the AIL driver file on 6')
+ap.add_argument('--regs', default='', help='with --entry: eax=V,ebp=sADDR,...: registers at the entry (hex; a leading s means a static address, converted to live)')
+ap.add_argument('--retaddr', default=None, help='with --entry: a static address pushed as the return address and used as the stop '
+                '(the function is called, not entered by a loop head: --entry FUNC --regs .. --retaddr 60000)')
 ap.add_argument('--expect', default=None, help='compare the end state with this capture-range file (same --lo)')
 ap.add_argument('--vga', action='store_true', help='model VGA video memory (planes, latches, map mask, write modes 0/1, '
                 'CRTC start/offset, DAC) and log every PC that writes video memory or VGA ports (OUT.vga.json)')
@@ -151,6 +154,16 @@ if args.entry:
     f4034 = struct.unpack_from('<I', img, live(0xf4034))[0]
     mu.reg_write(UC_X86_REG_ESP, int(args.esp, 16) if args.esp else f4034 - 4)
     mu.reg_write(UC_X86_REG_EFLAGS, 0x202)
+    for kv in filter(None, args.regs.split(',')):
+        k, v = kv.split('=')
+        val = live(int(v[1:], 16)) if v.startswith('s') else int(v, 16)
+        mu.reg_write({'eax': UC_X86_REG_EAX, 'ebx': UC_X86_REG_EBX, 'ecx': UC_X86_REG_ECX, 'edx': UC_X86_REG_EDX, 'esi': UC_X86_REG_ESI,
+                      'edi': UC_X86_REG_EDI, 'ebp': UC_X86_REG_EBP}[k], val)
+    if args.retaddr:
+        esp = mu.reg_read(UC_X86_REG_ESP) - 4
+        mu.mem_write(esp, struct.pack('<I', live(int(args.retaddr, 16))))
+        mu.reg_write(UC_X86_REG_ESP, esp)
+        args.stop = args.retaddr
 # --stop ADDR or ADDR#N (stop at the N-th execution of ADDR; an --entry at ADDR counts as one)
 stop_addr, _, stop_n = args.stop.partition('#')
 stop = live(int(stop_addr, 16))
