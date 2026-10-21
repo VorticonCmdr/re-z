@@ -19,7 +19,7 @@ import { loadSprite } from '../sprites.js';
 import { fn96c38 } from '../territory.js';
 import { smoke } from './fort.js';
 import { nearView, playSample, panToScreenX } from './sound.js';
-import { blastObject } from './blast.js';
+import { blastObject, explosion } from './blast.js';
 import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
@@ -862,6 +862,7 @@ function productionClock(g, d, ebp, ax, bx) {
 // (negative: also spawns, 0xfffe: only when destroyed), +0xc frame, +0xd frames, +0xe flags
 // (1 loop, 2 active, 4 finished), +0xf/+0x10 frame delay. Active records go to the sprite
 // list (current record in 0xf40c0); sprite 0x6f6 draws a secondary random number per pass.
+let curBuilding = 0; // EBP of the building handler running (the callers' EBP at FUN_00082b15)
 function buildingEffects(g, edi, ax) {
   const m = g.m;
   g.setw(0x13c952, ax);
@@ -888,7 +889,10 @@ function buildingEffects(g, edi, ax) {
           g.setd(0xf4010, p + 8);
         }
       }
-      if (spr === 0x6f6 && (randAlt(g) & 0x1f) === 0) g.unsupported(0x82c08, 'smoke spawn FUN_0002c251');
+      if (spr === 0x6f6 && (randAlt(g) & 0x1f) === 0) { // 0x82be1: smoke at the record's position + (5, 0)
+        const rec = g.d(0xf40c0);
+        smoke(g, (m.u16(rec) + 5) & 0xffff, m.u16(rec + 2));
+      }
       m.w8(edi + 0xf, m.u8(edi + 0xf) - 1);
       if (m.u8(edi + 0xf) !== 0) continue;
       m.w8(edi + 0xf, m.u8(edi + 0x10));
@@ -912,7 +916,13 @@ function buildingEffects(g, edi, ax) {
     if (bx > ax) continue;
     m.w8(edi + 0xe, m.u8(edi + 0xe) | 2);
     if (c !== 1) continue;
-    g.unsupported(0x82c83, 'building effect spawn (FUN_00082e0c, FUN_0002c251)');
+    // 0x82c72: an explosion of strength 0 at the record's position (with [0x13c967] = 1: no owner), then
+    // smoke there unless the record is the "destroyed" one (+0xa = 0xfffe); EBP is the handler's building
+    const x = m.u16(edi), y = m.u16(edi + 2);
+    g.setb(0x13c967, 1);
+    explosion(g, x, y, 0, curBuilding);
+    g.setb(0x13c967, 0);
+    if (m.u16(edi + 0xa) !== 0xfffe) smoke(g, x, y);
   }
 }
 
@@ -2104,6 +2114,7 @@ export function drawBuildings(g) {
     const ebp = S(0x17c0d8) + i * 0x50;
     if (m.u8(ebp + 4) === 0xff) continue;
     d.log = null;
+    curBuilding = ebp;
     if (m.u16(ebp + 0x1c) === 0 && m.u32(ebp + 0x45) !== 0xffffffff) {
       const rate = repairRate(g);
       if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) g.unsupported(0x3f153, 'rebuild effect FUN_00025682');

@@ -23,6 +23,7 @@ import '../../src/game/level.js';
 import { S } from '../../src/game/memory.js';
 import { Session } from '../../src/host/session.js';
 import { buildingDestroyed } from '../../src/game/subsys/destroy.js';
+import { buildingDamage } from '../../src/game/subsys/blast.js';
 
 const ORACLE = path.join(DATA_ROOT, 'local/captures/oracle');
 const LO = 0x21f000;
@@ -95,6 +96,7 @@ const RUNS = [
   ['l2-vehicle', 'play/02_p2881.emu.bin', 60, 'l2_vehicle_p60.emu.bin', [0,0,0,0,562,2,0,252,3,6,1,0,0,0], 'level 2: the vehicle factory finishes a vehicle at passes 1 and 41 (FUN_0004236f)'],
   ['l6-later', 'play/06_p2720.emu.bin', 250, 'l6_later_p250.emu.bin', [0,0,0,0,1391,0,0,251,3,11,1,0,0,0], 'level 6: the computer player\'s later item choice (FUN_00097f41, 00027779, 0009c791) at pass ~210'],
   ['l6-cpugun', 'eco/g6_h1000.emu.bin', 170, 'l6_cpugun_p170.emu.bin', [0,0,0,0,2625,2,0,251,3,16,1,0,0,0], 'level 6: the computer player places a finished gun on a fort slot at pass 167 (FUN_0009c4ab)'],
+  ['damaged-building', 'eco/dm1.start.bin', 60, 'dm1_p60.emu.bin', [0,0,0,0,114,0,0,251,3,0,1,0,0,0], 'level 6 factory (building 6) with 300 of 2000 hit points (poked): the damage effect records spawn explosions (FUN_00082e0c) and smoke (FUN_0002c251) in FUN_00082b15'],
   ['l2', 'play/02_p2881.emu.bin', 1377, 'l2_p1377.emu.bin', [0,0,0,0,7467,56,0,252,3,14,1,0,0,0], 'level 2 to the gun path 0x76af4'],
   ['l6', 'play/06_p2720.emu.bin', 2439, 'l6_p2439.emu.bin', [0,0,0,0,7937,53,0,251,3,19,1,0,4,0], 'level 6 to the attack order 0x7ae1d (3330 passes in: the losing commentary FUN_000456ae)'],
   ['l7', 'play/07_p2326.emu.bin', 954, 'l7_p954.emu.bin', [0,0,0,0,4569,56,0,244,3,14,1,0,0,0], 'level 7 to state 0x13'],
@@ -138,6 +140,18 @@ for (const [name, start, bld, oracle, counts, what] of CALLS) {
     if (counts || !process.env.PLAY_PRINT) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
   });
 }
+
+// FUN_0003f7cb (an explosion's damage to a building): level 6 factory with 200 hit points (poked) takes
+// 255 at (600, 1050) from an attacker record at 0x1c0000 (a zero area: unit 0, the player's): destroyed,
+// "building destroyed" speech (FUN_000462a4) and FUN_0003ea87
+test('economy building-damage: FUN_0003f7cb destroys a building and equals the oracle outside the classified bytes', async () => {
+  const s = await session('eco/dm2.start.bin');
+  buildingDamage(s.g, 600, 1050, 255, S(0x1c0000));
+  const r = classify(s.g.m.u8a, fixture('eco/dm2_damage.emu.bin'));
+  if (process.env.PLAY_PRINT) console.log('building-damage', JSON.stringify(NAMES.map((k) => r.counts[k])));
+  assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
+  assert.deepEqual(NAMES.map((k) => r.counts[k]), [0, 0, 0, 0, 0, 118, 0, 0, 0, 0, 0, 0, 0, 0]);
+});
 
 // Negative controls: each path leaves bytes the comparison depends on; undoing one is detected.
 const rest = (s, oracle) => classify(s.g.m.u8a, fixture('eco/' + oracle)).rest.length;

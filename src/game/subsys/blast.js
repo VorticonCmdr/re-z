@@ -598,7 +598,7 @@ function objectProbe(g, ax, bx) {
 // tenths of its health ([0xf4138] = health * 100 / max); at 0 health the attacker's team
 // record gets the "building destroyed" speech (FUN_000462a4, not with [0x13c967]) and
 // FUN_0003ea87 runs (destroy.js)
-function buildingDamage(g, ax, bx, dl, ebp) {
+export function buildingDamage(g, ax, bx, dl, ebp) {
   const m = g.m;
   const saved = g.d(0x13ad0c);
   if (g.b(0x13c96b) === 0) {
