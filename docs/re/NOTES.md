@@ -2805,3 +2805,9 @@ from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later
   takeover: FUN_00063f27, FUN_00077f20, FUN_0006dae1, FUN_00075c99), 0x781f5 / 0x78287 terrain handlers
   (fort capture helpers FUN_00012832 / 12935 / 12a3a / 12b38: level flow), 0x57e4f / 0x57f0b, 0x7ae1d (the
   attack order handler FUN_0007ae1d: combat), FUN_0007509f.
+- FUN_000646f2 / 0x6473d / 0x647a0.. (JMP targets of 0x9b1bf and others) are not a coroutine switch: each saves EAX..ESP at
+  0x671a0..0x671bc, loads the main stack ([0xf4034]), sets the error code [0xff330] (0xf here; 8, 9, 0xa for the
+  siblings) and jumps to 0x64a94, the fatal error screen (register dump, text by FUN_00064dbc from the table
+  0x14107c, then JMP 0x5130d: the program ends). A CPU leader inside a vehicle (+0x79 = 2) on 0x9b1bf, and the
+  gathering unit without a partner (0x7952f -> 0x646b7), are therefore asserts of the original that no valid
+  run reaches; the port stops there on purpose (g.unsupported with this text). [static]
