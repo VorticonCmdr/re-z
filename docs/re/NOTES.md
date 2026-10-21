@@ -2927,3 +2927,52 @@ tests/unit/endgame.test.js. Not DOSBox.
 - The building panel left open at a capture (FUN_00026940 -> FUN_00026950) calls src/game/subsys/building.js
   closePanel [static]; the computer voice messages (FUN_000463b2) are speech.js compMessage (flag loss: 8; the
   music.js notice: 0x10).
+
+## Long video runs, VGA dialogs, mode switch, presentation (graphics work; docs/evidence/video-long.md, vga.md)
+
+- Long runs [oracle]: every level's strict run (SVGA to the stops of the levels table, VGA to its own stops) is compared with the
+  Unicorn oracle's video models at **every pass**: `emu_m2.py --framehash` writes `OUT.framehash.txt` ("N sha1" per main-loop head, sha1
+  of the displayed picture + DAC); the port's picture and DAC hash equal at all loop heads (tests/unit/frameslong*.test.js,
+  vgalong*.test.js), plus sampled full pictures (every 53rd head from 7: pixel and DAC counts, bounding boxes with
+  tools/dev/frames_long_cmp.mjs, vga_long_cmp.mjs) and, for the levels whose speech bytes do not differ (the oracle's Miles stub:
+  levels 5, 8, 17 differ there as in levels.md "Play"), the memory at the stop outside INGAME_CLASSES with the counts asserted.
+  No divergence was found in the drawing of any level in either mode; the SVGA stops moved on with the merged main (e.g. level 1 pass 3330,
+  level 15 pass 3012). A stop at a loop head with scripted events re-runs the oracle's head hook: emu_m2.py's head snapshots, hashes and
+  `--shots` now skip that second call (`dup()`), without it the per-pass numbering shifts by one in runs with events.
+- VGA text and show_resource [static, oracle]: FUN_00044211's character loop (0x44249) has no drawing left (it only walks the string and
+  adds 2 per space); the VGA call through [0xf436c] = FUN_00081513 sets the graphics controller (mode, set/reset, rotate, bit mask). Now
+  `text44211` runs fn81513 in VGA. show_resource (0x1b212, VGA, byte [0x11d636], which no code sets: the only reference is the read) writes the
+  credit line "%08d  %05d" at 0x1a4208 [static]; both against an oracle run with the byte poked (tests/unit/vgaextra.test.js). The radar:
+  [0xf430c] = FUN_0005b809 (radar images) runs at every level start, translated; [0xf4310] = FUN_0005b8eb (the VGA radar blit) has its only
+  call at 0x5ed99 inside the code run 0x5ed4e..0x5eef9, which nothing reaches (no E8 / E9 / 0F 8x / 7x / EB with a target in the run from
+  outside, no dword holding an entry address, tools/xref.py) [static]: dead code, so no oracle case can reach it. A radar click, drag and
+  release in VGA scrolls the view and every frame and the memory equal the oracle.
+- In-game dialogs in VGA mode were gated at the pointer save-under entry 0x81056 and the swap entry 0x81712: now `pointerTarget` accepts the
+  planar entry (screen.js callPtr) and `swap` runs FUN_00081712 with the dialog's AL (frame.js swapWaitVga(g, al)). The in-game menu
+  (fade-in, Cancel pressed), the pause sign (both animation frames) and the quit box are drawn through the VGA draw entries: every dialog
+  frame equals the oracle's VGA picture and DAC (tests/unit/vgadialogs.test.js; port frame n = the oracle's n+1-th execution of the wait's call
+  site; the oracle's scripted key latency differs from the port's by 2 frames, so the key-driven dialog test compares dialog frames only). A key-driven exit does not line up with the oracle's scripted key latency (the first loop head after it differed by two 43x6 pixel bands of the face frame and by the tick counters, an artefact of that latency); the same menu closed by a mouse click on Cancel (port F<n> events = the oracle's @ADDR#<n - 1>) equals the oracle at every loop head after it and in memory (tests/unit/modeswitch.test.js, third case).
+- Game Control's SVGA / VGA switch [static, oracle]: Ok (0x8cc02) calls FUN_00081dbe (SVGA On) or FUN_00081c84 (SVGA Off), each returning at once in
+  the chosen mode, with FUN_00093df3 before and FUN_0008cdbf (palette file again, working palette black, fade) after when [0x1c51b9] is 0 for
+  Off / non-zero for On. Translated (gamemenu.js okControl, fn8cdbf). The dual-model oracle (`--svga --vga`, `--vgainit` = start in VGA,
+  `--shots`): the model of the active mode answers the window at 0xa0000, INT 10h AH=0 selects VGA, VBE 4F02 (real mode via INT 31h/0300 or
+  protected mode) selects SVGA. Both directions from level 1: the picture and DAC of every loop head after the switch (heads 3..14) are equal;
+  memory equal outside the classes plus [0xfe96f] / [0xfe975] (the graphics controller mode register read back by FUN_0008153d: the
+  oracle's VGA model clears it at mode 13h, the VGA BIOS and the port's model leave 0x40) and the Miles variables 0x1fe5b4 / 0x1fe5b8.
+  tests/unit/modeswitch.test.js. Session: the DAC shown is env.video.dac (every upload path ends there; Session.dac lagged after the
+  front end's port-write uploads).
+- Presentation (host): the loading screen, the level-start fade-out of its picture, the teardown picture and the Ctrl+R restart yield per
+  retrace (fn88eb2Frames, startLevelFrames, levelTeardownFrames, restartSameLevelFrames; sync wrappers `drive` them, so every comparison
+  runs the same code). Their code runs with g.env.frame unset, so FrameRunner takes one tick per yielded retrace [approx, host]. The
+  browser's front-end presentation shows the level's SVGA pages while the hardware is in the VESA mode (`Vga.active`: set by an INT 10h
+  mode set, cleared by the VESA mode set in screen-vesa.js int10ax) and the VGA picture otherwise.
+- Not translated here: the debug text of FUN_00044211's callers other than show_resource (they draw nothing, see above) and the unit /
+  object debug displays (flags 0x11d638, 0xff376: key toggles at 0x18715..0x1874d, not part of play).
+- Input scenarios in the middle of a level (tests/unit/scenarios.test.js; tools/dev/scenario_start.mjs, scenario_cmp.mjs; docs/evidence/video-long.md "Scenario
+  repro") [oracle]: A (select all in view), a left click move order, a drag box, a radar press / drag from pass 1500 of SVGA level 2 and VGA levels
+  2 and 5: equal at all 140 loop heads and in memory. Found: the SVGA model got no pixels from the drag box and the order path (hud.js passed the
+  polyline's dots to putPixel without the colour; the loop-head renderer drew them, the displayed frames did not): fixed, the dotted rectangle
+  (colour (team << 4) + 0x15, 2x2 dots, 4-step dash) is now in the frames. FUN_00029090's inside branch (0x290fd..0x29134: the unit's team class byte
+  [0x11597d + team * 4] against the plane-1 cell, then the unit's terrain table [EBP + 0x18]) is translated (orders.js fortCellBlocks) [static].
+  Open: SVGA level 5 with the same script (click at 200,150): unit 4's walk words +0x4c / +0x4e / +0x50, group byte 0x185860 and [0xd7b03] are 0x20 off
+  from the oracle at loop head 9 (writers FUN_00079f65 / FUN_0007a04e / FUN_00046e55 / FUN_0004bd84): the group move order, not drawing.

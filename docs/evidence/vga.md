@@ -31,20 +31,37 @@ equal the oracle's run from main (the tile cache and both pages).
 Scenario (level 1, 200 passes): a squad is selected by a click, a move is ordered, a drag box is opened
 and dragged (the dotted polyline, FUN_000804c2 in VGA), all frames and the memory equal the oracle.
 
-Found by the comparisons: the missing tile copy (fn80ba9); `FUN_0003d94b`'s self-modified code
+(These are the short runs of the first translation; the whole strict runs are in the next section.) Found by the comparisons: the missing tile copy (fn80ba9); `FUN_0003d94b`'s self-modified code
 (24 bytes of the code object differed); the oracle's loop-head events (`L<k>:mouse`, the first loop head is
 1) versus `@14741#k` (the stop re-runs the snapshot hook: off by one).
 
+## Long runs, dialogs, mode switch, debug text [oracle]
+
+- Whole strict runs: the picture and DAC equal the oracle's at **every pass** of all 20 levels (docs/evidence/video-long.md,
+  tests/unit/vgalong1..5.test.js; VGA strict stops 1: 3330, 2: 2995, 3: 2532, 4: 2434, 5: 2462, 6: 2637, 7: 2333, 8: 2412, 9: 2125,
+  10: 2617, 11: 1642, 12: 1767, 13: 403 (0x75a76), 14: 2322, 15: 3012, 16: 2164, 17: 1809 (1930 strict; from pass 1815 two pixels (95,15) and (202,15) show colour 0x29 where the oracle has 0x19, in passes 1815..1818, 1833, 1839 ...: a VGA terrain tile cache pixel, open), 18: 2844, 19: 787, 20: 2209), plus the
+  memory at the stop outside the environment classes.
+- The in-game dialogs work in VGA (they were gated at the planar pointer save-under 0x81056 and the swap 0x81712): the in-game menu with its
+  fade-in and the Cancel button pressed, the pause sign (both animation frames) and the quit box, every dialog frame equal to the oracle
+  (tests/unit/vgadialogs.test.js).
+- Game Control's SVGA Off / SVGA On inside a level (FUN_00081c84 / FUN_00081dbe from the Ok path 0x8cc02, FUN_0008cdbf after): both directions
+  against the dual-model oracle, pictures and DAC of every loop head after the switch and the memory (tests/unit/modeswitch.test.js).
+- Radar: a click, drag and release on the radar in VGA scroll the view, frames and memory equal (tests/unit/vgaextra.test.js).
+  [0xf430c] = FUN_0005b809 (the radar image builder, translated: level.js radarImage) runs at every level start. [0xf4310] = FUN_0005b8eb (the VGA
+  radar blit) is called only from 0x5ed99 inside the code run 0x5ed4e..0x5eef9, which nothing reaches [static: no E8 / E9 / 0F 8x / 7x / EB
+  from outside, no dword with an entry address, tools/xref.py]: dead code.
+- show_resource (0x1b212, VGA, debug byte [0x11d636], which no code sets) and its text call FUN_00044211 (the character loop has no drawing;
+  the VGA call [0xf436c] = FUN_00081513 sets the graphics controller) are translated and equal an oracle run with the byte poked.
+
 ## Not translated (gated, each at its address)
 
-Rotated sprites in VGA were the first gate met (now translated); the radar renderers other than the
-compose, the VGA show_resource (0x1b22c), VGA text through [0xf436c] other than the stub (0x4421f) and the
-Game Control switches between VGA and SVGA stay gated; the VGA radar draw FUN_0005b809 / 0x5b8eb
-([0xf430c] / [0xf4310]) was not reached in any run.
+Right-button drag scrolling (check_rbut 0x695e8 / 0x69740 / 0x69836), the pointer for selected units of other classes (0x19579, 0x1977b,
+0x19659) and the vehicle squad spread (0x6d3bb): input, not drawing (see the scenario gates in docs/STATUS.md). The unit / object debug
+displays (flags 0x11d638, 0xff376). Everything the picture needs in VGA and in the mode switch is translated.
 
 ## Fixtures
 
-`local/captures/oracle/vga` (meta.json): tools/dev/mkvga_fixtures.mjs from the oracle files. Recreate one
+Long runs: docs/evidence/video-long.md (`local/captures/oracle/vga_long`). The short runs: `local/captures/oracle/vga` (meta.json): tools/dev/mkvga_fixtures.mjs from the oracle files. Recreate one
 level: `LEVEL=L DUMP=OUT/startL node tools/dev/vga_run.mjs 0` (writes OUT/startL.mem / .vga), then
 `emu_m2.py --vga --vgaswap --vgainit OUT/startL.vga --start-mem OUT/startL.mem --lo 21f000 --entry 14741
 --ingame --swapticks 4 --tickins 2000000 --vgasnap 14741#2,... --stop 14741#N --out OUT/o_startL`.

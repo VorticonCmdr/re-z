@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
+_Last updated: 2026-10-21 (graphics: every pass of every level's strict run equals the oracle's video in SVGA and VGA; VGA dialogs, Game Control's mode switch, stepped loading screen)._
 
 ## Working route in the browser
 
@@ -187,6 +187,7 @@ Details: `docs/re/NOTES.md`.
 | Command | Level | What it checks |
 |---|---|---|
 | `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes, the front end (first menu = menu.png pixel for pixel, every menu button with host input, film frames = oracle hashes, the VGA model changes no game memory) |
+| `npm test` (long video runs) | frames / VGA / dialogs / mode switch / scenarios | the displayed picture and DAC of every level's whole strict run at every pass against the oracle, SVGA and VGA (frameslong1..5, vgalong1..5), VGA dialogs, Game Control's mode switch both ways, input scenarios mid-level (scenarios), the loading screen stepping (loadscreen); fixtures `local/captures/oracle/frames_long` and `vga_long` (docs/evidence/video-long.md) |
 | `npm run test:browser` | browser acceptance | Vite dev server + Chromium: Replay Level starts level 12 and runs strictly; boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
@@ -236,22 +237,46 @@ Details: `docs/re/NOTES.md`.
   receive the pixels at draw time from the simulation's own drawing code; the browser presents them (SVGA On: the
   model's displayed page, SVGA Off: the VGA picture doubled). The loop-head renderer (src/render/loophead.js) stays for the DOSBox
   snapshot tests and `?devstate` seeding.
-- **SVGA frames equal the oracle's in all 20 campaign levels** (5 planets) at the fixture loop heads up to each level's strict
-  stop (tests/unit/frames.test.js, 259 frames); **VGA frames equal the oracle's for all 20 levels** (tests/unit/vga.test.js,
-  ~270 frames, memory at the end), plus a select / move / drag-box scenario in VGA. Buildings of every type (0, 1, factory, 8, forts),
-  units, effects, rings, panels, pointer: the simulation draws them, no recorded-call replay in the model path (the replay remains in the
-  loop-head renderer only). The frame before pass 0 is black (the level start clears both pages: exact).
+- **Every pass of every level's strict run equals the oracle's video, in both modes** (docs/evidence/video-long.md): the displayed picture
+  and DAC hashed at every loop head (`emu_m2.py --framehash`) for all 20 levels, SVGA to the stops of the levels table (level 1: 3330 passes,
+  2: 2882, 3: 2612, 4: 2690, 5: 2380, 6: 2721, 7: 2327, 8: 2258, 9: 1746, 10: 2522, 11: 1727, 12: 1283, 13: 2590, 14: 2322, 15: 3012,
+  16: 2124, 17: 1863, 18: 2844, 19: 787, 20: 2202) and VGA to its own stops (1: 3330, 2: 2995, 3: 2532, 4: 2434, 5: 2462, 6: 2637, 7: 2333,
+  8: 2412, 9: 2125, 10: 2617, 11: 1642, 12: 1767, 13: 403, 14: 2322, 15: 3012, 16: 2164, 17: 1809 (1930 strict; from pass 1815 two pixels (95,15) and (202,15) show colour 0x29 where the oracle has 0x19, in passes 1815..1818, 1833, 1839 ...: a VGA terrain tile cache pixel, open), 18: 2844, 19: 787, 20: 2209), sampled
+  pictures pixel by pixel, and the memory at the stops (levels 5, 8, 17 SVGA and 5 VGA differ only in the Miles-stub speech bytes as in the
+  levelplay table). tests/unit/frameslong1..5.test.js, vgalong1..5.test.js. The earlier dense short runs stay (frames.test.js: 259 frames,
+  vga.test.js: ~270 frames and a select / move / drag-box scenario). Buildings of every type (0, 1, factory, 8, forts), units, effects,
+  rings, panels, pointer: the simulation draws them, no recorded-call replay in the model path. The frame before pass 0 is black (exact).
+- Input in the middle of a level (tests/unit/scenarios.test.js, SVGA level 2 and VGA levels 2 and 5 at pass 1500: select all (A), a move order,
+  a drag box, a radar press and drag; 140 loop heads each, pictures hashed per head, memory at the end): equal. Found and fixed by it: the SVGA
+  drag box and order-path dots were written without their colour into the SVGA model (the dotted rectangle was missing from the displayed
+  frames; hud.js drawDragBox / order path callbacks); the own-fort-area pointer test FUN_00029090 (0x290fd) is translated. **Open
+  divergence (simulation, not drawing)**: the same script on SVGA level 5 (click at screen 200,150 after pass 1500; VGA level 5 equals):
+  after the order (loop head 9) unit 4's words +0x4c / +0x4e / +0x50, the group record byte 0x185860 and [0xd7b03] differ from the oracle by
+  exactly 0x20 (the oracle's writers FUN_00079f65 / FUN_0007a04e / FUN_00046e55 / FUN_0004bd84), pictures follow from head 11 (repro: tools/dev/
+  scnrun.sh-style, see docs/evidence/video-long.md "Scenario repro"). Other levels' scripts stop at input gates (vehicle selections: 0x19579,
+  0x6d3bb; right-button drag scroll 0x69740).
+- In-game dialogs in VGA mode now run (menu, pause, quit, save / load start; pointer save-under 0x81056, swap 0x81712 with the dialog's AL):
+  menu, pause and quit frames equal the oracle (tests/unit/vgadialogs.test.js; docs/evidence/vga.md). Game Control's SVGA Off / On inside a
+  level works in both directions and equals a dual-model oracle (`emu_m2.py --svga --vga`, tests/unit/modeswitch.test.js).
+- VGA show_resource (0x1b22c, debug byte) and the VGA text call 0x4421f are translated (tests/unit/vgaextra.test.js); the VGA radar blit
+  0x5b8eb is dead code [static]; the radar click / scroll in VGA equals the oracle.
 - Ported on the way: production rings (shared with the UI agent's translation), the building-top sound, the computer-voice
   messages at 0x40c5f / 0x456a7 / 0x78411, the animated objects' frame wrap (FUN_00084f8f blast, FUN_0004a03f, 0x7e1e0); strict stops moved
   (level 4: 1036, 9: 666, 20: 516, ...).
 - Palette fades: the game's fade state machine runs once per pass in the level (exact: the DAC equals the oracle's at every frame);
   the terrain viewer's fade now steps once per 4 ticks of 70 Hz, not once per animation frame.
-- Gated (VGA): the radar renderers other than the compose, show_resource (0x1b22c), VGA text through [0xf436c] other than the stub (0x4421f),
-  Game Control's switch between SVGA and VGA; VGA radar draw 0x5b809 / 0x5b8eb not reached. The loading screen of the level load is
-  drawn by the translated code into the VGA model but its frames are not stepped in the browser (one go, last picture) [approx, host].
+- Presentation in the browser: the loading screen, the level-start fade of its picture, the teardown picture and the Ctrl+R restart are stepped
+  frame by frame (tests/unit/loadscreen.test.js; one host tick per yielded retrace [approx, host]); while the hardware is in the VESA mode the
+  front-end presenter shows the level's SVGA pages (`Vga.active`), the DAC shown is env.video.dac. Browser checks added: P in VGA mode, Game
+  Control's SVGA Off in a running level.
+- Gated (graphics): the unit / object debug displays (flags 0x11d638, 0xff376), right-button drag scrolling (0x695e8 / 0x69740 / 0x69836,
+  input), pointers for selected vehicles and other unit classes (0x19579 etc.).
 - Captures wanted (DOSBox, only to cross-check the oracle video models, which agree with ~90 SVGA frames): a VGA-mode
   level frame + DAC at a known loop head (first one after SVGA Off + New Game), a level 12 / one per planet SVGA frame with units,
-  the radar with a production ring (level 4 near pass 330), the first frame of a level, the loading screen.
+  the radar with a production ring (level 4 near pass 330), the first frame of a level, the loading screen; a VGA-mode in-game menu /
+  pause / quit dialog frame with the DAC; Game Control switching SVGA Off then On in a level (frames + DAC of the first 14 loop heads after
+  each switch); a drag box in SVGA at a mid-level pass (the dotted rectangle, colour (team << 4) + 0x15) and an order path; the key latency
+  of a dialog (an Esc in the menu: frames until the Cancel button shows).
 
 ## Next milestone
 

@@ -1102,8 +1102,19 @@ export function nearOwnFort(g, ebp, esi, edi) {
   const corner = t === 0 ? 0xf3d1f : t === 2 ? 0xf3d23 : t === 3 ? 0xf3d27 : 0xf3d1b;
   const ax = g.w(corner), bx = g.w(corner + 2);
   if (!(esi >= ax && esi <= ax + 0xa0 && edi >= bx && edi <= bx + 0xa0)) return false;
-  g.unsupported(0x290fd, 'order target inside the own fort area');
-  return false;
+  // 0x290fd: FUN_000676b2 (EBP = the selected unit); the team's class byte DL = [0x11597d + team * 4]; the plane-1 cell under the
+  // point (FUN_0005f36d): its class equal to DL, or 0xff in the unit's terrain table [EBP + 0x18], blocks (CF)
+  return fortCellBlocks(g, selectedUnit(g), esi, edi);
+}
+
+function fortCellBlocks(g, unit, esi, edi) {
+  const m = g.m;
+  const team = m.u8(unit + 0x31) & 3;
+  const dl = g.b(0x11597d + team * 4);
+  const cell = S(0xf6910) + ((esi & 0xffff) >>> 4) + (edi & 0xfff0) * 8;
+  const al = m.u8(cell + 0x4000) & 0x7f;
+  if (al === dl) return true;
+  return m.u8((al + m.u32(unit + 0x18)) >>> 0) === 0xff;
 }
 
 // FUN_00068f0f -> FUN_00019e97: terrain class under the cursor for the unit's movement

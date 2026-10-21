@@ -175,9 +175,7 @@ simulation's draw (src/game/subsys/draw.js, exact against the oracle) records th
 colour calls per building and pass (g.buildingDraws); the renderer (src/render/playfield.js
 drawBuildings) replays them in place of a state-based translation, so the counters are those of
 the draw. Before the first pass nothing is recorded and these buildings are not drawn [approx].
-Frames of the other planets have not been compared with an oracle framebuffer (the oracle has no
-SVGA framebuffer model); capture wanted: a DOSBox screenshot + DAC at a loop head of level 12
-(and one per planet) with the unit table dump, for a pixel comparison like level 1's.
+Frames of every level in both video modes are compared with the oracle's framebuffer models at every pass of the strict runs (docs/evidence/video-long.md, docs/evidence/playfield.md "SVGA model", docs/evidence/vga.md).
 
 ## Win and lose (tests/unit/endgame.test.js, tests/unit/endgame.js)
 

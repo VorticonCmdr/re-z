@@ -36,6 +36,6 @@ console.log(`memory unclassified ${c.rest.length}: ${c.rest.map((a) => a.toStrin
 const memName = `s_${name}.emu.gz`;
 fs.writeFileSync(path.join(DEST, memName), zlib.gzipSync(Buffer.from(mem), { level: 6 }));
 meta.files[memName] = sha(Buffer.from(mem));
-meta.switches[name] = { kind, level: Number(level), until: Number(until), start: startSha, script, oracleScript, frames, mem: memName, rest: c.rest };
+meta.switches[name] = { kind, level: Number(level), until: Number(until), start: startSha, script, oracleScript, frames, mem: memName, rest: c.rest, vgaAtEnd: s.g.b(0xff352) === 0 };
 fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
 console.log(`switch ${name}: ${frames.length} pictures, final ${JSON.stringify(r)}`);

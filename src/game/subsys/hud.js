@@ -525,11 +525,11 @@ export function showCurrentOrder(g) {
   if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
   m.w32(esi + 4, m.u32(esi + 4) + 6);
   if (g.drawn) g.drawn.orderPath = { phase: g.b(0x13c6fe), points: m.get(esi, S(0x1a4404) - esi).slice() };
-  polyline(g, esi, 0x5a, (x, y) => {
-    putPixel(g, x, y); // [0xf4328] = 0x3d646
-    putPixel(g, x + 1, y);
-    putPixel(g, x + 1, y + 1);
-    putPixel(g, x, y + 1);
+  polyline(g, esi, 0x5a, (x, y, dl) => {
+    putPixel(g, x, y, dl); // [0xf4328] = 0x3d646 (the colour goes into the SVGA model: the oracle shows the dotted path)
+    putPixel(g, x + 1, y, dl);
+    putPixel(g, x + 1, y + 1, dl);
+    putPixel(g, x, y + 1, dl);
   });
   m.w32(esi + 4, m.u32(esi + 4) - 6);
   if (g.b(0x115670) !== 0) { g.unsupported(0x4d2a1, 'order path to a fort entrance (FUN_0004d2f8)'); return; }
@@ -639,11 +639,11 @@ export function lockMarker(g, d, ebp) {
 export function drawDragBox(g) {
   if (g.b(0xff37c) === 0) return;
   let d = null;
-  dragBoxCore(g, (x, y) => {
-    putPixel(g, x, y); // [0xf4328] = 0x3d646: four put pixels
-    putPixel(g, x + 1, y);
-    putPixel(g, x + 1, y + 1);
-    putPixel(g, x, y + 1);
+  dragBoxCore(g, (x, y, dl) => {
+    putPixel(g, x, y, dl); // [0xf4328] = 0x3d646: four put pixels (the colour goes into the SVGA model)
+    putPixel(g, x + 1, y, dl);
+    putPixel(g, x + 1, y + 1, dl);
+    putPixel(g, x, y + 1, dl);
   }, (ebp) => {
     if (!d) d = new Draw(g);
     lockMarker(g, d, ebp);

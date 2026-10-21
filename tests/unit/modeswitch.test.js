@@ -7,6 +7,9 @@
 // last head equals the oracle's outside the environment classes plus the listed bytes: [0xfe96f] / [0xfe975] (the graphics
 // controller's mode register read back by FUN_0008153d: the oracle's VGA model clears it at INT 10h mode 13h where the VGA BIOS
 // leaves 0x40, as the port's model does [reg: standard mode 13h]) and the Miles variables 0x1fe5b4 / 0x1fe5b8 (the oracle stubs Miles).
+// The third case is the same dialog in VGA closed by a mouse click on Cancel: the mouse events of the port (F<n>) and the oracle
+// (@ADDR#<n - 1>) line up exactly, so the loop heads after the dialog and the memory equal the oracle's too (keys do not: the oracle's
+// scripted key latency is not the port's).
 // Fixtures local/captures/oracle/vga_long (meta.json "switches"; tools/dev/mkswitch_fixtures.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,14 +53,16 @@ async function run(name, script) {
   return { w, s, bad };
 }
 
-for (const [name, from, to] of [['svga_to_vga', 'SVGA', 'VGA'], ['vga_to_svga', 'VGA', 'SVGA']]) {
-  test(`Game Control switches ${from} -> ${to} in the level: pictures and DAC of every loop head equal the oracle, memory outside the listed bytes`, async () => {
+const EXPECTED_REST = { svga_to_vga: ['fe96f', 'fe975'], vga_to_svga: ['1fe5b4', '1fe5b8'], vga_menu_cancel: [] };
+for (const [name, title] of [['svga_to_vga', 'Game Control switches SVGA -> VGA in the level'], ['vga_to_svga', 'Game Control switches VGA -> SVGA in the level'],
+  ['vga_menu_cancel', 'VGA: the in-game menu opened and closed by a click on Cancel (no switch)']]) {
+  test(`${title}: pictures and DAC of every loop head equal the oracle, memory outside the listed bytes`, async () => {
     const { w, s, bad } = await run(name);
     assert.deepEqual(bad, []);
-    assert.equal(s.g.b(0xff352) === 0, to === 'VGA', 'the mode the level runs in');
+    assert.equal(s.g.b(0xff352) === 0, w.vgaAtEnd, 'the mode the level runs in');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest, w.rest, 'the differing bytes outside the classes are the listed environment bytes');
-    assert.deepEqual(w.rest.map((a) => (a >= 0x2ce000 ? a - 0x1fe000 : a - 0x20f000).toString(16)), name === 'svga_to_vga' ? ['fe96f', 'fe975'] : ['1fe5b4', '1fe5b8']);
+    assert.deepEqual(w.rest.map((a) => (a >= 0x2ce000 ? a - 0x1fe000 : a - 0x20f000).toString(16)), EXPECTED_REST[name]);
   });
 }
 

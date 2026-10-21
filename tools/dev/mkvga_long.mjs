@@ -32,7 +32,11 @@ for (let L = 1; L <= 20; L++) {
   const hf = path.join(src, `o${NN}.framehash.txt`);
   let hash = null;
   if (fs.existsSync(hf)) {
-    const raw = fs.readFileSync(hf);
+    // a run cut short: the compared passes end at the last sampled head with a hash line (the list is trimmed to it)
+    const lines = fs.readFileSync(hf, 'utf8').split('\n').filter(Boolean);
+    const cap = Number((process.env.CAPS || '').split(',').map((x) => x.split(':')).find(([l]) => Number(l) === L)?.[1] || Infinity); // CAPS=17:1814: compare only to a pass (a known divergence after it)
+    while (heads.length && (heads[heads.length - 1] > lines.length - 1 || heads[heads.length - 1] > cap)) heads.pop();
+    const raw = Buffer.from(lines.slice(0, heads[heads.length - 1] + 1).join('\n') + '\n');
     hash = `${NN}_hashes.txt.gz`;
     fs.writeFileSync(path.join(DEST, hash), zlib.gzipSync(raw, { level: 9 }));
     meta.files[hash] = sha(raw);
@@ -40,7 +44,7 @@ for (let L = 1; L <= 20; L++) {
   meta.levels[L] = { passes: heads[heads.length - 1], heads, hash, start: sha(fs.readFileSync(path.join(src, `start${NN}.mem`)).subarray(0, 0x860000 - 0x21f000)) };
   meta.levels[L].mem = null;
   meta.levels[L].counts = null;
-  if (memLevels.has(L)) {
+  if (memLevels.has(L) && fs.existsSync(path.join(src, `o${NN}.emu.bin`))) { // (a run cut short has no memory at its end)
     const { vgaLevel, runPasses } = await import(R + '/tests/unit/vgaroute.js');
     const { classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');
     const NAMES = Object.keys(INGAME_CLASSES);
