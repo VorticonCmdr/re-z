@@ -46,16 +46,16 @@ for (let L = 1; L <= 20; L++) {
   meta.levels[L].counts = null;
   if (memLevels.has(L) && fs.existsSync(path.join(src, `o${NN}.emu.bin`))) { // (a run cut short has no memory at its end)
     const { vgaLevel, runPasses } = await import(R + '/tests/unit/vgaroute.js');
-    const { classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');
-    const NAMES = Object.keys(INGAME_CLASSES);
+    const { classifyIngame } = await import(R + '/tests/unit/levels.js');
+    const { ALL_NAMES, BASE_NAMES } = await import(R + '/tests/unit/videoclasses.js');
     const mem = new Uint8Array(fs.readFileSync(path.join(src, `o${NN}.emu.bin`)));
     const { g, s } = await vgaLevel(L);
     runPasses(s, meta.levels[L].passes);
-    const r = classifyIngame(g.m.u8a, mem, NAMES);
+    const r = classifyIngame(g.m.u8a, mem, ALL_NAMES);
     if (r.rest.length) console.log(`level ${L}: memory NOT stored, ${r.rest.length} unclassified differing bytes, first ${r.rest.slice(0, 12).map((a) => a.toString(16)).join(' ')}`);
     else {
       meta.levels[L].mem = `${NN}_p${meta.levels[L].passes}.emu.gz`;
-      meta.levels[L].counts = NAMES.map((n) => r.counts[n]);
+      meta.levels[L].counts = BASE_NAMES.map((n) => r.counts[n]);
       fs.writeFileSync(path.join(DEST, meta.levels[L].mem), zlib.gzipSync(Buffer.from(mem), { level: 6 }));
       meta.files[meta.levels[L].mem] = sha(Buffer.from(mem));
     }

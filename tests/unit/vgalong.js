@@ -14,9 +14,8 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { DATA_ROOT } from './fixtures.js';
 import { vgaLevel, vgaSnapshot, runPasses } from './vgaroute.js';
-import { classifyIngame, INGAME_CLASSES } from './levels.js';
-
-const NAMES = Object.keys(INGAME_CLASSES);
+import { classifyIngame } from './levels.js';
+import { ALL_NAMES, BASE_NAMES } from './videoclasses.js';
 
 const DIR = path.join(DATA_ROOT, 'local/captures/oracle/vga_long');
 let meta;
@@ -75,9 +74,9 @@ export function defineLevelTests(levels) {
     }
     assert.deepEqual(bad.slice(0, 8), [], `${bad.length} loop heads differ`);
     if (lv.mem) { // the memory at the stop equals the oracle's outside the environment classes (counts asserted)
-      const r = classifyIngame(g.m.u8a, fixture(lv.mem), NAMES);
+      const r = classifyIngame(g.m.u8a, fixture(lv.mem), ALL_NAMES);
       assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
-      assert.deepEqual(NAMES.map((n) => r.counts[n]), lv.counts);
+      assert.deepEqual(BASE_NAMES.map((n) => r.counts[n]), lv.counts);
     }
   });
 }

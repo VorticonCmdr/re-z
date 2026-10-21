@@ -43,21 +43,21 @@ for (let L = 1; L <= 20; L++) {
   meta.levels[L].mem = null;
   meta.levels[L].counts = null;
   if (memLevels.has(L)) {
-    const { levelSetupFromCapture, classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');
+    const { levelSetupFromCapture, classifyIngame } = await import(R + '/tests/unit/levels.js');
+    const { ALL_NAMES, BASE_NAMES } = await import(R + '/tests/unit/videoclasses.js');
     const { nodeSyncFS } = await import(R + '/tests/unit/nodefs.js');
     const { Session } = await import(R + '/src/host/session.js');
-    const NAMES = Object.keys(INGAME_CLASSES);
     const mem = new Uint8Array(fs.readFileSync(path.join(src, `s${NN}.emu.bin`)));
     const { c, error } = await levelSetupFromCapture(L);
     if (error) throw error;
     const s = new Session(c.mem, { strict: true, fs: await nodeSyncFS(), svga: 'empty' });
     s.dacFromFadeState();
     for (let p = 0; p < meta.levels[L].passes; p++) { s.addTicks(4); s.pass(); }
-    const r = classifyIngame(s.g.m.u8a, mem, NAMES);
+    const r = classifyIngame(s.g.m.u8a, mem, ALL_NAMES);
     if (r.rest.length) console.log(`level ${L}: memory NOT stored, ${r.rest.length} unclassified differing bytes, first ${r.rest.slice(0, 12).map((a) => a.toString(16)).join(' ')}`);
     else {
       meta.levels[L].mem = `${NN}_p${meta.levels[L].passes}.emu.gz`;
-      meta.levels[L].counts = NAMES.map((n) => r.counts[n]);
+      meta.levels[L].counts = BASE_NAMES.map((n) => r.counts[n]);
       fs.writeFileSync(path.join(DEST, meta.levels[L].mem), zlib.gzipSync(Buffer.from(mem), { level: 6 }));
       meta.files[meta.levels[L].mem] = sha(Buffer.from(mem));
     }

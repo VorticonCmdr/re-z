@@ -315,11 +315,38 @@ function clock(g, eax, ebx) {
   text(g, eax, ebx, edi);
 }
 
-// FUN_00026bae: the building's state: undamaged = the label 0x11ed78
+// FUN_0007faa0 + [0xf4318] (SVGA FUN_0003d449): the clipped box (AX + [0xf3d41], BX)..(CX, DX) filled with colour `col`, a row
+// of FUN_0003d673 each (the compare of BX with the right edge [0xf4104] is the original's, not a typo of ours) [static]
+function boxFill(g, d, x1, y1, x2, y2, col) {
+  const s16 = (v) => (v << 16) >> 16;
+  let ax = s16(x1 + g.w(0xf3d41)), bx = s16(y1), cx = s16(x2), dx = s16(y2);
+  const L = s16(g.w(0xf40fc)), T = s16(g.w(0xf4100)), R = s16(g.w(0xf4104)), B = s16(g.w(0xf4108));
+  if (cx <= L || ax >= R || dx <= T || bx >= R) return;
+  if (!(ax > L)) ax = L;
+  if (!(cx < R)) cx = R;
+  if (!(bx > T)) bx = T;
+  if (!(dx < B)) dx = B;
+  if (ax >= cx || bx >= dx) return;
+  for (let y = bx; y <= dx; y++) d.hline(ax, y, cx - ax + 1, col);
+}
+
+// FUN_00026bae: the building's state: undamaged = the label 0x11ed78; damaged: a bar and the percentage
 function damage(g, ebp, eax, ebx) {
   const m = g.m;
-  if (m.u16(ebp + 0x1c) !== m.u16(ebp + 0x1a)) {
-    g.unsupported(0x26bbc, 'building panel of a damaged building (percentage bar 0x7faa0)');
+  const hp = m.u16(ebp + 0x1c), max = m.u16(ebp + 0x1a);
+  if (hp !== max) {
+    if (g.b(0xff352) === 0) { g.unsupported(0x7fb23, 'damaged building bar in VGA (planar box fill)'); return; }
+    if (max === 0) { g.unsupported(0x26bca, 'damaged building with maximum 0 (#DE)'); return; }
+    const pct = Math.floor((hp * 100) / max); // 0x26bbc
+    g.setd(0xf4138, pct);
+    const dl = (10 - Math.floor(pct / 10)) & 0xf;
+    const d = new Draw(g, { screen: true });
+    boxFill(g, d, eax + 0x58, ebx + 5, eax + 0x58 + 0x13, ebx + 5 + dl, 0x79);
+    d.done();
+    digits69cfe(g, pct, 2);
+    g.setb(0xff399, 0x25);
+    g.setb(0xff39a, 0);
+    text(g, eax + 0x5b, ebx + 6, S(0xff397));
     return;
   }
   text(g, eax + 0x59, ebx + 6, S(0x11ed78));
