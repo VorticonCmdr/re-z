@@ -6,9 +6,10 @@ import { EXT as X } from './level-ext.js';
 import { loadMap, fortPositions, levelCallback } from './level.js';
 import { timePoint } from './timepoint.js';
 import { IMPL } from './pass.js';
+import { drive } from './flow.js';
 
-// FUN_00056018 .. 0x14741
-export function startLevel(g) {
+// FUN_00056018 .. 0x14741. Frame-stepped (src/game/flow.js): the loading picture's fade out yields per retrace; startLevel drives it.
+export function* startLevelFrames(g) {
   // CLI; MOV ESP,[0xf4034]; STI: the stack is reset (not memory-visible)
   X.fn560fd(g);
   X.fn49188(g);
@@ -40,11 +41,11 @@ export function startLevel(g) {
   g.setd(0xfe920, 0);
   g.setd(0xfe922, 0);
   X.spawnStartingForces(g);
-  levelStartTail(g);
+  yield* levelStartTail(g);
 }
 
 // 0x13dfd .. 0x14741
-function levelStartTail(g) {
+function* levelStartTail(g) {
   X.fn3b2bc(g);
   g.setb(0x6719f, 0); // a byte in the code object (self-modifying code)
   timePoint(g, 0x13e0b); // the tick counter is reset: a recorded environment's ticks before it
@@ -222,7 +223,7 @@ function levelStartTail(g) {
     g.setd(0x1b37f0 + i, g.d(0x1dc9d0 + i));
     g.setd(0x1dc9d0 + i, a);
   }
-  X.fn825e4(g, 0x300);
+  yield* X.fn825e4Frames(g, 0x300);
   X.fn93df3(g);
   X.fn1abf0(g);
   X.fn821f4(g);
@@ -254,3 +255,5 @@ function levelStartTail(g) {
     [0x1dcce8, 0xf3d1d], [0x1dccea, 0xf3d21], [0x1dccec, 0xf3d25], [0x1dccee, 0xf3d29]]) g.setw(dst, g.w(src));
   X.fn12357(g);
 }
+
+export const startLevel = (g) => drive(startLevelFrames(g));

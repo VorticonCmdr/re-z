@@ -19,7 +19,7 @@ one() {
     else LEVEL=$L DUMP="$OUT/start$NN" node tools/dev/vga_run.mjs 0 > /dev/null; fi
   fi
   SNAPS=$(for k in $(seq 7 "$STEP" "$N") "$N"; do printf '14741#%d,' $((k + 1)); done)
-  $PY tools/oracle/emu_m2.py --image "$OUT/image.bin" --vga --vgaswap --vgainit "$OUT/start$NN.vga" --start-mem "$OUT/start$NN.mem" \
+  $PY ${ORC:-tools/oracle/emu_m2.py} --image "$OUT/image.bin" --vga --vgaswap --vgainit "$OUT/start$NN.vga" --start-mem "$OUT/start$NN.mem" \
     --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 --vgasnap "${SNAPS%,}" --framehash --stop "14741#$((N + 1))" \
     --out "$OUT/o$NN" > "$OUT/o$NN.log" 2>&1
   echo "level $L done ($N passes)"

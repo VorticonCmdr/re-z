@@ -457,7 +457,7 @@ try {
       const z = window.__z;
       const s = z.game && z.game.session;
       return { mode: z.mode, menu: !!z.menuReady, err: window.__zError || null, stoppedAt: z.stoppedAt || null,
-        counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0, vga: s ? s.g.m.u8(0xff352 + 0x1fe000) === 0 : null };
+        counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0, vga: s ? s.g.m.u8(0xff352 + 0x1fe000) === 0 : null, dialog: s ? !!s.inDialog : null };
     });
     const vwait = async (pred, what, timeout = 120000, escape = false) => {
       const t0 = Date.now();
@@ -504,8 +504,82 @@ try {
       check('SVGA Off: the level is drawn in VGA mode (320x200 doubled) and runs strictly (40 passes)',
         ran.vga === true && !ran.stoppedAt && verrors.length === 0 && doubled === 64000 && lit > 30000,
         `VGA ${ran.vga}, pass counter ${ran.counter}, ${doubled}/64000 doubled pixels, ${lit} lit${verrors.length ? ', ' + verrors.join(' | ') : ''}`);
+      // the in-game dialogs in VGA mode (tests/unit/vgadialogs.test.js): P pauses (the sign is drawn into the VGA model), P continues
+      await vp.keyboard.press('p');
+      const paused = await vwait((st) => st.dialog === true, 'the pause dialog in VGA mode', 30000);
+      await vp.waitForTimeout(500);
+      await vp.keyboard.press('p');
+      const back = await vwait((st) => st.dialog === false && st.counter > paused.counter, 'the game going on after the pause in VGA mode', 30000);
+      check('SVGA Off: P pauses in VGA mode (the dialog runs in the VGA model) and P continues the game',
+        paused.dialog === true && back.dialog === false && back.vga === true && !back.stoppedAt && verrors.length === 0,
+        `paused at pass ${paused.counter}, going on at ${back.counter}${verrors.length ? ', ' + verrors.join(' | ') : ''}`);
     } catch (e) {
       check('SVGA Off: the level is drawn in VGA mode and runs strictly', false, String(e.message || e));
+    }
+  }
+
+  // Game Control's SVGA Off inside the level (tests/unit/modeswitch.test.js): M, the Game Control button, SVGA Off, Ok;
+  // FUN_00081c84 switches the running level to VGA mode, which the canvas shows doubled
+  {
+    const gp = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const gerrs = [];
+    gp.on('pageerror', (e) => gerrs.push(String(e)));
+    try {
+      await bootToGame(gp);
+      const gst = () => gp.evaluate(() => {
+        const z = window.__z;
+        const s = z.game && z.game.session;
+        return { mode: z.mode, stoppedAt: z.stoppedAt || null, err: window.__zError || null,
+          counter: s ? s.g.m.u32(0xf3f78 + 0x1fe000) : 0, vga: s ? s.g.m.u8(0xff352 + 0x1fe000) === 0 : null, dialog: s ? !!s.inDialog : null };
+      });
+      const gwait = async (pred, what, timeout = 60000) => {
+        const t0 = Date.now();
+        for (;;) {
+          const st = await gst();
+          if (st.err || st.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${st.err || st.stoppedAt.message}`);
+          if (pred(st)) return st;
+          if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+          await gp.waitForTimeout(50);
+        }
+      };
+      await gp.focus('#screen');
+      await gwait((st) => st.mode === 'game' && st.counter >= 2 && st.vga === false, 'two passes of level 1 in SVGA');
+      const gbox = await gp.locator('#screen').boundingBox();
+      const clickAt = async (x, y) => {
+        await gp.mouse.move(gbox.x + (x + 0.5) * gbox.width / 640, gbox.y + (y + 0.5) * gbox.height / 400);
+        await gp.waitForTimeout(150);
+        await gp.mouse.down();
+        await gp.waitForTimeout(150);
+        await gp.mouse.up();
+        await gp.waitForTimeout(250);
+      };
+      await gp.keyboard.press('m');
+      await gwait((st) => st.dialog === true, 'the in-game menu');
+      await gp.waitForTimeout(1500); // the menu's palette fade
+      await clickAt(285, 215); // Game Control
+      await gp.waitForTimeout(1500);
+      await clickAt(328, 184); // SVGA Off
+      await clickAt(314, 248); // Ok
+      const sw = await gwait((st) => st.vga === true && st.dialog === false, 'the level in VGA mode after Ok');
+      const going = await gwait((st) => st.counter > sw.counter + 10, 'passes in VGA mode after the switch');
+      await gp.waitForTimeout(1200); // the palette fade of the switch
+      const px = await gp.evaluate(() => {
+        const c = document.getElementById('screen');
+        return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data);
+      });
+      let doubled = 0, lit = 0;
+      for (let y = 0; y < 200; y++) {
+        for (let x = 0; x < 320; x++) {
+          const i = (y * 2 * 640 + x * 2) * 4;
+          if (px[i] === px[i + 4] && px[i] === px[i + 640 * 4] && px[i + 1] === px[i + 5]) doubled++;
+          if (px[i] + px[i + 1] + px[i + 2] > 60) lit++;
+        }
+      }
+      check('Game Control: SVGA Off in the level switches it to VGA mode (320x200 doubled on the canvas), the game goes on (strict)',
+        sw.vga === true && going.vga === true && doubled === 64000 && lit > 30000 && gerrs.length === 0,
+        `switched at pass ${sw.counter}, pass ${going.counter} later, ${doubled}/64000 doubled pixels, ${lit} lit${gerrs.length ? ', ' + gerrs.join(' | ') : ''}`);
+    } catch (e) {
+      check('Game Control: SVGA Off in the level switches it to VGA mode', false, String(e.message || e));
     }
   }
 

@@ -16,14 +16,14 @@ one() {
   L=$1; N=$2; NN=$(printf %02d "$L")
   if [ "$MODE" = svga ]; then
     [ -f "$OUT/start$NN.mem" ] || node tools/dev/level_run.mjs "$L" 0 1 0 "$OUT/start$NN.mem" > /dev/null
-    $PY tools/oracle/emu_m2.py --image "$OUT/image.bin" --start-mem "$OUT/start$NN.mem" --lo 21f000 --entry 14741 --ingame \
+    $PY ${ORC:-tools/oracle/emu_m2.py} --image "$OUT/image.bin" --start-mem "$OUT/start$NN.mem" --lo 21f000 --entry 14741 --ingame \
       --swapticks 4 --tickins 2000000 --svga --framehash --stop "14741#$((N + 1))" --out "$OUT/s$NN" > "$OUT/h$NN.log" 2>&1
   else
     if [ ! -f "$OUT/start$NN.mem" ]; then
       if [ "$L" = 1 ]; then DUMP="$OUT/start$NN" node tools/dev/vga_run.mjs 0 > /dev/null
       else LEVEL=$L DUMP="$OUT/start$NN" node tools/dev/vga_run.mjs 0 > /dev/null; fi
     fi
-    $PY tools/oracle/emu_m2.py --image "$OUT/image.bin" --vga --vgaswap --vgainit "$OUT/start$NN.vga" --start-mem "$OUT/start$NN.mem" \
+    $PY ${ORC:-tools/oracle/emu_m2.py} --image "$OUT/image.bin" --vga --vgaswap --vgainit "$OUT/start$NN.vga" --start-mem "$OUT/start$NN.mem" \
       --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 --framehash --stop "14741#$((N + 1))" \
       --out "$OUT/o$NN" > "$OUT/h$NN.log" 2>&1
   fi

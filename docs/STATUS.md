@@ -212,8 +212,10 @@ Details: `docs/re/NOTES.md`.
 - Pointer save-under: when the pointer is clipped at the screen edge, the buffer bytes it does
   not cover come from the host's last frame [approx, environment class].
 - Front end in the browser: a frame wait of the original (retrace, swap, film clock) takes one
-  70 Hz tick of host time [approx]; the loading screen of the level load and the teardown's
-  picture run in one go (only their last picture is shown) [approx, host]; Start is a host click.
+  70 Hz tick of host time [approx]; the loading screen of the level load, the teardown's picture and the
+  Ctrl+R restart are frame-stepped (the fades yield per retrace, src/game/screen.js fn88eb2Frames, subsys/leave.js
+  levelTeardownFrames, level.js loadLevelFrames; their code runs with g.env.frame unset, so the host takes one tick per
+  retrace [approx, host: the original's waits are asynchronous]; tests/unit/loadscreen.test.js); Start is a host click.
 - Leaving a level (host session only; the DOSBox replays are exact): the ticks of a dialog frame are taken at its swap
   (in the pause this loses the page copy's ticks to the level clock, 2 in pause120); the pixel
   inputs of the pointer save-under and the page copy come from the last rendered frame; the MIDI

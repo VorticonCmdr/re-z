@@ -20,7 +20,7 @@ import { smallText } from './hud.js';
 import { keyCheck48d64, registerHotspot } from './control.js';
 import { fortCamera } from './fort.js';
 import { selectUnit, deselect, deleteKey } from './orders.js';
-import { swapWaitWith } from './frame.js';
+import { swapWaitWith, swapWaitVga } from './frame.js';
 import { nameField, saveDialog, loadDialog } from './savegame.js';
 import { fKey } from './fkeys.js';
 import { closePanel } from './building.js';
@@ -38,10 +38,11 @@ const ctrlDown = (g) => g.m.u8(obj2(g, 0xc00eb)) !== 0;
 // wait); the call and return sites are time points (src/game/timepoint.js)
 export function* swap(g, al, ecx, call, ret) {
   const t = g.d(0xf4348) - 0x20f000;
-  if (t !== 0x816a4) g.unsupported(0xf4348, `dialog frame wait -> 0x${t.toString(16)}`);
+  if (t !== 0x816a4 && t !== 0x81712) g.unsupported(0xf4348, `dialog frame wait -> 0x${t.toString(16)}`);
   yield al;
   timePoint(g, call);
-  swapWaitWith(g, al, ecx);
+  if (t === 0x81712) swapWaitVga(g, al); // VGA: FUN_00081712 with the dialog's AL
+  else swapWaitWith(g, al, ecx);
   timePoint(g, ret);
 }
 
@@ -83,6 +84,7 @@ function pointerRestoreAfterStop(g) {
 
 function pointerTarget(g, ptr, ax, bx) {
   const t = g.d(ptr) - 0x20f000;
+  if (t === 0x81056) { screen.callPtr(g, ptr, ax, bx); return; } // VGA: the planar pointer save-under (screen.js fn81056)
   if (t !== 0x812b7) { g.unsupported(ptr, `pointer save-under entry 0x${t.toString(16)}`); return; }
   pointerSaveUnder(g, ax, bx);
 }

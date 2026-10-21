@@ -14,6 +14,7 @@ import { pointerSaveUnder } from './present.js';
 import * as sys from '../boot-sys.js';
 import { sprite, text, hotspots, copyPages, swap, confirmQuit } from './leave.js';
 import { saveDialog, loadDialog } from './savegame.js';
+import { toSvga } from '../frontend.js';
 
 const at = (g, x, y) => [(x + g.d(0x140f72)) >>> 0, (y + g.d(0x140f76)) >>> 0];
 const BUTTONS = [0x140f20, 0x140f21, 0x140f22, 0x140f23, 0x140f24];
@@ -341,6 +342,14 @@ function cancelControl(g) { // 0x8cca7: STC unless [0x10cdce]
   return g.b(0x10cdce) === 0;
 }
 
+// FUN_0008cdbf: the SVGA palette file again, the working palette black, faded to it
+function fn8cdbf(g) {
+  screen.fn821f4(g);
+  g.m.copy(S(0x1b3af0), S(0x1b37f0), 0x300);
+  screen.fn82682(g);
+  screen.fn8259c(g, S(0x1b3af0), 0x200);
+}
+
 function okControl(g) { // 0x8cb9c
   g.setb(0x135281, g.b(0x140f28) !== 0 ? 1 : 0);
   g.setb(0x1402ac, g.b(0x140f2a) !== 0 ? 1 : 0);
@@ -348,13 +357,16 @@ function okControl(g) { // 0x8cb9c
   else if (g.b(0x140f26) !== 0) g.setb(0x140f1d, 1);
   else if (g.b(0x140f27) !== 0) g.setb(0x140f1d, 2);
   else { g.unsupported(0x8cbf5, 'Game Control Ok without a scroll speed (RET with the PUSHAD frame)'); return false; }
-  if (g.b(0x115e6a) !== 0) {
+  if (g.b(0x115e6a) !== 0) { // 0x8cc02: the SVGA / VGA choice takes effect (FUN_00081dbe, FUN_00081c84 return at once in the chosen mode)
+    const alt = g.b(0x1c51b9) !== 0;
     if (g.b(0x115e6b) !== 0) {
-      if (g.b(0x1c51b9) !== 0) { g.unsupported(0x8cc21, 'Game Control: SVGA on with [0x1c51b9]'); return false; }
-      if (g.b(0xff352) === 0) { g.unsupported(0x8cc32, 'Game Control: switch to SVGA (FUN_00081dbe)'); return false; }
+      if (alt) screen.fn93df3(g); // 0x8cc21
+      toSvga(g); // 0x8cc32 / 0x8cc26
+      if (alt) fn8cdbf(g);
     } else {
-      g.unsupported(g.b(0x1c51b9) === 0 ? 0x8cc42 : 0x8cc53, 'Game Control: switch to VGA (FUN_00081c84)');
-      return false;
+      if (!alt) screen.fn93df3(g); // 0x8cc42
+      screen.fn81c84(g); // 0x8cc53 / 0x8cc47
+      if (!alt) fn8cdbf(g);
     }
   }
   if (g.b(0xfe91e) === 0) {

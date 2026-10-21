@@ -28,11 +28,13 @@ export class Vga {
     this.mode = 3;
     this.writes = 0; // video memory writes (tests: something was drawn)
     this.setMode(3);
+    this.active = false; // the hardware shows this model: set by an INT 10h mode set, cleared by the VESA mode set (screen-vesa.js int10ax)
   }
 
   // INT 10h AH=0: set a video mode; the BIOS clears video memory (bit 7 clear) and programs the
   // registers. Only mode 13h is used by the game in VGA (FUN_00082737, FUN_0006dc26).
   setMode(al) {
+    this.active = true;
     const clear = !(al & 0x80);
     this.mode = al & 0x7f;
     if (clear) for (const p of this.planes) p.fill(0);

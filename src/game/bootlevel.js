@@ -8,7 +8,7 @@
 // (sound.js), the mouse driver and the user's input (boot-input.js). Everything can be
 // overridden through `env`.
 import './level.js'; // first: screen.js and level-ext.js import each other through level.js
-import { loadLevelFrames, startLevel } from './level.js';
+import { loadLevelFrames, startLevelFrames } from './level.js';
 import { Game } from './core.js';
 import { buildMemory } from './image.js';
 import { bootToMain } from './boot.js';
@@ -72,7 +72,7 @@ function* levelSetup(g) {
   g.env.frame = undefined;
   yield* loadLevelFrames(g); // the loading screen yields per retrace of its fades
   g.env.video.retraceCalibration = RETRACE.start;
-  startLevel(g);
+  yield* startLevelFrames(g);
 }
 
 // The boot as frames: { g, frames } where `frames` runs DOS/4GW start-up, main, the front end
@@ -117,7 +117,7 @@ export function* nextLevelFrames(g) {
   yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
-  startLevel(g);
+  yield* startLevelFrames(g);
   return { level: g.b(0xf3d63) };
 }
 
@@ -160,7 +160,7 @@ export function* levelEndToNextFrames(g, { input = null } = {}) {
   yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
-  startLevel(g);
+  yield* startLevelFrames(g);
   return g.b(0xf3d63);
 }
 
@@ -195,7 +195,7 @@ export function* restartLevelFrames(g, exit, { input = scriptedInput(newGameScri
   yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
-  startLevel(g);
+  yield* startLevelFrames(g);
   return g.b(0xf3d63);
 }
 
@@ -210,6 +210,6 @@ function* restartSameLevelFrames(g) {
   yield* loadLevelFrames(g);
   g.env.video.retraceCalibration = RETRACE.start;
   timePoint(g, 0x56018);
-  startLevel(g);
+  yield* startLevelFrames(g);
   return g.b(0xf3d63);
 }

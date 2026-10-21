@@ -37,7 +37,7 @@ export const EXT = {
   // presentation
   fn3b2bc: V.fn3b2bc, fn485ad: V.fn485ad, callF433c: (g) => V.callF433c(g), fn814bc: V.fn814bc,
   fn458e3: V.fn458e3, fn2d70e: V.fn2d70e, fn368b8: V.fn368b8, fn35678: V.fn35678, fn356a1: V.fn356a1,
-  fn3581c: V.fn3581c, fn3f612: V.fn3f612, fn85a18: V.fn85a18, fn12441: V.fn12441, fn825e4: V.fn825e4,
+  fn3581c: V.fn3581c, fn3f612: V.fn3f612, fn85a18: V.fn85a18, fn12441: V.fn12441, fn825e4: V.fn825e4, fn825e4Frames: V.fn825e4Frames,
   fn93df3: V.fn93df3, fn1abf0: V.fn1abf0, fn821f4: V.fn821f4, fn6ec4c: V.fn6ec4c, fn6f339: V.fn6f339,
   callF4334: V.callF4334, fn82682: V.fn82682, fn8259c: V.fn8259c, fn1a33d: V.fn1a33d, fn2c4d0: V.fn2c4d0,
   fn5f74e: V.fn5f74e, fn12357: V.fn12357,

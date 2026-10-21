@@ -87,6 +87,8 @@ ap.add_argument('--svgaseed', default='', help='with --svga: SHOWN,BACK capture 
                 'these DOSBox frames (each RGB mapped to the first DAC index of that colour); validation of the model')
 ap.add_argument('--svgaheads', default='', help='with --svga and --entry 14741: N1,N2,... or A-B[:STEP]: write only OUT.svga_N.bin '
                 'at the main-loop head after N passes')
+ap.add_argument('--shots', default='', help='N1,N2,... with --entry 14741: OUT.shot_N.bin at the main-loop head after N passes = 1 byte (0 SVGA 640x400, '
+                '1 VGA 320x200) + the displayed picture + DAC of the active mode (--svga and --vga together: a level that switches mode)')
 ap.add_argument('--framehash', action='store_true', help='with --entry 14741 and --svga or --vga: write OUT.framehash.txt, one line "N sha1" '
                 'per main-loop head (the displayed picture + DAC after N passes): compares every pass of a long run cheaply')
 args = ap.parse_args()
@@ -438,7 +440,11 @@ def int31():
             if (rax & 0xffff) == 0x4f00: mu.mem_write(res * 16 + (rdi & 0xffff), VBE_INFO); struct.pack_into('<I', st, 0x1c, (rax & 0xffff0000) | 0x4f)
             else: struct.pack_into('<I', st, 0x1c, 0x0400004f)
             if (rax & 0xffff) == 0x4f03: struct.pack_into('<I', st, 0x10, VBE_MODE[0])
-            if (rax & 0xffff) == 0x4f02: VBE_MODE[0] = rbx & 0x3fff
+            if (rax & 0xffff) == 0x4f02:
+                VBE_MODE[0] = rbx & 0x3fff
+                if svga and vga and vga_on[0]:  # back to SVGA: the window shows the current bank of video memory again
+                    vga_on[0] = False
+                    mu.mem_write(0xa0000, bytes(svga.vram[svga.cur << 16:(svga.cur + 1) << 16]))
             if (rax & 0xffff) == 0x4f05 and svga is not None: svga.bank(struct.unpack_from('<I', st, 0x14)[0] & 0xffff)
         elif intno == 0x10:
             L('  RM int 10 ax=%x (no effect modelled)' % (rax & 0xffff))
@@ -502,9 +508,15 @@ def int10():
     if ah == 0x0f: W16(UC_X86_REG_EAX, 0x5000 | mu.mem_read(0x449, 1)[0]); return
     if ah == 0x00:
         mu.mem_write(0x449, bytes([eax & 0x7f]))
-        if vga: vga.set_mode(eax & 0xff)
+        if vga:
+            if svga and vga_on[0] is False: svga.flush()  # leaving SVGA: the window's bank back to video memory
+            vga.set_mode(eax & 0xff)
+            vga_on[0] = True
         return
     if ah == 0x4f:
+        if (eax & 0xffff) == 0x4f02 and svga and vga and vga_on[0]:  # VBE mode set in protected mode: back to SVGA, the window shows the current bank
+            vga_on[0] = False
+            mu.mem_write(0xa0000, bytes(svga.vram[svga.cur << 16:(svga.cur + 1) << 16]))
         if (eax & 0xffff) == 0x4f05 and svga is not None and (R(UC_X86_REG_EBX) & 0xff00) == 0: svga.bank(R(UC_X86_REG_EDX) & 0xffff)
         W16(UC_X86_REG_EAX, 0x004f); return
     if (eax & 0xffff) == 0x1a00: W16(UC_X86_REG_EAX, 0x1a); W16(UC_X86_REG_EBX, 0x0008); return
@@ -666,10 +678,15 @@ if svga:
             a, _, n = x.partition('#'); a = int(a, 16)
             mu.hook_add(UC_HOOK_CODE, mkssnap(a, int(n or 1)), None, live(a), live(a))
 vga_writers = collections.Counter()
+# with --svga and --vga together (a level that switches between SVGA and VGA, Game Control): the model of the active mode
+# answers the 0xa0000 window; INT 10h AH=0 (mode 13h etc.) makes VGA active, VBE 4F02 SVGA
+vga_on = [vga is not None and (svga is None or args.vgainit is not None)]  # with both models: --vgainit = the run starts in VGA mode
 def hook_vga_write(uc, access, addr, size, value, ud):
+    if not vga_on[0]: return
     vga_writers[('mem', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
     for i in range(size): vga.write8(addr - 0xa0000 + i, (value >> (8 * i)) & 0xff)
 def hook_vga_read(uc, access, addr, size, value, ud):
+    if not vga_on[0]: return
     vga_writers[('read', stat(mu.reg_read(UC_X86_REG_EIP)))] += 1
     mu.mem_write(addr, bytes(vga.read8(addr - 0xa0000 + i) for i in range(size)))
 if vga:
@@ -771,18 +788,27 @@ for x in args.svgaheads.split(','):
     elif x: svga_want.add(int(x))
 head_hits = [0]
 import hashlib
+def active_shot():
+    # 1 byte (0 = SVGA 640x400, 1 = VGA 320x200) + the displayed picture + the DAC of the active mode
+    if vga is not None and vga_on[0]: return b'\x01' + bytes(vga.display()) + bytes(vga.dac)
+    return b'\x00' + svga.display() + bytes(svga.dac)
+shot_want = set(int(x) for x in args.shots.split(',') if x)
 fh_file = open('%s.framehash.txt' % args.out, 'w') if args.framehash else None
 def hook_headsnap(uc, addr, size, ud):
+    if dup(addr): return  # a stop at the loop head for loop-head events re-runs the hooks when it resumes
     n = head_hits[0]; head_hits[0] += 1
     if fh_file and (svga or vga):
-        fh_file.write('%d %s\n' % (n, hashlib.sha1((svga.display() + bytes(svga.dac)) if svga else (bytes(vga.display()) + bytes(vga.dac))).hexdigest())); fh_file.flush()
+        fh_file.write('%d %s\n' % (n, hashlib.sha1(active_shot()[1:]).hexdigest())); fh_file.flush()
     if n in head_want:
         head_want.discard(n)
         open('%s.head_%d.bin' % (args.out, n), 'wb').write(bytes(mu.mem_read(LO, NA)))
         if svga: svga.snap('%s.svga_%d.bin' % (args.out, n))
     elif svga and n in svga_want:
         svga.snap('%s.svga_%d.bin' % (args.out, n))
-if head_want or svga_want or fh_file: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
+    if n in shot_want:
+        open('%s.shot_%d.bin' % (args.out, n), 'wb').write(active_shot())
+        L('SHOT %d tick %d mode %s' % (n, ticks[0], 'VGA' if (vga is not None and vga_on[0]) else 'SVGA'))
+if head_want or svga_want or fh_file or shot_want: mu.hook_add(UC_HOOK_CODE, hook_headsnap, None, live(0x14741), live(0x14741))
 code_writes = collections.OrderedDict()
 def hook_codewrite(uc, access, addr, size, value, ud):
     k = (stat(addr), size)

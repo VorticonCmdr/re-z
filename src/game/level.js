@@ -5,7 +5,7 @@ import { S } from './memory.js';
 import { loadFile, levelDir, fileExists, allocTemp, freeTemp } from './files.js';
 import { EXT as X } from './level-ext.js';
 import { drive } from './flow.js';
-export { startLevel } from './levelstart.js';
+export { startLevel, startLevelFrames } from './levelstart.js';
 
 const b8 = (v) => v & 0xff;
 // MOVSB from static to static

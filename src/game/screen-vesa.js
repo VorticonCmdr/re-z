@@ -145,6 +145,7 @@ function int10ax(g, ax) {
   const bx = g.w(REGS + 4), cx = g.w(REGS + 8), dx = g.w(REGS + 12);
   g.setw(REGS, ax);
   int386(g, 0x10, REGS, REGS);
+  if (ax === 0x4f02) { const vm = g.env && g.env.video && g.env.video.vga; if (vm) vm.active = false; } // the VESA mode replaces the VGA one on the screen
   if (!sv) return;
   if (ax === 0x4f02 && !(bx & 0x8000)) sv.vram.fill(0);
   else if (ax === 0x4f07 && (bx & 0xff7f) === 0) sv.start = dx * 640 + cx;

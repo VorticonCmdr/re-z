@@ -251,10 +251,11 @@ export class Session {
     // VGA mode (SVGA Off): the level draws into the VGA model (src/game/vga.js, mode X, 320x200),
     // shown doubled on the 640x400 framebuffer as in the front end
     const vga = this.g.env.video && this.g.env.video.vga;
-    if (!fromState && vga && this.g.b(0xff352) === 0) return presentVga(this.fb, vga, this.dac);
+    // the DAC of VGA mode: every upload path (the fades' setDac, the front end's port writes in screen.js dacWrite) ends in env.video.dac
+    if (!fromState && vga && this.g.b(0xff352) === 0) return presentVga(this.fb, vga, this.g.env.video.dac || this.dac);
     if (this.svga && !fromState) { // the SVGA model: the displayed page
       this.svga.display(this.fb.pixels);
-      this.fb.setPalette6(this.dac);
+      this.fb.setPalette6(this.g.env.video.dac || this.dac);
       return this.fb;
     }
     if (fromState) return this.renderNow();

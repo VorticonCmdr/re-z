@@ -54,7 +54,7 @@ export const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 // Runs to loop head `until` (or until the level is left); `at(k, s)` is called after each
 // rendered loop head k (and `frame(n, s)` after dialog frame n). Returns the last result.
-export function runScript(s, script, until, { at, frame, maxFrames = Infinity } = {}) {
+export function runScript(s, script, until, { at, frame, maxFrames = Infinity, ticks = null } = {}) {
   const evs = typeof script === 'string' ? parseScript(script) : script;
   s.render();
   if (at) at(1, s);
@@ -67,7 +67,7 @@ export function runScript(s, script, until, { at, frame, maxFrames = Infinity } 
     } else {
       for (const ev of evs) if (ev.at === 'L' && ev.k === k) apply(s, ev);
     }
-    s.addTicks(s.ticksPerPass());
+    s.addTicks(ticks === null ? s.ticksPerPass() : ticks); // ticks: a fixed host time per frame (the oracle's --swapticks N)
     r = s.pass();
     if (r === 'exit') break;
     s.render();

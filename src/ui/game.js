@@ -245,7 +245,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
         state.runner.resume();
         state.frontFrames = input.frames;
         audio.pump();
-        if (state.session && g.b(0xff352) !== 0) { // SVGA: the level's pages (the fades of leaving or restarting a level)
+        if (state.session && !vga.active) { // the hardware shows the SVGA mode: the level's pages (the fades of leaving or restarting a level)
           state.session.render();
           presenter.fb = state.session.fb;
         } else {

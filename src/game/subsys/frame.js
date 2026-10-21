@@ -36,8 +36,8 @@ export function swapWaitWith(g, al, ecx) {
 
 // FUN_00081712 (VGA [0xf4348]): the same wait after the VGA presentation (page flip through the CRTC
 // start, pel panning, the pointer)
-export function swapWaitVga(g) {
-  const al = g.b(0xfe96c);
+export function swapWaitVga(g, alIn) {
+  const al = alIn === undefined ? g.b(0xfe96c) : alIn & 0xff; // the main loop's AL, or the dialog's
   if (!g.vgaPresent()) return;
   const timing = g.env.timing;
   if (!timing || typeof timing.ticksElapsed !== 'function') { g.unsupported(0x817d5, 'swap_wait needs env.timing.ticksElapsed'); return; }
@@ -53,7 +53,7 @@ export function swapWaitVga(g) {
 }
 
 register(0x816a4, swapWait);
-register(0x81712, swapWaitVga);
+register(0x81712, (g) => swapWaitVga(g));
 // FUN_00046a5c sync_wait and FUN_0001836b: multiplayer only
 register(0x46a5c, (g) => { if (g.b(0xfe91e) !== 0) g.unsupported(0x46a65, 'multiplayer sync_wait'); });
 register(0x1836b, (g) => { if (g.b(0xfe91e) !== 0) g.unsupported(0x18375, 'multiplayer FUN_0001836b'); });
