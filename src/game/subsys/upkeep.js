@@ -1,4 +1,5 @@
 // Small per-pass unit subsystems (static addresses in comments).
+import { fortTaken } from './fort.js';
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { executeCommand } from './orders.js';
@@ -88,16 +89,18 @@ export function doDeaths(g) {
   }
 }
 
-// FUN_0001a286 check_movable: computer-player helpers for teams 1..4 (gated)
+// FUN_0001a286 check_movable: a team still in the game ([0x10d439 + team]) without groups
+// ([0xfe934 + team], counted by FUN_000762d7 / FUN_00075d85) loses its fort to team 4
+// (FUN_00012832 / 12935 / 12a3a / 12b38 with EAX = 4: src/game/subsys/fort.js fortTaken)
 export function checkMovable(g) {
   if (g.d(0xf3f68) !== 0) return;
-  if (g.b(0x10d439) !== 0 && g.b(0xfe934) === 0) { g.unsupported(0x1a30e, 'FUN_00012832'); return; }
-  if (g.b(0x10d43a) !== 0 && g.b(0xfe935) === 0) { g.unsupported(0x1a31a, 'FUN_00012935'); return; }
+  if (g.b(0x10d439) !== 0 && g.b(0xfe934) === 0) { fortTaken(g, 1, 4); return; }
+  if (g.b(0x10d43a) !== 0 && g.b(0xfe935) === 0) { fortTaken(g, 2, 4); return; }
   if (g.b(0xfe91e) === 0) return;
   if (s16(g.w(0xf3d7f)) <= 2) return;
-  if (g.b(0x10d43b) !== 0 && g.b(0xfe936) === 0) { g.unsupported(0x1a326, 'FUN_00012a3a'); return; }
+  if (g.b(0x10d43b) !== 0 && g.b(0xfe936) === 0) { fortTaken(g, 3, 4); return; }
   if (s16(g.w(0xf3d7f)) <= 3) return;
-  if (g.b(0x10d43c) !== 0 && g.b(0xfe937) === 0) g.unsupported(0x1a332, 'FUN_00012b38');
+  if (g.b(0x10d43c) !== 0 && g.b(0xfe937) === 0) fortTaken(g, 4, 4);
 }
 
 // FUN_0004b426 pathfinder: a coroutine ([0xf3fbc] = resume address, -1 when idle). When idle

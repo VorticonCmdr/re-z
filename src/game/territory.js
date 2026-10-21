@@ -30,7 +30,7 @@ const s16 = (v) => (v << 16) >> 16;
 const cellPtr = (ax, bx) => PLANE0 + (u16(ax) >>> 4) + ((bx & 0xfff0) << 3);
 
 // FUN_00018d26: plane-1 cell pointer -> pixel position (cell x*16+8, y*16+6)
-function cellToPixel(p) {
+export function cellToPixel(p) {
   const i = (p - PLANE1) >>> 0;
   return [(((i & 0x7f) << 4) + 8) >>> 0, (((i >>> 7) << 4) + 6) >>> 0];
 }
@@ -1098,12 +1098,12 @@ export function fn44752(g) {
 export const buildBaseAreas = fn44752;
 
 // FUN_00044cbc: bit `ax` of the area bitmap of record `esi` (MSB first)
-function areaBit(g, esi, ax) {
+export function areaBit(g, esi, ax) {
   return (g.m.u8(esi + 0xa + (u16(ax) >>> 3)) & (0x80 >>> (ax & 7))) !== 0;
 }
 
 // FUN_000447b2
-function buildArea(g, ebp) {
+export function buildArea(g, ebp) {
   const m = g.m;
   g.setb(0x10cbf9, 5);
   g.setd(0x1ebf68, ebp);

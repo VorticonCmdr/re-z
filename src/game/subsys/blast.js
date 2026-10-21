@@ -14,6 +14,7 @@ import { playSample, nearView } from './sound.js';
 import { buildingAt } from './unitsprites.js';
 import { fortTaken } from './fort.js';
 import { objectHit } from './objblast.js';
+import { rockHit } from './rockblast.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -133,7 +134,7 @@ export function explosion(g, ax, bx, dl, ebp) {
   }
   dl &= 0xff;
   objectDamage(g, ax, bx, dl, ebp); // FUN_000838df
-  buildingDamage(g, ax, bx); // FUN_0003f7cb
+  buildingDamage(g, ax, bx, dl, ebp); // FUN_0003f7cb
   fortDamage(g, ax, bx, ebp); // FUN_0008363d
   // 0x82eea: trees ([0x11d6f0] = [0x11d769] = 1 around FUN_00028aa3)
   const s6f0 = g.b(0x11d6f0), s769 = g.b(0x11d769);
@@ -155,7 +156,7 @@ export function explosion(g, ax, bx, dl, ebp) {
     g.setb(0xff32d, 0x81);
     spawnSmoke(g); // FUN_0006bf68
   }
-  ground(g, cell);
+  ground(g, cell, dl);
   if (g.b(0x13c940) !== 0) return;
   if (g.b(0x13c966) === 0 && g.b(0x13c942) !== 0 && (m.u8(ebp + 0x21) & 0x40)) {
     g.unsupported(0x83227, 'explosion of a unit\'s shell at a building (0x83508..)');
@@ -232,7 +233,7 @@ function explosionRecord(g, ax, bx, dl, ebp) {
 // 0x83014..0x83190: the cell and its four neighbours: a bridge (class 0x17) or, unless
 // [0x13c969], a tree/rock class (0x12, 1..6) is hit first; then the cell and its neighbours
 // for grass (class 0: crater FUN_00083deb) or road (class 7: FUN_00083d97)
-function ground(g, cell) {
+function ground(g, cell, dl) {
   const m = g.m;
   const cls = (e) => {
     g.setd(0x13c954, e);
@@ -242,7 +243,7 @@ function ground(g, cell) {
     const c = cls(e);
     if (c === 0x17) { g.unsupported(0x83192, 'explosion on a bridge (FUN_0002aa42)'); return; }
     if (g.b(0x13c969) === 0 && (c === 0x12 || (c > 0 && c <= 6))) {
-      g.unsupported(0x831ed, 'explosion at a tree or rock cell (FUN_00044288)');
+      rockHit(g, e, dl & 0xff); // FUN_00044288 (src/game/subsys/rockblast.js)
       return;
     }
   }
@@ -292,9 +293,12 @@ function objectProbe(g, ax, bx) {
   return { hit, esi };
 }
 
-// FUN_0003f7cb: a live building at (x + 0x10, y + 0x10) (unless [0x13c96b]) loses DL hit
-// points (not translated); [0x13ad0c] = 1 during the search (FUN_00028e6e)
-function buildingDamage(g, ax, bx) {
+// FUN_0003f7cb: a live building at (x + 0x10, y + 0x10) (unless [0x13c96b]) loses DL hit points
+// (+0x1c, clamped at 0; +0x4f = the damage class 0x10cde6[10 - 10 * hp / max] set on the first hit
+// by FUN_0003f7fb's quotient); a building at 0 is destroyed (FUN_0003ea87: gated); with
+// [0x13c967] = 0 its owner is told (FUN_000462a4, speech 0x727). [0x13ad0c] = 1 during the search
+function buildingDamage(g, ax, bx, dl, ebp) {
+  const m = g.m;
   const saved = g.d(0x13ad0c);
   if (g.b(0x13c96b) === 0) {
     ax = w16(ax + 0x10);
@@ -302,8 +306,23 @@ function buildingDamage(g, ax, bx) {
   }
   g.setb(0x13ad0c, 1);
   const r = buildingAt(g, ax, bx, false);
-  if (r) g.unsupported(0x3f7fb, 'explosion damages a building (FUN_0003f7cb)');
-  g.setd(0x13ad0c, saved);
+  g.setd(0x13ad0c, saved); // restored by the epilogue (nothing reads it in between)
+  if (!r) return;
+  g.setd(0xf413c, ebp);
+  const b = g.d(0xf4154);
+  if (m.u16(b + 0x1c) === 0) return;
+  if (m.u8(b + 0x4f) === 0xff) {
+    const max = m.u16(b + 0x1a);
+    if (max === 0) { g.unsupported(0x3f827, 'building max hit points 0 (DIV by zero)'); return; }
+    const q = Math.floor((m.u16(b + 0x1c) * 100) / max);
+    g.setd(0xf4138, q);
+    m.w8(b + 0x4f, g.b(0x10cde6 + ((0xa - (Math.floor(q / 10) & 0xff)) & 0xff)));
+  }
+  const hp = Math.max(0, m.u16(b + 0x1c) - (dl & 0xff));
+  m.w16(b + 0x1c, hp);
+  if (hp !== 0) return;
+  if (g.b(0x13c967) === 0) g.unsupported(0x3f87c, 'building destroyed by a unit\'s shot: owner told (FUN_000462a4)');
+  g.unsupported(0x3f885, 'building destroyed (FUN_0003ea87)');
 }
 
 // FUN_0008363d: an explosion near a fort. In the box of fort 2 ([0xf3d1b] - 0x10 .. + 0xc0) the

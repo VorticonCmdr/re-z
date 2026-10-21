@@ -67,7 +67,15 @@ const LOSE1 = '1635b0=1f0:2,1635b2=450:2,1634fd=0'; // unit 10 at (496, 1104), u
 // fort 1's sequence at step 0xa8 (owner team 1): [0xf3f68] = 1, fort 1 taken ([0x10d43d] = 2)
 const QUIT1 = '10d4d4=a8:4,10d4d8=1:4,10d4dc=1,f3f68=1:4,fe933=1,10d441=1:4,10d43d=2';
 
+// no active unit of team 1 (units 10 and 19's +0x31 bit 2 and the squads' leaders cleared): check_movable
+// (0x1a286) gives team 1's fort to team 4 (fort 2, EAX = 4), the sequence runs and level 2 follows;
+// the debris blasts a rock face (FUN_00044288) and damages a building (FUN_0003f7cb)
+const CM1 = '1635b5=1,1637dd=1,163a05=1,163c2d=1';
+
 const C = {
+  cm1_head125: [20, 0, 0, 0, 2851, 302, 0, 256, 3, 16, 1, 1],
+  cm1_head168: [20, 0, 0, 0, 3704, 302, 0, 256, 3, 18, 1, 1],
+  cm1_next: [20, 1, 0, 22, 7754, 2315, 7, 256, 3, 12, 0, 1],
   win1_head81: [20, 0, 0, 0, 7883, 269, 0, 256, 3, 18, 1, 1],
   win1_head168: [20, 0, 0, 0, 6441, 269, 0, 256, 3, 19, 1, 1],
   win1_next: [20, 1, 0, 22, 7759, 2315, 7, 256, 3, 13, 0, 1],
@@ -118,6 +126,18 @@ test('lose: Q in the mission report leaves to the new-game loop head with code 0
   assert.deepEqual(r, { exit: 0x13ae4, code: 0x2e });
   assert.equal(s.g.d(0x11598d), 0x2e);
   check(s.g.m.u8a, 'quit1', C.quit1);
+});
+
+test('win by check_movable: a team without units loses its fort to team 4 (oracle)', async () => {
+  const snaps = {
+    125: (mem) => check(mem, 'cm1_head125', C.cm1_head125),
+    168: (mem) => check(mem, 'cm1_head168', C.cm1_head168),
+  };
+  const { s, passes } = await play(CM1, 200, snaps);
+  assert.equal(passes, 169);
+  const { level } = await runLevelEnd(s, 3);
+  assert.equal(level, 2);
+  check(s.g.m.u8a, 'cm1_next', C.cm1_next);
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {
