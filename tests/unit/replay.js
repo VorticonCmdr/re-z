@@ -251,6 +251,7 @@ export async function replayRun(run, opts = {}) {
       return { g, results, stopped: true };
     }
     tick0 = g.b(0xfe96a);
+    if (opts.afterPass) opts.afterPass(k, g); // loop head k reached (any pass)
     if (check) {
       const d = diffRange(g.m, expected, run.lo, mask, g.m.u32(S(0x1a4200)) + 0x12);
       results.push({ checkpoint: k, ...d });

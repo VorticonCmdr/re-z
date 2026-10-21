@@ -71,6 +71,14 @@ export function playSample(g, id) {
   return ch;
 }
 
+// FUN_00022b87: set the volume of channel `ch` (its HSAMPLE, when sound is on)
+export function setChannelVolume(g, ch, v) {
+  if (g.d(SOUND_ON) === 0) return;
+  const h = handle(g, ch | 0);
+  if (h === 0) return;
+  ail(g, 'AIL_set_sample_volume', h, v >>> 0);
+}
+
 // FUN_00022bd0: set the pan of channel `ch` from a 0..255 screen position
 export function setChannelPan(g, ch, x) {
   if (g.d(SOUND_ON) === 0) return;
