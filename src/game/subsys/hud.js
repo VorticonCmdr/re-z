@@ -1,9 +1,11 @@
 // Main-loop pointer and selection HUD subsystems: state effects (static addresses in
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
-import { register } from '../pass.js';
+import { register, IMPL } from '../pass.js';
+import { polyline } from './polyline.js';
 import { Draw, s16 } from './draw.js';
-import { groupSum78d2a } from './control.js';
+import { groupSum78d2a, putPixel } from './control.js';
+import { drawDragBox as dragBoxCore } from './dragbox.js';
 import { markerNear } from './walk.js';
 import { targetBlocked, nearOwnFort } from './orders.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
@@ -185,7 +187,17 @@ function pointerWithSelection(g) {
     if (v !== 0 && v !== 0x10) return g.unsupported(0x19579, `pointer with a selected unit of class 0x${v.toString(16)}`);
   }
   // 0x19a2b (+0x30 = 0x26 was excluded above, so the JZ 0x19bcd is not taken)
-  if (m.u8(ebp + 0x79) === 2) return g.unsupported(0x19a4b, 'pointer with a boarded unit selected');
+  if (m.u8(ebp + 0x79) === 2) {
+    // 0x19a4b: a manned gun: its range byte [[+8] + 5] and position into 0xf3e97 / 0xf3e93..
+    g.setb(0xf3e97, m.u8(m.u32(ebp + 8) + 5));
+    g.setw(0xf3e93, m.u16(ebp + 0x2c));
+    g.setw(0xf3e95, m.u16(ebp + 0x2e));
+    const pu = g.d(0x1dfc89);
+    if (pu !== 0 && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) return g.unsupported(0x19a7b, 'gun selected, enemy under the pointer (range test, attack pointer)');
+    // 0x19b09 -> 0x19c38: a gun that cannot turn (+0x31 bit 4 clear) gets the "no" pointer
+    if (!(m.u8(ebp + 0x31) & 0x10)) return noPointer(g);
+    return g.unsupported(0x19c3e, 'pointer of a turning gun (FUN_0005885a)');
+  }
   if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
   // 0x19adf: an enemy unit under the pointer gives the attack pointer
   const pu = g.d(0x1dfc89);
@@ -398,6 +410,10 @@ const SMALL_FONT_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x
   0x93, 0x96, 0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae,
   0xaf, 0xa8, 0xad, 0xa5, 0xa4, 0x02, 0x23, 0x24, 0x5f, 0x26, 0x7e, 0x5e, 0x5c, 0x7c, 0x9c]);
 
+// characters FUN_0005be6a draws with sprites of their own (CMP DL chain 0x5be7e..0x5c41b)
+const FONT_12EA_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c, 0x93, 0x96,
+  0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae, 0xaf, 0xa8, 0xad]);
+
 // FUN_0005bd14: text at (EAX, EBX) with the font ECX - 0x20 (0x138dcc), stopping past
 // EAX + EDX (0x138dd0); character count 0x138de5, last position 0x138de1/0x138de3
 export function smallText(d, eax, ebx, esi, ecx, edx) {
@@ -420,9 +436,18 @@ export function smallText(d, eax, ebx, esi, ecx, edx) {
     let dl = m.u8(esi++);
     if (dl === 0) return;
     const font = g.d(0x138dcc);
-    if (font === 0x12ea || font === 0x1aeb) {
-      g.unsupported(font === 0x12ea ? 0x5bde3 : 0x5bdd6, `small font 0x${font.toString(16)}`);
+    if (font === 0x1aeb) {
+      g.unsupported(0x5bdd6, `small font 0x${font.toString(16)}`);
       return;
+    }
+    if (font === 0x12ea) {
+      // FUN_0005be6a: the menu font's special characters (accents) are drawn by own sprites
+      g.setd(0x1cce99, 0);
+      g.setd(0x1d59bd, 0);
+      if (FONT_12EA_SPECIAL.has(dl)) {
+        g.unsupported(0x5be6a, `menu font special character 0x${dl.toString(16)}`);
+        return;
+      }
     }
     if (font === 0x1252) {
       // FUN_0005c439
@@ -454,18 +479,9 @@ export function drawObjectName(g) {
   g.unsupported(0x1927f, 'name of the pointed object');
 }
 
-// FUN_0004d79b draw_cursor_object: the object held at the pointer ([0xff37d + team] >= 0)
-export function drawCursorObject(g) {
-  if (g.sb(0xff37d + g.b(0xfe91d)) < 0) return;
-  g.unsupported(0x4d7af, 'held object at the pointer');
-}
-
-// FUN_0004d639: gun placement grid (0x13529f, first half of the 8-pass cycle 0xfe92e)
-export function gunPlacement(g) {
-  if (g.b(0x13529f) === 0) return;
-  if (g.sb(0xfe92e) >= 4) return;
-  g.unsupported(0x4d653, 'gun placement grid');
-}
+// FUN_0004d79b draw_cursor_object / FUN_0004d639 gun placement grid: src/game/subsys/gunplace.js
+import { drawCursorObject as gpDrawCursorObject, gunPlacementGrid as gpGrid } from './gunplace.js';
+export { gpDrawCursorObject as drawCursorObject, gpGrid as gunPlacement };
 
 // FUN_0004d149 show_current_order: clears the conf cursor sprite 0x13527c, then with a
 // selection and 0x135281 the order path of the selected unit
@@ -503,7 +519,39 @@ export function showCurrentOrder(g) {
     edi -= 8;
     esi = m.u32(esi + 4);
   }
-  g.unsupported(0x4d1f7, 'drawing the order path of the selection (0x804c2 / 0x80516 / 0x4d424)');
+  // 0x4d1f7: the list starts at the last waypoint (ESI = EDI + 8)
+  esi = (edi + 8) >>> 0;
+  if (m.u8(ebp + 0x35) === 8) { g.unsupported(0x4d247, 'order path of a unit in state 8 (attack target 0x73324)'); return; }
+  if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
+  m.w32(esi + 4, m.u32(esi + 4) + 6);
+  if (g.drawn) g.drawn.orderPath = { phase: g.b(0x13c6fe), points: m.get(esi, S(0x1a4404) - esi).slice() };
+  polyline(g, esi, 0x5a, (x, y) => {
+    putPixel(g, x, y); // [0xf4328] = 0x3d646
+    putPixel(g, x + 1, y);
+    putPixel(g, x + 1, y + 1);
+    putPixel(g, x, y + 1);
+  });
+  m.w32(esi + 4, m.u32(esi + 4) - 6);
+  if (g.b(0x115670) !== 0) { g.unsupported(0x4d2a1, 'order path to a fort entrance (FUN_0004d2f8)'); return; }
+  orderEndMarker(g, ebp, m.u32(esi), m.u32(esi + 4)); // FUN_0004d424
+}
+
+// FUN_0004d424: the order's end marker for print_conf_cursor 0x4d580: sprite [+0xa3] (word;
+// low byte 0xff: none) animated by the pointer counter 0x1d59ea, at the target - 4 / - scroll
+function orderEndMarker(g, ebp, eax, ebx) {
+  const m = g.m;
+  IMPL.get(0x438d0)(g); // set_team_colours
+  if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x4d435, 'order end marker of unit type 0x24'); return; }
+  const kind = m.u16(ebp + 0xa3);
+  if ((kind & 0xff) === 0xff) return;
+  if (kind === 0xac3) { g.unsupported(0x4d46b, 'order end marker 0xac3 (FUN_000291d1)'); return; }
+  const ecx = ((g.b(0x1d59ea) >>> 1) + kind) >>> 0;
+  eax = (eax - 4) >>> 0;
+  if (g.b(0x1352a3) !== 0) { eax = g.w(0x1b37ec); ebx = g.w(0x1b37ee); }
+  g.setd(0x135274, (eax - g.d(0xf3f60)) >>> 0);
+  g.setd(0x135278, (ebx - g.d(0xf3f64)) >>> 0);
+  g.setd(0x13527c, ecx);
+  g.setd(0x1156a1, ebp);
 }
 
 // FUN_0005eb6a print_lock: lock markers of the selection, or of the followed unit 0xf3de9
@@ -549,7 +597,7 @@ function squadGroup(g, al) {
 // FUN_0005ec72: the corner brackets of the lock marker around unit EBP, in the colour
 // (+0x62 & 3) * 16 + 0x18, then the colour slot +0x62 & 3; box from FUN_0005ed26 (unit kind
 // offsets, table [0xf404c] = 0x13963b, via 0x78f25)
-function lockMarker(g, d, ebp) {
+export function lockMarker(g, d, ebp) {
   const m = g.m;
   let ax = (m.u16(ebp + 0x2c) - 1 - g.w(0xf3f60)) & 0xffff;
   let bx = (m.u16(ebp + 0x2e) - 1 - g.w(0xf3f64)) & 0xffff;
@@ -585,10 +633,21 @@ function lockMarker(g, d, ebp) {
   d.colour(team);
 }
 
-// FUN_00068a38 draw_drag_box
+// FUN_00068a38 draw_drag_box (src/game/subsys/dragbox.js): the state effects of the dotted
+// rectangle (polyline state, the dots' SVGA bank) and of the brackets of the squads inside
 export function drawDragBox(g) {
   if (g.b(0xff37c) === 0) return;
-  g.unsupported(0x68a45, 'drag box');
+  let d = null;
+  dragBoxCore(g, (x, y) => {
+    putPixel(g, x, y); // [0xf4328] = 0x3d646: four put pixels
+    putPixel(g, x + 1, y);
+    putPixel(g, x + 1, y + 1);
+    putPixel(g, x, y + 1);
+  }, (ebp) => {
+    if (!d) d = new Draw(g);
+    lockMarker(g, d, ebp);
+  });
+  if (d) d.done();
 }
 
 // FUN_00018c6a display_waypoints: numbered waypoints of the unit [0x11d648] (debug, 0x11d633)
@@ -629,18 +688,14 @@ export function showResource(g) {
   g.unsupported(0x1b22c, 'resource display (VGA)');
 }
 
-// FUN_00025974 draw_building_box: the building panel ([0x11eab4])
-export function drawBuildingBox(g) {
-  if (g.d(0x11eab4) === 0) return;
-  g.unsupported(0x25981, 'building panel');
-}
+// FUN_00025974 draw_building_box: src/game/subsys/building.js
 
 register(0x192e2, drawCursorType);
 register(0x19059, showSelectedName);
 register(0x19098, drawPointedName);
 register(0x19256, drawObjectName);
-register(0x4d79b, drawCursorObject);
-register(0x4d639, gunPlacement);
+register(0x4d79b, gpDrawCursorObject);
+register(0x4d639, gpGrid);
 register(0x4d149, showCurrentOrder);
 register(0x5eb6a, printLock);
 register(0x68a38, drawDragBox);
@@ -648,4 +703,3 @@ register(0x18c6a, displayWaypoints);
 register(0x1aeea, showUnitValues);
 register(0x2bce2, showObjectsValues);
 register(0x1b212, showResource);
-register(0x25974, drawBuildingBox);

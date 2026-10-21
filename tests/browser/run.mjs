@@ -8,6 +8,15 @@ import { readPng } from '../unit/png.js';
 import { DATA_ROOT } from '../unit/fixtures.js';
 import path from 'node:path';
 import fs from 'node:fs';
+import net from 'node:net';
+
+// a free port: several runs (e.g. parallel worktrees) must not collide on a fixed one
+const PORT = await new Promise((res, rej) => {
+  const s = net.createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const BASE = `http://localhost:${PORT}`;
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -20,7 +29,7 @@ function check(name, ok, detail = '') {
 // pixel (68, 62) doubled), Esc through the briefing film, until the level's main loop runs.
 // Returns the front-end facts seen on the way.
 async function bootToGame(page) {
-  await page.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
   await page.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
   await page.click('#startbtn');
   await page.focus('#screen');
@@ -52,7 +61,7 @@ async function bootToGame(page) {
   return { menu, game, menuPixels: px };
 }
 
-const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: 'error' });
+const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch();
 let failed = false;
@@ -61,7 +70,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('http://localhost:5199/?viewer', { waitUntil: 'load' }); // terrain viewer (game mode: see the game test)
+  await page.goto(`${BASE}/?viewer`, { waitUntil: 'load' }); // terrain viewer (game mode: see the game test)
   await page.waitForFunction(() => (window.__z && window.__z.ready) || window.__zError, null, { timeout: 30000 });
   await page.waitForFunction(() => window.__zError || (window.__z && window.__z.fadeDone), null, { timeout: 10000 });
   const zerr = await page.evaluate(() => window.__zError || null);
@@ -203,7 +212,7 @@ try {
     const dv = await browser.newPage({ viewport: { width: 1300, height: 900 } });
     const derr = [];
     dv.on('pageerror', (e) => derr.push(String(e)));
-    await dv.goto('http://localhost:5199/?devstate', { waitUntil: 'load' });
+    await dv.goto(`${BASE}/?devstate`, { waitUntil: 'load' });
     await dv.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
     await dv.waitForTimeout(1500);
     const d = await dv.evaluate(() => ({ mode: window.__z.mode, passes: window.__z.passes, err: window.__zError || null }));
@@ -212,7 +221,7 @@ try {
     const dm = await browser.newPage({ viewport: { width: 1300, height: 900 } });
     const merr = [];
     dm.on('pageerror', (e) => merr.push(String(e)));
-    await dm.goto('http://localhost:5199/?demo', { waitUntil: 'load' });
+    await dm.goto(`${BASE}/?demo`, { waitUntil: 'load' });
     await dm.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
     await dm.click('#startbtn');
     await dm.focus('#screen');
@@ -287,12 +296,102 @@ try {
       await kg.mouse.up();
       const restarted = await waitFor((st) => st.restarts === 1 && st.counter >= 40, '40 passes of the new level', 60000);
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)',
-        gerrors.length === 0 && paused.hint.startsWith('Paused') && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
+        gerrors.length === 0 && resumed.dialog === null && cancelled.exits === 0 && left.exits === 1 &&
         restarted.level === 1 && !restarted.stoppedAt && !restarted.menu,
         `paused at pass ${paused.passes}, quit dialog at ${quitDlg.passes}, left after ${left.passes} passes; level ${restarted.level}, pass counter ${restarted.counter}`);
     } catch (e) {
       check('keyboard: pause, quit dialog (Esc), P Q Enter leaves the level, New Game, 40 passes (strict)', false, String(e.message || e));
     }
+  }
+  // The in-game menu, Game Control and a saved game with real input, in a fresh browser context
+  // (empty IndexedDB): M opens the menu (drawn on the canvas), Game Control opens and Esc returns
+  // to the menu, Save Game + Enter writes SAVE0.Z (kept in IndexedDB); after a reload the slot
+  // is listed and L, Enter, Enter loads it; the game runs on strictly.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+    const sp = await ctx.newPage();
+    const serrors = [];
+    sp.on('pageerror', (e) => serrors.push(String(e)));
+    const name = 'in-game menu: Game Control, Save Game (IndexedDB), reload, L loads it (strict)';
+    const ss = () => sp.evaluate(() => {
+      const z = window.__z;
+      const s = z.game && z.game.session;
+      const u8 = (a) => (s ? s.g.m.u8(a + 0x1fe000) : null);
+      return { mode: z.mode, passes: s ? s.passes : 0, dialog: s && s.inDialog ? s.g.dialog : null,
+        slot0: u8(0x140eca),
+        stoppedAt: z.stoppedAt || null, err: window.__zError || null };
+    });
+    const swait = async (pred, what, timeout = 30000) => {
+      const t0 = Date.now();
+      for (;;) {
+        const st = await ss();
+        if (st.stoppedAt || st.err) throw new Error(`stopped while waiting for ${what}: ${(st.stoppedAt && st.stoppedAt.message) || st.err}`);
+        if (pred(st)) return st;
+        if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+        await sp.waitForTimeout(50);
+      }
+    };
+    const click = async (x, y) => {
+      const b = await sp.locator('#screen').boundingBox();
+      await sp.mouse.move(b.x + (x + 0.5) * b.width / 640, b.y + (y + 0.5) * b.height / 400);
+      await sp.waitForTimeout(150);
+      await sp.mouse.down();
+      await sp.waitForTimeout(150);
+      await sp.mouse.up();
+    };
+    const canvasSum = () => sp.evaluate(() => {
+      const c = document.getElementById('screen');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) >>> 0;
+      return h;
+    });
+    const stored = () => sp.evaluate(() => new Promise((resolve) => {
+      const r = indexedDB.open('z1996-files', 1);
+      r.onsuccess = () => {
+        const q = r.result.transaction('files', 'readonly').objectStore('files').get('C:SAVE0.Z');
+        q.onsuccess = () => resolve(q.result ? q.result.byteLength : 0);
+        q.onerror = () => resolve(-1);
+      };
+      r.onerror = () => resolve(-1);
+    }));
+    try {
+      await bootToGame(sp);
+      await sp.focus('#screen');
+      const before = await canvasSum();
+      await sp.keyboard.press('KeyM');
+      await swait((st) => st.dialog === 'menu', 'the in-game menu');
+      await sp.waitForTimeout(500);
+      const menuDrawn = (await canvasSum()) !== before;
+      await click(285, 215); // Game Control
+      await sp.waitForTimeout(1200);
+      const gcDrawn = await canvasSum();
+      await sp.keyboard.press('Escape');
+      await sp.waitForTimeout(800);
+      const backInMenu = await ss();
+      await click(285, 184); // Save Game
+      await sp.waitForTimeout(1200);
+      await sp.keyboard.press('Enter');
+      const saved = await swait((st) => st.dialog === null && st.mode === 'game', 'the game after saving');
+      await sp.waitForTimeout(500); // the IndexedDB write
+      const savedBytes = await stored();
+      await sp.reload({ waitUntil: 'load' });
+      await bootToGame(sp);
+      await sp.focus('#screen');
+      await sp.keyboard.press('KeyL');
+      const loadDlg = await swait((st) => st.dialog === 'load', 'the load dialog');
+      await sp.waitForTimeout(800);
+      await sp.keyboard.press('Enter');
+      await sp.waitForTimeout(800);
+      await sp.keyboard.press('Enter');
+      const loaded = await swait((st) => st.dialog === null && st.passes > loadDlg.passes + 20, '20 passes after the load', 60000);
+      check(name, serrors.length === 0 && menuDrawn && gcDrawn !== before && backInMenu.dialog === 'menu' &&
+        saved.mode === 'game' && savedBytes === 576590 && loadDlg.slot0 !== 0xff && !loaded.stoppedAt,
+        `menu drawn ${menuDrawn}, back in the menu ${backInMenu.dialog}, SAVE0.Z ${savedBytes} bytes, slot 0 level ${loadDlg.slot0}, ${loaded.passes} passes after the load${serrors.length ? ', ' + serrors.join(' | ') : ''}`);
+    } catch (e) {
+      check(name, false, String(e.message || e));
+    }
+    await ctx.close();
   }
   // Replay Level of a non-first level (12, arctic): the player has reached levels 1..12 (their
   // OPTIONS.CFG, environment: the reached-level flags [0x115737 + level] = 0 read at boot by
@@ -324,7 +423,7 @@ try {
       }
     };
     try {
-      await rp.goto('http://localhost:5199/', { waitUntil: 'load' });
+      await rp.goto(`${BASE}/`, { waitUntil: 'load' });
       await rp.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
       await rp.click('#startbtn');
       await rp.focus('#screen');

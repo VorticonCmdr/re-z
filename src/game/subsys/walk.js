@@ -13,7 +13,7 @@ import { roll02 } from './states.js';
 import { enterObject, followUnit } from './board.js';
 import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
-import { issueCommand } from './orders.js';
+import { issueCommand, stopPending } from './orders.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -1313,8 +1313,7 @@ function walkBackDone(g, ebp) {
     m.w8(ebp + 0x41, 0);
     m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
   }
-  if (!(m.u8(ebp + 0x5a) & 0x80)) return;
-  g.unsupported(0x7765c, 'walk back done with a pending order (+0x5a < 0)');
+  stopPending(g, ebp); // 0x77656
 }
 
 // FUN_000763c7: state 7, walking back to the formation spot
