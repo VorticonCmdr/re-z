@@ -2,13 +2,15 @@
 // +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
-import { vehicleFire, turretAttack } from './engage.js';
+import { vehicleFire, turretAttack, shellAtRecordTarget, fireMissiles, cpuTargetList, fireAtUnit, vehicleTarget, targetReaction, leadTarget } from './engage.js';
+import { aimSpread, createBullet } from './combat.js';
+import { createProjectile, createMissile } from './projectiles.js';
 import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
 import { nearView } from './sound.js';
 import { takeGroupOrder } from './states.js';
-import { followPath, advancePath, parkedCheck } from './movement.js';
+import { followPath, advancePath, directionTo, parkedCheck } from './movement.js';
 import { callStepper, updateSector, useObject } from './walk.js';
 import { unitsNearSector, mapCell } from './fxcommon.js';
 
@@ -57,7 +59,13 @@ export function vehicleGuard(g, ebp) {
     m.w8(ebp + 0x3d, 4);
     m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0xdf);
     if (m.u8(ebp + 0x78) !== 0) return;
-    g.unsupported(0x767bf, 'gun fires at the record +0x08 position (FUN_0006373b/0007698b)');
+    // 0x767bf: face the record position (FUN_00059cd8 from the position + (0xe, 0xc)), the
+    // muzzle FUN_0006373b, the shot FUN_0007698b of size +0x76, reload 0x64 - stat +0x20
+    const edi = m.u32(ebp + 8);
+    m.w8(ebp + 0x39, directionTo((m.u16(ebp + 0x2c) + 0xe) & 0xffff, (m.u16(ebp + 0x2e) + 0xc) & 0xffff, m.u16(edi + 0xe), m.u16(edi + 0x10)));
+    const p = gunMuzzle(g, ebp);
+    gunShot(g, ebp, p.ax, p.bx, p.cx, p.dx, m.u8(ebp + 0x76));
+    m.w8(ebp + 0x78, (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff);
     return;
   }
   // FUN_00057a18 is TEST EBP,EBP: never zero here
@@ -92,7 +100,7 @@ export function vehicleGuard(g, ebp) {
   if (r.dh === 0xff) return;
   if (((r.dl * 2) & 0xff) > m.u8(ebp + 4)) return; // ADD DL,DL; CMP DL,[EBP+4]; JA
   if (!isLiveEnemy(g, ebp, r.dh)) return;
-  g.unsupported(0x76888, 'gun target in range: aim and fire (0x76888)');
+  gunFire(g, ebp, r.dh); // 0x76888
 }
 
 // 0x7694c: on the other passes scan the facing +0x74 (cycling 0..7) without turning
@@ -108,7 +116,102 @@ function sweepScan(g, ebp) {
   if (r.dl * 2 > m.u8(ebp + 4)) return; // 32-bit SHL ECX,1; CMP ECX,EAX; JA
   if (!isLiveEnemy(g, ebp, r.dh)) return;
   m.w8(ebp + 0x39, m.u8(ebp + 0x74));
-  g.unsupported(0x76888, 'gun target in range: aim and fire (0x76888)');
+  gunFire(g, ebp, r.dh); // 0x76888
+}
+
+// 0x76888 (gun EBP, enemy DH in range): the CPU target list (FUN_0009c181); [0x13b518] = the
+// enemy; the gun's target (FUN_00075635); the muzzle FUN_0006373b; the aim point = the enemy +
+// (0, 0xc), led (FUN_0007483c, [0xff302] = +0x76, [0x115e64] = 0) and spread ((0x80 - accuracy,
+// boosted without +0x67 bit 7) >> 2, FUN_00063764); +0x34 = the direction to it; reloaded
+// (+0x78 = 0): the enemy reacts (FUN_00074020), the shot FUN_0007698b of size [0xff302], reload
+// 0x64 - stat +0x20
+function gunFire(g, ebp, dh) {
+  const m = g.m;
+  cpuTargetList(g, ebp, dh);
+  const esi = S(UNITS) + ((UNIT * dh) & 0xffff);
+  g.setd(0x13b518, esi);
+  vehicleTarget(g, ebp, esi); // FUN_00075635
+  const p = gunMuzzle(g, ebp);
+  let cx = m.u16(esi + 0x2c), dx = (m.u16(esi + 0x2e) + 0xc) & 0xffff;
+  g.setb(0xff302, m.u8(ebp + 0x76));
+  g.setb(0x115e64, 0);
+  [cx, dx] = leadTarget(g, ebp, esi, p.ax, p.bx, cx, dx);
+  let a = m.u8(ebp + 2);
+  if (!(m.u8(ebp + 0x67) & 0x80)) {
+    a = ((a >> 2) + a) & 0xff;
+    if (a & 0x80) a = 0x7f;
+  }
+  [cx, dx] = aimSpread(g, ebp, p.ax, p.bx, cx, dx, ((0x80 - a) & 0xffff) >> 2);
+  m.w8(ebp + 0x34, directionTo(p.ax, p.bx, cx, dx));
+  if (m.u8(ebp + 0x78) !== 0) return;
+  targetReaction(g, ebp, g.d(0x13b518)); // FUN_00074020
+  gunShot(g, ebp, p.ax, p.bx, cx, dx, g.b(0xff302));
+  m.w8(ebp + 0x78, (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff);
+}
+
+// FUN_0006373b: the muzzle of a gun: the position + the table 0x139484 [+0x39] (words); CX/DX
+// = the stat record's target +0xe/+0x10
+function gunMuzzle(g, ebp) {
+  const m = g.m;
+  const f = m.u8(ebp + 0x39);
+  const edi = m.u32(ebp + 8);
+  return {
+    ax: (m.u16(S(0x139484) + f * 4) + m.u16(ebp + 0x2c)) & 0xffff,
+    bx: (m.u16(S(0x139486) + f * 4) + m.u16(ebp + 0x2e)) & 0xffff,
+    cx: m.u16(edi + 0xe), dx: m.u16(edi + 0x10),
+  };
+}
+
+// FUN_0007698b: the shot of a gun by type: 5 a shell (sample 0x19, its volume [0x138da2] =
+// 0x64), 0x16 a bullet (range / blast from the stat record +5 / +6, engine pan flags near the
+// view, [0x1396b5]), 0x17 a shell (sample 0x19) drawn at double zoom (+0x21 bit 7); others two
+// missiles (kind 0x2a, sample 0x20) from the tubes 0x13b51c / 0x13b55c [+0x39] (dwords) to
+// the target + 0x13b59c / 0x13b5bc [+0x39] (words); every new projectile +0x1f + 1
+function gunShot(g, ebp, ax, bx, cx, dx, esi) {
+  const m = g.m;
+  const t = m.u8(ebp + 0x30);
+  const bump = (rec) => { if (rec !== null) m.w8(rec + 0x1f, (m.u8(rec + 0x1f) + 1) & 0xff); return rec; };
+  if (t === 5) {
+    g.setb(0x138da1, 0x19);
+    g.setb(0x138da2, 0x64);
+    const rec = createProjectile(g, ebp, ax, bx, cx, dx, esi);
+    g.setb(0x138da2, 0xff);
+    bump(rec);
+    return;
+  }
+  if (t === 0x16) {
+    const st = m.u32(ebp + 8);
+    m.w8(ebp + 0x71, m.u8(st + 5));
+    m.w8(ebp + 0x63, m.u8(st + 6));
+    if (nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+      g.setb(0x11d736, 2);
+      g.setw(0x11d734, g.w(0x13c96e));
+    }
+    g.setb(0x1396b5, 1);
+    createBullet(g, ebp, ax, bx, cx, dx, esi); // FUN_0005a611
+    g.setb(0x1396b5, 0);
+    return;
+  }
+  if (t === 0x17) {
+    g.setb(0x138da1, 0x19);
+    const rec = bump(createProjectile(g, ebp, ax, bx, cx, dx, esi));
+    if (rec !== null) m.w8(rec + 0x21, m.u8(rec + 0x21) | 0x80);
+    return;
+  }
+  const f = m.u8(ebp + 0x39);
+  for (const [tube, aim] of [[0x13b51c, 0x13b59c], [0x13b55c, 0x13b5bc]]) {
+    const x = (m.u32(S(tube) + f * 8) + m.u16(ebp + 0x2c)) & 0xffff;
+    const y = (m.u32(S(tube + 4) + f * 8) + m.u16(ebp + 0x2e)) & 0xffff;
+    const tx = (cx + m.u16(S(aim) + f * 4)) & 0xffff;
+    const ty = (dx + m.u16(S(aim + 2) + f * 4)) & 0xffff;
+    g.setw(0xf3e93, 0x2a);
+    g.setb(0x138d9f, 0x20);
+    g.setb(0x138da0, 0x64);
+    const rec = createMissile(g, ebp, x, y, tx, ty, esi);
+    g.setb(0x138da0, 0xff);
+    g.setw(0xf3e93, 0);
+    bump(rec);
+  }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -185,7 +288,53 @@ function recoil(g, ebp) {
   if (r.dl === null) { g.unsupported(0x57bf5, 'DL of an early exit of FUN_00077515 compared (unknown)'); return; }
   if (s8(r.dl) > m.s8(edi + 5)) return;
   if (((r.dl * 2) & 0xff) > m.u8(ebp + 4)) return;
-  g.unsupported(0x57c01, 'vehicle gun target in range: fire (FUN_0009c181, FUN_00057c22)');
+  // 0x57c01: the CPU target list (FUN_0009c181), the cycle restarts (+0x19 + 1), +0x63 =
+  // +0x23, the machine gun fires (FUN_00057c22), +0x22 = 0x66
+  cpuTargetList(g, ebp, r.dh);
+  m.w8(edi + 0x19, m.u8(edi + 0x19) + 1);
+  m.w8(ebp + 0x63, m.u8(edi + 0x23));
+  gunBurst(g, ebp, r.dh);
+  m.w8(edi + 0x22, 0x66);
+}
+
+// FUN_00057c22: the target's group gets the alarm (FUN_00074250) and, unless it already has a
+// target, this unit as its target (+0x3e = +0x77, +0x3b = +0x44 = [0xfe980]); accuracy +2 is
+// quartered when FUN_000599c1 (CLC) allows; the shot FUN_00060256 at the target (+0x46 = its
+// index, damage +0x76 = stat +0x25, the engine pan flags near the view); +2, +0x39, +0x42..
+// +0x47 and +0x76 restored
+function gunBurst(g, ebp, dh) {
+  const m = g.m;
+  const esi = S(UNITS) + ((0xb8 * dh) & 0xffff);
+  if (m.u8(esi + 0x5c) !== 0) {
+    const ebx = S(0x1857a4) + ((0x48 * m.u8(esi + 0x5d)) & 0xffff);
+    m.w8(ebx + 0x10, 0x4b);
+    if (m.u8(ebx + 0x3b) === 0xff) {
+      m.w8(ebx + 0x3e, m.u8(ebp + 0x77));
+      m.w8(ebx + 0x10, 0x4b);
+      m.w8(ebx + 0x3b, g.b(0xfe980));
+      m.w8(ebx + 0x44, g.b(0xfe980));
+    }
+  }
+  const acc = m.u8(ebp + 2);
+  m.w8(ebp + 2, acc >> 2); // FUN_00057ce0
+  const s42 = m.u16(ebp + 0x42), s44 = m.u16(ebp + 0x44), s46 = m.u16(ebp + 0x46);
+  m.w16(ebp + 0x46, dh);
+  const bl = m.u8(ebp + 2), bh = m.u8(ebp + 0x39), s76 = m.u8(ebp + 0x76);
+  m.w8(ebp + 0x76, m.u8(m.u32(ebp + 8) + 0x25));
+  if (nearView(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    g.setb(0x11d736, 1);
+    g.setb(0x1396b5, 1);
+    g.setw(0x11d734, g.w(0x13c96e));
+  }
+  fireAtUnit(g, ebp); // FUN_00060256
+  g.setb(0x1396b5, 0);
+  m.w8(ebp + 0x76, s76);
+  m.w8(ebp + 2, bl);
+  m.w8(ebp + 0x39, bh);
+  m.w16(ebp + 0x46, s46);
+  m.w16(ebp + 0x44, s44);
+  m.w16(ebp + 0x42, s42);
+  m.w8(ebp + 2, acc);
 }
 
 // FUN_00057aaa / FUN_00057aba (AH = 0x10 / 0xf0) -> 0x57aac: the high nibble of the stat slot's
@@ -306,6 +455,43 @@ function groupOrderIfIdle(g, ebp) {
   if (g.b(0x138b00) !== 0) takeGroupOrder(g, ebp);
 }
 
+// 0x5763c (+0x67 bit 5: fire at the order point +0x50/+0x52): stat record +0x22 = 0x66, +0x3d
+// = 4; with +0x67 bit 7 the turret attack 0x5815b; reloaded (+0x78 != 0): nothing; else the
+// record target +0xe/+0x10 is the order point while the turret faces it (FUN_00059cd8 from
+// the position) and fires (0x18: three missiles FUN_000584bf with [0x138afc] = 1; 0x20:
+// FUN_0001f6b8; others a shell FUN_00059895 from the muzzle, shots +0x1f + 1), reload +0x78 =
+// 0x64 - stat +0x20, the record target restored, FUN_0007b659; then 0x578d9
+function fireAtOrderPoint(g, ebp, edi) {
+  const m = g.m;
+  m.w8(edi + 0x22, 0x66);
+  m.w8(ebp + 0x3d, 4);
+  if (m.u8(ebp + 0x67) & 0x80) { turretAttack(g, ebp); return; } // 0x576d0
+  if (m.u8(ebp + 0x78) !== 0) { groupOrderIfIdle(g, ebp); return; } // 0x577a9 (bit 7 is clear)
+  const cx0 = m.u16(edi + 0xe), dx0 = m.u16(edi + 0x10);
+  const cx = m.u16(ebp + 0x50), dx = m.u16(ebp + 0x52);
+  m.w16(edi + 0xe, cx);
+  m.w16(edi + 0x10, dx);
+  const t = m.u8(ebp + 0x30);
+  if (t === 0x20) {
+    g.unsupported(0x57713, 'type 0x20 fires at the order point (FUN_0001f6b8)');
+    return;
+  }
+  m.w8(edi + 0x15, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), cx, dx));
+  if (t === 0x18) {
+    // 0x5774d: the volley without re-aiming ([0x138afc] = 1); +0x67 bit 5 ends cleared
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) | 0x20);
+    g.setb(0x138afc, 1);
+    fireMissiles(g, ebp);
+    g.setb(0x138afc, 0);
+    m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0xdf);
+  } else shellAtRecordTarget(g, ebp, edi); // 0x5776a
+  m.w8(ebp + 0x78, (0x64 - m.u8(m.u32(ebp + 8) + 0x20)) & 0xff);
+  m.w16(edi + 0xe, cx0);
+  m.w16(edi + 0x10, dx0);
+  takeGroupOrder(g, ebp); // FUN_0007b659
+  groupOrderIfIdle(g, ebp);
+}
+
 // 0x578e9 (passes with [0xfe91b] = 0): scan the facing +0x74 (cycling 0..7)
 function turretSweep(g, ebp) {
   const m = g.m;
@@ -357,10 +543,7 @@ export function vehicleUpdate(g, ebp) {
   }
   // 0x5761b
   edi = m.u32(ebp + 8);
-  if (m.u8(ebp + 0x67) & 0x20) {
-    g.unsupported(0x5763c, 'vehicle fires at its record position (0x5763c)');
-    return;
-  }
+  if (m.u8(ebp + 0x67) & 0x20) { fireAtOrderPoint(g, ebp, edi); return; } // 0x5763c
   // FUN_00057a18 is TEST EBP,EBP: never zero
   if (m.u8(ebp + 0x31) & 0x10) { turretAttack(g, ebp); return; } // 0x5815b
   if ((m.u8(ebp + 0x62) & 8) && (m.u8(ebp + 0x67) & 0x80)) { turretAttack(g, ebp); return; } // 0x577b8 -> 0x5815b

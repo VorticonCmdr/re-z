@@ -249,6 +249,7 @@ export class Session {
     // the last pass's recorded building drawing; before the first pass none (the level start's
     // first frame) [approx: the frame shown before pass 0 has no buildings of these types]
     pf.buildingDraws = this.g.buildingDraws || new Map();
+    pf.fxDraws = this.g.fxDraws || null; // the pass's effect draws (src/game/subsys/draw.js)
     pf.render(this.fb);
     this.fb.setPalette6(this.dac);
     return this.fb;

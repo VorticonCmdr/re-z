@@ -3,6 +3,7 @@
 // ([0xf3fd8] = 0x63517) and the arrival / blocked continuations. Static addresses in comments.
 import { enemyInRange, memberEngage, nearestMember } from './engage.js';
 import { orderTarget } from './cpuorders.js';
+import { attackOrderStays, groupOrderStays } from './ordercheck.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
@@ -13,7 +14,7 @@ import { roll02 } from './states.js';
 import { enterObject, followUnit } from './board.js';
 import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
-import { issueCommand, stopPending } from './orders.js';
+import { issueCommand, stopPending, stopUnit } from './orders.js';
 
 const s8 = (v) => (v << 24) >> 24;
 const w16 = (v) => v & 0xffff;
@@ -421,8 +422,7 @@ export function orderDone(g, ebp) {
     if (w16(m.u16(ebp + 0x2c) + 8) !== m.u16(ebp + 0x50) || w16(m.u16(ebp + 0x2e) + 8) !== m.u16(ebp + 0x52)) return;
     m.w8(ebp + 0x5a, 0);
   } else if (al === 5 || al === 2) {
-    g.unsupported(0x7b40a, 'order 2/5 completion check (FUN_0007b492)');
-    return;
+    if (attackOrderStays(g, ebp)) return; // 0x7b40a: FUN_0007b492 (CF: the order stays)
   } else if (al === 0xc) {
     m.w8(ebp + 0x5a, 0);
     check = false;
@@ -439,8 +439,7 @@ export function orderDone(g, ebp) {
       return;
     }
   } else if (ga === 5 || ga === 2 || ga === 0xc) {
-    g.unsupported(0x7b460, 'group order 2/5/0xc check (FUN_0007b546)');
-    return;
+    if (!groupOrderStays(g, ebp)) return; // 0x7b460: FUN_0007b546 (CLC: complete or gone)
   } else return;
   // 0x7b467: take the group's order
   if (m.u8(ebp + 0x79) === 2 && (ga === 5 || ga === 0xfb)) { // FUN_0007586c
@@ -896,7 +895,21 @@ function nearOrderTarget(g, ebp) {
   const m = g.m;
   if (m.u16(ebp + 0x54) !== 2) return false;
   if (!within(g, ebp, m.u16(ebp + 0x50), m.u16(ebp + 0x52), m.u8(ebp + 0x71))) return false;
-  g.unsupported(0x7a568, 'leader reached its order-2 target (0x79855, 0x57379, 0x7a326, 0x775fd)');
+  arrived(g, ebp); // 0x7a568: FUN_00079855
+  const grp = g.d(0xf3f84);
+  // FUN_00057379: an order 1 at its own position + 8 for the group
+  m.w8(ebp + 0x5a, 1);
+  m.w8(grp + 0x3a, 1);
+  const bx = w16(m.u16(ebp + 0x2c) + 8);
+  m.w16(ebp + 0x50, bx);
+  m.w16(grp + 0x2c, bx);
+  const by = w16(m.u16(ebp + 0x2e) + 8);
+  m.w16(ebp + 0x52, by);
+  m.w16(grp + 0x2e, by);
+  g.setd(0xf3f84, grp);
+  orderDone(g, ebp);
+  dropChains(g, ebp); // FUN_0007a326
+  stopUnit(g, ebp); // FUN_000775fd
   return true;
 }
 
