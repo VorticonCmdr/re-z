@@ -2837,6 +2837,17 @@ oracle outside the classes (tests/unit/levelplay.test.js); [scen] an oracle run 
 - The sprite list colour slots 8..11 are all FUN_0005f3b7 (table 0xf44fc..0xf4508; a remains object of team 1 uses 9)
   (render/playfield.js setColour); the random smoke FUN_0002c251 of burning objects (0x49f45) and fort effects
   (0x82c08) uses fort.js smoke. [oracle: level 3]
+- The player's attack order (src/game/subsys/attackclick.js, called from orders.js clickOnUnit for an enemy unit, 0x683eb):
+  soldiers FUN_000726b1: the clicked unit's group (-(group + 1)) or lone unit index as order word, command 5 (FUN_00046a75
+  with [0x1436c4] = 1), order cursor 0xadf, marker FUN_000732a5, "outnumbered" speech FUN_000464e8 when FUN_000728e9 finds the
+  squad alone in its list and the target group stronger than twice its strength (FUN_000968d2), else the attack
+  acknowledgement FUN_00045fd6 (7 phrases at 0x1157e5, bits 0x10d2ab). The hover over an enemy unit gives the attack pointer
+  (type 1, sprite 4, path preview FUN_0005eefa; also 0x19d6e / 0x19cdb / 0x19d3d shapes). [scen: level 3, a squad selected and
+  an attack ordered on a soldier of group 124: the whole memory after 70 passes equals the oracle]
+  Ground / building attack clicks (0x727ab: FUN_00028baf, FUN_00019e97, FUN_0002a233, FUN_00045f7d) are translated [static]
+  only. Gated: guns and vehicles (FUN_00072cbb), types 0x24 / 0x26, the pointer of selected units of kind 3 / 0xf / 0x11 / 0x12
+  (0x19579..0x19a2b), the pointer of a selected unit with +0x95 units. A gun that loses its target (FUN_00057379 via 0x74de8) now
+  stands the group (walk.js orderAtOwnPlace).
 - Miles and the speech/ambient bytes (levels 5, 8, 17 from loop heads 2373 / 2200 / 1400): the divergence was the ORACLE's model.
   emu_m2.py stubs every AIL wrapper: AIL_allocate_sample_handle returns the constant 0x84c100 (AIL_RET) and AIL_sample_status
   (wrapper 0xa16e1, library 0xaee60) 0, so the game's free-channel test FUN_00022b1e (status == 2, SMP_DONE) never holds and

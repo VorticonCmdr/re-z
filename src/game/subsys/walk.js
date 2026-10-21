@@ -913,6 +913,22 @@ function nearOrderTarget(g, ebp) {
   return true;
 }
 
+// FUN_00057379 (EAX = the group): an order 1 at the unit's own position + 8 for the group, the group
+// becomes [0xf3f84], then FUN_0007b3b5
+export function orderAtOwnPlace(g, ebp, grp) {
+  const m = g.m;
+  m.w8(ebp + 0x5a, 1);
+  m.w8(grp + 0x3a, 1);
+  const bx = w16(m.u16(ebp + 0x2c) + 8);
+  m.w16(ebp + 0x50, bx);
+  m.w16(grp + 0x2c, bx);
+  const by = w16(m.u16(ebp + 0x2e) + 8);
+  m.w16(ebp + 0x52, by);
+  m.w16(grp + 0x2e, by);
+  g.setd(0xf3f84, grp);
+  orderDone(g, ebp);
+}
+
 const s16 = (v) => (v << 16) >> 16;
 
 // FUN_00029255: is (ax, bx) inside object record dh (0x1b188c, 0x28 bytes): at or right of /

@@ -17,7 +17,7 @@ import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
 import { createProjectile, createMissile } from './projectiles.js';
-import { orderDone } from './walk.js';
+import { orderDone, orderAtOwnPlace } from './walk.js';
 import { stateIdle } from './states.js';
 
 const UNITS = S(0x162e54);
@@ -863,7 +863,7 @@ function targetLost(g, ebp, full) {
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
   m.w8(ebp + 0x67, m.u8(ebp + 0x67) & 0x7f);
   if (!full) return;
-  if (m.u8(ebp + 0x79) === 2) { g.unsupported(0x74de8, 'gun loses its target (FUN_00057379)'); return; }
+  if (m.u8(ebp + 0x79) === 2) { orderAtOwnPlace(g, ebp, groupOf(g, ebp)); return; } // 0x74de8: FUN_00057379
   orderDone(g, ebp); // FUN_0007b3b5
 }
 

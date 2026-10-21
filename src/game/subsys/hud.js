@@ -198,11 +198,11 @@ function pointerWithSelection(g) {
     if (!(m.u8(ebp + 0x31) & 0x10)) return noPointer(g);
     return g.unsupported(0x19c3e, 'pointer of a turning gun (FUN_0005885a)');
   }
-  if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
+  if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
   // 0x19adf: an enemy unit under the pointer gives the attack pointer
   const pu = g.d(0x1dfc89);
   if (pu !== 0 && m.u8(pu + 0xa5) === 0 && !(m.u8(pu + 0x67) & 0x40) && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) {
-    return g.unsupported(0x19d0c, 'attack pointer over an enemy unit (path preview)');
+    return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8); // 0x19d0c: the attack pointer
   }
   // 0x19b09
   ebp = selectedUnit(g);
@@ -215,7 +215,7 @@ function pointerWithSelection(g) {
     if (objectAt(g, ax, bx)) return g.unsupported(0x19b4f, 'pointer over an object with a selection');
   }
   // 0x19bc2
-  if (markerAtPointer(g)) return g.unsupported(0x19d6e, 'pointer over a marker record (0x2d pointer + path preview)');
+  if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
   // 0x19bcd (0xf3ce1 != 0 here)
   ebp = selectedUnit(g);
   if (m.u8(ebp + 0x79) === 2) return noPointer(g);
@@ -237,6 +237,17 @@ function pointerWithSelection(g) {
   g.setw(0xf3db7, 3);
   g.setw(0xf3d5f, 0xfff8);
   g.setw(0xf3d61, 0xfff8);
+  pathPreview(g);
+}
+
+// 0x19d0c / 0x19d6e / 0x19cdb / 0x19d3d: a pointer shape (type [0xf3d5d], sprite [0xf3db7], hot spot
+// [0xf3d5f] / [0xf3d61]) followed by the path preview FUN_0005eefa
+function shapeWithPreview(g, type, sprite, hx, hy) {
+  g.setb(0xfe974, 1);
+  g.setw(0xf3d5d, type);
+  g.setw(0xf3db7, sprite);
+  g.setw(0xf3d5f, hx);
+  g.setw(0xf3d61, hy);
   pathPreview(g);
 }
 

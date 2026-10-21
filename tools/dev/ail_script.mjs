@@ -27,8 +27,13 @@ if (dump) {
 }
 const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
 s.g.ailLog = [];
+// SCRIPT='L<k>:mouse:AX,BX,CX,DX;L<k>:make:SCAN;...' (oracle syntax, k = 1 the start loop head) delivers input
+const evs = (process.env.SCRIPT || '').split(';').filter(Boolean).map((e) => { const [w, kind, val] = e.split(':'); return { k: +w.slice(1), kind, val }; });
 let p = 0;
 for (; p < Number(nArg); p++) {
+  for (const ev of evs.filter((e) => e.k === p + 1)) {
+    if (ev.kind === 'mouse') { const [ax, bx, cx, dx] = ev.val.split(',').map((v) => parseInt(v, 0)); s.mouse.push({ mouse: { ax, bx, cx, dx } }); } else s.keyEvent(parseInt(ev.val, 0));
+  }
   s.addTicks(4);
   try { s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); break; }
 }
