@@ -81,7 +81,14 @@ const FLAG1 = '17df44=0,1635b0=c0:2,1635b2=410:2';
 // (bit 0x40: only a unit with a group strength may enter): FUN_00097ac6 reaches FUN_00078d2a (0x97aeb)
 const CPU1 = '14382c=0:4,17debe=c0';
 
+// planning forced at pass 0 with the CPU's only territory (1, its fort) given to team 0: the CPU
+// groups have no own territory (FUN_0009b988 towards territory -1 reads the real-mode low memory;
+// gates 0x9b2ec / 0x9a153)
+const NT1 = '14382c=0:4,17deae=0';
+
 const C = {
+  nt1_head2: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
+  nt1_head6: [20, 0, 0, 0, 5243, 201, 0, 242, 3, 12, 1, 1],
   cpu1_head1: [20, 0, 0, 0, 1298, 206, 0, 256, 3, 2, 1, 0],
   cpu1_head3: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
   flag1_head1: [20, 0, 0, 0, 2541, 258, 0, 256, 3, 4, 1, 0],
@@ -175,6 +182,17 @@ test('computer planning with a territory that needs a group strength (FUN_00097a
   let diff = 0;
   await play('14382c=0:4', 4, { 3: (mem) => { diff = classifyIngame(mem, oracle('cpu1_head3'), NAMES).rest.length; } });
   assert.ok(diff > 0, 'without the territory flag the planning differs: loop head 3');
+});
+
+test('computer planning without an own territory (territory -1, low memory reads) equals the oracle', async () => {
+  const snaps = {
+    2: (mem) => check(mem, 'nt1_head2', C.nt1_head2),
+    6: (mem) => check(mem, 'nt1_head6', C.nt1_head6),
+  };
+  await play(NT1, 7, snaps);
+  let diff = 0;
+  await play('14382c=0:4', 7, { 6: (mem) => { diff = classifyIngame(mem, oracle('nt1_head6'), NAMES).rest.length; } });
+  assert.ok(diff > 0, 'with the territory kept the planning differs: loop head 6');
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {

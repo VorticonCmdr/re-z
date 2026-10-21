@@ -486,8 +486,7 @@ export function fn9b1df(g) {
     const tt = targetTerritory(g, ebp);
     if (tt === null || tt !== near) {
       g.setd(0xf4134, near);
-      if (near === 0xffffffff) g.unsupported(0x9b2ec, 'FUN_0009b988 towards territory -1 (no own territory)');
-      else fn9b988(g, ebp, near, 1);
+      fn9b988(g, ebp, near, 1); // near = -1 without an own territory: low memory is read (territory.js terrByte)
     }
     const grp = GROUPS + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
     m.w8(grp + 0x3b, 0xff);
@@ -648,7 +647,6 @@ export function fn9a101(g) {
     const t = groupTargetTerritory(g, esi);
     if (t === null || m.u8(t + 8) === 1 || m.u16(t + 0x16) !== 0) continue;
     const terr = m.u32(esi + 0xc);
-    if (terr === 0xffffffff) { g.unsupported(0x9a153, 'FUN_0009b988 towards territory -1'); return; }
     fn9b988(g, unitAt(m.u8(esi + 0x13)), terr, 0);
   }
 }

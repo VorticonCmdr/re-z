@@ -244,13 +244,13 @@ export function fn9b988(g, ebp, esi, eax = 0) {
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 1);
   g.setw(0xf3e13, eax); // AX of the caller (0x9b9aa)
-  let ax = m.u8(esi + 0x12) << 4;
-  let bx = m.u8(esi + 0x13) << 4;
-  if (m.u8(esi + 0x18) & 1) {
+  let ax = terrByte(g, esi, 0x12) << 4;
+  let bx = terrByte(g, esi, 0x13) << 4;
+  if (terrByte(g, esi, 0x18) & 1) {
     ax = u16(g.w(0xf3d1b) + 0x50);
     bx = u16(g.w(0xf3d1d) + 0xdc);
   }
-  if (m.u8(esi + 0x18) & 2) {
+  if (terrByte(g, esi, 0x18) & 2) {
     ax = u16(g.w(0xf3d1f) + 0x50);
     bx = u16(g.w(0xf3d21) - 0x50);
   }
@@ -263,10 +263,24 @@ export function fn9b988(g, ebp, esi, eax = 0) {
   fn46a75(g);
 }
 
+// byte [esi + off] of a territory record; the territory -1 of a CPU group without a territory
+// (0xffffffff, FUN_0009b988's caller passes it on) wraps to the real-mode low memory, which comes
+// from the environment (g.env.lowMemory, as src/game/subsys/engage.js cpuHold)
+function terrByte(g, esi, off) {
+  const a = (esi + off) >>> 0;
+  if (a >= 0x1000) return g.m.u8(a);
+  const lm = g.env.lowMemory;
+  if (!lm || typeof lm.u8 !== 'function') {
+    g.unsupported(0x9b9b0, `territory -1: byte at linear 0x${a.toString(16)} needs env.lowMemory`);
+    return 0;
+  }
+  return lm.u8(a);
+}
+
 // FUN_00097ac6: CF = the territory's flags forbid this unit's state
 export function fn97ac6(g, esi, ebp) {
   const m = g.m;
-  const f = m.u8(esi + 0x18);
+  const f = terrByte(g, esi, 0x18);
   if (f & 0x20 && m.u8(ebp + 0x79) === 1) return true;
   if (!(f & 0x40)) return false;
   const s = m.u8(ebp + 0x79);
