@@ -2307,6 +2307,73 @@ all equal the original with no classified byte.
   0x6aac2). [reg: combat880 deaths at relative passes 98 (unit 2, bullet), 114 (the jeep),
   116 (unit 0)] Branches the captures do not reach stay gated (guns, other vehicle types,
   shells, wrecks on blocked ground 0x7882e, selection lists, the "enemy destroyed" speech).
-- Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
+- (Superseded by "Combat completion" below: the effects are drawn.) Previously not drawn: bullets, pixel effects and
   projectiles (render/playfield.js gates; their simulation state effects are ported).
 
+
+### Combat completion: vehicle and gun fire, rockets, explosion damage, effect drawing
+
+Evidence kinds: [oracle] = tools/oracle/emu_m2.py --ingame from a level's loop head, compared
+with level_bisect / level_pass_cmp (0 bytes outside the INGAME classes); [static] = listing only.
+New fixtures `local/captures/oracle/play/NN_pN.emu.bin`: levels 5 (940), 8 (930), 12 (1000), 13
+(1000), 16 (450), 17 (1000), all asserted in tests/unit/levelplay.test.js (the strict stops moved
+from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later).
+
+- Vehicle fires at the order point (0x5763c, +0x67 bit 5): [oracle: level 8 pass 560..930, level
+  17]. Muzzle FUN_0005872b (0x26 body table 0x13bd80; 0x22 body 0x13bd90 + turret 0x138d1c;
+  others FUN_0006373b with turret tables 0x13bb8f/0x13bb90) + FUN_000587ef offsets (0x6 0x138b02,
+  0x1e 0x138b42, 0x19 0x138b62, 0x26 0x138b22), shell FUN_00059895 with sample by type
+  (FUN_00058362: 0x19 0x12, 0x1e 0x15, 6 0x16), reload 0x64 - stat +0x20, FUN_0007b659. Type 0x18
+  fires three missiles (FUN_000584bf, FUN_00059561 kind 0x29, tube tables 0x138b84 / 0x138c04,
+  follow-up offsets 0x138cc4 / 0x138ce4) [oracle: level 15 pass 644 shell, level 20 launcher
+  [static]]. Types 0x20 (FUN_0001f6b8) and 0x26 (FUN_0005968b) stay gated.
+- Vehicle shells FUN_00058255 for 0x6 / 0x19 / 0x1e: spread (0x80 - accuracy) >> 2, shell
+  projectile, +0x1f + 1; shell lead FUN_0007483c 0x7485a (n = (distance byte << 4) / [0xff302]
+  & 0x3f steps of the target's chain words along its facing) [oracle: levels 5 / 9 / 15 / 17].
+- Vehicle turret scan fire 0x57c01 / FUN_00057c22 (the machine gun burst with accuracy / 4,
+  group alarm) [oracle: level 17], gun fire 0x76888 / 0x767bf / FUN_0007698b (types 5 shell with
+  volume [0x138da2], 0x16 bullet, 0x17 shell with +0x21 bit 7, others two missiles kind 0x2a
+  sample 0x20, tables 0x13b51c / 0x13b55c / 0x13b59c / 0x13b5bc) [static; the gun scan paths
+  are first reached after pass 2900 of levels 3 / 4 / 9 / 11].
+- Order 0xc for +0x79 = 3 / 0xf / 0x10 (0x7a8a6 / 0x7a834 / 0x7a86d): member loops with
+  FUN_0007a8df (state 0x15, rocket soldiers: loop stops at the first listed member), 0x7a780
+  (state 0x49), 0x7a6cc (state 0x4a) [oracle: levels 12 / 13 pass 419 / 322]. State 0x15
+  FUN_000759ec -> FUN_00075b38: missile FUN_00059561 (kind 0, sample 0x1d, table 0x13ad10)
+  [oracle]. States 0x49 / 0x4a (FUN_00075a2e / FUN_00075a76) stay gated.
+- Missile flight (FUN_000590c5, +0x21 bit 0): trails FUN_00059383 (two records of 0x16e424),
+  terrain stop, rotozoom draw (sprites 0x14e1 / 0x1531 / 0x656 + frame), launch flash FUN_000599ec
+  (sprite 0x161 + rand & 3, one RNG call unless +0x21 bit 1) [oracle: level 17 / 20]; second
+  sample volume FUN_00022b87. do_missile_trails draws sprite 0x65a + frame through the rotozoom
+  with angle 0 / zoom 1, or (+7 bit 0) 0xff - [0x180acc] (the EBP left by do_bullets) [static].
+- State 0x42 FUN_000758d0 (grenade at the order point, 0xd80 branch of FUN_00062b4d) and state
+  0x44 FUN_00061818 (soldier going down: sample 0x67, death at frame 0xe / jungle 0x11)
+  [oracle: levels 2 / 14 / 19 plus pokes of the frame counter 9 / 10 on level 14 pass 577].
+- Explosion damage (FUN_00082e0c): buildings 0x3f7fb (damage sprite table 0x10cde6 by tenths,
+  speech 0x727 via FUN_000462a4; the destroy path FUN_0003ea87 gated) [oracle: level 8 pass
+  148..930]; trees (FUN_00028aa3 hit: object freed, class cleared, three falling parts
+  FUN_0006afc4 with sprites [0x11572d + planet * 2]); objects FUN_000838df (debris, +0xf health;
+  destroyed objects: sparks, cells back to 0x16, class 0x1c cleanup FUN_00083c57; barrels and
+  FUN_00083c05 gated); tree / rock records FUN_00044288 (health at [0xf40a0] + 5, falling:
+  FUN_000446fa rubble, area rebuild FUN_000447b2, rock chunks FUN_0006adb4 and sparks
+  FUN_00044505); road craters FUN_00083d97 [oracle: levels 8 / 12 / 13 / 17 to pass 1000, 930].
+- Death of a vehicle by bullet or blast (FUN_0008479d): the type's burning pieces (0x22 0x8490b,
+  0x1e 0x84a26, 6 0x84b1b, 0x19 0x84c3b, 0x18 0x84d30, 0x20 0x84dfa, 0x24 0x84ec4), the thrown
+  piece's +0xc = 0xf4; `spawnParticles` now returns the last particle (EBP after the call).
+  Bullet kills (0x5a4a3) run FUN_0008479d with [0x138d9c] = 1 [oracle: levels 3 / 5 / 6 reached
+  it after pass 2600; static for the vehicle branches].
+- Unit target FUN_0004b57b: object +0x36 (0x4b5f0), turret targets (0x4b64b) and FUN_00073324
+  (0x4b636) translated [oracle: levels 5 / 8 / 16 passes 540..940].
+- The XMIDI trigger flag 0x11de7c joined the "mixer" environment class of the in-game
+  comparison (the port runs the Miles trigger callback FUN_0002314e, the oracle stubs Miles;
+  level 17 pass 480).
+- Drawing: the SVGA draw-time state of the combat effects needs no memory model: do_pixel_fx,
+  do_bullets, do_missile_trails, do_projectiles and play_shwing draw straight to the screen, so
+  the simulation records their draw calls in `g.fxLog` / `g.fxDraws` (opened by do_pixel_fx,
+  closed after play_shwing): sprite [0, ax, bx, cx], colour slot [1, n], rotozoom [2, ax, bx, cx,
+  angle, zoom], one SVGA put-pixel [3, x, y, colour] (bullet dots, plain / 2x2 / shaded particle
+  dots). The renderer (`Playfield.drawFx`, `Session.render`) replays them in order after the
+  sprite list; without a recording the old gates apply. [reg: combat880 frames 40..600, 57
+  frames, 52 exact and 5 classified; but only 10 of them hold effect ops and all of those lie
+  outside the 544 x 368 viewport, so effect pixels themselves are [static] / unit-tested (tests/
+  unit/fxdraw.test.js)]. Not recorded and still gated: the drag box, the line-of-sight debug
+  (0xff356), the damaged-building smoke already in the sprite list.

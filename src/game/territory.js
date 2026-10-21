@@ -1103,7 +1103,7 @@ function areaBit(g, esi, ax) {
 }
 
 // FUN_000447b2
-function buildArea(g, ebp) {
+export function buildArea(g, ebp) {
   const m = g.m;
   g.setb(0x10cbf9, 5);
   g.setd(0x1ebf68, ebp);
