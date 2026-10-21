@@ -3,12 +3,9 @@
 // territory capture, and the pickup crates (class 0x6b, map cell 0x24, FUN_000780d9).
 // Static addresses in comments; CF returns become booleans.
 import { S } from '../memory.js';
-import { cstr } from '../crt.js';
-import { releaseSample, defineSample } from '../sound.js';
-import { playSample } from './sound.js';
 import { findTerritory, TERR_END, fn2b533, fn2b263 } from '../territory.js';
 import { fn368cc } from '../screen-panel.js';
-import { speechRequest } from './speech.js';
+import { speechRequest, compMessage } from './speech.js';
 import { gunCount } from './panel.js';
 import { productionTime } from './draw.js';
 import { updateRecords } from './cpuplayer.js';
@@ -36,23 +33,6 @@ export function teamMessage(g, ebp, code) {
   speechRequest(g, 4, code);
 }
 
-// FUN_00046364 -> FUN_000463b2 (EAX = 8): once, while the local team's fort stands ([0x10d43d +
-// team] = 0xff; [0x10cc4f] = 0), the warning sample 8 is loaded into slot 0 and played
-// (FUN_000238b3: "?omp08.raw" by language [0x10d44b] - 2, the file name formats 0x146949..;
-// the cached test against [0x11de78] never holds: nothing writes it) and [0x10cc4f] = the byte
-// 0x10d019 + 8 * 4 + 2
-function flagLostMessage(g) {
-  if (g.b(0x10d43d + g.b(0xfe91d)) !== 0xff || g.d(0x10cc4f) !== 0) return;
-  if (g.d(0x11de54) !== 0 && g.b(0x13446b) !== 0) {
-    releaseSample(g, 0); // FUN_000221ba(0)
-    const k = (g.b(0x10d44b) - 2) & 0xff;
-    const fmt = [0x146949, 0x146957, 0x146965, 0x146973][k] ?? 0x146981;
-    const name = cstr(g.m, S(fmt)).replace('%2.2i', '08');
-    if (defineSample(g, 0, name, 0xff, 0, 0, 0x2b11, 0x7f) === 0) playSample(g, 0);
-  }
-  g.setd(0x10cc4f, g.b(0x10d019 + 8 * 4 + 2));
-}
-
 // ---------------------------------------------------------------------------------------
 // FUN_00078390 (class 0x6a): a unit standing on the flag of a territory (FUN_0009c1c5) that its
 // team does not own and whose +0x16 is at most 0x1d3 captures it. The handler returns AL = 0.
@@ -75,7 +55,7 @@ export function flagCell(g, ebp) {
   else {
     g.setb(0x1fb12e, 1);
     if (g.b(0x10cc46) !== 4 && g.b(0xfe91d) === g.b(0x10cc46)) {
-      flagLostMessage(g); // FUN_00046364
+      compMessage(g, 8); // FUN_00046364 -> FUN_000463b2 (src/game/subsys/speech.js)
     }
   }
   m.w16(esi + 0x16, 0x1fe);

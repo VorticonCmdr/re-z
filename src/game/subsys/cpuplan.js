@@ -137,7 +137,7 @@ export function fn964ac(g) {
 }
 
 // FUN_0009bb7a: territories sharing a border segment with `esi` -> NEIGH, count [0x143820]
-function neighbours(g, esi) {
+export function neighbours(g, esi) {
   const m = g.m;
   g.setd(0x143820, 0);
   if (esi === 0xffffffff || m.u16(esi) === 0xffff) return 0;

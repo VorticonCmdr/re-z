@@ -15,6 +15,13 @@ const { c, error } = await levelSetupFromCapture(Number(lv));
 if (error) throw error;
 const s = await endgameSession(c, { strict: strictArg !== '0' });
 applyPokes(s.g, pokes || '');
+// MARKPOKE=ADDR:pokes: the pokes are applied the first time the CPU turn writes marker ADDR (the
+// oracle's '@SITE#1:poke:...' event)
+if (process.env.MARKPOKE) {
+  const [a, pk] = process.env.MARKPOKE.split(':', 2).length === 2 ? [process.env.MARKPOKE.split(':')[0], process.env.MARKPOKE.slice(process.env.MARKPOKE.indexOf(':') + 1)] : [];
+  let done = false;
+  s.g.markHook = (x) => { if (!done && x === parseInt(a, 16)) { done = true; applyPokes(s.g, pk); } };
+}
 if (dumpOut) fs.writeFileSync(dumpOut, s.g.m.u8a.subarray(0x21f000, 0x860000));
 let p = 0, r;
 const seen = new Set();

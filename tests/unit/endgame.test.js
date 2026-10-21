@@ -86,7 +86,19 @@ const CPU1 = '14382c=0:4,17debe=c0';
 // gates 0x9b2ec / 0x9a153)
 const NT1 = '14382c=0:4,17deae=0';
 
+// FUN_0009b671 / FUN_0009b6c2 (reinforce a territory): unit 0 (team 0) stands in the neutral territory 4
+// (+0xa = 0x40 >= +0xc) and is put on the CPU's target list (0x1fb3b0) at the call, as the oracle's
+// '@9b671#1:poke:1fb134=1:4,1fb3b0=0,1fb3b1=ff' event does: FUN_0009bb7a, 9b88c / 9b8ec, 9b721 and 9b7d9 run
+// (9b798 / 9b988 are not reached: [static] only)
+const RF1 = '14382c=0:4,162e80=190:2,162e82=208:2,17df0a=40:2';
+const RF1_HOOK = (g) => {
+  let done = false;
+  g.markHook = (a) => { if (a === 0x99baa && !done) { done = true; applyPokes(g, '1fb134=1:4,1fb3b0=0,1fb3b1=ff'); } };
+};
+
 const C = {
+  rf1_head1: [20, 0, 0, 0, 1298, 206, 0, 256, 3, 2, 1, 0],
+  rf1_head3: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
   nt1_head2: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
   nt1_head6: [20, 0, 0, 0, 5243, 201, 0, 242, 3, 12, 1, 1],
   cpu1_head1: [20, 0, 0, 0, 1298, 206, 0, 256, 3, 2, 1, 0],
@@ -193,6 +205,17 @@ test('computer planning without an own territory (territory -1, low memory reads
   let diff = 0;
   await play('14382c=0:4', 7, { 6: (mem) => { diff = classifyIngame(mem, oracle('nt1_head6'), NAMES).rest.length; } });
   assert.ok(diff > 0, 'with the territory kept the planning differs: loop head 6');
+});
+
+test('computer planning reinforcing a territory (FUN_0009b6c2 chain) equals the oracle', async () => {
+  const snaps = {
+    1: (mem) => check(mem, 'rf1_head1', C.rf1_head1),
+    3: (mem) => check(mem, 'rf1_head3', C.rf1_head3),
+  };
+  await play(RF1, 4, snaps, RF1_HOOK);
+  let diff = 0;
+  await play(RF1, 4, { 3: (mem) => { diff = classifyIngame(mem, oracle('rf1_head3'), NAMES).rest.length; } });
+  assert.ok(diff > 0, 'without the target list entry the planning differs: loop head 3');
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {
