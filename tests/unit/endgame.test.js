@@ -77,7 +77,13 @@ const CM1 = '1635b5=1,1637dd=1,163a05=1,163c2d=1';
 // salute) and the local player's loss message (FUN_00046364: sample 8) plays
 const FLAG1 = '17df44=0,1635b0=c0:2,1635b2=410:2';
 
+// the computer player's planning block forced at pass 0 ([0x14382c] = 0) with territory 1 flagged 0xc0
+// (bit 0x40: only a unit with a group strength may enter): FUN_00097ac6 reaches FUN_00078d2a (0x97aeb)
+const CPU1 = '14382c=0:4,17debe=c0';
+
 const C = {
+  cpu1_head1: [20, 0, 0, 0, 1298, 206, 0, 256, 3, 2, 1, 0],
+  cpu1_head3: [20, 0, 0, 0, 5256, 204, 0, 242, 3, 12, 1, 1],
   flag1_head1: [20, 0, 0, 0, 2541, 258, 0, 256, 3, 4, 1, 0],
   flag1_head6: [20, 0, 0, 0, 7430, 253, 0, 242, 3, 15, 1, 1],
   cm1_head125: [20, 0, 0, 0, 2851, 302, 0, 232, 3, 16, 1, 1],
@@ -158,6 +164,17 @@ test('flag capture by a team-1 soldier on a team-0 flag and the local loss messa
   let diff = 0;
   await play('1635b0=c0:2,1635b2=410:2', 7, { 1: (mem) => { diff = classifyIngame(mem, oracle('flag1_head1'), NAMES).rest.length; } });
   assert.ok(diff > 0, 'without the owner poke the capture does not happen: loop head 1 differs');
+});
+
+test('computer planning with a territory that needs a group strength (FUN_00097ac6 -> FUN_00078d2a) equals the oracle', async () => {
+  const snaps = {
+    1: (mem) => check(mem, 'cpu1_head1', C.cpu1_head1),
+    3: (mem) => check(mem, 'cpu1_head3', C.cpu1_head3),
+  };
+  await play(CPU1, 4, snaps);
+  let diff = 0;
+  await play('14382c=0:4', 4, { 3: (mem) => { diff = classifyIngame(mem, oracle('cpu1_head3'), NAMES).rest.length; } });
+  assert.ok(diff > 0, 'without the territory flag the planning differs: loop head 3');
 });
 
 test('negative controls: no poke, no level end; the RNG and the cheer phrases reach the compared state', async () => {

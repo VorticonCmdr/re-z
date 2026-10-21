@@ -9,6 +9,7 @@ import { S } from './memory.js';
 import { rand } from './core.js';
 import { allocTemp, freeTemp } from './files.js';
 import { executeCommand } from './subsys/orders.js';
+import { groupSum78d2a } from './subsys/control.js';
 
 export const TERR = S(0x17de88); // 64 territory records of 0x1e bytes
 export const TERR_END = TERR + 0x40 * 0x1e; // ESI after a failed FUN_0009c1c5 scan
@@ -269,10 +270,7 @@ export function fn97ac6(g, esi, ebp) {
   if (f & 0x20 && m.u8(ebp + 0x79) === 1) return true;
   if (!(f & 0x40)) return false;
   const s = m.u8(ebp + 0x79);
-  if (s === 0xf || s === 0x10 || s === 0) {
-    g.unsupported(0x97aeb, 'FUN_00078d2a from FUN_00097ac6');
-    return false;
-  }
+  if (s === 0xf || s === 0x10 || s === 0) return groupSum78d2a(g, ebp) === 0; // 0x97aea: JZ -> STC
   return false;
 }
 

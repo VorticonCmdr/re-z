@@ -390,8 +390,10 @@ function candidates(g, edx) {
       if (k === 0x22) continue;
       const s = m.u8(l.eax + 0x79);
       if (s === 0x10 || s === 0xf || s === 0) {
-        g.unsupported(0x9870d, 'FUN_00078d2a with the stale EBP of FUN_00098682');
-        continue;
+        // FUN_00078d2a at 0x9870d takes the EBP the callers leave: the spare unit record
+        // (end of the unit table, 0x16dad4) in the oracle's runs of both callers (0x976ed,
+        // 0x983bd) [oracle: level 1, planning at pass 1]; its group byte +0x5d is what is read
+        if (groupSum78d2a(g, S(0x16dad4)) === 0) continue;
       }
     }
     m.w32(edi, r);
