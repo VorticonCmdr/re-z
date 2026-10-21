@@ -392,3 +392,59 @@ export function regroup(g, ebp) {
   m.w8(ebp + 0x89, 4);
   m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0x7f);
 }
+
+// FUN_000571ac: a vehicle that reached its parking spot (+0x6f bit 0). A robot (+0x79 = 1)
+// saves the two plane-1 cell words under it in its record (+0x1c / +0x1e, masked 0x7f7f),
+// flags the record (+0x17 bit 2) and itself (+0x6f bit 1) and turns its 2x2 cells into class
+// 0x13 (the high bits kept); others go to state 0x16. +0x70 = 0xaf (the parking timer).
+export function parkVehicle(g, ebp) {
+  const m = g.m;
+  if (m.u8(ebp + 0x79) === 1) {
+    const esi = S(0xf6910) + (m.u16(ebp + 0x2c) >> 4) + (m.u16(ebp + 0x2e) & 0xfff0) * 8 + 0x4000;
+    const rec = m.u32(ebp + 8);
+    m.w16(rec + 0x1c, m.u16(esi) & 0x7f7f);
+    m.w16(rec + 0x1e, m.u16(esi + 0x80) & 0x7f7f);
+    m.w8(rec + 0x17, m.u8(rec + 0x17) | 4);
+    m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 2);
+    for (const o of [0, 1, 0x80, 0x81]) m.w8(esi + o, (m.u8(esi + o) & 0x80) | 0x13);
+  } else m.w8(ebp + 0x35, 0x16);
+  m.w8(ebp + 0x70, 0xaf);
+}
+
+// FUN_000570f1: a vehicle parked (+0x6f bit 0) next to the unit +0x6e: while that one is still
+// within 0x30 pixels on both axes (a robot: alive and its timer +0x70 running; other units: a
+// live member of its group within 0x30 / < 0x30, FUN_00057150) it stays; else it leaves the
+// spot (FUN_00057224). Returns CF (true = left).
+export function parkedCheck(g, ebp) {
+  const m = g.m;
+  if (!(m.u8(ebp + 0x6f) & 1)) return false;
+  const esi = S(0x162e54) + ((0xb8 * m.u8(ebp + 0x6e)) & 0xffff);
+  const near = (a, b, strict) => {
+    let d = s16(w16(a - b));
+    if (d < 0) d = s16(w16(-d));
+    return strict ? d < 0x30 : d <= 0x30;
+  };
+  let stay;
+  if (m.u8(esi + 0x79) === 1) {
+    stay = false;
+    if (m.u8(esi + 0x31) & 4) {
+      m.w8(ebp + 0x70, m.u8(ebp + 0x70) - 1);
+      if (m.u8(ebp + 0x70) !== 0) stay = near(m.u16(esi + 0x2c), m.u16(ebp + 0x2c)) && near(m.u16(esi + 0x2e), m.u16(ebp + 0x2e));
+    }
+  } else { // FUN_00057150: CF = a member within reach = leave
+    const grp = S(0x1857b7) + ((0x48 * m.u8(esi + 0x5d)) & 0xffff);
+    let found = false;
+    for (let i = 0; i < 0x15; i++) {
+      const al = m.u8(grp + i);
+      if (al === 0xff) continue;
+      const u = S(0x162e54) + ((al * 0xb8) & 0xffff);
+      if (!(m.u8(u + 0x31) & 4)) continue;
+      if (!near(m.u16(u + 0x2c), m.u16(ebp + 0x2c))) continue;
+      if (near(m.u16(u + 0x2e), m.u16(ebp + 0x2e), true)) { found = true; break; }
+    }
+    stay = !found;
+  }
+  if (stay) return false;
+  releaseSpot(g, ebp);
+  return true;
+}

@@ -13,6 +13,9 @@ import { directionTo } from './movement.js';
 import { freeParticle } from './particles.js';
 import { ducksTileset1 } from './random.js';
 import { stateKind24 } from './kind24.js';
+import { nearView, playSample } from './sound.js';
+import { unitDies } from './damage.js';
+import { TERRAIN_HANDLERS } from '../units.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -285,3 +288,29 @@ addState(0x19, stateGather);
 
 // FUN_0002515f: state 0x3b, units of kind 0x24 (src/game/subsys/kind24.js)
 addState(0x3b, stateKind24);
+
+// Terrain handlers of table 0x13b624 that only mark or count (src/game/units.js
+// TERRAIN_HANDLERS): 0x782da (class 0x67), 0x78327 (0x68), 0x7832a (0x69): SUB AL,AL; RET.
+// 0x78381 (0x6e): +0x67 bit 2 and [0x1396ab] = 0. 0x78351 (0x6d, lava / deadly ground): +0x67 bit 2,
+// the counter +0x8c (cleared by calcMapPosAndSpeed on any other class) goes up; above 0xc8 (signed)
+// the unit dies (FUN_00060a52 with [0x1396ab] = 1). [static; 0x78381 reached by level 12 pass 2173]
+for (const fn of [0x782da, 0x78327, 0x7832a]) TERRAIN_HANDLERS.set(fn, () => {});
+TERRAIN_HANDLERS.set(0x78381, (g, ebp) => {
+  g.m.w8(ebp + 0x67, g.m.u8(ebp + 0x67) | 4);
+  g.setb(0x1396ab, 0);
+});
+TERRAIN_HANDLERS.set(0x78351, (g, ebp) => {
+  const m = g.m;
+  m.w8(ebp + 0x67, m.u8(ebp + 0x67) | 4);
+  m.w16(ebp + 0x8c, m.u16(ebp + 0x8c) + 1);
+  if (((m.u16(ebp + 0x8c) << 16) >> 16) > 0xc8) {
+    g.setb(0x1396ab, 1);
+    unitDies(g, ebp);
+    g.setb(0x1396ab, 0);
+  }
+});
+// 0x7832d (class 0x6c): the scan FUN_00078659 of the 0x23 records at 0x17c0d8 compares only; its CF
+// leads to FUN_0007838f (RET), so the handler just sets [0xf40c0] = 0x81 (not for the spare unit). [static]
+TERRAIN_HANDLERS.set(0x7832d, (g, ebp) => {
+  if (ebp !== S(0x16dad4)) g.setd(0xf40c0, 0x81);
+});

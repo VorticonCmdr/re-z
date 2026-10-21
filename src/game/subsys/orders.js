@@ -658,6 +658,12 @@ export function stopUnit(g, ebp) {
     m.w8(ebp + 0x41, 0);
     m.w8(ebp + 0x7a, randRange(g, 0xc, 0x40) & 0xff);
   }
+  stopPending(g, ebp);
+}
+
+// 0x77656: after the stop, a pending order (+0x5a < 0, see below)
+export function stopPending(g, ebp) {
+  const m = g.m;
   if (m.s8(ebp + 0x5a) >= 0) return;
   // 0x7765c: a pending move order continues its path (FUN_0007a2d3, the next waypoint
   // FUN_0007a395); an attack order (-5) engages an enemy in range of the group target, else

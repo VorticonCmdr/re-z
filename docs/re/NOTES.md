@@ -2638,6 +2638,82 @@ all equal the original with no classified byte.
   projectiles (render/playfield.js gates; their simulation state effects are ported).
 
 
+## Movement gates: blocked robot, robot pathfinder, no way, object targets, trip end (src/game/subsys/walk.js, pathfind.js, kind24.js, movement.js, board.js)
+
+Evidence: [oracle] = whole passes of the level against tools/oracle/emu_m2.py (tests/unit/levelplay.test.js
+rows, local/captures/oracle/play/NN_pN.emu.bin); [static] = listing only.
+
+- Blocked robot FUN_00063367 (0x79a7b, after FUN_00063190 returned CLC): CF (stop) when a blocking
+  cell ([0xf40d8] / [0xf40dc]) or one of its neighbours -1, -0x7f, -0x80, -0x81 (each only above
+  its lower bound 0xfa911 / 0xfa98f / 0xfa990 / 0xfa991) or +1 (below 0xfe90f) has class 0x42
+  (FUN_0006340e); else the slide budget +0x65: non-zero is reduced by the speed +0x60 (stop at 0
+  or negative), zero is set to 8 (16 for +0x30 = 0x22) and +0x9e = the facing when it was 0xff.
+  Then the blocked axes keep the snapped coordinate (+0x2c / +0x2e), a listed unit of another team
+  (+0x31 & 3; the list 0x17cbc8 whose positions FUN_00056c8a refreshes; not for the spare unit
+  0x16dad4) within 0x20 px on both axes restores the position and stops (record in [0xf4148]); else
+  FUN_00063477 sets the facing from the move and [0x138aff] = 1 (CLC). The stop (0x79a82) restores the
+  position, drops the secondary chain, +0x31 |= 0x40, +0x56 / +0x58 = the blocking cells as plane-1
+  offsets and the record's +0x17 |= 2. [oracle: levels 3, 6, 7, 10, 11, 14, 15, 18, 19 (60 / 26 / 9 /
+  18 / 24 / 55 / 170 / 9 / 20 calls to 0x63367 in the passes up to their stops)]
+- Robot back-off 0x79af1 ([0x13b658] set, [0xff372] = 0 and a vehicle in [0xf4148]): a waypoint at
+  2 * (own - other) + own in front of the path (FUN_00060829), FUN_0007a2d3, +0x6f |= 0x40. [static]
+- Robot pathfinder search (0x4a388..0x4a4bc; the yields 0x4a3b8, 0x4a3e0, 0x4a3f0, 0x4a418, 0x4a428,
+  0x4a450, 0x4a460, 0x4a488, 0x4a4a3): the target line (FUN_0004b699) then four searches that start from
+  the x-blocking cell's row (FUN_0004a789) or the y-blocking cell's column (FUN_0004a7b4; a start cell
+  one row above the blocking cell moves up) and follow the wall with a 2x2 footprint: the follower
+  entries 0x4ad4e (up), 0x4ae72 (down), 0x4af97 (right), 0x4b0b6 (left) test two cells ahead and two
+  wall cells, mark the four scratch cells EBP, +1, +0x80, +0x81 with the step count (a 0xff there: the
+  line is reached, 0x4b1cc) and turn at an obstacle (step back, append the cell, turn away) or at the
+  end of the wall (append, turn around it). [0xf40cc] holds the entry of the current direction so the
+  next pass resumes there. The end is FUN_0004a7f1 as for soldiers. FUN_0004b1e1 (append) preserves
+  the caller's EDI across its shortening call (the PUSHAD in FUN_0004b256 pops the new end into EDI
+  inside; the original's PUSH EDI / POP EDI around it restores it). [oracle: levels 3, 5, 6, 7, 10,
+  11, 14, 15, 18, 19; found by level 11 pass 217 (EDI after the shortening)]
+- No way found FUN_0004a2ba (0x4a2a0 for robots whose line has no target): +0x31 bit 6 cleared; a
+  member clears +0x87 bit 3; a leader first takes an order 1 at its own position + 8 (FUN_00057379,
+  then FUN_0007b3b5); +0x62 bit 3 cleared; FUN_0007a326, FUN_000775fd (stop); a robot clears its
+  record's +0x17 bits 0 / 1 and +0x62 bit 6. The coroutine stores EAX..EDX the calls leave
+  (FUN_0007a366's last link and chain pointer, FUN_000775fd's EBX = the group and, for soldiers, the
+  RNG call FUN_0006f2ec(0xc, 0x40): CX = 0x4d5, DX = rest, AX = quotient + 0xc with the upper half of
+  the debug word [0x11d530]); a pending order that continues its path inside FUN_000775fd (0x77668,
+  0x7767d) is gated. [static; the path was not reached by any level in the oracle runs]
+- FUN_0004b57b object target (+0x31 bit 3, 0x4b5f0): the record 0x1b188c + 0x28 * +0x36 (FUN_000495af:
+  x word, y word; x = 0xffff: +0x31 bit 3 and +0x5b cleared, CF). It is the target point of the
+  walk (not combat). The attack target 0x4b64b (+0x31 bit 4: +0x50 = 0xfb2e: the nearest member of the
+  group +0x52 (FUN_000636af), unless a path exists; 0xef1f: the unit at 0x162e54 + +0x52; else the node
+  path) and 0x4b636 (FUN_00073324) are ported with the EAX they leave. [oracle: levels 2, 5, 6, 16
+  (0x4b5f0 hit 2..4 times); 0x4b64b / 0x4b636 [static]]
+- State 0x44 FUN_00061818 (drowning, set by the sprite producer): on even passes the frame +0x32
+  counts; at 8 (jungle 0xa) near the view [0x134471] = 0xff or the channel of sample 0x67; at 0xe
+  (jungle 0x11) FUN_00060a52 with [0xff334] = 1. [oracle: level 15 pass 740]
+- Unit kind 0x24 (src/game/subsys/kind24.js): the trip step 0x252fa adds the vehicle's speed >> 4 to
+  the record's progress (box: +8 against +0xa; object: +0x39 against +0x1a, and every +0x84 passes
+  FUN_00025682 marks the next two released slots); when full the unit gets a one-waypoint path (FUN_000607b9)
+  to the loading spot (box: by the side +0xab, only one coordinate from the box: the others are
+  overwritten by the original's register reuse; object: the unit's x + 8 and the door row), +0x98 |= 2,
+  FUN_0007a2d3, record +0x17 |= 1 / &= ~2, +0x96 = 0xfe; a failure ends the trip (0x25663: +0x96 = 0,
+  +0xb1 bit 0 cleared, the group's +0x3a = 0, FUN_00069da3). The trip end 0x2549b: +0x83 = 0xff, +0x92 =
+  0; an object record starts its animation record (FUN_00025954 in 0x1c4104); a box lays its bridge
+  cells (FUN_0002ae01: 0x2b at the ends, 0x07 / 0x17 between, the box's saved words +0x138.. into
+  [+0x15], [0x1f21bc] = 1, the code-object marker [0x67193]) and one animation record per 16 px
+  (images 0x10caf0 / 0x10cae0 by [0xf3e93] = a main RNG draw stepping & 3; the first row of the
+  vertical box starts one row down). [oracle: levels 14 (pass 1463..2206) and 15 (1326..2220); which
+  branches ran is not itemised]
+- Parking: FUN_000571ac (a robot at its spot saves the two plane-1 words under it in +0x1c / +0x1e,
+  flags the record and itself, turns the 2x2 cells into class 0x13; others state 0x16) and FUN_000570f1
+  (a parked vehicle leaves via FUN_00057224 when the partner moved away or died). [static]
+- Walk end with +0x34 set (0x63163): facing +0x34, state 3, frame and counter 0, a leader clears the
+  group's +9 bit 0. Walk end with +0x62 bit 5 (FUN_00062c26 followUnit in board.js): a waypoint at the
+  followed unit (+0x50) + 8, +0x89 = 4, the walk; no path: the followed unit's speed nibble 0xf and state
+  0x12, or this unit stops and loses +0x62 bit 5 and its member rank. [static]
+- Still gated (each at its own address): 0x794d0 walk ended inside a vehicle (selection UI
+  FUN_000676b2 / FUN_00067945, FUN_00079749, FUN_00063cbd / FUN_00063c82), 0x7b40a / 0x7b460 / 0x7587c
+  (attack-order completion FUN_0007b492 / FUN_0007b546, FUN_0002ac6c, FUN_00049557, FUN_00019e97,
+  FUN_0007b83f: combat orders), 0x7a568, 0x791a0, 0x57e4f / 0x57f0b (a vehicle running over a soldier:
+  FUN_00057fa0 / FUN_00057fd8, FUN_000495d1; the 0x57ec7 exit unwinds a frame: needs an oracle case),
+  0x57bf5 / 0x57c01 / 0x5763c / 0x577de (vehicle fire: combat), 0x7dc5d (type-0x22 exhaust: unreachable
+  while the frame is reset), 0x4bc15 (a pool record freed to -1 inside the route chain: the original
+  reads at 0xffffffff and faults), 0x7952f (fatal register dump of the original), 0x629dd.
 ### Combat completion: vehicle and gun fire, rockets, explosion damage, effect drawing
 
 Evidence kinds: [oracle] = tools/oracle/emu_m2.py --ingame from a level's loop head, compared
@@ -2726,6 +2802,31 @@ from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later
   (+0x13) of the list's leader group is selected (FUN_00069200 with [0x13994c] = 1). [oracle sh1:
   A, then Shift + click on squad 1: the list 02 00 ff 02, frames at loop heads 7..12 and memory
   at 12 equal]
+- Order target checks (src/game/subsys/ordercheck.js, called by FUN_0007b3b5 / walk.js orderDone): FUN_0007b492
+  (unit order +0x5a = 2 / 5: robots and guns: a group (+0x50 = 0xfb2e: +0x12 alive and another team than
+  its leader) or a unit (0xef1f: alive, another team) stays, a position stays while FUN_00019e97's
+  class byte is non-zero; others: FUN_00073324's unit, or for +0x50 = 0xd80 a position inside a plain box
+  record (FUN_0002ac6c), an object box (FUN_00049557) or on a non-zero class) and FUN_0007b546 (the
+  group's words +0x2c / +0x2e / +0x30; CLC = the group order is complete: +0xb1 bit 0, FUN_00069da3,
+  group +0x3a = 0; the robot-position variant FUN_0007509f is gated at 0x7b60b). [oracle: level 5 pass
+  2372 and level 11 pass 1726 run it (FUN_0007b492 first reached at their former stops 0x7b40a)]
+- 0x7a568 (a leader with an order of kind 2 near its target): FUN_00079855, an order 1 at its own
+  position + 8 (FUN_00057379, then FUN_0007b3b5), FUN_0007a326, FUN_000775fd. [static]
+- Stop-1 of a merged run where the speech state differs from the oracle: levels 5 (pass 2373), 8 (2200) and 17
+  (1400) show 0x11d738 / 0x11d73b / 0x11d630 (+ 0x13c96e) the speech start / playing state, which depends on
+  the stubbed Miles sample status of the oracle; their rows stop before. The first differing loop head is
+  found by tools/dev/level_bisect.mjs with the oracle's --headsnaps. [oracle]
+- Still gated (movement): 0x794d0 (+ FUN_00063cf0 / FUN_00049b4a, FUN_000796df), 0x791a0 (the 0x1435 object
+  takeover: FUN_00063f27, FUN_00077f20, FUN_0006dae1, FUN_00075c99), 0x781f5 / 0x78287 terrain handlers
+  (fort capture helpers FUN_00012832 / 12935 / 12a3a / 12b38: level flow), 0x57e4f / 0x57f0b, 0x7ae1d (the
+  attack order handler FUN_0007ae1d: combat), FUN_0007509f.
+- FUN_000646f2 / 0x6473d / 0x647a0.. (JMP targets of 0x9b1bf and others) are not a coroutine switch: each saves EAX..ESP at
+  0x671a0..0x671bc, loads the main stack ([0xf4034]), sets the error code [0xff330] (0xf here; 8, 9, 0xa for the
+  siblings) and jumps to 0x64a94, the fatal error screen (register dump, text by FUN_00064dbc from the table
+  0x14107c, then JMP 0x5130d: the program ends). A CPU leader inside a vehicle (+0x79 = 2) on 0x9b1bf, and the
+  gathering unit without a partner (0x7952f -> 0x646b7), are therefore asserts of the original that no valid
+  run reaches; the port stops there on purpose (g.unsupported with this text). [static]
+
 
 ## Winning and losing a level: fort capture, fort sequence, level end (src/game/subsys/fort.js, levelend.js, bootlevel.js levelEndToNextFrames, tests/unit/endgame.test.js)
 
@@ -2767,7 +2868,7 @@ tests/unit/endgame.test.js. Not DOSBox.
   it (FUN_000238b3; the cache test against [0x11de78] never holds: nothing writes the word).
   [static] [oracle: flag1]
 - FUN_0007b224 (reaction delay +0x66) uses the target FUN_00073324 found (its ESI), not the caller's;
-  FUN_0007b492 (order 2 / 5 still valid, src/game/subsys/orderdone.js) translated for units
+  FUN_0007b492 (order 2 / 5 still valid; movement's ordercheck.js, which replaced my orderdone.js in the merge) translated for units
   heading at an enemy (found by lose1: the unit on the own fort attacks the player's gun). [oracle]
 - Level end 0x1a3a5 (levelend.js): victory as before; defeat 0x1a432: fade, the film (FUN_0008a630,
   EAX = [0x1dfc81] + 1 & 3, EBX = planet, ECX 0), music 4, the mission report FUN_0008967a: the planet's

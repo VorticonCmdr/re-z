@@ -5,9 +5,10 @@
 // in src/game/units.js (0x77cc6). Static addresses in comments; untranslated branches stop
 // with g.unsupported.
 import { S } from '../memory.js';
-import { randAlt } from '../core.js';
+import { randAlt, rand } from '../core.js';
+import { setGroupOrderWord } from '../spawn.js';
 import { vehicleUpdate } from './vehicles.js';
-import { advancePath } from './movement.js';
+import { advancePath, newWaypoint, followPath } from './movement.js';
 import { addSprite } from './misc2.js';
 import { nearView, playSample } from './sound.js';
 
@@ -93,7 +94,7 @@ export function stateKind24(g, ebp) {
   const c96 = m.u8(ebp + 0x96);
   if (c96 === 0xfe) {
     if (advancePath(g, ebp).al !== 0) return; // FUN_0007a395
-    g.unsupported(0x2549b, 'unit kind 0x24 reached the end of its trip (0x2549b: FUN_00025954, FUN_0002ae01)');
+    tripEnd(g, ebp); // 0x2549b
     return;
   }
   if (c96 !== 0xff && c96 !== 0) {
@@ -108,5 +109,192 @@ export function stateKind24(g, ebp) {
   const v96 = m.u8(ebp + 0x96);
   if (v96 === 0xff || v96 === 0) return;
   if (m.u32(ebp + 0x28) === 0) return;
-  g.unsupported(0x252fa, 'unit kind 0x24 loads at its record (0x252fa)');
+  tripStep(g, ebp, m.u32(ebp + 0x28)); // 0x252fa
+}
+
+// 0x25663: the trip is over: +0x96 = 0, the group's move order is complete
+function tripDone(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x96, 0);
+  const ebx = g.d(0xf3f84);
+  m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
+  m.w8(ebx + 0x3a, 0);
+  setGroupOrderWord(g, ebp); // FUN_00069da3
+}
+
+// 0x253d0 / 0x2547e: a single waypoint (ax, bx), then the unit heads there (trip counter 0xfe)
+function tripGo(g, ebp, ax, bx) {
+  const m = g.m;
+  if (newWaypoint(g, ebp, ax & 0xffff, bx & 0xffff, true)) { tripDone(g, ebp); return; } // FUN_000607b9
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 2);
+  if (followPath(g, ebp)) { tripDone(g, ebp); return; } // FUN_0007a2d3
+  const rec = m.u32(ebp + 8);
+  m.w8(rec + 0x17, (m.u8(rec + 0x17) | 1) & 0xfd);
+  m.w8(ebp + 0x96, 0xfe);
+}
+
+// 0x252fa: the unit's loading / unloading progress at its record EDI (+0x28): the record's
+// progress word (+8 of a box, +0x39 of an object) grows by the vehicle's speed byte >> 4; when
+// full the unit drives to the loading spot (box: by the side +0xab of the box, with the
+// quirks of the original's register reuse: only one coordinate comes from the box; object:
+// from the building type's door offsets). An object record also releases its slots (0x25682)
+// every +0x84 passes.
+function tripStep(g, ebp, edi) {
+  const m = g.m;
+  const ax0 = m.u8(m.u32(ebp + 8) + 6) >> 4;
+  if (m.u8(ebp + 0x87) & 0x40) {
+    m.w16(edi + 8, m.u16(edi + 8) + ax0);
+    if (m.u16(edi + 8) < m.u16(edi + 0xa)) return;
+    g.setd(0xf4154, edi);
+    const side = m.u8(ebp + 0xab);
+    const w = (a) => m.u16(a);
+    const by = (m.u16(ebp + 0x2e) + 8) & 0xffff;
+    let ax;
+    let bx;
+    if (side === 2) { ax = (m.u16(ebp + 0x2c) + 8) & 0xffff; bx = (w(edi + 2) - 0x30) & 0xffff; } else if (side === 0) {
+      ax = (m.u16(ebp + 0x2c) + 8) & 0xffff; bx = (w(edi + 6) + w(edi + 2) + 0x10) & 0xffff;
+    } else if (side === 3) { ax = (w(edi + 4) + w(edi) + 0x30) & 0xffff; bx = by; } else { ax = (w(edi) - 0x30) & 0xffff; bx = by; }
+    tripGo(g, ebp, ax, bx);
+    return;
+  }
+  m.w16(edi + 0x39, m.u16(edi + 0x39) + ax0);
+  m.w8(ebp + 0x7f, m.u8(ebp + 0x7f) - 1);
+  if (m.u8(ebp + 0x7f) === 0) {
+    m.w8(ebp + 0x7f, m.u8(ebp + 0x84));
+    const rec = m.u32(edi + 0x16);
+    releaseSlots(g, rec);
+    releaseSlots(g, rec);
+  }
+  if (m.u16(edi + 0x39) < m.u16(edi + 0x1a)) return;
+  const t = S(0xd6120) + m.u8(edi + 4) * 0x4a;
+  const bx = ((m.u8(t + 0x31) << 4) + m.u16(edi + 2)) & 0xffff;
+  tripGo(g, ebp, (m.u16(ebp + 0x2c) + 8) & 0xffff, (bx + 0x10) & 0xffff);
+  // note: AX = (+0x2c) + 8 only; the door x offset is overwritten in the original (MOV AX,[EBP+0x2c])
+}
+
+// FUN_00025682: the first of up to 0x32 records of 0x12 bytes (ended by word 0xffff) with +0xe
+// bit 1 set, bit 2 clear and word +0xa = -2 gets bit 2
+function releaseSlots(g, edi) {
+  const m = g.m;
+  for (let n = 0x32; n > 0; n--, edi += 0x12) {
+    if (m.u16(edi) === 0xffff) return;
+    const f = m.u8(edi + 0xe);
+    if (!(f & 4) && (f & 2) && m.u16(edi + 0xa) === 0xfffe) { m.w8(edi + 0xe, f | 4); return; }
+  }
+}
+
+// FUN_00025954: the first free 0x18-byte record of 0x1c4104 (ESI), or null (CF)
+function freeShwing(g) {
+  for (let i = 0; i < 0x40; i++) {
+    const e = S(0x1c4104) + 0x18 * i;
+    if (g.m.u32(e) === 0) return e;
+  }
+  return null;
+}
+
+// FUN_0002ae01 (ESI = a box record at 0xff3d4, AX/BX its position): the box's map cells become
+// bridge cells (0x2b at the ends, 0x17 or 0x07 between: 0x07 at the first and last column /
+// row), the box's saved animation words (+0x138..) are copied into the sprite part record
+// [ESI+0x15], and the router rebuild is requested
+function boxCells(g, ax, bx, esi) {
+  const m = g.m;
+  g.setd(0xf4138, esi);
+  const mark = (p, v) => m.w8(p, (m.u8(p) & 0x80) | v);
+  let ebx = (S(0xfa910) + ((((bx & 0xfff0) << 3) + (ax >> 4)) & 0xffff)) >>> 0;
+  if (m.u16(esi + 0xc) === 0) {
+    ebx--;
+    const n = (m.u16(esi + 4) >>> 4) & 0xffffffff;
+    let cl = n & 0xff;
+    const dl = cl;
+    while (cl !== 0) {
+      const edge = cl === dl || cl === 1;
+      const mid = edge ? 7 : 0x17;
+      mark(ebx, 0x2b); ebx += 0x80; mark(ebx, mid); ebx += 0x80; mark(ebx, mid); ebx += 0x80; mark(ebx, 0x2b);
+      ebx = ebx - 0x180 + 1;
+      cl = (cl - 1) & 0xff;
+    }
+  } else {
+    let cl = (m.u16(esi + 6) >>> 4) & 0xff;
+    const dl = cl;
+    while (cl !== 0) {
+      const edge = cl === dl || cl === 1;
+      const mid = edge ? 7 : 0x17;
+      mark(ebx, 0x2b); ebx++; mark(ebx, mid); ebx++; mark(ebx, mid); ebx++; mark(ebx, 0x2b);
+      ebx += 0x7d;
+      cl = (cl - 1) & 0xff;
+    }
+  }
+  g.m.w32(S(0x67193), S(0x2af06));
+  const edi = m.u32(esi + 0x15);
+  if (edi !== 0xffffffff) {
+    m.w16(edi, m.u16(esi + 0x138));
+    m.w16(edi + 2, m.u16(esi + 0x13a));
+    m.w16(edi + 4, m.u16(esi + 0x13c));
+    m.w16(edi + 6, m.u16(esi + 0x13e));
+    m.w32(S(0x67193), S(0x2b023));
+  }
+  g.setb(0x1f21bc, 1);
+}
+
+// 0x2549b: the end of the trip: +0x83 = 0xff, +0x92 = 0; a vehicle at an object (+0x28) starts
+// the object's sprite part record (FUN_00025954); at a box it lays the bridge cells
+// (FUN_0002ae01) and one sprite part record per 16 pixels (images of the table 0x10caf0 /
+// 0x10cae0, [0xf3e93] = a main RNG draw, then stepping & 3). No free record: done.
+function tripEnd(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x83, 0xff);
+  m.w8(ebp + 0x92, 0);
+  const edi = m.u32(ebp + 0x28);
+  if (!(m.u8(ebp + 0x87) & 0x40)) {
+    const esi = freeShwing(g);
+    if (esi === null) { tripDone(g, ebp); return; }
+    m.w32(esi + 4, edi);
+    const ax = m.u16(edi);
+    const bx = m.u16(edi + 2);
+    const anim = m.u32(edi + 0x2e);
+    m.w16(esi + 8, ax);
+    m.w16(esi + 0xa, bx);
+    m.w32(esi, anim);
+    m.w8(esi + 0xc, m.u8(anim + 0xb));
+    m.w32(esi + 0x10, g.d(0x11dea0));
+    m.w16(anim + 0x14, 0);
+    tripDone(g, ebp);
+    return;
+  }
+  const horiz = m.u16(edi + 0xc) === 0;
+  let ax = m.u16(edi);
+  let bx = m.u16(edi + 2);
+  let ecx;
+  if (horiz) {
+    ecx = ((m.u16(edi + 4) >>> 4) - 2) >>> 0;
+    ax = (ax + 0x10) & 0xffff;
+    boxCells(g, ax, bx, edi);
+  } else {
+    ecx = ((m.u16(edi + 6) >>> 4) - 2) >>> 0;
+    boxCells(g, ax, bx, edi);
+    bx = (bx + 0x10) & 0xffff; // the parts start one row down (BX + 0x10, undone only for the cells)
+  }
+  m.w8(edi + 0x10, 0);
+  g.setw(0xf3e93, rand(g, horiz ? 0x25537 : 0x255ea) & 0xffff);
+  const tbl = horiz ? 0x10caf0 : 0x10cae0;
+  const pic = horiz ? 0x11dea8 : 0x11deb0;
+  for (;;) {
+    const esi = freeShwing(g);
+    if (esi === null) break;
+    g.setw(0xf3e93, (g.w(0xf3e93) + 1) & 3);
+    const img = m.u32(S(tbl) + 4 * g.w(0xf3e93));
+    m.w16(img, m.u16(img) | 0x80);
+    m.w16(esi + 8, ax);
+    m.w16(esi + 0xa, bx);
+    m.w32(esi, img);
+    m.w32(esi + 4, edi);
+    m.w8(esi + 0xc, m.u8(img + 0xb));
+    m.w32(esi + 0x10, g.d(0x11dea0));
+    m.w8(edi + 0x10, m.u8(edi + 0x10) + 1);
+    m.w16(esi + 0x14, m.u16(S(pic) + 2 * g.w(0xf3e93)));
+    if (horiz) ax = (ax + 0x10) & 0xffff; else bx = (bx + 0x10) & 0xffff;
+    ecx = (ecx - 1) >>> 0;
+    if (ecx === 0) break;
+  }
+  tripDone(g, ebp);
 }

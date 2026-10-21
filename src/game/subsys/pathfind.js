@@ -5,7 +5,8 @@
 // yield leaves the register values in memory. The port keeps the registers in an explicit
 // object `r` (u32 each) with the original's partial-register semantics.
 import { S } from '../memory.js';
-import { unitTarget, playerUnitBlocked, walkStep } from './walk.js';
+import { unitTarget, playerUnitBlocked, walkStep, orderDone } from './walk.js';
+import { stopUnit } from './orders.js';
 import { startMove, dropChains } from './movement.js';
 import { updateMapPosition } from '../units.js';
 import { planRoute, pathCost } from './route.js';
@@ -53,10 +54,37 @@ const SEARCHES = [
   [0x4a253, 0x4a26c, 0x4a27b, 0x13518c, 0xffffffff, true], // FUN_0004ac36: left
 ];
 
+// The four searches of a robot (0x4a3b8..0x4a498): start FUN_0004a51d / FUN_0004a555 (from
+// the x-blocking cell, FUN_0004a789) and FUN_0004a58d / FUN_0004a5c5 (y, FUN_0004a7b4), the
+// follower entry stored in [0xf40cc] (the follower changes it when it turns).
+const ROBOT_SEARCHES = [
+  [0x4a3b8, 0x4a3e0, 0x4a3f0, 0x135060, 0xffffff80, false, 0x4ad4e],
+  [0x4a3f0, 0x4a418, 0x4a428, 0x1350c4, 0x80, false, 0x4ae72],
+  [0x4a428, 0x4a450, 0x4a460, 0x135128, 1, true, 0x4af97],
+  [0x4a460, 0x4a488, 0x4a498, 0x13518c, 0xffffffff, true, 0x4b0b6],
+];
+
 // The coroutine body from resume address `at` up to the next yield (MOV [0xf3fbc],next; RET)
 function body(g, r, at) {
   const m = g.m;
   for (;;) {
+    const rs = ROBOT_SEARCHES.find((x) => x[0] === at || x[1] === at);
+    if (rs) {
+      const [start, again, next, rec, edx, yAxis, entry] = rs;
+      if (at === start) {
+        if (robotSearchStart(g, r, rec, edx, yAxis)) { at = next; continue; }
+        g.setd(0xf40cc, S(entry));
+        r.edx = edx;
+        g.setb(0xff329, 0x14);
+        yieldTo(g, again);
+        return;
+      }
+      g.setb(0xff329, g.b(0xff329) - 1);
+      if (g.b(0xff329) === 0) { at = next; continue; }
+      if (robotFollow(g, r)) { yieldTo(g, again); return; } // CALL [0xf40cc]
+      at = next;
+      continue;
+    }
     const s = SEARCHES.find((x) => x[0] === at || x[1] === at);
     if (s) {
       const [start, again, next, rec, edx, yAxis] = s;
@@ -121,8 +149,33 @@ function body(g, r, at) {
         m.w8(r.ebp + 0x65, 0);
         g.setd(0xf3fbc, 0xffffffff);
         return;
-      case 0x4a388:
-        g.unsupported(0x4a388, 'pathfinder: robot search (0x4a388..0x4a4bc)');
+      case 0x4a388: // robots: the line to the target, then four searches with a 2x2 footprint
+        r.ebp = g.d(0xf3f90);
+        r.eax = m.u32(r.ebp + 0x18);
+        m.w8(r.eax + 0x1e, 0xff);
+        {
+          const cf = markTargetLine(g, r); // FUN_0004b699
+          r.ebp = g.d(0xf3f90);
+          r.eax = m.u32(r.ebp + 0x18);
+          m.w8(r.eax + 0x1e, 0);
+          if (cf) { at = 0x4a2a0; continue; }
+        }
+        yieldTo(g, 0x4a3b8);
+        return;
+      case 0x4a2a0:
+        noWay(g, r); // FUN_0004a2ba
+        r.ebp = g.d(0xf3f90);
+        m.w8(r.ebp + 0x65, 0);
+        g.setd(0xf3fbc, 0xffffffff);
+        return;
+      case 0x4a498:
+        yieldTo(g, 0x4a4a3);
+        return;
+      case 0x4a4a3:
+        if (finish(g, r)) { at = 0x4a130; continue; } // FUN_0004a7f1
+        r.ebp = g.d(0xf3f90);
+        m.w8(r.ebp + 0x65, 0);
+        g.setd(0xf3fbc, 0xffffffff);
         return;
       default:
         g.unsupported(at, `pathfinder resume 0x${at.toString(16)}`);
@@ -175,6 +228,121 @@ function searchStart(g, r, rec, edx, yAxis) {
   setAH(r, 1);
   r.edx = edx;
   return false;
+}
+
+// FUN_0004a51d / FUN_0004a555 (x: FUN_0004a789) and FUN_0004a58d / FUN_0004a5c5 (y:
+// FUN_0004a7b4): a robot's search starts at the start cell's column on the x-blocking cell's
+// row, or at the start cell's row on the y-blocking cell's column (one row up when that is the
+// cell right above the blocking one). Returns CF (true = no such blocking cell).
+function robotSearchStart(g, r, rec, edx, yAxis) {
+  const m = g.m;
+  blockingCells(g, r); // FUN_0004ab70
+  m.w16(S(rec), 0);
+  g.setd(0xf40d0, S(rec));
+  g.setd(0xf40d4, S(rec) + 2);
+  const base = S(0xfa910);
+  if (!yAxis) {
+    r.edi = g.d(0xf40e0);
+    if (r.edi === 0) return true;
+    r.eax = ((r.edi - base) & 0xff80) >>> 0;
+    r.esi = ((((r.esi - base) & 0x7f) + r.eax) + base) >>> 0;
+  } else {
+    r.edi = g.d(0xf40e4);
+    if (r.edi === 0) return true;
+    r.eax = (r.edi - base) & 0x7f;
+    r.esi = ((((r.esi - base) & 0xff80) | r.eax) + base) >>> 0;
+    if (r.esi < r.edi) {
+      r.eax = (r.edi - 0x80) >>> 0;
+      if (r.esi === r.eax) r.esi = (r.esi - 0x80) >>> 0;
+    }
+  }
+  // FUN_0004aba3
+  r.ebp = (r.esi - base + g.d(0xf3f8c)) >>> 0;
+  m.w8(r.ebp, 0);
+  setAH(r, 1);
+  r.edx = edx;
+  return false;
+}
+
+// The robot wall follower (entries 0x4ad4e up, 0x4ae72 down, 0x4af97 right, 0x4b0b6 left;
+// [0xf40cc] = the entry of the current direction, so the next pass resumes there): up to 0x28
+// steps with the budget [0xf3e79] = 0x4b. The footprint is 2x2 cells: two cells ahead, two
+// wall cells (EDI, EDI + 0x80 / + 1); each step marks the four scratch cells EBP, +1, +0x80,
+// +0x81 with AH (a 0xff there: the line to the target is reached). Blocked ahead: step back,
+// append the cell and turn away from the wall; the wall ends: append the cell and turn around
+// it (both without counting a step). CF = not finished.
+const RF = {
+  up: { d: 0xffffff80, entry: 0x4ad4e, ahead: [0, 1], wall: [0, 0x80] },
+  down: { d: 0x80, entry: 0x4ae72, ahead: [0x80, 0x81], wall: [0, 0x80] },
+  right: { d: 1, entry: 0x4af97, ahead: [1, 0x81], wall: [0, 1] },
+  left: { d: 0xffffffff, entry: 0x4b0b6, ahead: [0, 0x80], wall: [0, 1] },
+};
+// [blocked ahead: EDI from ESI, dir if ESI >= EDI, else], [wall end: ...]
+const RF_TURN = {
+  up: [[-0x80, 'right', 'left'], [0x100, 'left', 'right']],
+  down: [[0x100, 'right', 'left'], [-0x80, 'left', 'right']],
+  right: [[2, 'down', 'up'], [-1, 'up', 'down']],
+  left: [[-1, 'down', 'up'], [2, 'up', 'down']],
+};
+function robotFollow(g, r) {
+  const m = g.m;
+  const at = (g.d(0xf40cc) - CODE) >>> 0;
+  let dir = Object.keys(RF).find((k) => RF[k].entry === at);
+  if (!dir) { g.unsupported(at, 'robot wall follower entry [0xf40cc]'); return false; }
+  r.ecx = 0x28;
+  r.ebx = m.u32(g.d(0xf3f90) + 0x18);
+  g.setw(0xf3e79, 0x4b);
+  const turn = (k) => { // k = 0 blocked ahead (after the step back), 1 the wall ends
+    const [off, ge, lt] = RF_TURN[dir][k];
+    const ndir = r.esi >= r.edi ? ge : lt;
+    r.edi = (r.esi + off) >>> 0;
+    dir = ndir;
+    r.edx = RF[dir].d;
+  };
+  for (;;) {
+    g.setd(0xf40cc, S(RF[dir].entry));
+    g.setw(0xf3e79, g.w(0xf3e79) - 1);
+    if (g.w(0xf3e79) & 0x8000) return true;
+    r.esi = (r.esi + r.edx) >>> 0;
+    r.edi = (r.edi + r.edx) >>> 0;
+    r.ebp = (r.ebp + r.edx) >>> 0;
+    if (((r.ebp - g.d(0xf3f8c)) >>> 0) >= 0x4000) return false;
+    if (AH(r) >= 0xfa) return false;
+    const f = RF[dir];
+    if (xlatBlocked(g, r, r.esi + f.ahead[0]) || xlatBlocked(g, r, r.esi + f.ahead[1])) {
+      r.esi = (r.esi - r.edx) >>> 0;
+      r.edi = (r.edi - r.edx) >>> 0;
+      r.ebp = (r.ebp - r.edx) >>> 0;
+      const ebx = r.ebx;
+      const cf = addCell(g, r); // FUN_0004b1e1
+      r.ebx = ebx;
+      if (cf) return false;
+      turn(0);
+      continue;
+    }
+    if (!xlatBlocked(g, r, r.edi + f.wall[0]) && !xlatBlocked(g, r, r.edi + f.wall[1])) {
+      const ebx = r.ebx;
+      addCell(g, r); // CF not tested
+      r.ebx = ebx;
+      turn(1);
+      continue;
+    }
+    for (const o of [0, 1, 0x80, 0x81]) {
+      const old = m.u8(r.ebp + o);
+      m.w8(r.ebp + o, AH(r));
+      setAL(r, old);
+      if (old === 0xff) { // 0x4b1cc
+        m.w8(r.ebp, 0xff);
+        m.w8(r.ebp + 0x80, 0xff);
+        addCell(g, r);
+        m.w8(r.ebx + 1, -m.u8(r.ebx + 1));
+        return false;
+      }
+    }
+    setAH(r, AH(r) + 1);
+    r.ecx = lo16(r.ecx, r.ecx - 1);
+    if ((r.ecx & 0xffff) === 0) return true;
+  }
 }
 
 // FUN_0004ab70: [0xf40e0] / [0xf40e4] = the blocking cells (+0x56 / +0x58, plane-1 offsets,
@@ -248,7 +416,9 @@ function addCell(g, r) {
   }
   if (m.u8(ebx + 1) >= 0x30) {
     m.w8(ebx + 1, -m.u8(ebx + 1));
-    shorten(g, r); // FUN_0004b256 (PUSHAD inside; EDI is popped by the caller)
+    const edi0 = r.edi;
+    shorten(g, r); // FUN_0004b256 (PUSHAD inside; its EDI = the new end is popped here)
+    r.edi = edi0;
     m.w8(ebx + 1, -m.u8(ebx + 1));
     if (m.u8(ebx + 1) >= 0x30) return true;
   }
@@ -416,6 +586,8 @@ function markTargetLine(g, r) {
   r.ecx = t.cx;
   r.edx = t.dx;
   r.edi = t.edi;
+  if (t.eax !== undefined) r.eax = t.eax;
+  if (t.ebx !== undefined) r.ebx = t.ebx;
   const tbl = () => g.d(0xf415c);
   if (t.cf) {
     r.eax = tbl();
@@ -670,7 +842,8 @@ function targetBlocked(g, r) {
   r.ecx = t.cx;
   r.edx = t.dx;
   r.edi = t.edi;
-  if (t.eax !== undefined) { r.eax = t.eax; r.ebx = t.ebx; }
+  if (t.eax !== undefined) r.eax = t.eax;
+  if (t.ebx !== undefined) r.ebx = t.ebx;
   if (r.edi !== m.u32(r.ebp + 0x14)) return false;
   const robot = m.u8(r.ebp + 0x79) === 1;
   const cellPtr = () => { // FUN_0005f36d
@@ -705,10 +878,93 @@ function targetBlocked(g, r) {
   return blocked();
 }
 
-// FUN_0004a2ba: no way found: the unit stops (a leader first takes an order 1 at its own
-// position, FUN_00057379). Gated: the registers it leaves (0x7a326, 0x775fd) are stored.
-function failed(g) {
-  g.unsupported(0x4a2ba, 'pathfinder: no way found (FUN_0004a2ba; register effects of 0x7a326 / 0x775fd)');
+const failed = (g, r) => noWay(g, r);
+
+// FUN_0004a2ba: no way found: the unit stops (FUN_000775fd after FUN_0007a326); a leader
+// first takes an order 1 at its own position (FUN_00057379), a member clears +0x87 bit 3, a
+// robot its record's +0x17 bits 0/1 and +0x62 bit 6. The coroutine stores the registers this
+// leaves, so they are modelled: FUN_0007a366's EAX / EBX, FUN_000775fd's EBX = [0xf3f84]
+// (BX = 0xc, CX, EAX and EDX from the two RNG calls of a soldier), FUN_00057379's BX.
+function noWay(g, r) {
+  const m = g.m;
+  r.ebp = g.d(0xf3f90);
+  const ebp = r.ebp;
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xbf);
+  const c = m.u8(ebp + 0x5c);
+  if (c !== 0 && !(c & 0x80)) { // 0x4a2fe: a member
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xf7);
+    dropChainsRegs(g, r);
+    stopRegs(g, r);
+    return;
+  }
+  if (c & 0x80) { // a leader: order 1 at its own position (FUN_00057379)
+    r.eax = (S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff)) >>> 0;
+    m.w8(ebp + 0x5a, 1);
+    m.w8(r.eax + 0x3a, 1);
+    r.ebx = lo16(r.ebx, m.u16(ebp + 0x2c) + 8);
+    m.w16(ebp + 0x50, r.ebx);
+    m.w16(r.eax + 0x2c, r.ebx);
+    r.ebx = lo16(r.ebx, m.u16(ebp + 0x2e) + 8);
+    m.w16(ebp + 0x52, r.ebx);
+    m.w16(r.eax + 0x2e, r.ebx);
+    g.setd(0xf3f84, r.eax);
+    orderDone(g, ebp); // FUN_0007b3b5 (PUSHAD)
+  }
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
+  dropChainsRegs(g, r);
+  stopRegs(g, r);
+  if (m.u8(ebp + 0x79) === 1) {
+    r.eax = m.u32(ebp + 8);
+    m.w8(r.eax + 0x17, m.u8(r.eax + 0x17) & 0xfc);
+    m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
+  }
+}
+
+// FUN_0007a366 with its registers: EBX walks the chain at `p` (ends 0 or out of the pool),
+// EAX = the last link read
+function freeChainRegs(g, r, p) {
+  const m = g.m;
+  r.ebx = m.u32(p);
+  while (r.ebx !== 0 && r.ebx >= S(0xd7adb) && r.ebx < S(0xf3cdb)) {
+    r.eax = m.u32(r.ebx + 4);
+    m.w32(r.ebx + 4, 0xffffffff);
+    r.ebx = r.eax;
+  }
+  m.w32(p, 0);
+}
+
+// FUN_0007a326 with its registers (EBX pushed around the record access)
+function dropChainsRegs(g, r) {
+  const m = g.m;
+  const ebp = r.ebp;
+  if ((m.u8(ebp + 0x31) & 4) || m.u8(ebp + 0x5c) !== 0xff) {
+    freeChainRegs(g, r, ebp + 0x14);
+    const rec = m.u32(ebp + 8);
+    m.w8((rec + 0x17) >>> 0, m.u8((rec + 0x17) >>> 0) & 0xfe);
+  }
+  freeChainRegs(g, r, ebp + 0xc);
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xdf);
+}
+
+// FUN_000775fd (stopUnit) with its registers, for the paths without a pending order to
+// continue (+0x5a >= 0, or < 0 without a path); the others are gated at their addresses
+function stopRegs(g, r) {
+  const m = g.m;
+  const ebp = r.ebp;
+  const a = m.u8(ebp + 0x5a);
+  if ((a & 0x80) && a === 0xfb) { g.unsupported(0x7767d, 'FUN_000775fd: attack order pending (registers not modelled)'); return; }
+  if ((a & 0x80) && m.u32(ebp + 0x14) !== 0) { g.unsupported(0x77668, 'FUN_000775fd: pending order continues its path (registers not modelled)'); return; }
+  const k = m.u8(ebp + 0x79);
+  const hi = g.d(0x11d530) & 0xffff0000; // EAX upper half left by the RNG's debug record
+  stopUnit(g, ebp);
+  r.ebx = g.d(0xf3f84);
+  if (k === 1 || k === 2) return;
+  // MOV BX,0xc; MOV CX,0x40; FUN_0006f2ec: CX = 0xffff / 0x35 + 1, AX = word / CX + BX, DX = rest
+  const w = g.w(0xf3cdf);
+  r.ebx = lo16(r.ebx, 0xc);
+  r.ecx = lo16(r.ecx, 0x4d5);
+  r.edx = w % 0x4d5;
+  r.eax = (hi | ((Math.floor(w / 0x4d5) + 0xc) & 0xffff)) >>> 0;
 }
 
 // FUN_0004aaf5 (PUSHAD): the trace EBX gets the target point's cell when all 8 neighbours

@@ -529,7 +529,7 @@ export function fn9b0ba(g) {
     for (let b = 0; b < 4; b++) if (b !== team) dx = (dx + m.u16(t + 0xa + b * 2)) & 0xffff;
     if (dx !== 0) continue;
     if (m.u8(ebp + 0x79) === 2) {
-      g.unsupported(0x9b1bf, 'JMP 0x646f2 (coroutine switch) for a leader in a vehicle');
+      g.unsupported(0x9b1bf, 'JMP 0x646f2: the original\'s fatal error screen (register dump, code 0xf, exit via 0x5130d) for a CPU leader in a vehicle (+0x79 = 2)');
       return;
     }
     fn9b988(g, ebp, m.u32(esi + 0xc), 0);

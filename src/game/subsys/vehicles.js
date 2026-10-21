@@ -10,7 +10,7 @@ import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
 import { nearView } from './sound.js';
 import { takeGroupOrder } from './states.js';
-import { followPath, advancePath, directionTo } from './movement.js';
+import { followPath, advancePath, directionTo, parkedCheck } from './movement.js';
 import { callStepper, updateSector, useObject } from './walk.js';
 import { unitsNearSector, mapCell } from './fxcommon.js';
 
@@ -232,7 +232,7 @@ export function stateVehicle3a(g, ebp) {
 // FUN_000570f1: a vehicle parked next to another one (+0x6f bit 0); its CF is not used by
 // FUN_00057466
 function parked(g, ebp) {
-  if (g.m.u8(ebp + 0x6f) & 1) g.unsupported(0x570fb, 'parked vehicle check (FUN_000570f1)');
+  parkedCheck(g, ebp);
 }
 
 // FUN_00057abe: the speed byte of the stat slot: low nibble + signed high nibble, clamped to
