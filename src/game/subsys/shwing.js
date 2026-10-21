@@ -7,7 +7,8 @@
 // completion) are ported.
 import { S } from '../memory.js';
 import { register } from '../pass.js';
-import { callCode, s16, s8 } from './fxcommon.js';
+import { callCode, s16, s8, CODE_CALLBACKS } from './fxcommon.js';
+import { BUILDING_INIT } from '../screen-panel.js';
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { Draw } from './draw.js';
 import { speechRequest } from './speech.js';
@@ -47,6 +48,12 @@ export function buildingAt(g, ax, bx) {
     return esi;
   }
   return null;
+}
+
+// the per-type routines [type record + 0x36] that FUN_0002589d calls for a rebuilt building: the level
+// start's building initialisers (src/game/screen-panel.js fn3f612), ESI = the type record of EBP
+for (const [fn, f] of Object.entries(BUILDING_INIT)) {
+  CODE_CALLBACKS.set(Number(fn), (g, { ebp }) => f(g, ebp, S(0xd6120) + ((g.m.u8(ebp + 4) * 0x4a) & 0xffff)));
 }
 
 // FUN_00025837: reset a gun object after its build-up (EBP = object, AL = type)

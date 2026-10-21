@@ -97,6 +97,7 @@ const RUNS = [
   ['l6-later', 'play/06_p2720.emu.bin', 250, 'l6_later_p250.emu.bin', [0,0,0,0,1391,0,0,251,3,11,1,0,0,0], 'level 6: the computer player\'s later item choice (FUN_00097f41, 00027779, 0009c791) at pass ~210'],
   ['l6-cpugun', 'eco/g6_h1000.emu.bin', 170, 'l6_cpugun_p170.emu.bin', [0,0,0,0,2625,2,0,251,3,16,1,0,0,0], 'level 6: the computer player places a finished gun on a fort slot at pass 167 (FUN_0009c4ab)'],
   ['damaged-building', 'eco/dm1.start.bin', 60, 'dm1_p60.emu.bin', [0,0,0,0,114,0,0,251,3,0,1,0,0,0], 'level 6 factory (building 6) with 300 of 2000 hit points (poked): the damage effect records spawn explosions (FUN_00082e0c) and smoke (FUN_0002c251) in FUN_00082b15'],
+  ['rebuild', 'eco/rb2.start.bin', 300, 'rb2_p300.emu.bin', [0,0,0,0,1371,60,0,251,3,11,1,0,0,0], 'level 6 factory destroyed (the oracle called FUN_0003ea87, hit points 0, rebuild counter +0x45 = 3990 poked): the rebuild effect (FUN_00025682) at pass 0 and 30, the build-up record (FUN_0003f715), its animation and the completion at pass 284 (FUN_00025837, the type initialiser FUN_00040ff3)'],
   ['l2', 'play/02_p2881.emu.bin', 1377, 'l2_p1377.emu.bin', [0,0,0,0,7467,56,0,252,3,14,1,0,0,0], 'level 2 to the gun path 0x76af4'],
   ['l6', 'play/06_p2720.emu.bin', 2439, 'l6_p2439.emu.bin', [0,0,0,0,7937,53,0,251,3,19,1,0,4,0], 'level 6 to the attack order 0x7ae1d (3330 passes in: the losing commentary FUN_000456ae)'],
   ['l7', 'play/07_p2326.emu.bin', 954, 'l7_p954.emu.bin', [0,0,0,0,4569,56,0,244,3,14,1,0,0,0], 'level 7 to state 0x13'],

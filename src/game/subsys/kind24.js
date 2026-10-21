@@ -174,7 +174,7 @@ function tripStep(g, ebp, edi) {
 
 // FUN_00025682: the first of up to 0x32 records of 0x12 bytes (ended by word 0xffff) with +0xe
 // bit 1 set, bit 2 clear and word +0xa = -2 gets bit 2
-function releaseSlots(g, edi) {
+export function releaseSlots(g, edi) {
   const m = g.m;
   for (let n = 0x32; n > 0; n--, edi += 0x12) {
     if (m.u16(edi) === 0xffff) return;
@@ -184,7 +184,7 @@ function releaseSlots(g, edi) {
 }
 
 // FUN_00025954: the first free 0x18-byte record of 0x1c4104 (ESI), or null (CF)
-function freeShwing(g) {
+export function freeShwing(g) {
   for (let i = 0; i < 0x40; i++) {
     const e = S(0x1c4104) + 0x18 * i;
     if (g.m.u32(e) === 0) return e;

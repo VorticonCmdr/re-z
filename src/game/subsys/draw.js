@@ -13,6 +13,7 @@ import { setOrderCursor, issueCommand } from './orders.js';
 import { compMessage } from './speech.js';
 import { gunFinished } from './gunplace.js';
 import { orderHere } from './repairbay.js';
+import { releaseSlots, freeShwing } from './kind24.js';
 import { dropChains } from './movement.js';
 import { stampTerrain } from '../screen-panel.js';
 import { loadSprite } from '../sprites.js';
@@ -2101,6 +2102,23 @@ function building413ca(g, d, ebp) {
 }
 
 export const REPLAYED = new Set([0x41ded, 0x403fe, 0x4106f]);
+// FUN_0003f715 (EBP = EDI = the building): a build-up record (the first free of 0x1c4104, FUN_00025954)
+// takes the building (+4), its position (+8 / +0xa), the debris list of its destruction (+0x2e of the
+// building: +0, step count +0xb -> +0xc); the list's +0x10 = the building, +0x14 = 0 (shwing.js plays it)
+function rebuildStart(g, ebp) {
+  const m = g.m;
+  const esi = freeShwing(g);
+  if (esi === null) return;
+  m.w32(esi + 4, ebp);
+  const list = m.u32(ebp + 0x2e);
+  m.w16(esi + 8, m.u16(ebp));
+  m.w16(esi + 0xa, m.u16(ebp + 2));
+  m.w32(esi, list);
+  m.w8(esi + 0xc, m.u8(list + 0xb));
+  m.w32(list + 0x10, ebp);
+  m.w16(list + 0x14, 0);
+}
+
 export function drawBuildings(g) {
   const m = g.m;
   countArmedUnits(g);
@@ -2117,10 +2135,14 @@ export function drawBuildings(g) {
     curBuilding = ebp;
     if (m.u16(ebp + 0x1c) === 0 && m.u32(ebp + 0x45) !== 0xffffffff) {
       const rate = repairRate(g);
-      if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) g.unsupported(0x3f153, 'rebuild effect FUN_00025682');
+      if ((m.u16(ebp + 0x45) % (rate * 0x1e)) === 0) releaseSlots(g, m.u32(ebp + 0x3c)); // 0x3f153: FUN_00025682
       const v = (m.u32(ebp + 0x45) - repairRate(g)) | 0;
       m.w32(ebp + 0x45, v >>> 0);
-      if (v < 0) g.unsupported(0x3f1bd, 'building rebuilt (FUN_0003f715)');
+      if (v < 0) { // 0x3f1bd: the building is rebuilt: its build-up animation (FUN_0003f715), the next countdown
+        rebuildStart(g, ebp);
+        const r = m.u16(ebp + 0x49);
+        m.w32(ebp + 0x45, r === 0xffff ? 0xffffffff : ((((r * 0x11) & 0xffff) * 0x64) >>> 0));
+      }
     }
     g.setb(0x115e5a, m.u8(m.u32(ebp + 0x1e) + 8));
     if (m.u16(ebp + 0x1c) !== 0 && g.d(0x1c5420) === 0 && m.u16(ebp + 0x1a) !== m.u16(ebp + 0x1c)) {
