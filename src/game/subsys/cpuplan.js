@@ -771,14 +771,13 @@ export function fn98a90(g, rec, ebp) {
   g.setw(0xf3e13, 0);
   fn46a75(g);
   const crec = cpuRecord(g, u); // FUN_0009a641
-  if (crec === 0xffffffff) {
-    g.unsupported(0x98bd5, 'CPU flag pickup: the sent unit has no CPU record (writes through EAX = -1)');
-    return false;
-  }
-  m.w8(crec + 0x10, m.u8(crec + 0x10) | 4);
-  m.w8(crec + 0x11, 5);
-  m.w32(crec + 4, findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)));
-  m.w8(crec + 0x10, m.u8(crec + 0x10) | 0x18);
+  // FUN_0009a641's -1 (no record) is written through as the original does: the bytes at the
+  // 32-bit wrapped linear addresses 0xf, 0x10, 0x3 (a dword) in low DOS memory [static]
+  const lin = (o) => (crec + o) >>> 0;
+  m.w8(lin(0x10), m.u8(lin(0x10)) | 4);
+  m.w8(lin(0x11), 5);
+  m.w32(lin(4), findTerritory(g, m.u16(u + 0x2c), m.u16(u + 0x2e)));
+  m.w8(lin(0x10), m.u8(lin(0x10)) | 0x18);
   return true;
 }
 

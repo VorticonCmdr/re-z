@@ -347,6 +347,71 @@ try {
       check('Replay Level: level 12 chosen in the list, set up and run strictly with the renderer (60 passes)', false, String(e.message || e));
     }
   }
+  // Winning a level (strict): the enemy fort's sequence at its last step is poked into a fresh game
+  // (the oracle chain of tests/unit/endgame.test.js: step 0xa8, owner team 0, fort 2, team 1 gone), the
+  // game ends the level (0x126d8 -> 0x1a3a5), the results screen is drawn from the VGA model, a key
+  // press leaves it and level 2 is set up and runs. Twice: with Scenes off (the results screen is
+  // looked at) and with Scenes on (the level end's films are fetched and played; Esc skips them and
+  // ends the results screen's wait).
+  for (const scenes of [false, true]) {
+    const label = `win (Scenes ${scenes ? 'on' : 'off'}): the poked fort sequence ends the level, ${scenes ? 'the films and the results screen are skipped with Esc' : 'the results screen is drawn, a key'}, level 2 starts and runs (strict)`;
+    const wg = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const werrors = [];
+    wg.on('pageerror', (e) => werrors.push(String(e)));
+    try {
+      await bootToGame(wg);
+      const wst = () => wg.evaluate(() => {
+        const z = window.__z;
+        const s = z.game.session;
+        return { mode: z.mode, levelEnds: (z.flow && z.flow.levelEnds) || 0, level: s.g.m.u8(0xf3d63 + 0x1fe000),
+          counter: s.g.m.u32(0xf3f78 + 0x1fe000), stoppedAt: z.stoppedAt || null, front: z.mode === 'front' };
+      });
+      const wwait = async (pred, what, timeout = 60000, esc = false) => {
+        const t0 = Date.now();
+        for (;;) {
+          const st = await wst();
+          if (st.stoppedAt) throw new Error(`stopped while waiting for ${what}: ${st.stoppedAt.message}`);
+          if (pred(st)) return st;
+          if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(st)}`);
+          if (esc) await wg.keyboard.press('Escape');
+          await wg.waitForTimeout(esc ? 150 : 50);
+        }
+      };
+      await wg.focus('#screen');
+      await wwait((st) => st.mode === 'game' && st.counter >= 2, 'two passes of level 1');
+      await wg.evaluate((sc) => {
+        const g = window.__z.game.session.g;
+        const set = (a, v, n = 1) => (n === 4 ? g.setd(a, v) : g.setb(a, v));
+        g.setb(0x1402ac + 0, sc ? 1 : 0); // the Scenes option
+        set(0x10d4d4, 0xa8, 4); set(0x10d4d8, 0, 4); set(0x10d4dc, 2); set(0xf3f68, 1, 4); set(0xfe933, 2);
+        set(0x10d441, 0, 4); set(0x10d43e, 2); set(0x10d43a, 0);
+      }, scenes);
+      const ended = await wwait((st) => st.levelEnds === 1 && st.front, 'the level end');
+      let colours = 0;
+      let still = ended;
+      if (!scenes) {
+        // the results screen fades in (one step per frame wait), then waits for a key
+        for (let i = 0; i < 100 && colours <= 16; i++) {
+          await wg.waitForTimeout(250);
+          colours = await wg.evaluate(() => {
+            const c = document.getElementById('screen');
+            const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+            const set = new Set();
+            for (let i = 0; i < d.length; i += 4) set.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+            return set.size;
+          });
+        }
+        still = await wst();
+        await wg.keyboard.press('Enter');
+      }
+      const next = await wwait((st) => st.mode === 'game' && st.level === 2 && st.counter >= 20, '20 passes of level 2', 240000, scenes);
+      check(label, ended.levelEnds === 1 && still.front && (scenes || colours > 16) && next.level === 2 && !next.stoppedAt && werrors.length === 0,
+        `${scenes ? '' : colours + ' colours on the results screen, '}level ${next.level}, pass counter ${next.counter}${werrors.length ? ', ' + werrors.join(' | ') : ''}`);
+    } catch (e) {
+      check(label, false, String(e.message || e));
+    }
+    await wg.close();
+  }
 } catch (e) {
   check('browser run', false, String(e));
 } finally {

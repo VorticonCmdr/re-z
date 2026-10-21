@@ -9,6 +9,7 @@
 // nextLevelFrames then runs New Game and the level set-up) or { exit: 0x13ae4, code } for the
 // new-game loop head (as the player's way out, src/game/bootlevel.js restartLevelFrames).
 import { S } from './memory.js';
+import { cstr } from './crt.js';
 import * as screen from './screen.js';
 import * as snd from './sound.js';
 import * as sys from './boot-sys.js';
@@ -101,6 +102,42 @@ function* defeatFrames(g) {
   if (g.b(0x10d40e) !== 0) return exitTo(g, 0x30);
   if (g.b(0xff381) !== 0) return { next: true, retry: true }; // JMP 0x55cec
   return exitTo(g, 0x2e);
+}
+
+// The films 0x1a3a5 will play (FUN_0008a630 arguments [eax, ebx, ecx]) for the level end the game is
+// at, in order, mirroring levelEndFrames: the host loads them before the level end runs (the file
+// layer is synchronous). Empty with Scenes off.
+export function levelEndFilmArgs(g) {
+  if (g.b(0x1402ac) === 0 || g.b(0xfe91e) !== 0) return [];
+  const level = g.b(0xf3d63);
+  if (((g.b(0xfe91d) + 1) & 0xff) === g.b(0xfe933)) return [[(g.d(0x1dfc81) + 1) & 3, planet(g, level), 0]];
+  const out = [];
+  const bl = planet(g, level);
+  if (level !== 0x14) {
+    if (planet(g, (level + 1) & 0xff) !== bl) out.push([0, bl, 3]);
+    else out.push([(g.d(0x1dfc85) + 1) & 3, bl, 1]);
+  }
+  if (level === 0x14) out.push([1, 2, 3], [3, 3, 3]);
+  else if (g.b(0x10d40e) === 0 && g.b(0xff381) !== 0) {
+    const next = level + 1;
+    if (planet(g, next) === bl) out.push([(next - 1) & 3, bl, 2]);
+    else out.push([1, bl, 3]);
+  }
+  return out;
+}
+
+// the base names of the film files for levelEndFilmArgs (jv.js cutsceneName's table walk; its
+// scratch words are restored)
+export function levelEndFilmFiles(g) {
+  const keep = [[0x1402a4, 4], [0x1402e0, 0x40], [0x1cd2b1, 1], [0x1cd8fe, 1]].map(([a, n]) => [a, g.m.get(S(a), n).slice()]);
+  const names = [];
+  for (const [eax, ebx, ecx] of levelEndFilmArgs(g)) {
+    jv.cutsceneName(g, eax, ebx, ecx);
+    const full = cstr(g.m, S(0x1402e0));
+    names.push(full.replace(/^.*[\\/]/, '').toUpperCase());
+  }
+  for (const [a, b] of keep) g.m.set(S(a), b);
+  return names;
 }
 
 // MOV [0x11598d],code; JMP 0x13ae4 (the new-game loop head, without the teardown 0x892cf)

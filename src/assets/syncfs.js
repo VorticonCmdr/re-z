@@ -19,6 +19,7 @@ export class SyncFS {
   static async preload(gamefs, provider) {
     const s = new SyncFS();
     const p = provider || gamefs.p;
+    s.provider = p;
     for (const path of p.roots.hd.keys()) {
       if (SKIP.test(path) && !/AFX\.LST$|DFX\.LST$|[A-Z]FX\.LST$/i.test(path)) continue;
       s.hd.set(path.toUpperCase(), await p.read('hd', path));
@@ -33,6 +34,17 @@ export class SyncFS {
       if (cd.has(key)) s.cd.set(key, await p.read('cd', key));
     }
     return s;
+  }
+  // CUTS/<name> films not preloaded (the level end's films, which depend on the level): fetched
+  // before the code that plays them runs (names: upper-case base names such as 'E_INTRO3.JV')
+  async loadCutscenes(names) {
+    const cd = this.provider.roots.cd;
+    for (const name of names) {
+      const key = 'CUTS/' + name.toUpperCase();
+      if (this.cd.has(key)) continue;
+      const real = [...cd.keys()].find((k) => k.toUpperCase() === key);
+      if (real) this.cd.set(key, await this.provider.read('cd', real));
+    }
   }
   // name: as the game passes it (case-insensitive, may contain a leading path); level: 1..40
   find(name, level = 0) {

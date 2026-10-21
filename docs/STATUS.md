@@ -94,6 +94,7 @@ equal with no classified byte, through the fight: rifle and machine-gun fire, gr
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut; unit against unit: engagement, target reaction, call for help, fire states 5 / 0x39, grenades and projectiles, the jeep's turret and machine gun, damage, death, wrecks, group exit | strict r500 replay through the first fight; combat880 strict through soldier and vehicle deaths (replaycombat.test.js); oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders", "Unit combat" |
+| win / lose a level | fort capture FUN_000781f5 (0x12832..0x12b38, check_movable), do_fort_sequence to its last step 0xaa, the jump to 0x1a3a5, victory results + next level, defeat film + mission report FUN_0008967a (retry via 0x55cec, quit code 0x2e), flag capture with the local loss message, boo / cheer, fort-debris blasts on objects, rocks, roads, buildings, fort hit points | done for single player; building destroyed by an explosion (FUN_0003ea87), crates destroyed, multiplayer, demo end 0x1a717 gated; Scenes On films play through the JV player (not covered by the oracle) | `tests/unit/endgame.test.js` [oracle] (win1, cm1, lose1, quit1, flag1), browser test "win: ..." (docs/re/NOTES.md "Winning and losing a level", docs/evidence/levels.md "Win and lose") |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; in-game menu 0x8a832, control panel pages (F1..F5, 0x187de), load/save, Ctrl+R, level end 0x1a3a5 gated | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done; Multi-Player 0x519b1, loading a saved game 0x88ee1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | input/orders, misc remaining steps, level init | | in progress (agents) | |
@@ -135,9 +136,8 @@ are drawn by replaying the draw calls the simulation recorded in the pass (exact
 simulation; before the first pass they are not drawn [approx]). Translated for these stops (docs/re/NOTES.md "All campaign levels"): a soldier manning a gun
 (0x79690), the CPU flag pickup group split (0x98b8c), new group leaders, the idle group gathering
 (FUN_0005fb8d, state 0x19), state 0x45, unit kind 0x24 (0x77cc6, state 0x3b; its trip end and
-loading gated). Gated: the defeat branch of the
-level end, the fort sequence's jump to it (src/game/subsys/fort.js), vehicle production
-completion, the repair step, vehicle gun fire.
+loading gated). Gated: vehicle production
+completion, the repair step, vehicle gun fire, a building destroyed by an explosion.
 
 ## Supported build
 
@@ -213,6 +213,13 @@ playfield with units and forts. Then select a squad, order a move, robots walk (
 and pathfinder), and a flag capture changes territory, all in the browser.
 
 ## Open follow-ups (from merged work)
+
+- Win / lose captures wanted (DOSBox, final verify phase): a real fort capture on level 1 (a team-0 soldier
+  walked onto fort 2 with the debug ring and loop-head dumps every 20 passes through the sequence, the
+  results screen with DAC + screenshot, the next level's first loop head); a defeat (team 1 soldier on fort
+  1; the boo; the mission report picture + DAC; R and Q), with Scenes On the film frames at the level end
+  (E_ films by JV frame counter); the first computer-player planning pass (see below) and a CPU flag
+  capture in level 1; a building destroyed by an explosion; the results screen's high-score file write.
 
 - Front end: DOSBox captures wanted to replace oracle-only evidence (docs/re/NOTES.md "Front end
   on the screen"): screenshots + DAC of the High Score screen, the Replay Level dialog, a film

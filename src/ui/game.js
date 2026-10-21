@@ -4,6 +4,7 @@
 import '../game/level.js'; // first: breaks the screen.js -> level.js -> level-ext.js load cycle
 import { buildMemory } from '../game/image.js';
 import { startBoot } from '../game/bootlevel.js';
+import { levelEndFilmFiles } from '../game/levelend.js';
 import { Vga } from '../game/vga.js';
 import { HostInput, FrameRunner, presentVga } from '../host/frontend.js';
 import { Framebuffer } from '../render/framebuffer.js';
@@ -240,6 +241,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onErr
         ticks -= n;
         input.addTicks(n);
         if (input.budget > 4) input.budget = 4;
+        if (state.loading) { requestAnimationFrame(frame); return; }
         state.runner.resume();
         state.frontFrames = input.frames;
         audio.pump();
@@ -274,7 +276,11 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, onErr
             state.mode = 'front';
             input.queue.length = 0;
             input.budget = 0;
-            state.runner = new FrameRunner(s.g, s.levelEndFrames({ input }), input);
+            // the films of this level end are fetched first (the file layer is synchronous)
+            const run = () => { state.runner = new FrameRunner(s.g, s.levelEndFrames({ input }), input); state.loading = false; };
+            state.loading = true;
+            state.runner = null;
+            fs.loadCutscenes(levelEndFilmFiles(s.g)).then(run, (err) => { state.mode = 'stopped'; if (onError) onError(err, state); });
             if (onDialog) onDialog(null, s);
           }
         }

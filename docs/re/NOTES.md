@@ -1057,6 +1057,8 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
   - FUN_00046a75: 0x46b88 calls FUN_00075882 and falls through; with [0x134e88] or
     [0x1436c4] set the group's queued order is dropped and the command executes at once
     (0x46bd3); otherwise team-1 commands are queued (FUN_000965f4).
+- 0x98bd5 (the flag pickup's unit without a CPU record, FUN_0009a641 = -1): the original's writes through
+  EAX = -1 are modelled literally in low memory (0xf, 0x10, 0x3 dword) [static].
 - Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9870d, 0x9b2ec (retreat
   without own territory), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch),
   0x9a153 (group +0xc = -1), 0x9b6b7 (FUN_0009b6c2, list 0x1fb3b0 is empty in level 1).
@@ -2310,3 +2312,65 @@ all equal the original with no classified byte.
 - Not drawn in the browser: the playfield renderer still gates bullets, pixel effects and
   projectiles (render/playfield.js gates; their simulation state effects are ported).
 
+
+## Winning and losing a level: fort capture, fort sequence, level end (src/game/subsys/fort.js, levelend.js, bootlevel.js levelEndToNextFrames, tests/unit/endgame.test.js)
+
+Evidence tags: [static] listing; [oracle] tools/oracle/emu_m2.py --ingame --swapticks 4 from a level
+1 loop head with pokes, compared byte for byte (outside the classified bytes) at several loop heads
+and at the end state (fixtures local/captures/oracle/endgame, sha256 in meta.json); [reg]
+tests/unit/endgame.test.js. Not DOSBox.
+
+- Fort cells: terrain classes 0x64 (fort 1 = team 0), 0x65 (fort 2 = team 1), 0x6f / 0x70 (forts 3 / 4)
+  of table 0x1057ea sit in the handler table 0x13b624 (FUN_000781f5). A unit of another team on a
+  standing fort ([0x10d43c + n] not 0 or 2) starts the capture: FUN_00012832 / 12935 / 12a3a /
+  12b38 (n = 1..4) with EAX = the capturing team; check_movable (0x1a286) calls the same with EAX = 4
+  when a team still in the game ([0x10d439 + team]) has no groups ([0xfe934 + team]). Start: [0x10d441]
+  = owner, [0xfe933] = fort, [0xf3f68] = 1, fort state 2, the fort ground class 0x10 -> 0x13 (FUN_00012c61),
+  visibility tables 0xff (FUN_0004f696), the fort building's type 0xff (FUN_00012c39), a sequence
+  record in 0x10d4d4 (FUN_00012726; in single player [0xf3f68] stays 1). [static] [oracle: win1]
+- do_fort_sequence steps (fort.js fortSequenceStep): 2 stops samples, cheer / boo, the team's
+  units die (FUN_0001a820 -> unitDies; FUN_000604cc of a gun adds FUN_00060b52: +8 of its stat record
+  = -1 inside a fort area), selection dropped, camera; 3 FUN_00063fa7: every active non-gun unit of
+  another team inside the 0xa0 box of the fort gets command 1 to the box's middle x, y +- 0x12c
+  (not damage; the dword [0xf4048] is the unit pointer here, a word index in FUN_000134b2); 0xf / 0x10
+  explosion particles; 0x11 fort gone; 0xaa JMP 0x1a3a5 (ESP = [0xf4034], [0x1d5b05] = 1,
+  the epilogue 0x12713 skipped: the three globals keep the slot's values; runPass returns
+  { levelEnd }). [static] [oracle: win1 passes 1..168, 169 passes]
+- The fort debris (0x6b734) blasts 0x32 and rains on what is around: objects (FUN_000838df hit path
+  objblast.js: debris, +0xf damage, the destroyed object's ground cells, its flying piece 0x6af90 /
+  expiry 0x6b541), rock faces (FUN_00044288 rockblast.js: the area cell list [0xf40a0], the cliff column
+  becomes rubble, FUN_000447b2 rebuilds the area, stones 0x6adc3 / 0x6adef), road craters (FUN_00083d97),
+  buildings (FUN_0003f7cb: +0x1c -= DL, +0x4f class; destroyed building FUN_0003ea87 and the unit-shot
+  owner message FUN_000462a4 gated), explosion on a fort (FUN_0008363d: hit points [0xf3d2b] / [0xf3d2f],
+  below 0 the fort goes to team 4). [static] [oracle: win1, cm1]
+- The boo (timers.js boo / FUN_000455cf): every 0x12 passes FUN_000134b2 (the losing team's units: with
+  +0x67 bit 7 they die, else command 0xf8 through FUN_00046a75 with [0x134e88] = [0x1436c4] = 1), the
+  unit at [0x10cc34] dies when it is an active leader, the next leader of team [0x10cc38] boos
+  (FUN_00046604: phrase from FUN_00046086, speech mode 4); the cheer (FUN_0004551d) likewise
+  (FUN_00046596). [static] [oracle: win1, lose1]
+- FUN_00046324 is the local capture message; the local player's loss of a flag (FUN_00046364 ->
+  FUN_000463b2 with EAX = 8) loads the warning sample "?omp08.raw" into slot 0 once ([0x10cc4f]) and plays
+  it (FUN_000238b3; the cache test against [0x11de78] never holds: nothing writes the word).
+  [static] [oracle: flag1]
+- FUN_0007b224 (reaction delay +0x66) uses the target FUN_00073324 found (its ESI), not the caller's;
+  FUN_0007b492 (order 2 / 5 still valid, src/game/subsys/orderdone.js) translated for units
+  heading at an enemy (found by lose1: the unit on the own fort attacks the player's gun). [oracle]
+- Level end 0x1a3a5 (levelend.js): victory as before; defeat 0x1a432: fade, the film (FUN_0008a630,
+  EAX = [0x1dfc81] + 1 & 3, EBX = planet, ECX 0), music 4, the mission report FUN_0008967a: the planet's
+  report picture FUN_00088d23 (like FUN_00088c12 with [0x13d019] and ECX never counting: the loop
+  has no exit but the fatal one), title, lines [0x141118], numbers 0x119042, the level time, the two
+  buttons (sprites 0x1941/0x1942, 0x1945/0x1946 at y 0xa3, hot spots 0x13d7b3 with the language's offsets
+  0x1da464 / 0x1da470), then a loop of one swap per iteration: R / the right button = retry (CLC),
+  Q / the left button = give up (STC); [0x10d40e] skips the buttons. Retry with [0xff381] jumps to
+  0x55cec with the same level; give up or no [0xff381] = code 0x2e at 0x13ae4; [0x10d40e] code 0x30.
+  The two paths and the new level's set-up equal the oracle. [static] [oracle: lose1, quit1]
+- Session / host: Session.pass() returns 'levelend'; Session.levelEndFrames({input}) =
+  bootlevel.levelEndToNextFrames (a frame driver for the level end's waits; 'poll' of the results
+  screen's key loop takes one frame of it, 'reportSwap' names the report's swap); exits to 0x13ae4 run the
+  front end without the teardown 0x892cf (the JMP comes straight from 0x1a3a5). src/ui/game.js
+  runFlow starts it in the front-end mode (the VGA picture); runGame stops with a diagnostic. [reg
+  browser test]
+- Gates left in this area: a building destroyed by an explosion (FUN_0003ea87) and the owner message
+  FUN_000462a4, a crate destroyed (FUN_00083cda), object type 0x1f destroyed (FUN_00083c05), the
+  particle loop's AX/BX at a fort debris expiry by life (only the landing is modelled), multiplayer
+  fort paths, the demo level end 0x1a717, building box open at a capture (FUN_00026950).
