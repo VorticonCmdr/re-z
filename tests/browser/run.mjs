@@ -8,6 +8,15 @@ import { readPng } from '../unit/png.js';
 import { DATA_ROOT } from '../unit/fixtures.js';
 import path from 'node:path';
 import fs from 'node:fs';
+import net from 'node:net';
+
+// a free port: several runs (e.g. parallel worktrees) must not collide on a fixed one
+const PORT = await new Promise((res, rej) => {
+  const s = net.createServer();
+  s.once('error', rej);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
+});
+const BASE = `http://localhost:${PORT}`;
 
 const checks = [];
 function check(name, ok, detail = '') {
@@ -20,7 +29,7 @@ function check(name, ok, detail = '') {
 // pixel (68, 62) doubled), Esc through the briefing film, until the level's main loop runs.
 // Returns the front-end facts seen on the way.
 async function bootToGame(page) {
-  await page.goto('http://localhost:5199/', { waitUntil: 'load' });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
   await page.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
   await page.click('#startbtn');
   await page.focus('#screen');
@@ -52,7 +61,7 @@ async function bootToGame(page) {
   return { menu, game, menuPixels: px };
 }
 
-const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: 'error' });
+const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch();
 let failed = false;
@@ -61,7 +70,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('http://localhost:5199/?viewer', { waitUntil: 'load' }); // terrain viewer (game mode: see the game test)
+  await page.goto(`${BASE}/?viewer`, { waitUntil: 'load' }); // terrain viewer (game mode: see the game test)
   await page.waitForFunction(() => (window.__z && window.__z.ready) || window.__zError, null, { timeout: 30000 });
   await page.waitForFunction(() => window.__zError || (window.__z && window.__z.fadeDone), null, { timeout: 10000 });
   const zerr = await page.evaluate(() => window.__zError || null);
@@ -203,7 +212,7 @@ try {
     const dv = await browser.newPage({ viewport: { width: 1300, height: 900 } });
     const derr = [];
     dv.on('pageerror', (e) => derr.push(String(e)));
-    await dv.goto('http://localhost:5199/?devstate', { waitUntil: 'load' });
+    await dv.goto(`${BASE}/?devstate`, { waitUntil: 'load' });
     await dv.waitForFunction(() => (window.__z && window.__z.mode === 'game') || window.__zError, null, { timeout: 60000 });
     await dv.waitForTimeout(1500);
     const d = await dv.evaluate(() => ({ mode: window.__z.mode, passes: window.__z.passes, err: window.__zError || null }));
@@ -212,7 +221,7 @@ try {
     const dm = await browser.newPage({ viewport: { width: 1300, height: 900 } });
     const merr = [];
     dm.on('pageerror', (e) => merr.push(String(e)));
-    await dm.goto('http://localhost:5199/?demo', { waitUntil: 'load' });
+    await dm.goto(`${BASE}/?demo`, { waitUntil: 'load' });
     await dm.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
     await dm.click('#startbtn');
     await dm.focus('#screen');
@@ -414,7 +423,7 @@ try {
       }
     };
     try {
-      await rp.goto('http://localhost:5199/', { waitUntil: 'load' });
+      await rp.goto(`${BASE}/`, { waitUntil: 'load' });
       await rp.waitForFunction(() => (window.__z && window.__z.mode === 'start') || window.__zError, null, { timeout: 120000 });
       await rp.click('#startbtn');
       await rp.focus('#screen');
