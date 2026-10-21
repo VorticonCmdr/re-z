@@ -9,6 +9,7 @@ import { spawnParticles, spawnDebris, spawnSparks, spawnBurningPieces } from './
 import { playSample, panToScreenX, nearView } from './sound.js';
 import { dropChains, leaveSlot, releaseSpot } from './movement.js';
 import { leaveGroup } from './board.js';
+import { objectDamage } from './blast.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -486,7 +487,10 @@ function placeWreck(g, esi, edi) {
   g.setd(0xf40c0, edi);
   const ax = (m.u16(esi) + 7) & 0xfff0, bx = (m.u16(esi + 2) + 7) & 0xfff0;
   const c = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8 + 0x4000;
+  // EBP of the original at the blocked exit 0x7882e: the dying unit (EDI) for a flagged cell, the unit in
+  // the way for the loop, the end of the unit table (0x16dad4) after it
   let blocked = [0, 1, 0x80, 0x81].some((o) => m.u8(S(0x10cb00) + (m.u8(c + o) & 0x7f)) !== 0);
+  let ebpAt = edi;
   for (let n = 0, u = UNITS; !blocked && n < 0xf0; n++, u += 0xb8) {
     if (!(m.u8(u + 0x31) & 4) || m.u8(u + 0x35) === 0x12 || u === edi) continue;
     const dx = ((m.u8(S(0x1394e8) + m.u8(u + 0x30)) << 3) + 0x10) & 0xff;
@@ -496,6 +500,7 @@ function placeWreck(g, esi, edi) {
     if (s16(ax + 0x10) < m.s16(u + 0x2c)) continue;
     if (s16(bx + 0x10) < m.s16(u + 0x2e)) continue;
     blocked = true;
+    ebpAt = u;
   }
   if (!blocked) {
     // FUN_00078891: inside a region box (records [0xf40a8], 0x60 x 0x88, cell word +8)
@@ -505,10 +510,21 @@ function placeWreck(g, esi, edi) {
       const ex = ((w & 0x7f) << 4) + 8, ey = ((w >> 7) << 4) + 8;
       if (ax > ex || bx > ey || ax < ex - 0x20 || bx < ey - 0x20) continue;
       blocked = true;
+      ebpAt = UNITS + 0xf0 * 0xb8;
       break;
     }
   }
-  if (blocked) { g.unsupported(0x7882e, 'wreck on blocked ground (0x7882e)'); return false; }
+  if (blocked) {
+    // 0x7882e: the wreck stays where it is (snapped); the four corners 12 pixels around it get an
+    // object hit of 0x7f (FUN_000838df with [0x13b65a] = 1: no cells restored)
+    m.w16(esi, ax);
+    m.w16(esi + 2, bx);
+    const y = (bx - 8) & 0xffff;
+    g.setb(0x13b65a, 1);
+    for (const [px, py] of [[-0xc, -0xc], [0xc, -0xc], [0xc, 0xc], [-0xc, 0xc]]) objectDamage(g, ax + px, y + py, 0x7f, ebpAt);
+    g.setb(0x13b65a, 0);
+    return true;
+  }
   m.w16(esi, ax);
   m.w16(esi + 2, bx);
   let rec = m.u32(g.d(0xf40c0) + 8);

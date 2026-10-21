@@ -16,6 +16,7 @@ import { buildingAt } from './unitsprites.js';
 import { speechRequest } from './speech.js';
 import { fortTaken } from './fort.js';
 import { buildingDestroyed } from './destroy.js';
+import { barrelExplosion } from './barrel.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -461,7 +462,7 @@ function sparkAt(g) {
 
 // FUN_000838df: objects (FUN_000291d1) at the four corners (x+4/x+0x14, y+0x10/y+0x20); a hit
 // damages the object (not translated); [0xf4134] = the record or the table end
-function objectDamage(g, ax, bx, dl, ebp) {
+export function objectDamage(g, ax, bx, dl, ebp) {
   if (g.b(0x13c966) !== 0) return;
   for (const [dx, dy] of [[4, 0x10], [0x14, 0x10], [4, 0x20], [0x14, 0x20]]) {
     const r = objectProbe(g, ax + dx, bx + dy);
@@ -510,10 +511,10 @@ function objectDestroyed(g, ax, bx, ebp) {
   g.setb(0xff342, 5);
   const d = g.b(0xff36d);
   spawnSparks(g, d === 0 ? 8 : d === 1 ? 0x10 : d === 2 ? 0x20 : 0x40);
+  barrelExplosion(g, ebp); // 0x83a6f: FUN_00083cda (a barrel; [0xf4134] is read again after it)
   const esi = g.d(0xf4134);
   const type = m.u32(esi + 4);
   const tw = m.u16(type);
-  if (tw === 0x15e || tw === 0x15f) { g.unsupported(0x83cfe, `barrel object 0x${tw.toString(16)} explodes (FUN_00083cda)`); return; }
   g.setw(0x13c94c, m.u16(esi));
   g.setw(0x13c94e, m.u16(esi + 2));
   const div = (type - S(0xd5974)) >>> 0;
@@ -554,7 +555,17 @@ function objectDestroyed(g, ax, bx, ebp) {
       c += 0x7e;
       put(2); put(3);
     }
-  } else if (q === 0x1f) { g.unsupported(0x83bb3, 'destroyed object kills its users (FUN_00083c05)'); return; }
+  } else if (q === 0x1f) {
+    // FUN_00083c05: the units manning it (state 0x3e or +0x87 bit 5, +0xaf = the object's index) die
+    const idx = Math.floor(((esi - S(0x1b188c)) & 0xffff) / 0x28);
+    if (idx > 0xff) g.unsupported(0x83c1b, 'DIV BL overflow (object index)');
+    for (let n = 0, u = S(0x162e54); n < 0xf0; n++, u += 0xb8) {
+      if (m.u8(u + 0x35) !== 0x3e && !(m.u8(u + 0x87) & 0x20)) continue;
+      if (m.u8(u + 0xaf) !== (idx & 0xff)) continue;
+      m.w8(u + 0x30, 0xff);
+      unitDies(g, u); // FUN_000604cc
+    }
+  }
   m.w16(esi, 0xffff);
   // FUN_00083c57
   let c = mapCell(g.w(0x13c94c), g.w(0x13c94e)) + 0x4000;

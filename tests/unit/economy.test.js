@@ -23,7 +23,7 @@ import '../../src/game/level.js';
 import { S } from '../../src/game/memory.js';
 import { Session } from '../../src/host/session.js';
 import { buildingDestroyed } from '../../src/game/subsys/destroy.js';
-import { buildingDamage } from '../../src/game/subsys/blast.js';
+import { buildingDamage, objectDamage } from '../../src/game/subsys/blast.js';
 
 const ORACLE = path.join(DATA_ROOT, 'local/captures/oracle');
 const LO = 0x21f000;
@@ -98,6 +98,7 @@ const RUNS = [
   ['l6-cpugun', 'eco/g6_h1000.emu.bin', 170, 'l6_cpugun_p170.emu.bin', [0,0,0,0,2625,2,0,251,3,16,1,0,0,0], 'level 6: the computer player places a finished gun on a fort slot at pass 167 (FUN_0009c4ab)'],
   ['damaged-building', 'eco/dm1.start.bin', 60, 'dm1_p60.emu.bin', [0,0,0,0,114,0,0,251,3,0,1,0,0,0], 'level 6 factory (building 6) with 300 of 2000 hit points (poked): the damage effect records spawn explosions (FUN_00082e0c) and smoke (FUN_0002c251) in FUN_00082b15'],
   ['rebuild', 'eco/rb2.start.bin', 300, 'rb2_p300.emu.bin', [0,0,0,0,1371,60,0,251,3,11,1,0,0,0], 'level 6 factory destroyed (the oracle called FUN_0003ea87, hit points 0, rebuild counter +0x45 = 3990 poked): the rebuild effect (FUN_00025682) at pass 0 and 30, the build-up record (FUN_0003f715), its animation and the completion at pass 284 (FUN_00025837, the type initialiser FUN_00040ff3)'],
+  ['barrel-pieces', 'eco/barrel_hit.emu.bin', 200, 'barrel_p200.emu.bin', [0,0,0,0,1370,143,0,251,3,10,1,0,0,0], 'the oracle state after the barrel was hit, 200 passes: its 20 pieces land (callback 0x6b87f, explosions, sparks, debris)'],
   ['l2', 'play/02_p2881.emu.bin', 1377, 'l2_p1377.emu.bin', [0,0,0,0,7467,56,0,252,3,14,1,0,0,0], 'level 2 to the gun path 0x76af4'],
   ['l6', 'play/06_p2720.emu.bin', 2439, 'l6_p2439.emu.bin', [0,0,0,0,7937,53,0,251,3,19,1,0,4,0], 'level 6 to the attack order 0x7ae1d (3330 passes in: the losing commentary FUN_000456ae)'],
   ['l7', 'play/07_p2326.emu.bin', 954, 'l7_p954.emu.bin', [0,0,0,0,4569,56,0,244,3,14,1,0,0,0], 'level 7 to state 0x13'],
@@ -120,25 +121,28 @@ for (const [name, start, passes, oracle, counts, what] of RUNS) {
   });
 }
 
-// FUN_0003ea87 on one building of a dump (the oracle called with EBP = the building,
-// tools/oracle/emu_m2.py --entry 3ea87 --regs ebp=sADDR --retaddr 60000); [name, start, building (static), oracle result, counts, what]
+// one function called on a dump (the oracle called with registers, tools/oracle/emu_m2.py --entry FUNC
+// --regs .. --retaddr 60000); [name, start, call(g), oracle result, counts, what]
+const BUILD = (i) => S(BUILDING(i));
 const CALLS = [
-  ['destroy-type4', 'play/06_p2720.emu.bin', BUILDING(6), 'destroy_t4.emu.bin', [0,0,0,0,0,60,0,0,0,0,0,0,0,0], 'a factory (type 4)'],
-  ['destroy-type1', 'play/06_p2720.emu.bin', BUILDING(0), 'destroy_t1.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a vehicle factory (type 1)'],
-  ['destroy-type8', 'play/06_p2720.emu.bin', BUILDING(8), 'destroy_t8.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a power station (type 8)'],
-  ['destroy-type2', 'play/06_p2720.emu.bin', BUILDING(10), 'destroy_t2.emu.bin', [0,0,0,0,0,3,0,0,0,0,0,0,0,0], 'a fort factory record (type 2)'],
-  ['destroy-type0', 'play/13_p2589.emu.bin', BUILDING(13), 'destroy_t0.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'a repair facility (type 0)'],
-  ['destroy-units', 'eco/destroy_k1.start.bin', BUILDING(6), 'destroy_k1.emu.bin', [0,0,0,0,0,159,0,0,0,0,0,0,0,0], 'level 6 factory with a soldier, a vehicle and a gun inside (poked into its footprint)'],
-  ['destroy-repair', 'eco/destroy_k2.start.bin', BUILDING(13), 'destroy_k2.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'level 13 repair facility holding vehicle 6 (+8 poked)'],
+  ['destroy-type4', 'play/06_p2720.emu.bin', (g) => buildingDestroyed(g, BUILD(6)), 'destroy_t4.emu.bin', [0,0,0,0,0,60,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a factory (type 4)'],
+  ['destroy-type1', 'play/06_p2720.emu.bin', (g) => buildingDestroyed(g, BUILD(0)), 'destroy_t1.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a vehicle factory (type 1)'],
+  ['destroy-type8', 'play/06_p2720.emu.bin', (g) => buildingDestroyed(g, BUILD(8)), 'destroy_t8.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a power station (type 8)'],
+  ['destroy-type2', 'play/06_p2720.emu.bin', (g) => buildingDestroyed(g, BUILD(10)), 'destroy_t2.emu.bin', [0,0,0,0,0,3,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a fort factory record (type 2)'],
+  ['destroy-type0', 'play/13_p2589.emu.bin', (g) => buildingDestroyed(g, BUILD(13)), 'destroy_t0.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on a repair facility (type 0)'],
+  ['destroy-units', 'eco/destroy_k1.start.bin', (g) => buildingDestroyed(g, BUILD(6)), 'destroy_k1.emu.bin', [0,0,0,0,0,159,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on the level 6 factory with a soldier, a vehicle and a gun inside (poked into its footprint)'],
+  ['destroy-repair', 'eco/destroy_k2.start.bin', (g) => buildingDestroyed(g, BUILD(13)), 'destroy_k2.emu.bin', [0,0,0,0,0,61,0,0,0,0,0,0,0,0], 'FUN_0003ea87 on the level 13 repair facility holding vehicle 6 (+8 poked)'],
+  ['barrel-hit', 'play/06_p2720.emu.bin', (g) => objectDamage(g, 1068, 1328, 0x7f, S(0x1c0000)), 'barrel_hit.emu.bin', [0,0,0,0,0,143,0,0,0,0,0,0,0,0], 'FUN_000838df on the barrel 14 (0x15f at (1072, 1344)): FUN_00083cda, the explosion, 20 pieces'],
+  ['gun-object-hit', 'eco/q1f.start.bin', (g) => objectDamage(g, 1196, 1664, 0x7f, S(0x1c0000)), 'q1f_hit.emu.bin', [0,0,0,0,0,45,0,0,0,0,0,0,0,0], 'FUN_000838df on object 15 of level 17 (type 0x1f) with a unit manning it (poked): FUN_00083c05 kills it'],
 ];
-for (const [name, start, bld, oracle, counts, what] of CALLS) {
-  test(`economy ${name}: FUN_0003ea87 on ${what} equals the oracle outside the classified bytes`, async () => {
+for (const [name, start, call, oracle, counts, what] of CALLS) {
+  test(`economy ${name}: ${what} equals the oracle outside the classified bytes`, async () => {
     const s = await session(start);
-    buildingDestroyed(s.g, S(bld));
+    call(s.g);
     const r = classify(s.g.m.u8a, fixture('eco/' + oracle));
     if (process.env.PLAY_PRINT) console.log(name, JSON.stringify(NAMES.map((k) => r.counts[k])));
     assert.deepEqual(r.rest.slice(0, 16).map((a) => a.toString(16)), [], `${r.rest.length} unclassified differing bytes`);
-    if (counts || !process.env.PLAY_PRINT) assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
+    assert.deepEqual(NAMES.map((k) => r.counts[k]), counts);
   });
 }
 
