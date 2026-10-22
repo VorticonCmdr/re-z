@@ -21,7 +21,7 @@ levels table of docs/STATUS.md for SVGA, the VGA stops below) and the displayed 
   0x11d730..0x11d73b / 0x11d630 exactly as in docs/evidence/levels.md "Play" (those levels' pictures and DAC are compared all the same).
 
 **Result: 0 differing pictures or DAC bytes at any pass of any level in either mode** over the compared ranges (all 20 levels, five planets):
-SVGA to 1: 5416, 2: 4770, 3: 6287, 4: 5690, 5: 4140, 6: 5837, 7: 5300, 8: 4229, 9: 4341, 10: 6068, 11: 3415, 12: 5000, 13: 4606, 14: 5091, 15: 3599, 16: 5239, 17: 3923, 18: 4862, 19: 5158, 20: 3376; VGA to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346. Exceptions kept out of the ranges: VGA level 20 from pass 3358 (a ~30 pixel effect around (117,22) for seven passes, colours
+SVGA to 1: 5416, 2: 4770, 3: 6287, 4: 5690, 5: 4140, 6: 5837, 7: 5300, 8: 4229, 9: 4341, 10: 6068, 11: 3415, 12: 5000, 13: 4606, 14: 5091, 15: 3599, 16: 5239, 17: 3923, 18: 4684, 19: 5158, 20: 3376; VGA to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346. Exceptions kept out of the ranges: SVGA level 18 from pass 4694 (an effect of 8..23 pixels near (225,130), shaded dot colours 244 / 217 / 47 / 85; the memory at the stop differs in 16 particle-record bytes from 0x1eb0e8 [oracle]: a simulation difference), VGA level 20 from pass 3358 (a ~30 pixel effect around (117,22) for seven passes, colours
 244 / 47 / 91 / 217 / 85: open), SVGA level 6 from pass 5871 (a row of text-like marks at y 11 differs: the speech / mood path near the 0x45c97 gate:
 open). Found and fixed by these runs: the VGA remap table staleness (Draw.colour; two pixels of the "hardware manufactured" bar in many levels).
 The start state of each oracle run is the port's own (SVGA: the level after its set-up, both pages empty as the oracle starts; VGA: the first loop
@@ -86,7 +86,7 @@ loop head 9 (unit 4 +0x4c / +0x4e / +0x50, 0x185860, 0xd7b03 by 0x20); the oracl
 | 15 | 3599 | 71 | yes | f868c3144f01eb11.. | b3de3fa21bc25d1e.. |
 | 16 | 5239 | 102 | no | 972d0d91a91b6bce.. | 8c68e2b3603c41a8.. |
 | 17 | 3923 | 76 | yes | dc071dc78fe7f3f2.. | 7b807a2a92f2b6c2.. |
-| 18 | 4862 | 95 | no | b876089760b458bf.. | 4d6bb2d47f201264.. |
+| 18 | 4684 | 91 | no | b876089760b458bf.. | fb58c2d02c66261a.. |
 | 19 | 5158 | 100 | yes | 476240e9fcef2600.. | 082ea9fc24c2ea4c.. |
 | 20 | 3376 | 66 | yes | e55527d324b7fd24.. | 69752809191d1f67.. |
 

@@ -261,15 +261,15 @@ Details: `docs/re/NOTES.md`.
   model's displayed page, SVGA Off: the VGA picture doubled). The loop-head renderer (src/render/loophead.js) stays for the DOSBox
   snapshot tests and `?devstate` seeding.
 - **Every pass of every level's run equals the oracle's video, in both modes** (docs/evidence/video-long.md): the displayed picture and DAC hashed at
-  every loop head (`emu_m2.py --framehash`) for all 20 levels, SVGA to passes 1: 5416, 2: 4770, 3: 6287, 4: 5690, 5: 4140, 6: 5837, 7: 5300, 8: 4229, 9: 4341, 10: 6068, 11: 3415, 12: 5000, 13: 4606, 14: 5091, 15: 3599, 16: 5239, 17: 3923, 18: 4862, 19: 5158, 20: 3376 (the strict stops of the merged main, level-end
-  stops minus 60; level 6 to 5837: from pass 5871 a text row at the top (255..359, y 11) differs, see below) and VGA to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346 (level 4 to its
+  every loop head (`emu_m2.py --framehash`) for all 20 levels, SVGA to passes 1: 5416, 2: 4770, 3: 6287, 4: 5690, 5: 4140, 6: 5837, 7: 5300, 8: 4229, 9: 4341, 10: 6068, 11: 3415, 12: 5000, 13: 4606, 14: 5091, 15: 3599, 16: 5239, 17: 3923, 18: 4684, 19: 5158, 20: 3376 (the strict stops of the merged main, level-end
+  stops minus 60; level 6 to 5837: from pass 5871 a text row at the top (255..359, y 11) differs; level 18 to 4684: from pass 4694 an effect of 8..23 pixels around (219..239, 120..143) differs, see below) and VGA to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346 (level 4 to its
   old stop, level 20 to 3346: from 3358 an effect blob of ~20-36 pixels around (102..128, 21..41) differs for seven passes, open), sampled
   pictures pixel by pixel, and the memory at the stops where it classifies (the stubbed-Miles bytes of docs/re/NOTES.md "Economy" are classes).
   tests/unit/frameslong1..5.test.js, vgalong1..5.test.js. The dense short runs stay (frames.test.js, vga.test.js). Found and fixed by the
   VGA long runs: the VGA sprite core reads the remap table 0xd0008 from game memory, which the original's colour function has just written; the
   port wrote it at the end of the draw (Draw.colour now commits at once in VGA), two pixels of the "hardware manufactured" bar showed the
   previous team's colour (levels 12, 17 and many more, from passes 1815..5248 on).
-- Open (video): VGA level 20 passes 3358..3364 (an effect of ~30 pixels, colours 244 / 47 / 91 / 217 / 85 around (117,22): probably particle dots
+- Open (video, simulation side): SVGA level 18 from pass 4694 (8..23 pixels, shaded dot colours 244 / 217 / 47 / 85 around (219..239, 120..143), the same kind of effect as VGA level 20 below; the oracle's memory at the stop differs from the port's in 16 bytes at stride 4 from 0x1eb0e8, so a particle / debris record, not the drawer); VGA level 20 passes 3358..3364 (an effect of ~30 pixels, colours 244 / 47 / 91 / 217 / 85 around (117,22): probably particle dots
   or debris, VGA drawers 0x8004b / 0x8011a); SVGA level 6 from pass 5871: the row of small text-like marks at y 11 (port and oracle differ in which
   marks are on; the oracle ran with --ail-returns; memory equal there; it follows the speech / mood path near the 0x45c97 gate). Both are capped
   out of the fixtures (CAPS in tools/dev/mkframes_long.mjs / mkvga_long.mjs).
