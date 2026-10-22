@@ -19,8 +19,8 @@ if (!fs.existsSync(image)) {
   const r = spawnSync('node', [R + '/tools/oracle/build_image.mjs', image], { stdio: 'inherit' });
   if (r.status !== 0) throw new Error('build_image failed');
 }
-const sc = await loadScenario(ref);
-const { ail } = await runPort(ref, passes); // also resolves the dynamic events of sc
+
+const { ail, sc } = await runPort(ref, passes); // resolves the dynamic events of its own scenario
 const script = sc.oracleScript();
 const tmp = path.join(FIXTURES, `${name}.tmp`);
 fs.writeFileSync(`${tmp}.start`, await startDump(ref));

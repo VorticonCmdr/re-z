@@ -43,6 +43,16 @@ for (; p < N; p++) {
     for (let i = 0; i < 240; i++) { const e = 0x162e54 + 0x1fe000 + i * 0xb8; if (!(m.u8(e + 0x31) & 4)) continue;
       console.log(`  u${i} team${m.u8(e + 0x31) & 3} kind${m.u8(e + 0x30)} st${m.u8(e + 0x35).toString(16)} map ${m.u16(e + 0x2c)},${m.u16(e + 0x2e)} screen ${m.u16(e + 0x2c) - sx},${m.u16(e + 0x2e) - sy}`); }
   }
+  if (process.env.HEADPREFIX) { // loop-head snapshots of the oracle (emu_m2.py --headsnaps; names in passes since the start)
+    const n = p + 1 - sc.start;
+    const f = process.env.HEADPREFIX + '.head_' + n + '.bin';
+    if (fs.existsSync(f)) {
+      const { classifyIngame } = await import(R + '/tests/unit/levels.js');
+      const o = new Uint8Array(fs.readFileSync(f));
+      const { rest } = classifyIngame(s.g.m.u8a, o);
+      console.log('after ' + (p + 1) + ' passes: ' + rest.length + ' differing bytes outside the classes' + (rest.length ? ', first ' + rest.slice(0, 6).map((a) => (a < 0x2ce000 ? a - 0x20f000 : a < 0x402000 ? a - 0x1fe000 : a).toString(16)).join(' ') : ''));
+    }
+  }
   const rec = s.g.recoveries;
   for (; seen < rec.length; seen++) {
     const k = String(rec[seen]).slice(0, 160);

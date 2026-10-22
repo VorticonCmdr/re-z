@@ -25,7 +25,8 @@ export class Scenario {
   withPatch(fn) { this.patch = fn; return this; }
   // all builders take the pass p at whose loop head the event is delivered and return the
   // scenario (chainable)
-  _m(p, ax, b) { this.b = b; this.ev.push({ p, mouse: { ax, bx: b, x: this.x, y: this.y } }); return this; }
+  // positions are clamped to the driver's range 0..0x9f8 x 0..0x638 (pixel * 4), as Session.mouseEvent does: the oracle gets what the port gets
+  _m(p, ax, b) { this.b = b; this.ev.push({ p, mouse: { ax, bx: b, x: Math.max(0, Math.min(0x27e, this.x)), y: Math.max(0, Math.min(0x18e, this.y)) } }); return this; }
   move(p, x, y) { this.x = x; this.y = y; return this._m(p, 1, this.b); }
   down(p, btn = 'L') { return this._m(p, btn === 'L' ? 2 : btn === 'R' ? 8 : 0x20, this.b | (btn === 'L' ? 1 : btn === 'R' ? 2 : 4)); }
   up(p, btn = 'L') { return this._m(p, btn === 'L' ? 4 : btn === 'R' ? 0x10 : 0x40, this.b & ~(btn === 'L' ? 1 : btn === 'R' ? 2 : 4)); }

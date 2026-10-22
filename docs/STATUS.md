@@ -254,6 +254,14 @@ orders (0x1996d, 0x68434, 0x682fe), ground attack lists with class 0xf (0x6d681,
 paths beyond the marker order. Captures wanted: DOSBox: a gun manned by a soldier and ordered (command 2 / 4), a player vehicle (kind 0x22) ordered and
 entered / left by soldiers, a squad dying inside a selection list (0x75f1c), the first click on a map point left of every object (EDI at 0x7306d).
 
+Open divergence (input, oracle): differential fuzz seeds 1..6 (800 passes, each compared at its last pass) all run strictly but seeds
+1/2/3/5 differ from the oracle; the first difference (seed 1, _fz1, pass 30) is the edge scroll speed [0xf3db5] off by one when the
+bottom edge is pointed while Left Shift is pressed in the same pass (make 42 at pass 29, break 170 at 31): the translated hot spots
+0x6771b / 0x677a7 and the decay in 0x67a5c match the listing line by line, so the suspect is the delivery order of a key and a mouse
+event within one pass (Session.takeEvents vs the oracle script), not yet checked. Seeds 4 and 6 differ by a handful of bytes only
+(a unit state flag 0xf3ef5 / 0x17c0e8). The 590-pass long session and all scripted scenarios are oracle-equal. Mid-level oracle
+runs must not use `--poke 1d5b05=1` (it changes the state when the start is past pass 0).
+
 ## Known limitations / approximations
 
 - Keys and buttons whose original paths are not translated stop the strict game with the
