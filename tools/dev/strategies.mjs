@@ -89,6 +89,7 @@ export function* build(c) {
   yield* c.moveTo(Number(process.env.FX || 472), Number(process.env.FY || 1102));
   yield* c.wait(20);
   console.log('panel', c.g.d(0x11eab4).toString(16), 'item', c.g.b(0x11ed7f), c.status());
+  if (process.env.SHOT) c.shot(process.env.SHOT);
   yield* c.click(310, 186); // Cancel
   yield* c.wait(10);
   for (let i = 0; i < Number(process.env.DOWN || 2); i++) { yield* c.click(281, 200); yield* c.wait(6); console.log('item', c.g.b(0x11ed7f)); }
@@ -152,4 +153,309 @@ export function* hover(c) {
     yield; yield;
   }
   yield* c.wait(5);
+}
+
+// defend: board the free tank, bring everything to the gun at our fort and wait for the computer's waves
+export function* defend(c) {
+  yield* c.wait(30);
+  yield* c.selectUnit(0);
+  yield* c.moveTo(212, 935);
+  yield* c.wait(300);
+  const G = [Number(process.env.GX || 470), Number(process.env.GY || 990)];
+  yield* c.selectUnit(0);
+  yield* c.wait(10);
+  yield* c.moveTo(G[0], G[1]);
+  for (const i of [3, 6]) { yield* c.selectUnit(i); yield* c.moveTo(G[0] + (i - 4) * 20, G[1] + 30); }
+  console.log('set', c.status());
+  for (;;) {
+    yield* c.wait(200);
+    // new squads: bring leaders at home to the gun
+    for (const u of c.units(0)) {
+      if (u.type !== 4 || u.member !== 0xff || u.state > 1) continue;
+      if (Math.abs(u.x - G[0]) < 90 && Math.abs(u.y - G[1]) < 90) continue;
+      yield* c.selectUnit(u.i);
+      yield* c.moveTo(G[0] + (u.i % 7) * 12 - 36, G[1] + 30 + (u.i % 3) * 10);
+    }
+  }
+}
+
+function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+// flags near home for grenades, then defend the fort area with attack orders on what comes close
+export function* grenadiers(c) {
+  yield* c.wait(30);
+  const RALLY = [Number(process.env.RX || 470), Number(process.env.RY || 1000)];
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  yield* c.wait(Number(process.env.WAIT1 || 900));
+  for (const [unit] of jobs) { yield* c.selectUnit(unit); yield* c.moveTo(RALLY[0] + (unit - 4) * 14, RALLY[1] + 20); }
+  console.log('rally', c.p, c.status());
+  for (;;) {
+    yield* c.wait(40);
+    const enemies = c.units(1).filter((u) => dist([u.x, u.y], RALLY) < Number(process.env.RADIUS || 330));
+    if (!enemies.length) continue;
+    const squads = c.units(0).filter((u) => u.type === 4 && u.member === 0xff && u.state <= 1);
+    if (!squads.length) continue;
+    const t = enemies.sort((a, b) => dist([a.x, a.y], RALLY) - dist([b.x, b.y], RALLY))[0];
+    const s = squads.sort((a, b) => dist([a.x, a.y], [t.x, t.y]) - dist([b.x, b.y], [t.x, t.y]))[0];
+    yield* c.selectUnit(s.i);
+    yield* c.selectUnit(t.i);
+  }
+}
+
+// two squads take the near flags (and board the tanks next to them), then the tanks drive to the enemy fort
+export function* tanks2(c) {
+  yield* c.wait(30);
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  yield* c.wait(Number(process.env.WAIT1 || 900));
+  const T = [Number(process.env.TX || 496), Number(process.env.TY || 200)];
+  const tanks = c.units(0).filter((u) => u.type === 0x22);
+  console.log('tanks', tanks.map((u) => `${u.i}@${u.x},${u.y}`).join(' '), c.status());
+  for (const t of tanks) {
+    yield* c.selectUnit(t.i);
+    yield* c.wait(6);
+    yield* c.moveTo(T[0] + (t.i % 3) * 10, T[1]);
+    yield* c.wait(10);
+  }
+  for (;;) yield* c.wait(100);
+}
+
+// capture flag 8 (and its vehicle factory at (688, 912)), then open the factory's production panel and list the items
+export function* factory2(c) {
+  yield* c.wait(30);
+  const [fx, fy] = c.flag(8);
+  yield* c.selectUnit(6);
+  yield* c.moveTo(fx + 4, fy + 8);
+  yield* c.wait(Number(process.env.WAIT1 || 700));
+  console.log('regions', c.regionsOwned(), c.status());
+  const B = [Number(process.env.BX || 700), Number(process.env.BY || 930)];
+  yield* c.moveTo(B[0], B[1]);
+  yield* c.wait(30);
+  console.log('panel', c.g.d(0x11eab4).toString(16), 'item', c.g.b(0x11ed7f), c.status());
+  if (process.env.SHOT) c.shot(process.env.SHOT);
+  yield* c.click(310, 186); // Cancel
+  yield* c.wait(10);
+  for (let i = 0; i < 8; i++) { yield* c.click(281, 200); yield* c.wait(8); console.log('item', c.g.b(0x11ed7f)); }
+  for (;;) yield* c.wait(100);
+}
+
+// combined push: flags near home (grenades, tanks), staging at S, then everything (tanks first) to the enemy fort gate
+export function* push(c) {
+  yield* c.wait(30);
+  const S = [Number(process.env.SX || 480), Number(process.env.SY || 720)];
+  const T = [Number(process.env.TX || 496), Number(process.env.TY || 200)];
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  // the squads of units 0 and 1.. at home go to the staging point
+  const sentStage = new Set();
+  const stageAll = function* () {
+    for (const u of c.units(0)) {
+      if (u.type !== 4 && u.type !== 0x22) continue;
+      if (u.member !== 0xff && u.type === 4) continue;
+      if (sentStage.has(u.i)) continue;
+      if (u.state > 2 && u.type === 4) continue;
+      sentStage.add(u.i);
+      yield* c.selectUnit(u.i);
+      yield* c.moveTo(S[0] + (u.i % 7) * 12 - 36, S[1] + (u.i % 3) * 12);
+    }
+  };
+  const P1 = Number(process.env.P1 || 1800);
+  let go = false;
+  for (;;) {
+    yield* c.wait(60);
+    if (c.p < P1) { yield* stageAll(); continue; }
+    if (!go) { go = true; console.log('GO', c.p, c.status()); sentStage.clear(); }
+    for (const u of c.units(0)) {
+      if (u.type !== 4 && u.type !== 0x22) continue;
+      if (u.member !== 0xff && u.type === 4) continue;
+      if (sentStage.has(u.i)) continue;
+      sentStage.add(u.i);
+      yield* c.selectUnit(u.i);
+      yield* c.moveTo(T[0] + (u.i % 7) * 10 - 30, T[1] + 10 + (u.i % 3) * 8);
+    }
+  }
+}
+
+// the two captured tanks drive to a staging point south of the enemy fort, then attack its gun(s), then the fort gate
+export function* tankgun(c) {
+  yield* c.wait(30);
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  yield* c.wait(Number(process.env.WAIT1 || 800));
+  const S = [Number(process.env.SX || 500), Number(process.env.SY || 420)];
+  const tanks = c.units(0).filter((u) => u.type === 0x22);
+  console.log('tanks', tanks.map((u) => `${u.i}@${u.x},${u.y}`).join(' '), c.status());
+  for (const t of tanks) {
+    yield* c.selectUnit(t.i);
+    yield* c.wait(6);
+    yield* c.moveTo(S[0] + (t.i % 3) * 24, S[1]);
+    yield* c.wait(10);
+  }
+  yield* c.wait(Number(process.env.WAIT2 || 800));
+  console.log('staged', c.brief());
+  for (let round = 0; round < 6; round++) {
+    for (const t of c.units(0).filter((u) => u.type === 0x22)) {
+      const guns = c.units(1).filter((u) => u.kind === 2).sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+      if (!guns.length) continue;
+      yield* c.selectUnit(t.i);
+      yield* c.wait(6);
+      yield* c.selectUnit(guns[0].i);
+      yield* c.wait(40);
+    }
+    console.log('round', round, c.brief());
+    yield* c.wait(200);
+  }
+  for (;;) yield* c.wait(100);
+}
+
+// reactive tank control: after the flags the tanks gather and each fights the nearest enemy (attack clicks) before moving on
+export function* micro(c) {
+  yield* c.wait(30);
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  yield* c.wait(Number(process.env.WAIT1 || 800));
+  const G = [Number(process.env.GX || 480), Number(process.env.GY || 760)];   // gather point
+  const R = Number(process.env.R || 240);
+  const goal = [Number(process.env.TX || 496), Number(process.env.TY || 200)];
+  let phase = 0;
+  const target = new Map();
+  for (;;) {
+    const tanks = c.units(0).filter((u) => u.type === 0x22);
+    if (!tanks.length) { yield* c.wait(100); continue; }
+    if (phase === 0) {
+      for (const t of tanks) { yield* c.selectUnit(t.i); yield* c.wait(4); yield* c.moveTo(G[0] + (t.i % 3) * 24, G[1]); }
+      phase = 1;
+      yield* c.wait(Number(process.env.WAIT2 || 500));
+      console.log('gathered', c.p, c.brief());
+      continue;
+    }
+    for (const t of tanks) {
+      const foes = c.units(1).filter((u) => Math.hypot(u.x - t.x, u.y - t.y) < R && (u.kind === 1 || u.kind === 2 || u.type === 4));
+      foes.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y));
+      if (foes.length) {
+        const f = foes[0];
+        if (target.get(t.i) !== f.i || c.p % 300 < 40) { target.set(t.i, f.i); yield* c.selectUnit(t.i); yield* c.wait(4); yield* c.selectUnit(f.i); }
+      } else if (target.get(t.i) !== 'goal') {
+        target.set(t.i, 'goal');
+        yield* c.selectUnit(t.i); yield* c.wait(4); yield* c.moveTo(goal[0] + (t.i % 3) * 12, goal[1] + 60);
+      }
+    }
+    yield* c.wait(30);
+    if (c.p % 200 < 40) console.log('micro', c.p, c.brief());
+  }
+}
+
+// stage everything south of the enemy fort (out of the gun's 128 px), then every unit attacks the gun at the same time, then the gate
+export function* strike(c) {
+  yield* c.wait(30);
+  const S = [Number(process.env.SX || 500), Number(process.env.SY || 360)];
+  const T = [Number(process.env.TX || 496), Number(process.env.TY || 205)];
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  const sent = new Set();
+  const P1 = Number(process.env.P1 || 1900);
+  const mine = () => c.units(0).filter((u) => (u.type === 4 && u.member === 0xff) || u.type === 0x22);
+  while (c.p < P1) {
+    yield* c.wait(60);
+    for (const u of mine()) {
+      if (sent.has(u.i)) continue;
+      if (u.type === 4 && u.state > 2) continue;
+      if (u.type === 4 && c.p < 700 && u.y > 1000 && Math.abs(u.x - 496) > 150) continue; // the flag squads first
+      sent.add(u.i);
+      yield* c.selectUnit(u.i);
+      yield* c.moveTo(S[0] + (u.i % 7) * 14 - 40, S[1] + (u.i % 3) * 14);
+    }
+  }
+  console.log('STRIKE', c.p, c.brief());
+  const gunsAlive = () => c.units(1).filter((u) => u.kind === 2);
+  let rounds = 0;
+  while (rounds++ < 40) {
+    const guns = gunsAlive();
+    if (guns.length) {
+      const near = guns.sort((a, b) => Math.hypot(a.x - S[0], a.y - S[1]) - Math.hypot(b.x - S[0], b.y - S[1]))[0];
+      for (const u of mine().sort((a, b) => b.type - a.type)) {
+        yield* c.selectUnit(u.i);
+        yield* c.wait(3);
+        yield* c.selectUnit(near.i);
+        yield* c.wait(3);
+      }
+    } else {
+      for (const u of mine()) { yield* c.selectUnit(u.i); yield* c.wait(3); yield* c.moveTo(T[0] + (u.i % 5) * 8, T[1] + (u.i % 3) * 8); }
+    }
+    yield* c.wait(120);
+    if (rounds % 3 === 0) console.log('round', rounds, c.p, c.brief());
+  }
+}
+
+// phased: flags + tanks, the tanks clear the way to a staging point, the soldiers follow, then everything attacks the fort gun and takes the gate
+export function* phased(c) {
+  yield* c.wait(30);
+  const S = [Number(process.env.SX || 480), Number(process.env.SY || 440)];
+  const T = [Number(process.env.TX || 496), Number(process.env.TY || 205)];
+  const jobs = [[3, 6], [6, 8]];
+  for (const [unit, terr] of jobs) {
+    const [fx, fy] = c.flag(terr);
+    yield* c.selectUnit(unit);
+    yield* c.moveTo(fx + 4, fy + 8);
+    yield* c.wait(10);
+  }
+  const PT = Number(process.env.PT || 700), PS = Number(process.env.PS || 900), PG = Number(process.env.PG || 2300);
+  while (c.p < PT) yield* c.wait(20);
+  const sentT = new Set();
+  for (const t of c.units(0).filter((u) => u.type === 0x22)) {
+    sentT.add(t.i);
+    yield* c.selectUnit(t.i); yield* c.wait(4);
+    yield* c.moveTo(S[0] + (t.i % 3) * 24 - 24, S[1] + 30);
+  }
+  while (c.p < PS) yield* c.wait(20);
+  const sent = new Set();
+  const soldiers = () => c.units(0).filter((u) => u.type === 4 && u.member === 0xff && u.state <= 2);
+  for (const u of soldiers()) { sent.add(u.i); yield* c.selectUnit(u.i); yield* c.wait(3); yield* c.moveTo(S[0] + (u.i % 7) * 12 - 36, S[1] + 60 + (u.i % 3) * 12); }
+  while (c.p < PG) {
+    yield* c.wait(60);
+    for (const u of c.units(0).filter((x) => x.type === 0x22 && !sentT.has(x.i))) { sentT.add(u.i); yield* c.selectUnit(u.i); yield* c.moveTo(S[0] + (u.i % 3) * 24 - 24, S[1] + 30); }
+  }
+  console.log('GO', c.p, c.brief());
+  const mine = () => c.units(0).filter((u) => (u.type === 4 && u.member === 0xff) || u.type === 0x22);
+  for (let round = 0; round < 60; round++) {
+    const guns = c.units(1).filter((u) => u.kind === 2);
+    if (guns.length) {
+      const near = guns.sort((a, b) => Math.hypot(a.x - S[0], a.y - S[1]) - Math.hypot(b.x - S[0], b.y - S[1]))[0];
+      for (const u of mine()) { yield* c.selectUnit(u.i); yield* c.wait(2); yield* c.selectUnit(near.i); yield* c.wait(2); }
+    } else {
+      for (const u of mine()) { yield* c.selectUnit(u.i); yield* c.wait(2); yield* c.moveTo(T[0] + (u.i % 5) * 8, T[1] + (u.i % 3) * 8); }
+    }
+    yield* c.wait(100);
+    if (round % 3 === 0) console.log('round', round, c.p, c.brief());
+  }
 }

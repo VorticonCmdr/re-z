@@ -1,6 +1,8 @@
 // Context for tools/dev/strat.mjs strategies: reads the simulation's state and delivers input as a
 // player would (pointer moves and button events through the INT 33h contract, driver coordinates =
 // screen pixels * 4 in the game's SVGA mode).
+import fs from 'node:fs';
+import zlib from 'node:zlib';
 const UNIT = (i) => 0x162e54 + 0xb8 * i; // static addresses
 export const MAPW = 0x400, MAPH = 0x560; // [0xf3d17], [0xf3d19]
 export const VIEW_W = 544, VIEW_H = 368;
@@ -35,9 +37,11 @@ export class Contexts {
     return `u${u0.i}@${u0.x},${u0.y}/st${u0.state.toString(16)} units ${t.join('/')} scroll ${this.scroll().join(',')} sel ${this.selected().toString(16)} fort ${g.b(0xfe933)} clock ${g.d(0xd6a5c)} regions ${this.regionsOwned()}`;
   }
   // owners of the 9 territories (0x17de88, 0x1e bytes each): 0 / 1 teams, 4 neutral
+  // hit points of a vehicle / gun: the stat record (+8 pointer) words +8 (current) / +0xa (maximum)
+  hp(u) { const r = this.g.m.u32(0x1fe000 + 0x162e54 + 0xb8 * u.i + 8); return r === 0xffffffff ? [-1, -1] : [this.g.m.u16(r + 8), this.g.m.u16(r + 0xa)]; }
   brief() {
-    const mine = this.units(0).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}`).join(' ');
-    const veh = this.units(1).filter((u) => u.kind === 1 || u.kind === 2).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}`).join(' ');
+    const mine = this.units(0).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}${u.kind === 1 || u.kind === 2 ? '/' + this.hp(u).join('of') : ''}`).join(' ');
+    const veh = this.units(1).filter((u) => u.kind === 1 || u.kind === 2).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}/${this.hp(u).join('of')}`).join(' ');
     return `mine ${mine} | enemy veh/gun ${veh}`;
   }
   regionsOwned() { const o = []; for (let i = 0; i < 9; i++) o.push(this.g.b(0x17de88 + 0x1e * i + 8)); return o.join(''); }
@@ -98,11 +102,22 @@ export class Contexts {
     const x = mx - sx, y = my - sy;
     return x >= 0 && y >= 0 && x < VIEW_W && y < VIEW_H ? [x, y] : null;
   }
-  // click on a soldier (+4, +10 from its position: the select_move / combat captures' unit 0)
+  // the map point whose pointer hit test (FUN_00078db3: box offsets table 0x13b65c via 0x1394e8) picks the unit
+  unitHit(u) {
+    const g = this.g, m = g.m;
+    const base = 0x1fe000 + 0x13b65c + 4 * g.b(0x1394e8 + u.type);
+    const s8 = (v) => (v << 24) >> 24;
+    const b = [0, 1, 2, 3].map((k) => s8(m.u8(base + k)));
+    // ax0 = P.x - 0xe + b0 <= ux <= P.x - 2 + b2 ; same for y with b1 / b3
+    const xlo = u.x + 2 - b[2], xhi = u.x + 0xe - b[0], ylo = u.y + 2 - b[3], yhi = u.y + 0xe - b[1];
+    return [Math.round((xlo + xhi) / 2), Math.round((ylo + yhi) / 2)];
+  }
+  // click on a unit (any team): the viewport is scrolled so that it is well inside
   *selectUnit(i) {
     const u = this.unit(i);
-    if (!this.toScreen(u.x + 4, u.y + 10) || !this.toScreen(u.x - 40, u.y - 40) || !this.toScreen(u.x + 40, u.y + 40)) yield* this.scrollTo(u.x - 272, u.y - 184);
-    const sc = this.toScreen(u.x + 4, u.y + 10);
+    const [px, py] = this.unitHit(u);
+    let sc = this.toScreen(px, py);
+    if (!sc || sc[0] < 40 || sc[1] < 40 || sc[0] > VIEW_W - 40 || sc[1] > VIEW_H - 40) { yield* this.scrollTo(px - 272, py - 184); sc = this.toScreen(px, py); }
     if (!sc) throw new Error(`unit ${i} not visible`);
     yield* this.click(sc[0], sc[1]);
   }
@@ -115,6 +130,25 @@ export class Contexts {
     }
     if (!sc) throw new Error(`target (${mx}, ${my}) not visible`);
     yield* this.click(sc[0], sc[1]);
+  }
+  // a PNG of the displayed frame (the loop-head renderer: not every pass's drawing is in it)
+  shot(path) {
+    const fb = this.s.render();
+    const dac = this.g.env.video.dac || this.s.dac;
+    const w = 640, h = 400;
+    const raw = Buffer.alloc((w * 3 + 1) * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = fb.pixels[y * w + x];
+        const o = y * (w * 3 + 1) + 1 + x * 3;
+        for (let k = 0; k < 3; k++) raw[o + k] = Math.round(((dac[i * 3 + k] & 0x3f) * 255) / 63);
+      }
+    }
+    const crcT = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+    const crc = (b) => { let c = -1; for (const v of b) c = crcT[(c ^ v) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+    const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+    fs.writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
   }
   script() { return this.events.map(([k, kind, val]) => `L${k}:${kind}:${val}`).join(';'); }
 }

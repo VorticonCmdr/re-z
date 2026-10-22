@@ -28,7 +28,7 @@ export function polyline(g, esi, al, dot) {
 }
 
 // FUN_00080516: line (EAX, EBX) -> (ECX, EDX), colour EBP
-function line(g, eax, ebx, ecx, edx, ebp, dot) {
+export function line(g, eax, ebx, ecx, edx, ebp, dot) {
   g.setd(0x13c704, eax);
   g.setd(0x13c708, ebx);
   g.setd(0x13c70c, ebp);

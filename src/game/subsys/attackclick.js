@@ -9,6 +9,7 @@ import { buildingAt } from './unitsprites.js';
 import { groupSum78d2a } from './control.js';
 import { groupStrength } from '../territory.js';
 import { speechRequest } from './speech.js';
+import { beyondRange } from './engage.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -21,10 +22,132 @@ export function enemyClick(g) {
   if (m.u8(ebp + 0x30) === 0x26) { g.unsupported(0x682fe, 'attack click with a selected unit of type 0x26'); return; }
   if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x68434, 'attack click with a selected unit of type 0x24'); return; }
   if (m.u8(ebp + 0x79) === 1 || m.u8(ebp + 0x79) === 2) {
-    g.unsupported(0x68420, 'attack click with a selected vehicle or gun (FUN_00072cbb)');
+    vehicleAttack(g); // FUN_00072cbb
     return;
   }
   soldierAttack(g); // FUN_000726b1
+}
+
+// FUN_00072cbb: the attack click of a selected vehicle (+0x79 = 1) or gun (2) [static]: on a unit (command 2 with its group or
+// unit as the target), else on terrain / an object / (guns) in range: command 2 / 4. The carry is not used by the caller.
+export function vehicleAttack(g) {
+  const m = g.m;
+  const ebp = selectedUnit(g);
+  let [ax, bx] = mapCursor(g);
+  g.setw(0xf3cfd, ax);
+  g.setw(0xf3cff, bx);
+  const cx = unitAtCursor(g, false); // FUN_00078db3
+  const kind = m.u8(ebp + 0x79);
+  const speech = () => (kind === 2 ? gunSpeech(g) : attackSpeech(g));
+  if (cx !== null) {
+    // 0x72f20: the pointed unit is the target: its group (+0x5c != 0: 0x48 * +0x5d, word 0xfb2e) or itself (0xef1f)
+    const esi = UNITS + (((cx - 1) * 0xb8) & 0xffff);
+    g.setw(0xf3e0f, 0xfb2e);
+    let w;
+    if (m.u8(esi + 0x5c) !== 0) w = (0x48 * m.u8(esi + 0x5d)) & 0xffff;
+    else { w = (esi - UNITS) & 0xffff; g.setw(0xf3e0f, 0xef1f); }
+    g.setd(0xf4048, ebp);
+    g.setb(0xff210, 2);
+    g.setw(0xf3e11, w);
+    g.setw(0xf3e13, 0);
+    g.setd(0xf4060, esi);
+    g.setw(0xf3d09, g.w(0xf3ce1));
+    g.setb(0xfe928, 0x17);
+    orderMarker(g); // FUN_000732a5
+    g.setd(0xfe963, esi);
+    g.setb(0xff331, 0);
+    g.setb(0xff304, 4);
+    g.setw(0xf3d0f, g.w(0xf3e0f));
+    g.setw(0xf3d11, g.w(0xf3e11));
+    g.setb(0x1436c4, 1);
+    setOrderCursor(g, ebp, 0xadf); // FUN_00069dbe
+    issueCommand(g); // FUN_00046a75
+    g.setb(0x1436c4, 0);
+    speech();
+    unlock(g); // FUN_00067945
+    g.setb(0xff370, 0xff);
+    return;
+  }
+  // 0x72ce8: no unit under the pointer
+  [ax, bx] = mapCursor(g);
+  let toTerrain = true; // 0x72d81 on, else 0x72d51 / 0x72e00
+  if (kind === 2) {
+    if (g.w(0xf3db7) === 0xaec || m.u8(ebp + 0x30) === 0x16) {
+      toTerrain = false;
+    } else {
+      g.setw(0xf3e93, ax);
+      g.setw(0xf3e95, bx);
+      if (beyondRange(g, ebp)) return; // FUN_0005885a CF: 0x72e00 STC
+      ax = g.w(0xf3e93);
+      bx = g.w(0xf3e95);
+      const al = terrainClass(g, ebp, ax, bx); // FUN_00019e97
+      if (al === 0 && !objectBox(g, ax, bx)) toTerrain = false; // falls to 0x72d51
+    }
+    if (!toTerrain) {
+      // 0x72d51: command 4 for the gun
+      g.setd(0xf4048, ebp);
+      g.setb(0xff210, 4);
+      g.setb(0x1436c4, 1);
+      issueCommand(g);
+      g.setb(0x1436c4, 0);
+      g.setb(0xfe928, 0);
+      g.setb(0xff331, 0);
+      return;
+    }
+  }
+  // 0x72d81: FUN_00028e6e (no effect on the flow) and the class of the point
+  [ax, bx] = mapCursor(g);
+  buildingAt(g, ax, bx, false);
+  const al = terrainClass(g, ebp, ax, bx);
+  const esi = g.d(0x11d64c);
+  let go = al !== 0;
+  if (!go) go = objectBox(g, ax, bx); // FUN_00049557 CF
+  if (!go) {
+    if (kind !== 2) return; // 0x72e00 STC
+    // a gun on plain ground: the attack on the point (0x72daf): command 2 at the point
+    setOrderCursor(g, ebp, 0xadf);
+    g.setd(0xf4048, ebp);
+    g.setb(0xff210, 2);
+    g.setw(0xf3e0f, ax);
+    g.setw(0xf3e11, bx);
+    g.setb(0x1436c4, 1);
+    issueCommand(g);
+    g.setb(0x1436c4, 0);
+    g.setb(0xfe928, 0);
+    g.setb(0xff331, 0);
+    return;
+  }
+  // 0x72e02
+  boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
+  g.setd(0xf4048, ebp);
+  g.setb(0xff210, 2);
+  setOrderCursor(g, ebp, 0xadf);
+  g.setw(0xf3e0f, ax);
+  g.setw(0xf3e11, bx);
+  g.setb(0x1436c4, 1);
+  issueCommand(g);
+  g.setb(0x1436c4, 0);
+  g.setb(0xfe928, 0x17);
+  orderMarker(g);
+  g.setb(0xff331, 1);
+  g.setb(0xff304, 0);
+  g.setw(0xf3d4d, ax);
+  g.setw(0xf3d4f, bx);
+  g.setw(0xf3d09, g.w(0xf3ce1));
+  speech();
+  unlock(g);
+  g.setb(0xff370, 0xff);
+}
+
+// FUN_00045f24: the gun's attack acknowledgement: a random unused phrase of 0x3f (bits 0x10d2bd, phrases 0x1157d9)
+function gunSpeech(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const [bit, used] = randomUnusedBit(g, 0x3f, g.w(0x10d2bd));
+  g.setw(0x10d2bd, used);
+  const phrase = g.m.u16(S(0x1157d9) + ((bit * 2) >>> 0));
+  g.setd(0xf4174, 0);
+  speechRequest(g, 4, phrase);
 }
 
 // FUN_000726b1: returns 0 = CLC (an order was given, or a unit of the own team under the pointer), 1 = STC with

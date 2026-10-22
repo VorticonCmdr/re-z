@@ -1058,7 +1058,10 @@ function orderClick(g) {
   }
   const type = m.u8(ebp + 0x30);
   if ((type === 0x20 && m.u8(ebp + 0x8b) !== 3 && m.u8(ebp + 0x8b) !== 0xf) || type === 0x22) {
-    g.unsupported(0x6827b, 'order for unit type 0x20/0x22 (AX/BX of FUN_000676b2 reach FUN_00028cce)');
+    // 0x6827b with AX = the selected unit's pointer (EAX of FUN_000676b2) and BX = the pointer's map y - 0xe (the
+    // failed unit search FUN_00078db3 of the click left it) [oracle: tank order, level 1 pass 545]
+    const [, cmy] = mapCursor(g);
+    orderMove6827b(g, ebp & 0xffff, (cmy - 0xe) & 0xffff, cl0);
     return;
   }
   if (type === 0x24) {
@@ -1108,13 +1111,13 @@ function orderMove6827b(g, rax, rbx, cl) {
     g.setb(0x11567c, 1);
     const sel = moveOrder(g); // FUN_00073008 with the marker target
     g.setb(0x11567c, 0);
-    if (sel === null) return;
+    if (sel === null || typeof sel === 'object') return; // (a vehicle's order returns past this call)
     setOrderCursor(g, sel, 0xac3); // FUN_00069dbe (EBP from FUN_00073008)
     return;
   }
   g.setb(0x11567c, 0);
   const sel = moveOrder(g); // FUN_00073008
-  if (sel === null) return;
+  if (sel === null || typeof sel === 'object') return;
   setOrderCursor(g, sel, 0xabb); // FUN_00069dbe with EBP from FUN_00073008
 }
 
@@ -1193,12 +1196,14 @@ function moveOrder(g) {
   const bp = (((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) & 0xffff;
   let [ax, bx] = mapCursor(g);
   const sel = S(UNIT0) + bp;
-  if (m.u8(sel + 0x79) === 1) {
-    g.unsupported(0x730cf, 'move order for a vehicle');
-    return null;
-  }
+  // A vehicle (+0x79 = 1) jumps to 0x730cf without the PUSH ECX of 0x73037: the POP ECX there takes the return address,
+  // so the final RET returns to the caller's caller (0x69b6e): the callers' follow-up (the second order cursor call)
+  // does not run [oracle: tank order, level 1 pass 545, stack 0x682d7 0x69b6e]
+  const vehicle = m.u8(sel + 0x79) === 1;
   let direct = false;
-  if (g.b(0x11567c) !== 0 && markerNear(g, ax, bx) !== null) {
+  if (vehicle) {
+    g.setb(0x11d769, 0);
+  } else if (g.b(0x11567c) !== 0 && markerNear(g, ax, bx) !== null) {
     // 0x73041: the flag marker under the target: the order goes to the flag's position (record +0 / +2)
     const rec = g.d(0xd6a48);
     ax = m.u16(rec);
@@ -1207,15 +1212,31 @@ function moveOrder(g) {
   }
   if (!direct) {
     // 0x73060: object under the target (FUN_000291d1 with 0x11d769 = 1)
-    g.setb(0x11d769, 1);
-    const obj = objectAt(g, ax, bx);
+    let obj = null;
+    if (!vehicle) {
+      g.setb(0x11d769, 1);
+      obj = objectAt(g, ax, bx);
+    }
+    let boardObj = false;
     if (obj) {
-      g.unsupported(0x7307c, 'move order onto an object (0xd5974 records)');
-      return null;
+      // 0x7307c: the object's index (type record - 0xd5974) / 0x19: 0x1f = a vehicle to board: the order goes to the
+      // object's position + (8, 8), and 8 more when the unit stands on it already
+      const idx = Math.floor(((g.d(0xf4134) - S(0xd5974)) & 0xffff) / 0x19) & 0xff;
+      if (idx === 0x1f) {
+        const rec = g.d(0xf40c0);
+        ax = m.u16(rec);
+        bx = m.u16(rec + 2);
+        const unit = g.d(0xf4154);
+        if (m.u16(unit + 0x2c) === ax && m.u16(unit + 0x2e) === bx) { ax = (ax + 8) & 0xffff; bx = (bx + 8) & 0xffff; }
+        ax = (ax + 8) & 0xffff;
+        bx = (bx + 8) & 0xffff;
+        boardObj = true;
+        direct = true;
+      }
     }
     // 0x730cf: a building (FUN_00028e6e: the order goes to its entrance point, AX / BX as it returns them)
-    const b = buildingAtUS(g, ax, bx, false);
-    if (b) {
+    const b = boardObj ? null : buildingAtUS(g, ax, bx, false);
+    if (boardObj) { /* 0x730e5 */ } else if (b) {
       ax = b.ax;
       bx = b.bx;
       direct = true;
@@ -1227,6 +1248,7 @@ function moveOrder(g) {
   }
   if (!direct && targetBlocked(g, ax, bx)) {
     g.setb(0x11567c, 0); // 0x73113
+    if (vehicle) return null; // RET to the caller's caller
     // the caller then runs FUN_00069dbe with EBP = 0x36xxxx | 16-bit offset (garbage)
     g.unsupported(0x73113, 'blocked move target: order cursor written through a partial EBP');
     return null;
@@ -1262,7 +1284,7 @@ function moveOrder(g) {
   g.setb(0xff370, 0xff);
   // FUN_00072ff7: RET
   g.setb(0x11567c, 0);
-  return ebp;
+  return vehicle ? { vehicle: ebp } : ebp;
 }
 
 // FUN_000291d1: object (200 records of 0x28 at 0x1b188c) whose box contains (ax, bx); the
@@ -1288,7 +1310,10 @@ function objectAt(g, ax, bx) {
   }
   g.setb(0x11d769, 0);
   if (edi === null) {
-    g.unsupported(0x7306d, 'FUN_000291d1 examined no record: 0xf4134 gets the caller EDI');
+    // FUN_000291d1 examined no record: EDI is the caller's: the main loop's EDI (every step runs between PUSHAD / POPAD),
+    // 0xffe70ad0 at the clicks [oracle: tank order, level 1 passes 76 and 545: EDI at 0x6827b / 0x73008]
+    g.setd(0xf4134, 0xffe70ad0);
+    g.setd(0xf40c0, esi);
     return hit;
   }
   g.setd(0xf4134, edi);

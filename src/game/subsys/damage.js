@@ -265,10 +265,13 @@ function killed84827(g, ebp) {
 // FUN_000845fe (EBP = a destroyed vehicle): the explosion sound (sample 6 near the view,
 // once per pass [0x107dc8], not with [0x1c543e]), sparks (2 / 4 / 8 / 16 by detail,
 // FUN_0006aa11) and, by type, burning pieces (FUN_0006aa75; none for type 0x22)
-export function vehicleDestroyed(g, ebp) {
+// blast = FUN_00085115 (a vehicle destroyed by an explosion): the same effects, the type kept in the word 0xf3e93 instead of
+// the byte 0x13c965 and no [0x1c543e] test for the sample
+export function vehicleDestroyed(g, ebp, blast = false) {
   const m = g.m;
   const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
-  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0 && g.b(0x1c543e) === 0) {
+  if (blast) g.setw(0xf3e93, m.u8(ebp + 0x30));
+  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0 && (blast || g.b(0x1c543e) === 0)) {
     g.setb(0x134471, 0xff);
     if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 6));
     panToScreenX(g, g.b(0x134471));
@@ -278,7 +281,7 @@ export function vehicleDestroyed(g, ebp) {
   g.setw(0xf3d49, bx - 0x54);
   g.setb(0xff32f, 0);
   g.setb(0xff32d, 0xc);
-  g.setb(0x13c965, m.u8(ebp + 0x30));
+  if (!blast) g.setb(0x13c965, m.u8(ebp + 0x30));
   g.setb(0xff32e, m.u8(ebp + 0x62) & 3);
   g.setw(0xf3ebf, 0x22d);
   g.setb(0xff342, 5);
@@ -286,7 +289,7 @@ export function vehicleDestroyed(g, ebp) {
   spawnSparks(g, d === 0 ? 2 : d === 1 ? 4 : d === 2 ? 8 : 0x10);
   g.setw(0xf3ebf, 0x616);
   g.setb(0xff342, 7);
-  const t = g.b(0x13c965);
+  const t = blast ? g.b(0xf3e93) : g.b(0x13c965);
   const pieces = { 0x1e: [0x166b, 7], 0x20: [0x162f, 7], 0x24: [0x16ba, 7], 0x26: [null, 7], 0x18: [0x74d, 7], 0x19: [0x14d9, 7], 6: [null, null] };
   if (!(t in pieces)) return; // 0x22, 0x16, 5, 0x15, 0x17 and others: none
   const [spr, lim] = pieces[t];

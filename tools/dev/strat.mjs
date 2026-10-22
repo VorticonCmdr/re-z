@@ -79,6 +79,25 @@ for (; p < N; p++) {
   s.addTicks(4);
   try { result = s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); if (process.env.STACK) console.log(e.stack); for (const u of ctx.units()) if (u.order || u.state === 0x45 || u.w95) console.log('  unit', u.i, JSON.stringify(u)); break; }
   for (const k of s.g.recoveries) if (!seen.has(k)) { seen.add(k); console.log(`pass ${p}: (non-strict) ${k}`); }
+  if (process.env.TRACE) {
+    const [tu, a, b, st] = process.env.TRACE.split(':').map(Number);
+    if (p >= a && p <= b && p % (st || 1) === 0) { const u = ctx.unit(tu); console.log('T', p, `u${tu} type ${u.type.toString(16)} team ${u.team} st ${u.state.toString(16)} @${u.x},${u.y} hp ${ctx.hp(u).join('/')} a5 ${u.a5.toString(16)} act ${u.active} ord ${u.order}`); }
+  }
+  if (process.env.STAT && p === Number(process.env.STAT.split(':')[1])) {
+    const su = Number(process.env.STAT.split(':')[0]);
+    const rec = s.g.m.u32(0x1fe000 + 0x162e54 + 0xb8 * su + 8);
+    console.log('STAT', su, 'type', ctx.unit(su).type.toString(16), [...s.g.m.get(rec, 0x40)].map((x) => x.toString(16).padStart(2, '0')).join(' '));
+  }
+  if (process.env.NEAR) {
+    const [a, b, x, y, r] = process.env.NEAR.split(':').map(Number);
+    if (p >= a && p <= b) {
+      const out = [];
+      for (const u of ctx.units()) if (Math.hypot(u.x - x, u.y - y) < r) out.push(`${u.i}:t${u.type.toString(16)}k${u.kind}tm${u.team}@${u.x},${u.y}s${u.state.toString(16)}`);
+      const objs = [];
+      for (let i = 0; i < 200; i++) { const e = 0x1fe000 + 0x1b188c + i * 0x28; const ox = s.g.m.u16(e); if (ox === 0xffff) continue; const oy = s.g.m.u16(e + 2); if (Math.hypot(ox - x, oy - y) < r) objs.push(`o${i}@${ox},${oy}`); }
+      console.log('N', p, out.join(' '), '|', objs.join(' '));
+    }
+  }
   if (!process.env.QUIET && p % every === 0) console.log(p, ctx.status(), process.env.BRIEF ? ctx.brief() : '');
   if (result === 'levelend') break;
 }

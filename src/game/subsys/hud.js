@@ -2,7 +2,7 @@
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
 import { register, IMPL } from '../pass.js';
-import { polyline } from './polyline.js';
+import { polyline, line as polyLine } from './polyline.js';
 import { Draw, s16, digits69d5a, text44211 } from './draw.js';
 import { groupSum78d2a, putPixel } from './control.js';
 import { drawDragBox as dragBoxCore } from './dragbox.js';
@@ -10,8 +10,8 @@ import { markerNear } from './walk.js';
 import { targetBlocked, nearOwnFort, mapCursor, fortGate } from './orders.js';
 import { enemyBuildingAt } from './attackclick.js';
 import { markedBox } from './attackorder.js';
-import { terrainClass, objectBox, boxRecordPlain } from './ordercheck.js';
-import { beyondRange as beyondRangeEngage } from './engage.js';
+import { terrainClass, objectBox, boxRecordPlain, targetUnit } from './ordercheck.js';
+import { beyondRange as beyondRangeEngage, nearestMember } from './engage.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
 import { planRoute } from './route.js';
 
@@ -706,8 +706,25 @@ export function showCurrentOrder(g) {
   }
   // 0x4d1f7: the list starts at the last waypoint (ESI = EDI + 8)
   esi = (edi + 8) >>> 0;
-  if (m.u8(ebp + 0x35) === 8) { g.unsupported(0x4d247, 'order path of a unit in state 8 (attack target 0x73324)'); return; }
-  if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
+  if (m.u8(ebp + 0x35) === 8) {
+    // 0x4d247: attacking: the path ends at the target: its position is a new entry below the last waypoint (ESI = EDI)
+    esi = edi >>> 0;
+    if (m.u16(ebp + 0x50) === 0xd80) {
+      m.w32(esi, m.u16(ebp + 0x52));
+      m.w32(esi + 4, m.u16(ebp + 0x54));
+    } else {
+      const t = targetUnit(g, ebp); // FUN_00073324
+      if (t.cf) return;
+      m.w32(esi, m.u16(t.esi + 0x2c));
+      m.w32(esi + 4, m.u16(t.esi + 0x2e));
+    }
+  } else if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) {
+    // 0x4d210: a vehicle with a turret target: the path's last point is FUN_0004d3bd's position (ESI = EDI)
+    esi = edi >>> 0;
+    const [cx, dx] = vehicleTargetPos(g, ebp);
+    m.w32(esi, cx);
+    m.w32(esi + 4, dx);
+  }
   m.w32(esi + 4, m.u32(esi + 4) + 6);
   if (g.drawn) g.drawn.orderPath = { phase: g.b(0x13c6fe), points: m.get(esi, S(0x1a4404) - esi).slice() };
   polyline(g, esi, 0x5a, (x, y, dl) => {
@@ -717,8 +734,81 @@ export function showCurrentOrder(g) {
     putPixel(g, x, y + 1, dl);
   });
   m.w32(esi + 4, m.u32(esi + 4) - 6);
-  if (g.b(0x115670) !== 0) { g.unsupported(0x4d2a1, 'order path to a fort entrance (FUN_0004d2f8)'); return; }
+  if (g.b(0x115670) !== 0) {
+    // 0x4d2a1: the unit follows another (+0x31 bit 5): the line from the target FUN_0004d2f8 finds to the path's end
+    const t = orderTargetPos(g, ebp);
+    if (t === null) { orderEndMarker(g, ebp, m.u32(esi), m.u32(esi + 4)); return; }
+    g.setd(0xf4138, t.eax);
+    g.setd(0xf413c, t.ebx);
+    if (m.u32(esi) !== t.eax || m.u32(esi + 4) !== t.ebx) {
+      polyLine(g, t.eax, (t.ebx + 6) >>> 0, m.u32(esi), (m.u32(esi + 4) + 6) >>> 0, 0x5a, (x, y, dl) => {
+        putPixel(g, x, y, dl);
+        putPixel(g, x + 1, y, dl);
+        putPixel(g, x + 1, y + 1, dl);
+        putPixel(g, x, y + 1, dl);
+      });
+    }
+    orderEndMarker(g, ebp, t.eax, t.ebx);
+    return;
+  }
   orderEndMarker(g, ebp, m.u32(esi), m.u32(esi + 4)); // FUN_0004d424
+}
+
+// FUN_0004d3bd: the position of a vehicle's order target words +0x50 / +0x52: [CX, DX]
+function vehicleTargetPos(g, ebp) {
+  const m = g.m;
+  const cx = m.u16(ebp + 0x50), dx = m.u16(ebp + 0x52);
+  if (cx === 0xef1f) {
+    const u = S(0x162e54) + dx;
+    return [m.u16(u + 0x2c), m.u16(u + 0x2e)];
+  }
+  if (cx === 0xfb2e) {
+    const grp = S(0x1857a4) + dx;
+    const near = nearestMember(g, ebp, grp); // FUN_000636af (CF: none)
+    if (near === null) return [m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)];
+    return [m.u16(near + 0x2c), m.u16(near + 0x2e)];
+  }
+  if (cx === 0xd80) return [m.u16(ebp + 0x52), m.u16(ebp + 0x54)];
+  return [cx, dx];
+}
+
+// FUN_0004d2f8: the position of the unit's order target: {eax, ebx} or null (CF)
+function orderTargetPos(g, ebp) {
+  const m = g.m;
+  let al = m.u8(ebp + 0x5a);
+  if (al & 0x80) al = (-al) & 0xff;
+  if (al === 1) return { eax: m.u16(ebp + 0x50), ebx: m.u16(ebp + 0x52) };
+  if (m.u8(ebp + 0x79) === 1) {
+    const edi = m.u32(ebp + 8);
+    const ax = m.u16(edi + 0xe), bx = m.u16(edi + 0x10);
+    if (ax === 0xfb2e) {
+      const esi = S(0x1857a4) + bx;
+      const l = m.u8(esi + 0x13);
+      if (l === 0xff) return null;
+      const u = S(0x162e54) + ((0xb8 * l) & 0xffff);
+      return { eax: m.u16(u + 0x2c), ebx: m.u16(u + 0x2e) };
+    }
+    if (ax === 0xef1f) {
+      const u = S(0x162e54) + bx;
+      return { eax: m.u16(u + 0x2c), ebx: m.u16(u + 0x2e) };
+    }
+    g.unsupported(0x4d3b9, 'order target of a vehicle without a unit / group target (EAX / EBX upper words not tracked)');
+    return null;
+  }
+  let ax = m.u16(ebp + 0x50);
+  let ahLeft = 0;
+  if (ax & 0x8000) {
+    ax = (-ax) & 0xffff;
+    const prod = (((ax & 0xff) - 1) & 0xff) * 0x48; // DEC AL; MOV AH,0x48; MUL AH
+    const esi = S(0x1857a4) + prod;
+    const l = m.u8(esi + 0x13);
+    if (l === 0xff) return null;
+    ahLeft = (prod >> 8) & 0xff; // AH of the product stays above the leader index
+    ax = (ahLeft << 8) | l;
+  }
+  if (ax === 0xd80) return null;
+  const u = S(0x162e54) + (((ax & 0xff) * 0xb8) & 0xffff); // MOV AH,0xb8; MUL AH
+  return { eax: m.u16(u + 0x2c), ebx: m.u16(u + 0x2e) };
 }
 
 // FUN_0004d424: the order's end marker for print_conf_cursor 0x4d580: sprite [+0xa3] (word;
@@ -727,9 +817,31 @@ function orderEndMarker(g, ebp, eax, ebx) {
   const m = g.m;
   IMPL.get(0x438d0)(g); // set_team_colours
   if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x4d435, 'order end marker of unit type 0x24'); return; }
-  const kind = m.u16(ebp + 0xa3);
+  let kind = m.u16(ebp + 0xa3);
   if ((kind & 0xff) === 0xff) return;
-  if (kind === 0xac3) { g.unsupported(0x4d46b, 'order end marker 0xac3 (FUN_000291d1)'); return; }
+  if (kind === 0xac3) {
+    // 0x4d46a: the marker 0xac3 (an order onto a flag / an object) looks at the objects under the target (every object,
+    // [0x11d6f0] = 1): none: the plain marker 0xabb; else by the object's index (type record - 0xd5974) / 0x19 and
+    // its kind in table 0x10746f (a vehicle other than type 0x22: by the index range)
+    g.setb(0x11d6f0, 1);
+    const hit = objectAt(g, eax & 0xffff, ebx & 0xffff); // FUN_000291d1 (EDI = the type record on a hit)
+    g.setb(0x11d6f0, 0);
+    if (!hit) kind = 0xabb;
+    else {
+      const idx = Math.floor(((hit[1] - S(0xd5974)) & 0xffff) / 0x19) & 0xff;
+      g.setb(0xf3e93, idx);
+      const sidx = (idx << 24) >> 24;
+      if (m.u8(ebp + 0x30) === 0x22 || m.u8(ebp + 0x79) !== 1) {
+        if (idx === 0x1c) kind = 0xac3;
+        else {
+          const v = m.s8(S(0x10746f) + idx);
+          kind = v < 1 ? 0xabb : v > 1 ? 0xac3 : 0xb11;
+        }
+      } else if (idx === 0x1c) kind = 0xac3;
+      else if (sidx < 0x47 || sidx > 0x4d) kind = 0xadf;
+      else kind = 0xabb;
+    }
+  }
   const ecx = ((g.b(0x1d59ea) >>> 1) + kind) >>> 0;
   eax = (eax - 4) >>> 0;
   if (g.b(0x1352a3) !== 0) { eax = g.w(0x1b37ec); ebx = g.w(0x1b37ee); }

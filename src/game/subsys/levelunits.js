@@ -25,6 +25,39 @@ function addState(st, f) {
   STATE_HANDLERS.set(st, f);
 }
 
+// entries 0x17 / 0x2e: FUN_00061435, a soldier knocked down by a vehicle (src/game/subsys/vehicles.js knockDown: the state
+// before in +0x72): it lies until it is away from every track mark of the vehicles (table 0x17cbc8, [0xff358] records of 0x14
+// bytes, dwords +4 / +8 within 0x18 of the unit), then goes on to 0x18 (0x2e: 0x2f)
+function stateKnockedDown(g, ebp) {
+  const m = g.m;
+  const n = g.b(0xff358);
+  if (n !== 0) {
+    const x = m.u16(ebp + 0x2c), y = m.u16(ebp + 0x2e);
+    for (let k = 0, esi = S(0x17cbc8); k < n; k++, esi += 0x14) {
+      if (Math.abs((m.u32(esi + 4) | 0) - x) >= 0x18) continue;
+      if (Math.abs((m.u32(esi + 8) | 0) - y) < 0x18) return;
+    }
+  }
+  if (m.u8(ebp + 0x35) === 0x2e) {
+    m.w8(ebp + 0x35, 0x2f);
+    m.w8(ebp + 0x73, 0);
+    return;
+  }
+  m.w8(ebp + 0x35, 0x18);
+  m.w8(ebp + 0x73, 0);
+}
+addState(0x17, stateKnockedDown);
+addState(0x2e, stateKnockedDown);
+// entries 0x18 / 0x2f: FUN_00061486: the frame +0x32 counts up (not with [0xfe91b]); from 0xb on the unit stands (FUN_000775fd)
+function stateGettingUp(g, ebp) {
+  const m = g.m;
+  if (g.b(0xfe91b) !== 0) return;
+  m.w8(ebp + 0x32, (m.u8(ebp + 0x32) + 1) & 0xff);
+  if (m.s8(ebp + 0x32) >= 0xb) stopUnit(g, ebp);
+}
+addState(0x18, stateGettingUp);
+addState(0x2f, stateGettingUp);
+
 // entry 8: FUN_000735f3, carrying out an attack order (attackwalk.js)
 addState(8, stateAttack);
 // entry 0x13: FUN_00060110, a rocket soldier aiming at the order's target

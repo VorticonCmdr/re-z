@@ -980,7 +980,15 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
     } else if (losUnitUnit(g, indexOf(esi), indexOf(ebp))) { // blocked
       m.w8(ebp + 0x9a, 0);
       if (m.u8(ebp + 0x67) & 0x80) { targetLost(g, ebp, true); return null; }
-      g.unsupported(0x74ef8, 'turret target out of sight (stat record of the target, FUN_0007483c)');
+      // 0x74ef8: a moving target (stat record +0x17 bit 0) gets the lead (FUN_0007483c): its carry (the aim roll failed) ends
+      // the call with CLC, the old aim point; else the vehicle approaches the target and gives STC
+      if (m.u8(m.u32(esi + 8) + 0x17) & 1) {
+        leadTarget(g, ebp, esi, ax, bx, tx, ty);
+        if (leadState.cf === null) { g.unsupported(0x74f08, 'lead of a shell weapon in the out-of-sight branch (carry not tracked)'); return null; }
+        if (leadState.cf) return { cx: tx, dx: ty, esi };
+      }
+      approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_00073457 (PUSHAD)
+      m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
       return null;
     } else if (m.u8(ebp + 0x9a) >= 2) {
       m.w8(ebp + 0x9a, 0);
@@ -1054,7 +1062,7 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
       if (!(m.u8(m.u32(esi + 8) + 0x17) & 1)) return [cx, dx];
     } else if (st !== 8) return [cx, dx];
   }
-  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
+  if (aimRoll(g, ebp)) { leadState.cf = true; return [cx, dx]; } // FUN_00063613 CF
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
     return (v * v) & 0xffff;
@@ -1088,10 +1096,13 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
 // roll succeeds (FUN_00063613), the aim point moves along the target's facing by
 // (distance byte from (ax, bx) << 4) / [0xff302] (8 when 0) * speed / 8, the speed being
 // +0x6 >> 2 (vehicles: the record's +7 >> 2). Other types: shell prediction, not translated.
+// leadState.cf = the carry FUN_0007483c returns (true: the aim roll failed, 0x74992), null when not tracked (shell prediction)
+export const leadState = { cf: false };
 export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
   const m = g.m;
   const t = m.u8(ebp + 0x30);
-  if (t !== 0x16 && t !== 0x21 && t !== 0x22) return shellLead(g, ebp, esi, ax, bx, cx, dx);
+  leadState.cf = false;
+  if (t !== 0x16 && t !== 0x21 && t !== 0x22) { leadState.cf = null; return shellLead(g, ebp, esi, ax, bx, cx, dx); }
   if (esi === 0xffffffff) return [cx, dx];
   g.setb(0xf3e93, m.u8(esi + 6) >> 2);
   const st = m.u8(esi + 0x35);
@@ -1102,7 +1113,7 @@ export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
       if (!(m.u8(rec + 0x17) & 1)) return [cx, dx];
     } else if (st !== 8) return [cx, dx];
   }
-  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
+  if (aimRoll(g, ebp)) { leadState.cf = true; return [cx, dx]; } // FUN_00063613 CF
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
     return (v * v) & 0xffff;

@@ -171,7 +171,13 @@ function groupEmpty(g, ebp, ebx, dl) {
     for (let k = 1; !found && k <= 0xf0; k++) if (m.u8(esi + k) === gi) found = true;
     if (found) { g.unsupported(0x75f34, 'empty group in a selection list (FUN_0006db89)'); return false; }
   }
-  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) g.unsupported(0x76038, 'the empty group was selected (FUN_00069a31)');
+  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) {
+    // FUN_00069a31 (the selected unit's group is gone): deselect (FUN_00067945), [0xff370] = 0xff, speech 2 with EBX = the group record
+    unlock(g);
+    g.setb(0xff370, 0xff);
+    g.setd(0xf4174, 0);
+    speechRequest(g, 2, ebx);
+  }
   m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
   m.w16(ebx + 0x28, m.u16(ebp + 0x2c));
   m.w16(ebx + 0x2a, m.u16(ebp + 0x2e));
