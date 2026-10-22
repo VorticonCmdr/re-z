@@ -238,7 +238,7 @@ export function goSpeech(g, ebp) {
 }
 
 // FUN_0002acb0: CF when (ax, bx) lies in a box record of 0xff3d4 whose +0xf bit 1 is SET
-function markedBox(g, ax, bx) {
+export function markedBox(g, ax, bx) {
   const m = g.m;
   for (let n = 0, esi = S(0xff3d4); n < 0xc; n++, esi += 0x1a) {
     if (m.u16(esi) === 0xffff) continue;

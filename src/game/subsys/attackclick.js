@@ -27,15 +27,17 @@ export function enemyClick(g) {
   soldierAttack(g); // FUN_000726b1
 }
 
-// FUN_000726b1 (CF results are not used by the caller)
-function soldierAttack(g) {
+// FUN_000726b1: returns 0 = CLC (an order was given, or a unit of the own team under the pointer), 1 = STC with
+// EAX = 0 and EBX = the pointer's map y - 0xe (a plain soldier group, no unit under the pointer: 0x7283b),
+// 2 = another STC (the caller 0x68273 reads the carry, the registers are not tracked). enemyClick ignores the result.
+export function soldierAttack(g) {
   const m = g.m;
   const cx = unitAtCursor(g, false); // FUN_00078db3
-  if (cx === null) { groundAttack(g); return; }
+  if (cx === null) return groundAttack(g);
   const esi = UNITS + (((cx - 1) * 0xb8) & 0xffff);
   const ebp = selectedUnit(g);
-  if (esi === ebp) return; // STC
-  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) return;
+  if (esi === ebp) return 2; // STC
+  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) return 0; // CLC
   let eax;
   if (m.u8(esi + 0x5c) !== 0) eax = (-(m.u8(esi + 0x5d) + 1)) & 0xffff; // the unit's group
   else eax = (cx - 1) & 0xffff; // a lone unit by its index
@@ -59,6 +61,7 @@ function soldierAttack(g) {
   unlock(g); // FUN_00067945
   g.setb(0xff370, 0xff);
   // FUN_00072ff7: RET
+  return 0;
 }
 
 // 0x727ab: a click on the ground (or an enemy building): groups with +0x95 units (or kinds other than 0 /
@@ -67,7 +70,7 @@ function soldierAttack(g) {
 function groundAttack(g) {
   const m = g.m;
   const ebp = selectedUnit(g);
-  if (groupSum78d2a(g, ebp) === 0 && (m.u8(ebp + 0x79) === 0 || m.u8(ebp + 0x79) === 0x10)) return; // 0x7283b STC
+  if (groupSum78d2a(g, ebp) === 0 && (m.u8(ebp + 0x79) === 0 || m.u8(ebp + 0x79) === 0x10)) return 1; // 0x7283b STC
   let [ax, bx] = mapCursor(g); // FUN_00067d3c
   const b = enemyBuildingAt(g, ax, bx); // FUN_00028baf
   let go = false;
@@ -95,7 +98,7 @@ function groundAttack(g) {
       else if (objectBox(g, ax, bx)) go = true; // FUN_00049557 CF
     }
   }
-  if (!go) return; // 0x7283b STC
+  if (!go) return 2; // 0x7283b STC
   // 0x7283d
   boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
   g.setd(0xf4048, ebp);
@@ -121,12 +124,13 @@ function groundAttack(g) {
   orderSpeech(g); // FUN_00045f7d
   unlock(g);
   g.setb(0xff370, 0xff);
+  return 0; // 0x728e7 CLC
 }
 
 // FUN_00028baf: a building of type 0 (alive: +0x1c, +0x22 clear) whose footprint (top-left + the type 0 table's
 // extent + the building's +0x38 rows) holds (ax, bx); {ax, bx, cl = the fort's team +8 & 7}; [0xf4154] =
 // the type record; [0xf3e93 / 95 / 97] as the original leaves them. Signed 16-bit compares.
-function enemyBuildingAt(g, ax, bx) {
+export function enemyBuildingAt(g, ax, bx) {
   const m = g.m;
   const s16 = (v) => (v << 16) >> 16;
   g.setw(0xf3e93, ax);

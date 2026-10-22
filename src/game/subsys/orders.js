@@ -17,7 +17,9 @@ import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
 import { objectBox } from './ordercheck.js';
-import { enemyClick } from './attackclick.js';
+import { enemyClick, soldierAttack } from './attackclick.js';
+import { markedBox } from './attackorder.js';
+import { markerNear } from './walk.js';
 
 const UNIT0 = 0x162e54;
 const GROUP0 = 0x1857a4;
@@ -86,8 +88,13 @@ export function playfieldLeftClick(g) {
   // 0x67eea: FUN_0004357f is a CLC return in single player
   if (g.d(0x11eab4) !== 0 && panelClick(g)) return; // FUN_00068831 (always STC)
   if (g.b(0xf3d5d) === 2) {
-    g.unsupported(0x67f1f, 'cursor type 2 (FUN_00067d3c / FUN_0002b70a)');
-    return;
+    // 0x67f1f: a flag marker (FUN_0002b70a) under the pointer: the move order of 0x6827b with the marker as target
+    // (CL: ECX is not tracked here)
+    const [fx, fy] = mapCursor(g);
+    if (markerNear(g, fx, fy) !== null) {
+      orderMove6827b(g, fx, fy, null);
+      return;
+    }
   }
   if (g.b(0xf3d5d) === 5) {
     g.unsupported(0x67f3a, 'cursor type 5 (0x683d9)');
@@ -1068,20 +1075,41 @@ function orderClick(g) {
     return;
   }
   const t = cursorTerrain(g, ebp); // FUN_00068f0f: ZF from OR AL,AL
+  let rax = t.al, rbx = t.bx; // AX / BX at FUN_00028cce below
   if (t.al !== 0 || g.w(0xf3db7) === 4) {
-    g.unsupported(0x68258, 'order on special terrain / cursor type 4 (FUN_0002acb0, FUN_000726b1)');
-    return;
+    // 0x68258 / 0x68261: special terrain (or the attack pointer): inside a marked box record nothing happens
+    // (FUN_0002acb0 CF -> 0x682fd); else FUN_000726b1 (an attack on the unit / ground under the pointer): CLC = done,
+    // STC = the move order continues at 0x6827b with the registers FUN_000726b1 left
+    const [cmx, cmy] = mapCursor(g);
+    if (markedBox(g, cmx, cmy)) return;
+    const r = soldierAttack(g);
+    if (r === 0) return;
+    if (r !== 1) {
+      g.unsupported(0x68278, 'special terrain click: FUN_000726b1 STC with untracked registers');
+      return;
+    }
+    rax = 0; // EAX = the group's +0x95 sum (0: the plain soldier group)
+    rbx = (cmy - 0xe) & 0xffff; // FUN_00078db3 left BX = the pointer's map y - 0xe
   }
-  // 0x6827b
+  orderMove6827b(g, rax, rbx, cl0);
+}
+
+// 0x6827b: the ordinary move order: the "no" pointer sprites end it, a building of type 0 of another team at AX / BX
+// (FUN_00028cce; CL as the caller left it) ends it, cursor type 2 (a flag marker) orders with the marker as target
+function orderMove6827b(g, rax, rbx, cl) {
+  const m = g.m;
   if (g.w(0xf3db7) === 0 || g.w(0xf3db7) === 0xae4) return;
-  // FUN_00028cce with the registers left by FUN_00019e97: AX = the class value, BX = the
-  // cursor y & 0xfff0 (PUSHAD: only the memory effects of FUN_00028e6e remain)
-  const b = buildingAt(g, t.al, t.bx);
+  const b = buildingAt(g, rax, rbx);
   if (b !== null && m.u8(g.d(0xf4154) + 4) === 0) {
-    if (g.b(0xfe91d) !== cl0) return;
+    if (cl === null) { g.unsupported(0x68297, 'CL at the own-building test of the move order (ECX not tracked on this path)'); return; }
+    if (g.b(0xfe91d) !== cl) return;
   }
   if (g.b(0xf3d5d) === 2) {
-    g.unsupported(0x682aa, 'order with cursor type 2 (attack move)');
+    g.setb(0x11567c, 1);
+    const sel = moveOrder(g); // FUN_00073008 with the marker target
+    g.setb(0x11567c, 0);
+    if (sel === null) return;
+    setOrderCursor(g, sel, 0xac3); // FUN_00069dbe (EBP from FUN_00073008)
     return;
   }
   g.setb(0x11567c, 0);
@@ -1169,29 +1197,35 @@ function moveOrder(g) {
     g.unsupported(0x730cf, 'move order for a vehicle');
     return null;
   }
-  if (g.b(0x11567c) !== 0) {
-    g.unsupported(0x73041, 'move order with 0x11567c (marker target FUN_0002b70a)');
-    return null;
+  let direct = false;
+  if (g.b(0x11567c) !== 0 && markerNear(g, ax, bx) !== null) {
+    // 0x73041: the flag marker under the target: the order goes to the flag's position (record +0 / +2)
+    const rec = g.d(0xd6a48);
+    ax = m.u16(rec);
+    bx = m.u16(rec + 2);
+    direct = true;
   }
-  // 0x73060: object under the target (FUN_000291d1 with 0x11d769 = 1)
-  g.setb(0x11d769, 1);
-  const obj = objectAt(g, ax, bx);
-  if (obj) {
-    g.unsupported(0x7307c, 'move order onto an object (0xd5974 records)');
-    return null;
+  if (!direct) {
+    // 0x73060: object under the target (FUN_000291d1 with 0x11d769 = 1)
+    g.setb(0x11d769, 1);
+    const obj = objectAt(g, ax, bx);
+    if (obj) {
+      g.unsupported(0x7307c, 'move order onto an object (0xd5974 records)');
+      return null;
+    }
+    // 0x730cf: a building (FUN_00028e6e: the order goes to its entrance point, AX / BX as it returns them)
+    const b = buildingAtUS(g, ax, bx, false);
+    if (b) {
+      ax = b.ax;
+      bx = b.bx;
+      direct = true;
+    } else {
+      // FUN_00069141: a fort entrance cell: the order goes to the fort's gate point (corner + (0x50, 0x40))
+      const f = fortGate(g, ax, bx);
+      if (f) { ax = f.ax; bx = f.bx; direct = true; }
+    }
   }
-  // 0x730cf
-  const b = buildingAtUS(g, ax, bx, false);
-  if (b) {
-    g.unsupported(0x730e5, 'move order onto a building');
-    return null;
-  }
-  const f = fortEntrance(g, ax, bx);
-  if (f) {
-    g.unsupported(0x730dc, 'move order onto a fort entrance cell');
-    return null;
-  }
-  if (targetBlocked(g, ax, bx)) {
+  if (!direct && targetBlocked(g, ax, bx)) {
     g.setb(0x11567c, 0); // 0x73113
     // the caller then runs FUN_00069dbe with EBP = 0x36xxxx | 16-bit offset (garbage)
     g.unsupported(0x73113, 'blocked move target: order cursor written through a partial EBP');
@@ -1262,9 +1296,21 @@ function objectAt(g, ax, bx) {
   return hit;
 }
 
+// FUN_00069141 with its register results: the gate point of the fort whose entrance class (0x14 / 0x15 / 0x3c / 0x3d)
+// is under (ax, bx), [0x1396e0] = the class; the first-fort class 0x15 notes "an attack on the own fort" (FUN_00045481:
+// [0x10cc23] = level clock + 0x3c) unless [0x10cc47]
+export function fortGate(g, ax, bx) {
+  const c = g.m.u8(S(0xf6910) + ((ax & 0xffff) >>> 4) + (bx & 0xfff0) * 8 + 0x4000) & 0x7f;
+  const base = c === 0x14 ? 0xf3d1f : c === 0x15 ? 0xf3d1b : c === 0x3c ? 0xf3d23 : c === 0x3d ? 0xf3d27 : null;
+  if (base === null) { g.setb(0x1396e0, 0xff); return null; }
+  g.setb(0x1396e0, c);
+  if (c === 0x15 && g.b(0x10cc47) === 0) g.setd(0x10cc23, (g.d(0xd6a5c) + 0x3c) >>> 0);
+  return { ax: (g.w(base) + 0x50) & 0xffff, bx: (g.w(base + 2) + 0x40) & 0xffff };
+}
+
 // FUN_00069141: fort entrance cells (plane-1 classes 0x14/0x15/0x3c/0x3d) -> CF; else
 // 0x1396e0 = 0xff
-function fortEntrance(g, ax, bx) {
+export function fortEntrance(g, ax, bx) {
   const esi = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8;
   const c = g.m.u8(esi + 0x4000) & 0x7f;
   if (c === 0x14 || c === 0x15 || c === 0x3c || c === 0x3d) return true;

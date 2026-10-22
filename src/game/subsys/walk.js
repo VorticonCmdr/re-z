@@ -1282,7 +1282,8 @@ export function walkEnded(g, ebp) {
     if (m.u8(ebp + 0x5c) & 0x80) { const ebx = g.d(0xf3f84); m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe); }
     return;
   }
-  if (advancePath(g, ebp).al !== 0) {
+  const adv = advancePath(g, ebp);
+  if (adv.al !== 0) {
     followPath(g, ebp);
     return;
   }
@@ -1298,7 +1299,14 @@ export function walkEnded(g, ebp) {
       m.w8(ebx + 9, old | 1);
       const spot = formationSpot(g, ebp);
       m.w8(g.d(0xf3f84) + 9, old);
-      if (spot.cf) { g.unsupported(0x794af, 'formation spot not available (AX/BX undefined)'); return; }
+      if (spot.cf) {
+        // FUN_000773d5 returned CF (the unit sits in a vehicle slot, +0x31 bit 3) with AX / BX untouched: AH from the
+        // EAX FUN_0007a395 left (0 or 0xff after a reached last waypoint), AL = the group's flags (+9) before the OR,
+        // BX = the low word of the group record pointer (EBX); then FUN_0007a04e walks there
+        if (adv.eax === null || adv.eax === undefined) { g.unsupported(0x794af, 'formation spot not available (AX undefined: FUN_0007a395 left the caller\'s EAX)'); return; }
+        startMove(g, ebp, (((adv.eax & 0xff00) | old) & 0xffff), g.d(0xf3f84) & 0xffff);
+        return;
+      }
       startMove(g, ebp, spot.ax, spot.bx);
       return;
     }

@@ -35,6 +35,11 @@ export class Contexts {
     return `u${u0.i}@${u0.x},${u0.y}/st${u0.state.toString(16)} units ${t.join('/')} scroll ${this.scroll().join(',')} sel ${this.selected().toString(16)} fort ${g.b(0xfe933)} clock ${g.d(0xd6a5c)} regions ${this.regionsOwned()}`;
   }
   // owners of the 9 territories (0x17de88, 0x1e bytes each): 0 / 1 teams, 4 neutral
+  brief() {
+    const mine = this.units(0).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}`).join(' ');
+    const veh = this.units(1).filter((u) => u.kind === 1 || u.kind === 2).map((u) => `${u.i}:${u.type.toString(16)}@${u.x},${u.y}`).join(' ');
+    return `mine ${mine} | enemy veh/gun ${veh}`;
+  }
   regionsOwned() { const o = []; for (let i = 0; i < 9; i++) o.push(this.g.b(0x17de88 + 0x1e * i + 8)); return o.join(''); }
   // territory flag positions in pixels
   flag(i) { return [this.g.b(0x17de88 + 0x1e * i + 0x12) * 16, this.g.b(0x17de88 + 0x1e * i + 0x13) * 16]; }

@@ -79,7 +79,7 @@ for (; p < N; p++) {
   s.addTicks(4);
   try { result = s.pass(); } catch (e) { console.log(`pass ${p}: ${e.message}`); if (process.env.STACK) console.log(e.stack); for (const u of ctx.units()) if (u.order || u.state === 0x45 || u.w95) console.log('  unit', u.i, JSON.stringify(u)); break; }
   for (const k of s.g.recoveries) if (!seen.has(k)) { seen.add(k); console.log(`pass ${p}: (non-strict) ${k}`); }
-  if (!process.env.QUIET && p % every === 0) console.log(p, ctx.status());
+  if (!process.env.QUIET && p % every === 0) console.log(p, ctx.status(), process.env.BRIEF ? ctx.brief() : '');
   if (result === 'levelend') break;
 }
 console.log(`stopped at pass ${p} (${result}) ${ctx.status()}`);

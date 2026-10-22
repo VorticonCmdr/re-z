@@ -103,3 +103,53 @@ export function* dbgsel(c) {
   yield* c.selectUnit(Number(process.env.U || 3));
   for (let i = 0; i < 6; i++) { console.log('p', c.p, 'ptr', c.g.w(0xf3cdb), c.g.w(0xf3cdd), 'under', c.g.d(0x1dfc89).toString(16), 'sel', c.selected(), 'type', c.g.w(0xf3d5d), c.status()); yield; }
 }
+
+export function* fortwatch(c) {
+  for (let i = 0; i < 6000; i++) {
+    if (i % 250 === 0) {
+      const e = c.units(1).filter((u) => Math.abs(u.x - 496) < 220 && Math.abs(u.y - 220) < 220);
+      const all = c.units(1);
+      const byType = {};
+      for (const u of all) byType[u.type + '/' + u.kind] = (byType[u.type + '/' + u.kind] || 0) + 1;
+      console.log(i, 'near fort', e.length, e.map((u) => u.type.toString(16)).join(','), 'all', JSON.stringify(byType), 'ours', c.units(0).length);
+    }
+    yield;
+  }
+}
+
+// board the free light tank at (212, 935) with squad 0, then drive it (TX, TY)
+export function* tank(c) {
+  yield* c.wait(30);
+  yield* c.selectUnit(0);
+  yield* c.moveTo(212, 935);
+  for (let i = 0; i < 400; i++) { yield; }
+  console.log('after boarding', c.status(), c.brief());
+  const u = c.unit(0);
+  console.log('unit 0', JSON.stringify(u));
+  yield* c.selectUnit(0);
+  yield* c.wait(20);
+  console.log('selected tank', c.status());
+  yield* c.moveTo(Number(process.env.TX || 480), Number(process.env.TY || 700));
+  console.log('ordered', c.status());
+  for (;;) yield* c.wait(100);
+}
+
+// pointer shapes with a selected group that carries +0x95 (the start dump poked by hover.dump): select unit 3, then
+// hover over a list of map points; MARK lines give the loop heads to compare
+export function* hover(c) {
+  yield* c.wait(30);
+  yield* c.selectUnit(3);
+  yield* c.wait(60);
+  const targets = (process.env.TARGETS || '462,1102;462,174;496,192;116,916;196,312;212,936;484,884;500,1000;447,1049;610,1130').split(';').map((t) => t.split(',').map(Number));
+  for (const [tx, ty] of targets) {
+    yield* c.scrollTo(tx - 272, ty - 184);
+    yield* c.wait(8);
+    const sc = c.toScreen(tx, ty);
+    if (!sc) { console.log('target not visible', tx, ty, c.scroll()); continue; }
+    c.push(1, 0, sc[0] * 4, sc[1] * 4);
+    yield; yield; yield;
+    console.log('MARK', c.p, 'target', tx, ty, 'sel', c.selected(), 'shape', c.g.w(0xf3d5d), c.g.w(0xf3db7).toString(16), 'scroll', c.scroll().join(','));
+    yield; yield;
+  }
+  yield* c.wait(5);
+}

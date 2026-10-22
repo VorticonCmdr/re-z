@@ -107,13 +107,15 @@ export function advancePath(g, ebp) {
       m.w8(ebx + 8, m.u8(ebx + 0x3c));
     }
   };
-  const noPath = () => { // 0x7a400
+  // 0x7a400; eaxIn = EAX when it is known (the link dword of a reached waypoint: 0 / -1), so that EAX after the
+  // XOR AL,AL (0x7a417) is known too: `eax` of the result (null = the caller's EAX, not tracked)
+  const noPath = (eaxIn = null) => {
     m.w32(ebp + 0x14, 0);
     if (m.u8(ebp + 0x5c) === 0xff) {
       const ebx = g.d(0xf3f84);
       m.w8(ebx + 9, m.u8(ebx + 9) & 0xf7);
     }
-    return { al: 0, cf: true };
+    return { al: 0, cf: true, eax: eaxIn === null ? null : (eaxIn & 0xffffff00) >>> 0 };
   };
   let have;
   if (m.u8(ebp + 0x31) & 0x20) {
@@ -137,7 +139,7 @@ export function advancePath(g, ebp) {
       continue;
     }
     m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xfd);
-    if (eax === 0xffffffff || eax === 0) return noPath();
+    if (eax === 0xffffffff || eax === 0) return noPath(eax);
     m.w32(ebp + 0x14, eax); // FUN_0001b130
     detourBuilding(g, ebp);
     detourRuin(g, ebp, eax);
