@@ -241,11 +241,14 @@ export function* factory2(c) {
   const B = [Number(process.env.BX || 700), Number(process.env.BY || 930)];
   yield* c.moveTo(B[0], B[1]);
   yield* c.wait(30);
-  console.log('panel', c.g.d(0x11eab4).toString(16), 'item', c.g.b(0x11ed7f), c.status());
-  if (process.env.SHOT) c.shot(process.env.SHOT);
-  yield* c.click(310, 186); // Cancel
-  yield* c.wait(10);
-  for (let i = 0; i < 8; i++) { yield* c.click(281, 200); yield* c.wait(8); console.log('item', c.g.b(0x11ed7f)); }
+  console.log('panel', c.g.d(0x11eab4).toString(16), 'item', c.g.b(0x11ed7f), 'origin', c.g.d(0x1e50dc), c.g.d(0x1e50e0), c.status());
+  const items = [];
+  const pick = Number(process.env.ITEM || 9);
+  for (let i = 0; i <= pick; i++) { yield* c.click(...c.panelPos('down')); yield* c.wait(8); items.push(c.g.b(0x11ed7f)); }
+  console.log('items', items.join(' '));
+  yield* c.click(...c.panelPos('ok'));
+  yield* c.wait(30);
+  console.log('producing', c.g.m.u8(0x1fe000 + 0x17c0d8 + 3 * 0x50 + 7), c.status());
   for (;;) yield* c.wait(100);
 }
 
@@ -458,4 +461,18 @@ export function* phased(c) {
     yield* c.wait(100);
     if (round % 3 === 0) console.log('round', round, c.p, c.brief());
   }
+}
+
+// the fort factory builds a Jeep (production panel), the rest as `grenadiers`
+export function* jeepdef(c) {
+  yield* c.wait(30);
+  yield* c.moveTo(472, 1102);
+  yield* c.wait(20);
+  yield* c.click(310, 186); // Cancel
+  yield* c.wait(10);
+  for (let i = 0; i < 2; i++) { yield* c.click(281, 200); yield* c.wait(6); }
+  yield* c.click(310, 201); // Ok
+  yield* c.wait(30);
+  console.log('producing item', c.g.m.u8(0x1fe000 + 0x17c0d8 + 7 * 0x50 + 7));
+  yield* grenadiers(c);
 }

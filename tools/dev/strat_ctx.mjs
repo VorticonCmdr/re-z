@@ -118,8 +118,9 @@ export class Contexts {
     const [px, py] = this.unitHit(u);
     let sc = this.toScreen(px, py);
     if (!sc || sc[0] < 40 || sc[1] < 40 || sc[0] > VIEW_W - 40 || sc[1] > VIEW_H - 40) { yield* this.scrollTo(px - 272, py - 184); sc = this.toScreen(px, py); }
-    if (!sc) throw new Error(`unit ${i} not visible`);
+    if (!sc) return false; // scrolled away / moved: the order is not given
     yield* this.click(sc[0], sc[1]);
+    return true;
   }
   // left click on the ground at a map point (the viewport is scrolled so that it is in view)
   *moveTo(mx, my) {
@@ -128,8 +129,9 @@ export class Contexts {
       yield* this.scrollTo(mx - 272, my - 184);
       sc = this.toScreen(mx, my);
     }
-    if (!sc) throw new Error(`target (${mx}, ${my}) not visible`);
+    if (!sc) return false;
     yield* this.click(sc[0], sc[1]);
+    return true;
   }
   // a PNG of the displayed frame (the loop-head renderer: not every pass's drawing is in it)
   shot(path) {
@@ -149,6 +151,12 @@ export class Contexts {
     const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
     const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
     fs.writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+  }
+  // the production panel's buttons (src/game/subsys/building.js boxClick): box origin [0x1e50dc, 0x1e50e0], offsets
+  panelPos(what) {
+    const x = this.g.d(0x1e50dc) | 0, y = this.g.d(0x1e50e0) | 0;
+    const off = { ok: [0x56, 0x45], cancel: [0x56, 0x36], up: [0x39, 0x18], down: [0x39, 0x44] }[what];
+    return [x + off[0], y + off[1]];
   }
   script() { return this.events.map(([k, kind, val]) => `L${k}:${kind}:${val}`).join(';'); }
 }

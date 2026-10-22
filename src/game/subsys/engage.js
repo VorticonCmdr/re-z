@@ -983,9 +983,9 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
       // 0x74ef8: a moving target (stat record +0x17 bit 0) gets the lead (FUN_0007483c): its carry (the aim roll failed) ends
       // the call with CLC, the old aim point; else the vehicle approaches the target and gives STC
       if (m.u8(m.u32(esi + 8) + 0x17) & 1) {
-        leadTarget(g, ebp, esi, ax, bx, tx, ty);
+        const lead = leadTarget(g, ebp, esi, ax, bx, tx, ty);
         if (leadState.cf === null) { g.unsupported(0x74f08, 'lead of a shell weapon in the out-of-sight branch (carry not tracked)'); return null; }
-        if (leadState.cf) return { cx: tx, dx: ty, esi };
+        if (leadState.cf) return { cx: lead[0], dx: lead[1], esi }; // 0x74f0f: CLC with the led aim point (CX / DX)
       }
       approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_00073457 (PUSHAD)
       m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
@@ -1062,7 +1062,8 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
       if (!(m.u8(m.u32(esi + 8) + 0x17) & 1)) return [cx, dx];
     } else if (st !== 8) return [cx, dx];
   }
-  if (aimRoll(g, ebp)) { leadState.cf = true; return [cx, dx]; } // FUN_00063613 CF
+  leadState.cf = true; // 0x74a8d: STC whether the aim roll failed or the lead was applied (CLC only at the early exits 0x74a91)
+  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
     return (v * v) & 0xffff;
@@ -1096,7 +1097,8 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
 // roll succeeds (FUN_00063613), the aim point moves along the target's facing by
 // (distance byte from (ax, bx) << 4) / [0xff302] (8 when 0) * speed / 8, the speed being
 // +0x6 >> 2 (vehicles: the record's +7 >> 2). Other types: shell prediction, not translated.
-// leadState.cf = the carry FUN_0007483c returns (true: the aim roll failed, 0x74992), null when not tracked (shell prediction)
+// leadState.cf = the carry FUN_0007483c returns for the tank types (STC at 0x74a8d: the aim roll failed or the lead was applied; CLC: no
+// lead, the target does not move), null when not tracked (shell prediction)
 export const leadState = { cf: false };
 export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
   const m = g.m;
@@ -1113,7 +1115,8 @@ export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
       if (!(m.u8(rec + 0x17) & 1)) return [cx, dx];
     } else if (st !== 8) return [cx, dx];
   }
-  if (aimRoll(g, ebp)) { leadState.cf = true; return [cx, dx]; } // FUN_00063613 CF
+  leadState.cf = true; // 0x74a8d: STC whether the aim roll failed or the lead was applied (CLC only at the early exits 0x74a91)
+  if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
     return (v * v) & 0xffff;
