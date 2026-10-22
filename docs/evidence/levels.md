@@ -238,3 +238,34 @@ the oracle's own). Negative controls: the group record the vehicle production le
 byte under a destroyed building and a killed unit made alive again are detected.
 Found by these comparisons: the wreck object (FUN_00060901) takes the position FUN_0006096f leaves snapped in AX / BX; the later-choice region share reads
 [region + 0x19] through a live pointer.
+
+
+## Level 1 whole games (tests/unit/level1play.test.js; tools/dev/strat.mjs, strat_ctx.mjs, strategies.mjs)
+
+Whole games of level 1 with a scripted player, from the first main-loop head (set up as above) to the level end and the next level's (or the retry's) first loop head. The port
+runs strictly in a Session (boot environment, 4 ticks per pass); the player is a strategy (tools/dev/strategies.mjs) delivering INT 33h events (pointer jumps with the button down,
+radar clicks to scroll, orders by clicking; the event script is in docs/evidence/scenarios/level1/NAME.script, the oracle's syntax). The oracle runs the original code from the same start state
+with the same events and the sound card's answers the port's Miles model gave (--ail-returns), and writes its memory at the listed loop heads and at the end [oracle]. Fixtures
+(never committed): local/captures/oracle/level1/NAME.head_N.bin, NAME.emu.bin, NAME.ail.json, sha256 in meta.json.
+
+| name | strategy | what runs | compared |
+|---|---|---|---|
+| idle | none | the computer player takes the own fort (pass 5631): boo, defeat film (Scenes off), mission report (R), level 1 again | heads 2000, 5600, 5631 + the retry's head |
+| rush | `rush` | unit 0's squad ordered to the enemy fort by clicks (radar scroll, select, order): fights, the defeat at pass 6498 | heads 2000, 5000, 6498 + the retry's head |
+| allin | `allin` | every squad sent to the fort, flags on the way (grenades), a neutral tank boarded (hulk object 0x1f), pointer shapes of grenade squads: the defeat at 6434 | heads 1000, 3000, 6000, 6433 + retry |
+| micro | `micro` (GX=500 GY=600 R=400 WAIT2=300) | flags, two tanks gather, attack clicks on the nearest enemy, moves to the fort: 6365 passes, the game goes on | heads 1500, 3000, 4500, 6000 + head 6365 |
+| win1 | `phased` | flags (grenades), two tanks boarded, the tanks clear the way to a staging point south of the fort, the soldiers follow, everything attacks the fort gun, then the fort gate: the fort capture, the fort sequence, **the win at pass 4313**, the results screen (Enter), level 2's first loop head | heads 1000, 2000, 3000, 4000, 4313 + level 2's head |
+| win2 / win3 | `phased` PG=2600 / TY=230 PG=2400 | the same with other timings: wins at 4996 / 5199 | heads 1500, 3500, last + level 2's head |
+| hover | `hover` on a start with the +0x95 of units 0..5 poked | select a grenade squad, the pointer over twelve targets (own fort, enemy fort, gate cell, buildings, flag, hulk, rock, plain ground, own gun, own unit): the shapes | heads 149 .. 699 |
+
+0 differing bytes outside INGAME_CLASSES in every comparison (counts in tests/unit/level1play.counts.json), plus one more class: scratchEsi (the 4 bytes of [0x136354], win1 head 3000:
+3 bytes, the economy test's approximation). Negative controls: the RNG word flipped, the last order dropped from the script, a unit's x one pixel off: all detected at the first compared head.
+
+Regenerating a fixture: `node tools/dev/strat.mjs STRATEGY N` with `JUMP=1 OUT=file` writes the script; `SCRIPT="$(cat file)" node tools/dev/ail_script.mjs 1 N+50 NAME.ail.json DUMP` records the
+answers (DUMP: `node tools/dev/level_run.mjs 1 0 1 0 DUMP`); `tools/oracle/emu_m2.py --image IMAGE --start-mem DUMP --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000
+--stop 14741#(N+1) --ail-returns NAME.ail.json --headsnaps h1,h2,.. --script "$(cat file);KEYS"` with KEYS = `@89850#3:make:0x13;@89850#3:brk:0x93` (R in the report) or
+`@89617#3:make:0x1c;@89617#3:brk:0x9c` (Enter at the results); long runs need `--maxins 400000000000`. `node tools/dev/strat.mjs script N` with `SCRIPTFILE=file COMPARE=PREFIX HEADS=h1,h2
+START=DUMP` compares a port run with the oracle's heads; a divergence is bisected by restarting the oracle from its own head dump with the script shifted (`START=NAME.head_N.bin`).
+
+Found by these comparisons: FUN_0007483c's carry for tanks (the led aim point returned with CLC at 0x74f0f; micro pass 2904). Strict stops measured: idle level 1 5416 (0x45c97) before, the level
+end at 5631 after; the idle strict stops of the other levels moved (docs/STATUS.md levels table).

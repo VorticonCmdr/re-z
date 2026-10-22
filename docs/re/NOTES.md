@@ -3145,3 +3145,73 @@ of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed
   damaged own building in the scenarios; VGA gated at 0x7fb23, the planar box fill). Still gated: the loop-head renderer's factory-in-view cases 0x41343 /
   0x4185b (src/render/playfield.js; the model path draws buildings by the simulation), barrel pieces landing near the view 0x6b886 (needs BX of the
   particle loop: the particle step would have to keep its screen y).
+
+
+## Level 1 whole games: scripted players, the win, the defeat (tools/dev/strat*.mjs, tests/unit/level1play.test.js; docs/evidence/levels.md "Level 1 whole games")
+
+Evidence tags: [static] listing; [oracle] tools/oracle/emu_m2.py --ingame --swapticks 4 --tickins 2000000 --ail-returns from level 1's first loop head with the
+same scripted INT 33h events, compared byte for byte (outside the classified bytes) at several loop heads and at the end state; [reg] tests/unit/level1play.test.js
+(fixtures local/captures/oracle/level1, sha256 in meta.json). Not DOSBox.
+
+- Method. tools/dev/strat.mjs STRATEGY N runs a strategy (a generator in tools/dev/strategies.mjs; every yield is one pass) in a strict Session
+  (tests/unit/endgame.js endgameSession: the boot environment, so the level end and the next level's set-up run) and delivers real pointer events: INT 33h
+  events in driver coordinates (screen * 4), the pointer jumping and the button going down in one event (`JUMP=1`: AX 3, then 4 two passes later; a human's separate move,
+  press and release reach the same handlers, but the pointer step then meets the ground pointer with a selection first, see below), radar clicks to scroll (the view glides),
+  a click on a unit at the point the pointer hit test picks (strat_ctx.mjs unitHit: table 0x13b65c via 0x1394e8). The events are logged in the oracle's script syntax
+  (`OUT=file`: L<k>:mouse:AX,BX,CX,DX; k = 1 is the start loop head), tools/dev/ail_script.mjs records the sound card's answers the port's Miles model gave (the oracle
+  stubs Miles), and the oracle replays script and answers (`--script`, `--ail-returns`, `--headsnaps N,..`; the level end's key: `@89617#3:make:0x1c;@89617#3:brk:0x9c` = Enter at
+  the results screen's 3rd poll, `@89850#3:make:0x13;@89850#3:brk:0x93` = R in the mission report). `strat.mjs script` replays a script file and compares with
+  `COMPARE=PREFIX HEADS=..` (classes of tests/unit/levels.js; `START=dump` starts from a loop-head dump, which makes the first divergence of a long game bisectable: the oracle
+  restarted from its own head N with the script shifted by N); `STAT / TRACE / NEAR / BRIEF / SHOT` print unit and screen state. Variants of a strategy with
+  environment parameters (a batch of eight) found the gates below: each was hit by a scripted game first, then translated from the listing, then the game compared.
+- Strict stops measured [reg] (docs/STATUS.md was stale: "400+"). Idle level 1 (no input): the strict run stopped at pass 5416 (0x45c97, the danger mood countdown); with that
+  translated the level ends in pass 5631 (the computer player took the own fort: the defeat branch, the mission report, R, level 1 again): equal to the oracle at loop heads
+  2000 / 5600 / 5631 and after the retry's first loop head. Scripted play: no stop in 12000..14000 passes of the defensive strategies (grenadiers, jeepdef: flags for grenades, tanks
+  boarded, attack orders at what comes near; the computer player has 99 units at pass 14000), several wins and defeats in other variants.
+- Gates hit by the scripted games and translated (the pass of the first hit in brackets):
+  0x45c97 (idle 5416) FUN_0004591d's danger countdown expiry: the mood byte 0xd7968 becomes AL, the low byte of the squared distance FUN_00045cc6 left in EAX ([0xf40c0]),
+  ESI = 0x166 [oracle: ESI at every entry of FUN_0004591d over 300 passes: the main loop's ESI], the new track is byte [0x166 + (alt rand & 0xf)] of low memory [approx: the
+  vector table area of the DOSBox model]; right after the first attack notice AL is unknown (gated at 0x45c97).
+  0x7b2a3 (rush 2174) order handler 2 (aim a gun / turn a vehicle: FUN_0007b361, FUN_00060245, the driving state by type, guns state 4).
+  0x57e4f / 0x57f0b (rush 5805, 5977) FUN_00057d09: a vehicle runs over a soldier of another team in its box (FUN_00057fa0 knock-down when +0x3a > 10, else FUN_000604cc and the
+  squashed-robot record of FUN_000495d1 at 0x17a8b4) or pushes it aside (the point mirrored through the wide box's middle, mode +0x89 = 4, FUN_0007a04e; FUN_00057fd8 always
+  returns CLC there: the teams differ).
+  States 0x17 / 0x2e (FUN_00061435: lie until away from every vehicle track mark of 0x17cbc8, then 0x18 / 0x2f) and 0x18 / 0x2f (FUN_00061486: frame +0x32 to 0xb, FUN_000775fd).
+  0x850e9 a vehicle destroyed by a blast: FUN_00085115 = FUN_000845fe with the type in the word 0xf3e93 and no [0x1c543e] test (damage.js vehicleDestroyed(blast)), then FUN_000604cc.
+  0x74ef8 the turret target out of sight (engage.js turretTarget): a moving target gets the lead FUN_0007483c; for the tank types its carry is STC both when the aim roll failed and
+  when the lead was applied (0x74a8d), CLC only for a target that does not move (0x74a91), and the CLC return of 0x74f0f carries the led CX / DX [oracle: found by the micro game
+  at pass 2904: a bullet 2 pixels off, bisected with oracle restarts from its own loop heads].
+  0x7306d the failed object search leaves EDI = 0xffe70ad0 in [0xf4134] (the main loop's EDI) [oracle].
+  0x76038 the selected unit's group is gone (FUN_00069a31: deselect, [0xff370] = 0xff, speech 2).
+  0x794af the formation spot of a passenger (+0x31 bit 3): AX = (AH of FUN_0007a395's EAX << 8) | the group's +9 flags, BX = the low word of the group pointer [oracle: one hit,
+  EAX = 0]; an EAX that FUN_0007a395 did not set (a path empty from the start) stays gated.
+- The player's side the games needed (the pointer and click handlers; 0x19579 / 0x72cbb / vehicle orders were on the input list):
+  FUN_000192e2's decision with a selection (0x1952b..0x19e6c) is translated block by block (hud.js pointerWithSelection, labels L<addr>): grenade squads (group +0x95 sum != 0),
+  the object under the pointer FUN_00049557 with the barrel / rock types 0xd5a55 / 0xd5a6e, the fort entrance FUN_00069141 with [0x10cc47], enemy buildings FUN_00028baf, the
+  own fort's gun-gone box test FUN_0001258c, objects with their kind in table 0x10746f (the board / enter pointers 0x19d3d / 0x19d6e), vehicles, guns, markers (flags). Types 0x24 / 0x26
+  and a gun against an enemy gun stay gated at their addresses. The object under the pointer shows its name (FUN_00019256, small font above it).
+  Clicks (orders.js): a flag (0x67f1f: markerNear, then the move order of 0x6827b with [0x11567c] = 1 and the cursor 0xac3), a building (0x730cf: the order goes to the entrance point
+  FUN_00028e6e returns), the fort entrance classes 0x14 / 0x15 / 0x3c / 0x3d (FUN_00069141 gives the gate point corner + (0x50, 0x40), [0x1396e0] = the class), a hulk (object index 0x1f:
+  the point + (8, 8), 8 more when the unit stands there already: boarding, 0x7307c), special terrain (0x68258: a marked box ends it, else FUN_000726b1 = an attack on what is under the
+  pointer or on the ground for grenade squads, STC = the move order goes on), type 0x20 / 0x22 vehicles (0x6827b with AX = the unit pointer, BX = the pointer's map y - 0xe: the failed
+  unit search FUN_00078db3 left it [oracle: tank order, level 1 pass 545]), and the vehicle's move order FUN_00073008: a vehicle jumps to 0x730cf without the PUSH ECX of 0x73037, so
+  the POP ECX there takes the return address and the final RET returns to the caller's caller: the second order cursor call (0xabb / 0xac3) of 0x682d7 / 0x682b6 does not run
+  [oracle: stack 0x682d7 0x69b6e]. FUN_00072cbb, the attack click of vehicles and guns (0x68420; attackclick.js vehicleAttack): the pointed unit's group or the unit as the turret target
+  (command 2, [0xf3e0f] = 0xfb2e / 0xef1f), a point of terrain class != 0 or an object box (command 2 with the box marker FUN_0002a233), guns: command 4 in range, speech FUN_00045f24.
+  The order path of the selection (hud.js showCurrentOrder): attacking (state 8: the target's position ends the path, FUN_00073324), a vehicle with a turret target (FUN_0004d3bd), a
+  followed order (FUN_0004d2f8 and the line from the target to the path's end, polyline.js `line` = FUN_00080516), the end marker 0xac3 (objects under it by index and table 0x10746f, 0x4d46a).
+- Results [oracle, reg]: tests/unit/level1play.test.js, from level 1's first loop head, 0 differing bytes outside the classes at every compared head and at the end: idle (5632 passes, the
+  defeat, R, level 1 again), rush (one squad ordered to the enemy fort: the defeat at 6499 passes), allin (every squad ordered to the fort, flags, a neutral tank boarded, grenades; the
+  defeat at 6435), micro (6365 passes, tanks and soldiers with attack orders), win1 / win2 / win3 (the WIN: flags for grenades and two tanks, the tanks clear the way to a staging point, the
+  soldiers follow, everything attacks the fort gun at once, then moves to the fort gate: the fort sequence, the results screen (Enter), level 2's first loop head; 4314 / 4997 / 5200
+  passes), hover (pointer shapes over twelve kinds of target with a grenade squad selected). The only class beyond tests/unit/levels.js INGAME_CLASSES is scratchEsi (win1, head 3000:
+  3 bytes of [0x136354], the economy test's documented approximation). Negative controls: the RNG word, a dropped order, a unit one pixel off.
+- Game facts found by these runs: the two neutral hulks (light tanks, objects of index 0x1f at (212, 935) and (788, 983)) are boarded by a squad that is ordered onto them (the flag
+  squads of strategies pass them); a captured flag gives its squad 10 grenades (+0x95; FUN_0007819e), which switches the pointer to the grenade cases. The enemy fort is held by gun 19
+  (stat +5 = 15: range 128, one shot kills a tank or a soldier, reload 0x64 - [stat +0x20 = 0xff] = 0x65 passes) and, from pass ~1500, its tank 11 at (456, 388); the computer player's start
+  squads leave the fort at pass ~400, so between ~1500 and ~2500 the fort has only guns; our tank beats tank 11 alone, the tanks' shells take 6 hit points per hit from the gun, squads and
+  tanks together beat the gun, and any unit on the gate cell then takes the fort. The computer player's tanks come in numbers from pass ~2500 (it takes the vehicle factory at (272, 400) and builds
+  light tanks: 5 by pass 3000), so the window is short.
+- Open (gated at their addresses, docs/STATUS.md): 0x794af with an unknown EAX; pointer cases of types 0x24 / 0x26 and gun against gun (0x19a7b); vehicle orders of other types than
+  0x20 / 0x22 (0x68221: jeep, repair order 0x682e5); attack clicks of 0x24 / 0x26 units; moves onto objects other than hulks (index != 0x1f falls to 0x730cf); the blocked-target cursor 0x73113 for
+  soldiers; the hisc.dat write of the results screen is a file, not compared.

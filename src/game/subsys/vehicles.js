@@ -454,7 +454,8 @@ function runOver(g, ebp) {
     cx = (cx + 5) & 0xffff; dx = (dx + 5) & 0xffff;
   }
   g.setw(0xf3eaf, ax); g.setw(0xf3eb1, bx); g.setw(0xf3eb3, cx); g.setw(0xf3eb5, dx);
-  const team = m.u8(ebp + 0x31) & 3;
+  // BH holds the vehicle's team through the loop (0x57dc2) and FUN_0007a04e of a step-aside leaves its own value there (below)
+  let teamBH = m.u8(ebp + 0x31) & 3;
   g.setd(0xf4154, ebp);
   const savedGroup = g.d(0xf3f84);
   for (let esi = S(0x1b0f95); ; esi++) {
@@ -464,7 +465,7 @@ function runOver(g, ebp) {
     if (m.u8(u + 0x79) === 1 || m.u8(u + 0x35) === 0x12 || m.u8(u + 0x79) === 2) continue;
     const st = m.u8(u + 0x35);
     if (st === 0x17 || st === 0x2e) continue;
-    if ((m.u8(u + 0x31) & 3) === team) continue;
+    if ((m.u8(u + 0x31) & 3) === teamBH) continue;
     const x = s16(m.u16(u + 0x2c));
     const y = s16(m.u16(u + 0x2e));
     if (x >= g.sw(0xf3e93) && x <= g.sw(0xf3e97) && y >= g.sw(0xf3e95) && y <= g.sw(0xf3e99)) {
@@ -497,7 +498,12 @@ function runOver(g, ebp) {
       bx = (-((bx - uy) & 0xffff) + uy) & 0xffff;
       m.w8(u + 0x62, m.u8(u + 0x62) | 0x40);
       m.w8(u + 0x89, 4); // FUN_00079fde
-      startMove(g, u, ax, bx); // FUN_0007a04e
+      // FUN_0007a04e returns with BX = the target's y unchanged on its early STC returns (already there, kinds 2 / 4 / 5 / 6) and
+      // else with BX = |dy| or half of it (dy = the target y - the unit's y: a few pixels): so BH, the vehicle's team the loop
+      // compares with, becomes the high byte of BX: soldiers of the team 0 are then skipped for the rest of this vehicle's loop
+      // [oracle: allin2 pass 3539: only unit 10 stepped aside, unit 11 in the same box did not]
+      const early = startMove(g, u, ax, bx);
+      teamBH = early ? (bx >> 8) & 0xff : (Math.abs(s16((bx - uy) & 0xffff)) >> 8) & 0xff;
     }
   }
   g.setd(0xf3f84, savedGroup);

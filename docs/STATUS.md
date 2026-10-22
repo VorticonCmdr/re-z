@@ -1,5 +1,6 @@
 # Current status
 
+_Last updated: 2026-10-22 (level 1 whole games: a scripted player wins and loses level 1 in strict play, equal to the oracle; docs/re/NOTES.md "Level 1 whole games")._
 _Last updated: 2026-10-21 (graphics: every pass of every level's strict run equals the oracle's video in SVGA and VGA; VGA dialogs, Game Control's mode switch, stepped loading screen)._
 _Last updated: 2026-10-21 (economy: production, repair, destroyed buildings, barrels); earlier 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
 
@@ -100,7 +101,7 @@ equal with no classified byte, through the fight: rifle and machine-gun fire, gr
 | idle level 1 to pass 177 | idle animations (row 2 + states 0x22/0x26), route-graph order step, queued CPU orders, route smoothing | headless run from level start equals the original in the unit table, groups, RNG word and waypoint pool at every idle_long dump 85..177; strict play from loop head 85 stops at pass 259 (0x79185) | `tests/unit/idle.test.js` (whole passes 86, 88, 89, 98, 144) |
 | pathfinder | coroutine FUN_0004b426 (line to the target 0x4b699, four wall-follow searches 0x4ac8e, trace shortening with the spare unit 0x4b2eb, route comparison 0x4bb2b, waypoint chain), blocked leader order FUN_00063190, state 0xf | soldier searches with a trace done (fight700 loop heads 258..298 byte-exact incl. the coroutine registers); no-trace fallbacks [static], FUN_0004a2ba and the robot body gated | docs/re/NOTES.md "Pathfinder" |
 | combat in level 1 | group fire order 0xc, rifle state 0x14, bullets, critter kills, burning-debris blast/explosion/craters/splash, group move completion, route shortcut; unit against unit: engagement, target reaction, call for help, fire states 5 / 0x39, grenades and projectiles, the jeep's turret and machine gun, damage, death, wrecks, group exit | strict r500 replay through the first fight; combat880 strict through soldier and vehicle deaths (replaycombat.test.js); oracle sweep of five subsystems on passes 388..1100 of the headless run | docs/re/NOTES.md "Combat orders", "Unit combat" |
-| win / lose a level | fort capture FUN_000781f5 (0x12832..0x12b38, check_movable), do_fort_sequence to its last step 0xaa, the jump to 0x1a3a5, victory results + next level, defeat film + mission report FUN_0008967a (retry via 0x55cec, quit code 0x2e), flag capture with the local loss message, boo / cheer, fort-debris blasts on objects, rocks, roads, buildings, fort hit points | done for single player (a building destroyed by an explosion, barrels and gun objects: see Economy below); multiplayer, demo end 0x1a717 gated; Scenes On films play through the JV player (not covered by the oracle) | `tests/unit/endgame.test.js` [oracle] (win1, cm1, lose1, quit1, flag1), browser test "win: ..." (docs/re/NOTES.md "Winning and losing a level", docs/evidence/levels.md "Win and lose") |
+| win / lose a level | **real play**: three scripted wins and four defeats (flags, tanks, attack clicks, fort gate) equal the oracle (tests/unit/level1play.test.js); fort capture FUN_000781f5 (0x12832..0x12b38, check_movable), do_fort_sequence to its last step 0xaa, the jump to 0x1a3a5, victory results + next level, defeat film + mission report FUN_0008967a (retry via 0x55cec, quit code 0x2e), flag capture with the local loss message, boo / cheer, fort-debris blasts on objects, rocks, roads, buildings, fort hit points | done for single player (a building destroyed by an explosion, barrels and gun objects: see Economy below); multiplayer, demo end 0x1a717 gated; Scenes On films play through the JV player (not covered by the oracle) | `tests/unit/endgame.test.js` [oracle] (win1, cm1, lose1, quit1, flag1), browser test "win: ..." (docs/re/NOTES.md "Winning and losing a level", docs/evidence/levels.md "Win and lose") |
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; Ctrl+R (restart box, level loaded again) against the oracle | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done (Load Game loads a saved game: 0x88ee1 / 0x143ab); Multi-Player 0x519b1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | in-game menu and dialogs | menu 0x8a832, Game Control 0x8bcf4, Sound Control 0x8cdea, quit box 0x8b317, pause sign 0x180ed, save 0x8e206 / load 0x8dbeb dialogs, writer 0x1c5f8 / reader 0x1d1a1, L / S keys | done, also the front end's Load Game (SVGA->VGA switch in Game Control, failed writes gated) | dialog frames = oracle SVGA pages; SAVE0.Z byte-identical to the oracle's; a load gives the oracle's tables (tests/unit/dialogs.test.js, savegame.test.js) |
@@ -117,14 +118,14 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
-| 1 | desert | exact | (DOSBox replays) | 400+ |
+| 1 | desert | exact | whole games to the level end and the next level / the retry: idle (5631), rush, allin, micro, three wins (4313 / 4996 / 5199), pointer shapes: tests/unit/level1play.test.js | idle: the level ends at 5631 (the computer player wins; was 5416: 0x45c97); scripted play: none in 14000 passes (docs/re/NOTES.md "Level 1 whole games") |
 | 2 | desert | exact | 4258 | 4833: the level ends (levelEndFrames) |
-| 3 | desert | exact | 2611 | 6000+: no stop |
+| 3 | desert | exact | 2611 | 6521: the level ends (measured with the level 1 work, port only) |
 | 4 | desert | exact | 358 | 5749: the level ends |
 | 5 | volcanic | exact | 2372 | 4201: the level ends |
-| 6 | volcanic | exact | 5159 | 5951: 0x45c97 danger mood countdown (leaked AL / ESI) |
+| 6 | volcanic | exact | 5159 | 6176: the level ends (0x45c97 translated; port only beyond 5159) |
 | 7 | volcanic | exact | 3280 | 5364: the level ends |
-| 8 | volcanic | exact | 3947 | 4229: 0x57f0b soldier next to a vehicle steps aside |
+| 8 | volcanic | exact | 3947 | 5601: the level ends (0x57f0b / 0x57e4f translated; port only beyond 3947) |
 | 9 | arctic | exact | 13 | 4341: 0x83192 explosion on a bridge (FUN_0002aa42) |
 | 10 | arctic | exact | 4400 | 6000+: no stop |
 | 11 | arctic | exact | 1726 | 3415: 0x791a0 leader takes over the type-0x1435 object |
@@ -135,7 +136,7 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 16 | jungle | exact | 2841 | 5239: 0x621df unit state 0x29 |
 | 17 | city | exact | 1350 | 3923: 0x791a0 leader takes over the type-0x1435 object |
 | 18 | city | exact | 4683 | 4862: 0x7455d unit state 0x47 |
-| 19 | city | exact | 786 | 5158: 0x7b2a3 order handler +0x5a = 2 |
+| 19 | city | exact | 786 | 5232: 0x7455d unit state 0x47 (0x7b2a3 translated; port only beyond 786) |
 | 20 | city | exact | 0 | 3376: 0x4bac1 route planner failure after the target record was reused |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
@@ -179,6 +180,18 @@ pathfinder search 0x4a388..0x4a4bc, the no-way path FUN_0004a2ba, FUN_0004b57b's
 paths, state 0x44, unit kind 0x24 trip step and end (bridge cells), parking, walk end with +0x34 / +0x62
 bit 5. The stops now left in the table belong to combat (states 0x13 / 0x47 / 0x49 / 0x4a, order 0xc, gun path 0x76af4), the panel
 and speech (levels 4, 9, 17).
+
+### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
+
+Level 1 can be played from the start to the win, the defeat and the next level in strict mode by scripted pointer input (tools/dev/strat.mjs, strategies in
+tools/dev/strategies.mjs: flags for grenades, boarding the two neutral tanks, attack clicks, staging south of the enemy fort, the fort gun, the fort gate), and the games equal the
+oracle outside the classified bytes: `tests/unit/level1play.test.js` (idle to the defeat at pass 5631, rush, allin, micro, three wins at 4313 / 4996 / 5199 with the results
+screen and level 2's first loop head, pointer shapes). Gates still open on level 1, in priority order: 0x794af with an EAX FUN_0007a395 did not set (a passenger with an empty path:
+seen in one scripted variant), pointer / click cases of the engineer / crane types 0x24 / 0x26 and a gun against a gun (0x19a7b), vehicle orders of other types than 0x20 / 0x22
+(0x68221: jeep; repair order 0x682e5), moves onto objects other than hulks, the blocked-target cursor for soldiers (0x73113). Level 2..20 idle stops: table above.
+Captures wanted (DOSBox, final verify phase): a real human win of level 1 (fort capture, results screen picture + DAC, \hiscore\hisc.dat as written), the pointer shapes of
+the grenade squad (cursor types 0..8 at the twelve targets), the production panel of a captured vehicle / robot factory with the item list (items 8 6 4 18 13 1 9 10 14 2 at
+(688, 912)), a tank boarded and ordered (the order cursor, the speech), the fort gun's kill (frames).
 
 ## Supported build
 

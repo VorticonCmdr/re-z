@@ -476,3 +476,54 @@ export function* jeepdef(c) {
   console.log('producing item', c.g.m.u8(0x1fe000 + 0x17c0d8 + 7 * 0x50 + 7));
   yield* grenadiers(c);
 }
+
+// pointer shapes with a selected tank, then with the selected gun, over a list of targets (own fort, plain ground, a flag, a hulk,
+// the nearest enemy unit, an enemy building); MARK lines give the loop heads
+export function* hover2(c) {
+  yield* c.wait(10);
+  const tank = c.units(0).find((u) => u.type === 0x22);
+  const gun = c.units(0).find((u) => u.kind === 2);
+  const foe = (from) => c.units(1).filter((u) => u.kind !== 2).sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
+  const targetsFor = (u) => {
+    const f = foe(u);
+    const t = [[u.x + 60, u.y + 40], [432 + 30, 1072 + 30], [c.flag(6)[0] + 4, c.flag(6)[1] + 8], [208 + 4, 928 + 8], [500, 1000], [112 + 10, 912 + 10], [462, 174]];
+    if (f) t.push(c.unitHit(f));
+    return t;
+  };
+  for (const u of [tank, gun].filter(Boolean)) {
+    yield* c.selectUnit(u.i);
+    yield* c.wait(30);
+    for (const [tx, ty] of targetsFor(u)) {
+      yield* c.scrollTo(tx - 272, ty - 184);
+      yield* c.wait(8);
+      const sc = c.toScreen(tx, ty);
+      if (!sc) { console.log('not visible', tx, ty); continue; }
+      c.push(1, 0, sc[0] * 4, sc[1] * 4);
+      yield; yield; yield;
+      console.log('MARK', c.p, 'unit', u.i, u.type.toString(16), 'target', tx, ty, 'sel', c.selected(), 'shape', c.g.w(0xf3d5d), c.g.w(0xf3db7).toString(16));
+      yield; yield;
+    }
+  }
+  yield* c.wait(5);
+}
+
+// a tank (boarded at the west hulk) attacks the neutral robot factory at (112, 912) until it falls
+export function* raze(c) {
+  yield* c.wait(30);
+  yield* c.selectUnit(3);
+  yield* c.moveTo(192 + 4, 1040 + 8);
+  yield* c.wait(Number(process.env.WAIT1 || 600));
+  const tank = c.units(0).find((u) => u.type === 0x22);
+  console.log('tank', tank && `${tank.i}@${tank.x},${tank.y}`, c.status());
+  if (!tank) { for (;;) yield* c.wait(100); }
+  const B = [Number(process.env.BX || 112), Number(process.env.BY || 912)];
+  for (let r = 0; r < 12; r++) {
+    yield* c.selectUnit(tank.i);
+    yield* c.wait(4);
+    yield* c.moveTo(B[0] + 24, B[1] + 24);
+    yield* c.wait(150);
+    const rec = 0x1fe000 + 0x17c0d8;
+    console.log('round', r, c.p, 'building hp', c.g.m.u16(rec + 0 * 0x50 + 0x1c), 'type', c.g.m.u8(rec + 4), c.brief().slice(0, 120));
+  }
+  for (;;) yield* c.wait(100);
+}
