@@ -8,7 +8,7 @@ import { findTerritory, TERR_END, removeOrder } from '../territory.js';
 import { vehicleFromObject, vehicleInit, setGroupOrderWord } from '../spawn.js';
 import { dropChains, leaveSlot, newWaypoint, followPath } from './movement.js';
 import { teamMessage } from './flags.js';
-import { unlock, releaseCpuQueue as removeCpuQueue, stopUnit, randomUnusedBit } from './orders.js';
+import { unlock, releaseCpuQueue as removeCpuQueue, stopUnit, randomUnusedBit, groupLeavesList, deselect } from './orders.js';
 import { speechRequest } from './speech.js';
 import { accuracyBoost as groupBoost } from './engage.js';
 import { becomeIdle } from './states.js';
@@ -164,20 +164,8 @@ function groupEmpty(g, ebp, ebx, dl) {
     if ((t | 0) >= UNITS && (t | 0) <= S(0x16dad4)) groupBoost(g, t); // FUN_00075810
     g.setd(0x1f2198, 0xffffffff);
   }
-  // FUN_0006dae1: is the group in one of the 240 selection lists at 0x18e804 (0xf4 bytes)?
-  for (let i = 0, esi = S(0x18e804); i < 0xf0; i++, esi += 0xf4) {
-    if (m.u8(esi) === 0xff) continue;
-    let found = m.u8(esi) === gi;
-    for (let k = 1; !found && k <= 0xf0; k++) if (m.u8(esi + k) === gi) found = true;
-    if (found) { g.unsupported(0x75f34, 'empty group in a selection list (FUN_0006db89)'); return false; }
-  }
-  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) {
-    // FUN_00069a31 (the selected unit's group is gone): deselect (FUN_00067945), [0xff370] = 0xff, speech 2 with EBX = the group record
-    unlock(g);
-    g.setb(0xff370, 0xff);
-    g.setd(0xf4174, 0);
-    speechRequest(g, 2, ebx);
-  }
+  groupLeavesList(g, ebp, gi, dl); // FUN_0006dae1 / FUN_0006db89 / 0x75f34..0x76029
+  if (((dl + 1) & 0xffff) === g.w(0xf3ce1)) deselect(g, ebx); // 0x76038: FUN_00069a31 (EBX = the group record)
   m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
   m.w16(ebx + 0x28, m.u16(ebp + 0x2c));
   m.w16(ebx + 0x2a, m.u16(ebp + 0x2e));

@@ -3215,3 +3215,56 @@ same scripted INT 33h events, compared byte for byte (outside the classified byt
 - Open (gated at their addresses, docs/STATUS.md): 0x794af with an unknown EAX; pointer cases of types 0x24 / 0x26 and gun against gun (0x19a7b); vehicle orders of other types than
   0x20 / 0x22 (0x68221: jeep, repair order 0x682e5); attack clicks of 0x24 / 0x26 units; moves onto objects other than hulks (index != 0x1f falls to 0x730cf); the blocked-target cursor 0x73113 for
   soldiers; the hisc.dat write of the results screen is a file, not compared.
+## Level 1 player input: pointer decision tree, orders, lists, scrolling (src/game/subsys/hud.js, orders.js, attackclick.js, tail.js, probe.js; tests/unit/inputscen.test.js)
+
+Method: the fuzz tool (tools/dev/fuzz_input.mjs: random clicks, boxes, keys and radar clicks on level 1, non-strict, lists each gate once with the
+actions before it) found the gates a player reaches; each translated path was compared with the Unicorn oracle through scripted scenarios
+(tests/unit/scen.js Scenario DSL, tools/dev/scen/*.mjs, tools/dev/pscen.mjs, tests/unit/inputscen.js, tools/dev/input_fixture.mjs: the same events
+delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events, the port's Miles answers replayed with --ail-returns).
+
+- Pointer decision with a selection (FUN_000192e2 0x1952b..0x19e6c) [static] is now the original's branch structure as a state machine over its labels
+  (hud.js pointerWithSelection). Soldiers with grenades (group sum of +0x95 non-zero, FUN_00078d2a): 0x19579 -> 0x196eb: FUN_00049557 (an
+  attackable object at the point; the types 0xd5a55 / 0xd5a6e and +0x79 decide), 0x19761: FUN_00069141 (fort entrance classes 0x14 / 0x15 / 0x3c /
+  0x3d, [0x1396e0]), 0x1977b: FUN_00028baf (a type-0 building's door), 0x197f8: FUN_00019e97 (terrain class 0 -> the plain flow), FUN_0002acb0 (box
+  records), 0x19868: the fort rectangles ([0x10d43e], FUN_0001258c reads BX from the x word twice), then 0x19963 -> 0x199e9: the attack pointer 0x19d0c
+  (type 1, sprite 4). The object under the pointer (0x19b4f): [0x10746f + type index] > 1 gives the marker pointer 0x19d6e, == 1 the grab pointer 0x19d3d
+  (type 2, sprite 6; "no" pointer inside the fort rectangle 0xf3d1f + (0x90, 0x50)). Guns (+0x79 = 2): 0x19a4b (an enemy unit under the pointer: the
+  attack pointer; an enemy gun only within the gun's range (dx2 + dy2 + CL <= (range * 8)2, ECX = the CL of FUN_000676b2 left over), 0x19c38: no
+  gunner (+0x31 bit 4) -> "no" pointer, a point in range (FUN_0005885a) -> the fire pointer 8 / 0xaec. Vehicles: 0x19963 -> 0x199c5: kind 0x22 goes on at
+  0x19a2b, 0x24 / 0x26 / 0x16 at 0x19b09, others the attack pointer; kind 0x20 gated. Kind 0x22 (the player's armoured vehicle, produced by the fort from about
+  pass 4200 of level 1) is an ordinary selectable unit. [oracle: grenadeptr, plainptr, gunptr sweeps of the whole view]
+- Object names under the pointer (draw_object_name 0x19256, 0x1927f) are drawn (hud.js drawObjectName; the original's 0x1c half-width centring).
+- Order path (show_current_order 0x4d1f7): the alternative chain +0xc ([0x115670], +0x31 bit 5): FUN_0004d2f8 gives the current order's target (command 1:
+  +0x50 / +0x52; a group by its leader; 0xd80 or a vehicle gated), one more dotted segment (FUN_00080516, colour 0x5a, y + 6) from there to the path's end and
+  the marker at the target. [static]
+- Click orders (orders.js): 0x68258 an order on terrain class != 0 or with the attack pointer: a box record ends the click, else FUN_000726b1 (CF: goes on as a
+  move order); soldier attack click returns CF now (attackclick.js soldierAttack). FUN_00073008 (moveOrder) now follows 0x730cf: a building's entrance
+  (FUN_00028e6e AX / BX), a fort entrance cell (FUN_00069141: the fort corner + (0x50, 0x40), class 0x15 also [0x10cc23] = [0xd6a5c] + 0x3c), object type 0x1f at
+  its own position; a blocked target writes the order cursor through EBP = the unit pointer's high word + the 16-bit unit offset (the original's leftover:
+  0x73113). Vehicles (+0x79 = 1) use the same path; a damaged vehicle over a repair facility's door (record +8 != +0xa) is sent there with the marker 0xacb
+  (0x6821b..0x682e5). Kinds 0x20 / 0x22 enter at 0x6827b with AX = the low word of the unit's address (BX = the click handler's row) [approx: BX unchecked].
+- Guns and vehicles: FUN_00072cbb (attackclick.js gunOrder; 0x68420 returns with the "no" pointer): a unit under the pointer gets command 2 (target word 0xfb2e
+  and the group's record offset 0x48 * group, or 0xef1f and the lone unit's record offset), command 4 on a point in range (the 0xaec pointer or a kind 0x16
+  gun), command 2 on terrain class != 0 / an object, with the gun speech FUN_00045f24 (mask 0x3f, [0x10d2bd], phrases 0x1157d9) [static]. Order handlers 2
+  (FUN_0007b2a3: the target into the gun's record +0xe / +0x10, +0x31 bit 4, record +0x14 = 5, +0x5f = 3, state 4; a vehicle is gated) and 4 (FUN_0007b38c:
+  record +0x12 = 0xff) are in unitorders.js [static]. Level 1's guns (units 9 and 19) are unmanned at the start (+0x31 bit 4 clear): the pointer is the "no" one
+  until a soldier walks onto the gun (the mans-a-gun path); the strict game then stops at the gun's own turret code (0x74ab9 / 0x76af4, sim side).
+- Selection lists (the other squads' commands, FUN_0006d5fc): command 2 and 5 by the class tables 0x139f10 (CL from +0x79 through 0x115860 for kind 4, else
+  0x115839; the ground attack 0xd80 by the squad's grenades) with the cases 0 (as given), 1 / 2 (command 2 on the group), 3 (a move: soldiers without
+  grenades cannot attack ground), 5 (command 5 on the group's leader), 6 (copy +0x28); vehicle class 0xf and 0x26 gated. [static]
+- A group that ends while its squad is in a selection list (0x75f1c..0x76029 FUN_00075f1c): it leaves the list; when it held the selection the next squad's
+  leader (the one left, or the nearest of the list by squared distance, [0x10d4c1] / [0x10d4c2]) is selected through FUN_00069200 with [0x10d4c0] = 1 and its
+  group becomes the list's first; then the selected dead unit is deselected (FUN_00069a31 with EBX = the group record). [static; a death in a list needs combat
+  past the danger mood countdown gate 0x45c97 (sim side), so no oracle scenario reaches it: capture wanted]
+- Right-button drag scroll (tail.js: 0x69740 start, 0x695e8 continue, 0x6982d end) [oracle: rdrag]: the right press inside the playfield warps the pointer to
+  (0xa0, 0x64) screen units through INT 33h function 4 and remembers the view start; while the button is down the cursor's offset from that centre (shifted left
+  by the scroll speed setting 0x140f1d: 1 -> x2, else x4) moves the view start (clamped to the map, & ~3 unless 0xf3d3f), the view follows in steps of at least
+  4 and a quarter of the distance, the pointer is warped back to the centre; release warps it to the saved cursor. call_command_select with the alternative
+  cursor 0xfe97b (0x1a246) runs the circle with the saved cursor. The original has no keyboard scroll (nothing but the edge hot spots and scroll_screen writes
+  0xf3db3 / 0xf3db5; the arrow keys step the message lines).
+- Host (src/ui/input.js, src/ui/game.js, src/host/session.js) [host, not oracle]: the pointer is captured and unclamped while a button is down; Session re-bases the
+  pointer after the game's INT 33h function 4 (an offset from the host pointer; a free move without buttons clears it); coalesced pointer moves arrive in
+  order; held keys / buttons are released on blur / visibility loss / pointer cancel; a press and its release within one pass are kept apart by one pass
+  (Session.holdReleases: the original polls the button state at the loop head, so a click shorter than a pass would be lost on the real machine as well); the
+  level loop runs exactly `ticksPerPass()` ticks per pass and up to 3 passes per frame (70 / 4 = 17.5 passes a second at any display rate, no catch-up burst
+  beyond 12 ticks).

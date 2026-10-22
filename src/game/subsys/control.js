@@ -145,9 +145,19 @@ function octants(g, si, di, ox, oy, dl) {
 // FUN_0001a23d call_command_select -> FUN_0004d074: range circle of the selected unit
 function callCommandSelect(g) {
   if (g.b(0xfe97b) !== 0) {
-    g.unsupported(0x1a246, 'call_command_select with the alternative cursor 0xfe97b');
+    // 0x1a246: the drag's saved cursor 0xf3d51/53 stands in for the cursor around FUN_0004d074
+    const x = g.w(0xf3cdb), y = g.w(0xf3cdd);
+    g.setw(0xf3cdb, g.w(0xf3d51));
+    g.setw(0xf3cdd, g.w(0xf3d53));
+    commandSelectBody(g);
+    g.setw(0xf3cdd, y);
+    g.setw(0xf3cdb, x);
     return;
   }
+  commandSelectBody(g);
+}
+
+function commandSelectBody(g) {
   const m = g.m;
   if (g.w(0xf3ce1) === 0) return;
   setTeamColours(g);

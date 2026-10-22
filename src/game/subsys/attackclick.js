@@ -6,10 +6,10 @@ import { S } from '../memory.js';
 import { selectedUnit, unitAtCursor, setOrderCursor, issueCommand, unlock, orderMarker, orderSpeech, randomUnusedBit, mapCursor } from './orders.js';
 import { terrainClass, objectBox } from './ordercheck.js';
 import { buildingAt } from './unitsprites.js';
+import { outOfRange } from './probe.js';
 import { groupSum78d2a } from './control.js';
 import { groupStrength } from '../territory.js';
 import { speechRequest } from './speech.js';
-import { beyondRange } from './engage.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -22,33 +22,49 @@ export function enemyClick(g) {
   if (m.u8(ebp + 0x30) === 0x26) { g.unsupported(0x682fe, 'attack click with a selected unit of type 0x26'); return; }
   if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x68434, 'attack click with a selected unit of type 0x24'); return; }
   if (m.u8(ebp + 0x79) === 1 || m.u8(ebp + 0x79) === 2) {
-    vehicleAttack(g); // FUN_00072cbb
+    vehicleClick(g); // 0x68420
     return;
   }
   soldierAttack(g); // FUN_000726b1
 }
 
-// FUN_00072cbb: the attack click of a selected vehicle (+0x79 = 1) or gun (2) [static]: on a unit (command 2 with its group or
-// unit as the target), else on terrain / an object / (guns) in range: command 2 / 4. The carry is not used by the caller.
-export function vehicleAttack(g) {
+// 0x68420: a click with a selected vehicle or gun: the order, unless the pointer is the "no" pointer
+export function vehicleClick(g) {
+  if (g.b(0xf3d5d) === 6) return; // 0x68425
+  gunOrder(g); // FUN_00072cbb
+}
+
+// FUN_00045f24: the gun's speech (EBP = 0x3f: a random unused bit of mask [0x10d2bd])
+function gunSpeech(g) {
+  if (g.d(0xf3f68) !== 0) return;
+  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
+  const [bit, used] = randomUnusedBit(g, 0x3f, g.w(0x10d2bd));
+  g.setw(0x10d2bd, used);
+  const phrase = g.m.u16(S(0x1157d9) + ((bit * 2) >>> 0));
+  g.setd(0xf4174, 0);
+  speechRequest(g, 4, phrase);
+}
+
+// FUN_00072cbb: the order of a selected gun (+0x79 = 2) or vehicle on the point / unit under the pointer
+// (CF results are not used by the callers). A unit: command 2 on its group (+0xfb2e, offset 0x48 * group) or
+// the lone unit (+0xef1f, its record offset); a gun on a point in range: command 4 (0xaec pointer or a kind
+// 0x16 gun) or, over ground with terrain class != 0 / an object, command 2 on the point [static]
+function gunOrder(g) {
   const m = g.m;
-  const ebp = selectedUnit(g);
+  const cx = unitAtCursor(g, false); // FUN_00078db3
+  let ebp = selectedUnit(g);
   let [ax, bx] = mapCursor(g);
   g.setw(0xf3cfd, ax);
   g.setw(0xf3cff, bx);
-  const cx = unitAtCursor(g, false); // FUN_00078db3
-  const kind = m.u8(ebp + 0x79);
-  const speech = () => (kind === 2 ? gunSpeech(g) : attackSpeech(g));
-  if (cx !== null) {
-    // 0x72f20: the pointed unit is the target: its group (+0x5c != 0: 0x48 * +0x5d, word 0xfb2e) or itself (0xef1f)
+  if (cx !== null) { // 0x72f20
     const esi = UNITS + (((cx - 1) * 0xb8) & 0xffff);
     g.setw(0xf3e0f, 0xfb2e);
-    let w;
-    if (m.u8(esi + 0x5c) !== 0) w = (0x48 * m.u8(esi + 0x5d)) & 0xffff;
-    else { w = (esi - UNITS) & 0xffff; g.setw(0xf3e0f, 0xef1f); }
+    let eax;
+    if (m.u8(esi + 0x5c) !== 0) eax = (0x48 * m.u8(esi + 0x5d)) & 0xffff; // FUN_00072fda
+    else { eax = (esi - UNITS) >>> 0; g.setw(0xf3e0f, 0xef1f); }
     g.setd(0xf4048, ebp);
     g.setb(0xff210, 2);
-    g.setw(0xf3e11, w);
+    g.setw(0xf3e11, eax);
     g.setw(0xf3e13, 0);
     g.setd(0xf4060, esi);
     g.setw(0xf3d09, g.w(0xf3ce1));
@@ -60,31 +76,28 @@ export function vehicleAttack(g) {
     g.setw(0xf3d0f, g.w(0xf3e0f));
     g.setw(0xf3d11, g.w(0xf3e11));
     g.setb(0x1436c4, 1);
-    setOrderCursor(g, ebp, 0xadf); // FUN_00069dbe
-    issueCommand(g); // FUN_00046a75
+    setOrderCursor(g, ebp, 0xadf);
+    issueCommand(g);
     g.setb(0x1436c4, 0);
-    speech();
-    unlock(g); // FUN_00067945
+    if (m.u8(ebp + 0x79) === 2) gunSpeech(g); else attackSpeech(g);
+    unlock(g);
     g.setb(0xff370, 0xff);
     return;
   }
-  // 0x72ce8: no unit under the pointer
+  ebp = selectedUnit(g);
   [ax, bx] = mapCursor(g);
-  let toTerrain = true; // 0x72d81 on, else 0x72d51 / 0x72e00
-  if (kind === 2) {
-    if (g.w(0xf3db7) === 0xaec || m.u8(ebp + 0x30) === 0x16) {
-      toTerrain = false;
-    } else {
+  if (m.u8(ebp + 0x79) === 2) {
+    let fire = g.w(0xf3db7) === 0xaec || m.u8(ebp + 0x30) === 0x16;
+    if (!fire) {
       g.setw(0xf3e93, ax);
       g.setw(0xf3e95, bx);
-      if (beyondRange(g, ebp)) return; // FUN_0005885a CF: 0x72e00 STC
+      if (outOfRange(g, ebp)) return; // 0x72e00 STC
       ax = g.w(0xf3e93);
       bx = g.w(0xf3e95);
-      const al = terrainClass(g, ebp, ax, bx); // FUN_00019e97
-      if (al === 0 && !objectBox(g, ax, bx)) toTerrain = false; // falls to 0x72d51
+      const t = terrainClass(g, ebp, ax, bx) !== 0; // FUN_00019e97
+      fire = !t && !objectBox(g, ax, bx); // FUN_00049557 CF -> 0x72d81
     }
-    if (!toTerrain) {
-      // 0x72d51: command 4 for the gun
+    if (fire) { // 0x72d51: command 4
       g.setd(0xf4048, ebp);
       g.setb(0xff210, 4);
       g.setb(0x1436c4, 1);
@@ -95,16 +108,13 @@ export function vehicleAttack(g) {
       return;
     }
   }
-  // 0x72d81: FUN_00028e6e (no effect on the flow) and the class of the point
+  // 0x72d81: a building at the point (FUN_00028e6e: only its memory effects), then the terrain class
   [ax, bx] = mapCursor(g);
-  buildingAt(g, ax, bx, false);
-  const al = terrainClass(g, ebp, ax, bx);
+  buildingAtAlive(g, ax, bx);
+  const al = terrainClass(g, ebp, ax, bx); // FUN_00019e97 (AX / BX preserved)
   const esi = g.d(0x11d64c);
-  let go = al !== 0;
-  if (!go) go = objectBox(g, ax, bx); // FUN_00049557 CF
-  if (!go) {
-    if (kind !== 2) return; // 0x72e00 STC
-    // a gun on plain ground: the attack on the point (0x72daf): command 2 at the point
+  if (al === 0 && !objectBox(g, ax, bx)) {
+    if (m.u8(ebp + 0x79) !== 2) return; // 0x72e00
     setOrderCursor(g, ebp, 0xadf);
     g.setd(0xf4048, ebp);
     g.setb(0xff210, 2);
@@ -117,7 +127,7 @@ export function vehicleAttack(g) {
     g.setb(0xff331, 0);
     return;
   }
-  // 0x72e02
+  // 0x72e02: a command 2 on the point, the marker and the speech
   boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 2);
@@ -134,33 +144,20 @@ export function vehicleAttack(g) {
   g.setw(0xf3d4d, ax);
   g.setw(0xf3d4f, bx);
   g.setw(0xf3d09, g.w(0xf3ce1));
-  speech();
+  if (m.u8(ebp + 0x79) === 2) gunSpeech(g); else attackSpeech(g);
   unlock(g);
   g.setb(0xff370, 0xff);
 }
 
-// FUN_00045f24: the gun's attack acknowledgement: a random unused phrase of 0x3f (bits 0x10d2bd, phrases 0x1157d9)
-function gunSpeech(g) {
-  if (g.d(0xf3f68) !== 0) return;
-  if (g.d(0x10cc12) !== 0 && g.d(0x10cc02) !== 0) return;
-  const [bit, used] = randomUnusedBit(g, 0x3f, g.w(0x10d2bd));
-  g.setw(0x10d2bd, used);
-  const phrase = g.m.u16(S(0x1157d9) + ((bit * 2) >>> 0));
-  g.setd(0xf4174, 0);
-  speechRequest(g, 4, phrase);
-}
-
-// FUN_000726b1: returns 0 = CLC (an order was given, or a unit of the own team under the pointer), 1 = STC with
-// EAX = 0 and EBX = the pointer's map y - 0xe (a plain soldier group, no unit under the pointer: 0x7283b),
-// 2 = another STC (the caller 0x68273 reads the carry, the registers are not tracked). enemyClick ignores the result.
-export function soldierAttack(g) {
+// FUN_000726b1 (CF results are not used by the caller)
+export function soldierAttack(g) { // returns CF (true = STC: nothing was ordered)
   const m = g.m;
   const cx = unitAtCursor(g, false); // FUN_00078db3
   if (cx === null) return groundAttack(g);
   const esi = UNITS + (((cx - 1) * 0xb8) & 0xffff);
   const ebp = selectedUnit(g);
-  if (esi === ebp) return 2; // STC
-  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) return 0; // CLC
+  if (esi === ebp) return true; // STC
+  if ((m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) return false; // CLC
   let eax;
   if (m.u8(esi + 0x5c) !== 0) eax = (-(m.u8(esi + 0x5d) + 1)) & 0xffff; // the unit's group
   else eax = (cx - 1) & 0xffff; // a lone unit by its index
@@ -184,7 +181,7 @@ export function soldierAttack(g) {
   unlock(g); // FUN_00067945
   g.setb(0xff370, 0xff);
   // FUN_00072ff7: RET
-  return 0;
+  return false;
 }
 
 // 0x727ab: a click on the ground (or an enemy building): groups with +0x95 units (or kinds other than 0 /
@@ -193,7 +190,7 @@ export function soldierAttack(g) {
 function groundAttack(g) {
   const m = g.m;
   const ebp = selectedUnit(g);
-  if (groupSum78d2a(g, ebp) === 0 && (m.u8(ebp + 0x79) === 0 || m.u8(ebp + 0x79) === 0x10)) return 1; // 0x7283b STC
+  if (groupSum78d2a(g, ebp) === 0 && (m.u8(ebp + 0x79) === 0 || m.u8(ebp + 0x79) === 0x10)) return true; // 0x7283b STC
   let [ax, bx] = mapCursor(g); // FUN_00067d3c
   const b = enemyBuildingAt(g, ax, bx); // FUN_00028baf
   let go = false;
@@ -221,7 +218,7 @@ function groundAttack(g) {
       else if (objectBox(g, ax, bx)) go = true; // FUN_00049557 CF
     }
   }
-  if (!go) return 2; // 0x7283b STC
+  if (!go) return true; // 0x7283b STC
   // 0x7283d
   boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
   g.setd(0xf4048, ebp);
@@ -247,13 +244,13 @@ function groundAttack(g) {
   orderSpeech(g); // FUN_00045f7d
   unlock(g);
   g.setb(0xff370, 0xff);
-  return 0; // 0x728e7 CLC
+  return false;
 }
 
 // FUN_00028baf: a building of type 0 (alive: +0x1c, +0x22 clear) whose footprint (top-left + the type 0 table's
 // extent + the building's +0x38 rows) holds (ax, bx); {ax, bx, cl = the fort's team +8 & 7}; [0xf4154] =
 // the type record; [0xf3e93 / 95 / 97] as the original leaves them. Signed 16-bit compares.
-export function enemyBuildingAt(g, ax, bx) {
+function enemyBuildingAt(g, ax, bx) {
   const m = g.m;
   const s16 = (v) => (v << 16) >> 16;
   g.setw(0xf3e93, ax);
