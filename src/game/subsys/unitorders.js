@@ -379,8 +379,52 @@ function memberSwitch42(g, ebp, dl) {
   g.setb(0x13b9d0, 1);
 }
 
+// Order handler 2 (FUN_0007b2a3) [static]: aim a gun / turn a vehicle at the order target. FUN_0007b361 gives the
+// stat record (+8) the target (+0xe / +0x10) and its counter +0x14 = 5; a vehicle (+0x79 = 1) then
+// takes its driving state by type with the stat counters +0x13 / +0x14 from FUN_00060245, other
+// units (guns) go to state 4 with the counters = the low byte of the target's y (AL as the code
+// leaves it).
+function orderAim(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xdf);
+  const edi = m.u32(ebp + 8);
+  if (edi === 0xffffffff) { m.w8(ebp + 0x3c, 0); return 4; }
+  m.w8(ebp + 0x5a, 0);
+  m.w8(g.d(0xf3f84) + 0x3d, 0);
+  // FUN_0007b361
+  m.w16(edi + 0xe, m.u16(ebp + 0x50));
+  m.w16(edi + 0x10, m.u16(ebp + 0x52));
+  m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) & 0xdf);
+  if (m.u8(ebp + 0x54) !== 0) m.w8(ebp + 0x6f, m.u8(ebp + 0x6f) | 0x20);
+  m.w8(edi + 0x14, 5);
+  m.w8(ebp + 0x31, m.u8(ebp + 0x31) | 0x10);
+  m.w8(ebp + 0x5f, 3);
+  if (m.u8(ebp + 0x79) !== 1) {
+    m.w8(ebp + 0x3d, 0); // FUN_00076aef
+    const al = m.u8(ebp + 0x52);
+    m.w8(edi + 0x13, al);
+    m.w8(edi + 0x14, al);
+    m.w8(ebp + 0x3c, 0);
+    return 4;
+  }
+  // 0x7b2e2: FUN_00060245
+  const al = (((0x7f - m.u8(ebp + 0x6)) & 0xff) << 24 >> 24) >> 1;
+  m.w8(edi + 0x13, al & 0xff);
+  m.w8(edi + 0x14, al & 0xff);
+  m.w8(ebp + 0x66, 0);
+  dropChains(g, ebp); // FUN_0007a326
+  const t = m.u8(ebp + 0x30);
+  const bl = t === 6 ? 9 : (AIM_STATE.get(t) ?? 0x36);
+  m.w8(ebp + 0x35, bl);
+  m.w8(ebp + 0x3c, 0);
+  m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
+  return bl;
+}
+const AIM_STATE = new Map([[0x19, 0x36], [0x1e, 0x37], [0x18, 0x35], [0x20, 0x38], [0x22, 0x3a], [0x24, 0x3b], [0x26, 0x3c]]);
+
 const ORDER_HANDLERS = new Map([
   [1, orderMove],
+  [2, orderAim],
   [5, (g, ebp) => orderAttack(g, ebp, orderMove)], // FUN_0007ae1d (attackorder.js)
   [0xc, orderCritter],
 ]);

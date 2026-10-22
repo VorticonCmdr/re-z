@@ -10,7 +10,8 @@ import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
 import { nearView } from './sound.js';
 import { takeGroupOrder } from './states.js';
-import { followPath, advancePath, directionTo, parkedCheck } from './movement.js';
+import { followPath, advancePath, directionTo, parkedCheck, startMove } from './movement.js';
+import { unitDies } from './damage.js';
 import { callStepper, updateSector, useObject } from './walk.js';
 import { unitsNearSector, mapCell } from './fxcommon.js';
 
@@ -455,6 +456,7 @@ function runOver(g, ebp) {
   g.setw(0xf3eaf, ax); g.setw(0xf3eb1, bx); g.setw(0xf3eb3, cx); g.setw(0xf3eb5, dx);
   const team = m.u8(ebp + 0x31) & 3;
   g.setd(0xf4154, ebp);
+  const savedGroup = g.d(0xf3f84);
   for (let esi = S(0x1b0f95); ; esi++) {
     const idx = m.u8(esi);
     if (idx === 0xff) break;
@@ -466,13 +468,53 @@ function runOver(g, ebp) {
     const x = s16(m.u16(u + 0x2c));
     const y = s16(m.u16(u + 0x2e));
     if (x >= g.sw(0xf3e93) && x <= g.sw(0xf3e97) && y >= g.sw(0xf3e95) && y <= g.sw(0xf3e99)) {
-      g.unsupported(0x57e4f, 'vehicle runs over a soldier (0x57e4f)');
+      // 0x57e4f: a soldier of another team inside the vehicle's box: its group's +0x10 = 0x4b; a soldier
+      // with more than 10 health (+0x3a, signed) is knocked down (FUN_00057fa0), else killed
+      if (m.u8(u + 0x5c) !== 0) m.w8(S(0x1857a4) + 0x48 * m.u8(u + 0x5d) + 0x10, 0x4b);
+      if (m.s8(u + 0x3a) > 0xa) { knockDown(g, u); continue; }
+      g.setb(0xff334, 1);
+      unitDies(g, u); // FUN_000604cc
+      g.setb(0xff334, 0);
+      if (!(m.u8(u + 0x67) & 4)) continue;
+      // FUN_000495d1: the first free squashed-robot record (6 bytes at 0x17a8b4, +0 x word = 0 free)
+      let rec = S(0x17a8b4), n = 0x32;
+      for (; n > 0; n--, rec += 6) if (m.u16(rec) === 0) break;
+      if (n === 0) break; // CF: the whole step ends (0x57ec7)
+      const cl = (m.u8(u + 0x39) + 2) & 7;
+      m.w16(rec, (cl & 4) ? (-m.u16(u + 0x2c)) & 0xffff : m.u16(u + 0x2c));
+      m.w16(rec + 2, m.u16(u + 0x2e));
+      m.w8(rec + 4, m.u8(u + 0x62) & 3);
       continue;
     }
     if (x >= g.sw(0xf3eaf) && x <= g.sw(0xf3eb3) && y >= g.sw(0xf3eb1) && y <= g.sw(0xf3eb5)) {
-      g.unsupported(0x57f0b, 'soldier next to a vehicle steps aside (0x57f0b)');
+      // 0x57f0b: FUN_00057fd8 for a grouped soldier returns CLC here (the vehicle's team differs from the
+      // soldier's, which the loop already tested: 0x5801f JNZ), so the soldier steps to the point mirrored
+      // through the middle of the wide box (+0x62 bit 6, mode +0x89 = 4, FUN_0007a04e)
+      let ax = (s16(g.w(0xf3eb3) - g.w(0xf3eaf)) >> 1) + g.w(0xf3eaf);
+      let bx = (s16(g.w(0xf3eb5) - g.w(0xf3eb1)) >> 1) + g.w(0xf3eb1);
+      const ux = m.u16(u + 0x2c), uy = m.u16(u + 0x2e);
+      ax = (-((ax - ux) & 0xffff) + ux) & 0xffff;
+      bx = (-((bx - uy) & 0xffff) + uy) & 0xffff;
+      m.w8(u + 0x62, m.u8(u + 0x62) | 0x40);
+      m.w8(u + 0x89, 4); // FUN_00079fde
+      startMove(g, u, ax, bx); // FUN_0007a04e
     }
   }
+  g.setd(0xf3f84, savedGroup);
+}
+
+// FUN_00057fa0: a soldier hit by a vehicle but not killed: +0x3a -= 10 (floor 10), the state before it in +0x72, the
+// falling state 0x17 (0x2e when the facing + 2 has bit 2), frame 0, facing 0, +0x73 = 0xe0
+function knockDown(g, ebp) {
+  const m = g.m;
+  let v = (m.u8(ebp + 0x3a) - 0xa) & 0xff;
+  if (v & 0x80) v = 0xa;
+  m.w8(ebp + 0x3a, v);
+  m.w8(ebp + 0x72, m.u8(ebp + 0x35));
+  m.w8(ebp + 0x35, ((m.u8(ebp + 0x39) + 2) & 7 & 4) ? 0x2e : 0x17);
+  m.w8(ebp + 0x32, 0);
+  m.w8(ebp + 0x39, 0);
+  m.w8(ebp + 0x73, 0xe0);
 }
 
 // FUN_000579dc: +0x9f counts down (6 after [0x138aff] was set); at 0 a pending facing +0x9e

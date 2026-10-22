@@ -87,6 +87,7 @@ function dangerTrack(g, mood) {
 
 // FUN_0004591d
 export function musicMood(g) {
+  g.dangerNotice = false;
   if (g.d(0xf3f68) !== 0) return;
   if (g.b(0x134469) !== 0 && g.w(0x11d767) !== 0) {
     g.setw(0x11d767, g.w(0x11d767) - 1);
@@ -114,6 +115,7 @@ export function musicMood(g) {
     if (g.b(0x10cc4c) === 0) {
       g.setb(0x10cc4c, 1);
       attackNotice(g);
+      g.dangerNotice = true;
     }
     if (g.b(0xd7968) === 8) return countdown(g, 'danger');
     if (g.sb(0xd7968) < 6) return progressMood(g, true);
@@ -170,7 +172,15 @@ function countdown(g, esi) {
   if (esi === 'danger') {
     // entered from 0x45ab9/0x45b46: AL is the low byte of the last distance and ESI the
     // caller's register (leaked from the main loop)
-    g.unsupported(0x45c97, 'danger mood countdown expiry (leaked AL/ESI)');
+    // [oracle: level 1, ESI = 0x166 at every entry of FUN_0004591d over 300 passes; AL = the low
+    // byte of the squared distance (EAX after FUN_00045cc6's hit)] The mood byte 0xd7968 becomes
+    // that AL and the table is read at ESI + (rand & 0xf) in low memory.
+    if (g.dangerNotice) { g.unsupported(0x45c97, 'danger mood countdown expiry right after the attack notice (AL unknown)'); return; }
+    const al = g.d(0xf40c0) & 0xff;
+    g.setd(0x115ea6, 0xff);
+    g.setb(0xd7968, al);
+    const eax = randAlt(g) & 0xf;
+    startTrack(g, g.m.u8(0x166 + eax));
     return;
   }
   newTrack(g, esi, g.b(0x13454b));
