@@ -3185,7 +3185,7 @@ same scripted INT 33h events, compared byte for byte (outside the classified byt
   0x76038 the selected unit's group is gone (FUN_00069a31: deselect, [0xff370] = 0xff, speech 2).
   0x794af the formation spot of a passenger (+0x31 bit 3): AX = (AH of FUN_0007a395's EAX << 8) | the group's +9 flags, BX = the low word of the group pointer [oracle: one hit,
   EAX = 0]; an EAX that FUN_0007a395 did not set (a path empty from the start) stays gated.
-- The player's side the games needed (the pointer and click handlers; 0x19579 / 0x72cbb / vehicle orders were on the input list):
+- The player's side the games needed (translated in parallel by the input work; at the merge main's pointer, click and order code was kept, and this branch's checks of it are the level 1 games above; this branch added the order path drawing for vehicles / the marker 0xac3 in hud.js; the notes below describe what the games exercise):
   FUN_000192e2's decision with a selection (0x1952b..0x19e6c) is translated block by block (hud.js pointerWithSelection, labels L<addr>): grenade squads (group +0x95 sum != 0),
   the object under the pointer FUN_00049557 with the barrel / rock types 0xd5a55 / 0xd5a6e, the fort entrance FUN_00069141 with [0x10cc47], enemy buildings FUN_00028baf, the
   own fort's gun-gone box test FUN_0001258c, objects with their kind in table 0x10746f (the board / enter pointers 0x19d3d / 0x19d6e), vehicles, guns, markers (flags). Types 0x24 / 0x26
