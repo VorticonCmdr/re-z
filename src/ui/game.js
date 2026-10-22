@@ -15,7 +15,7 @@ import { SoundOutput } from '../host/sound.js';
 import { OplMusic } from '../host/music.js';
 import { bootAudio } from '../game/boot-input.js';
 import { AudioPlayer } from './audio.js';
-import { scanCodes } from '../host/keyboard.js';
+import { attachInput } from './input.js';
 
 // The user's files for the ported boot: the preloaded file layer, the sound output (it exists
 // from the start: the boot already talks to the music driver, the Miles install's channel
@@ -51,8 +51,6 @@ export async function devStartState(fs) {
   return mem;
 }
 
-// INT 33h button state for a DOM button mask (left = 1, right = 2)
-const driverButtons = (b) => (b & 1) | ((b & 2) ? 2 : 0);
 
 // onDialog(name) names the dialog running (pause, quit, menu) or null; onExit(session, restart) is called when the level was left
 export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, strict = true, fs = null, env = null, sound = new SoundOutput() } = {}) {
@@ -64,37 +62,10 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
   const presenter = new Presenter(canvas, session.render());
   presenter.present();
 
-  // pointer -> INT 33h driver events (screen pixel * 4 in game); press/release keep order
-  const pos = (e) => {
-    const r = canvas.getBoundingClientRect();
-    return [Math.max(0, Math.min(639, Math.floor((e.clientX - r.left) * 640 / r.width))),
-      Math.max(0, Math.min(399, Math.floor((e.clientY - r.top) * 400 / r.height)))];
-  };
-  let buttons = 0;
-  canvas.addEventListener('pointermove', (e) => { const [x, y] = pos(e); session.mouseEvent(1, buttons, x, y); });
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
-    const [x, y] = pos(e);
-    buttons = driverButtons(e.buttons);
-    session.mouseEvent(e.button === 2 ? 8 : 2, buttons, x, y);
-  });
-  canvas.addEventListener('pointerup', (e) => {
-    const [x, y] = pos(e);
-    buttons = driverButtons(e.buttons);
-    session.mouseEvent(e.button === 2 ? 16 : 4, buttons, x, y);
-  });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  // keyboard -> the scan codes of the keyboard controller (INT 9); browser shortcuts on the game
-  // keys are suppressed while the canvas has the focus (some, e.g. Ctrl+Q/W, the browser keeps)
-  const key = (down) => (e) => {
-    const codes = scanCodes(e.code, down);
-    if (codes.length === 0) return;
-    e.preventDefault();
-    for (const c of codes) session.keyEvent(c);
-  };
-  canvas.addEventListener('keydown', key(true));
-  canvas.addEventListener('keyup', key(false));
+  // pointer and keyboard -> INT 33h / INT 9 (src/ui/input.js); the host holds a release back one
+  // pass when its press came in the same batch
+  session.holdReleases = true;
+  attachInput(canvas, () => session);
 
   // 70 Hz clock: a pass runs once the ticks it waits for have elapsed (swap_wait)
   let last = performance.now();
@@ -105,14 +76,23 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
     if (stopped || waiting) return;
     ticks += (now - last) / TICK_MS;
     last = now;
+    if (ticks > 12) ticks = 12; // a hidden tab or a slow frame: no catch-up burst
     try {
-      const need = session.ticksPerPass();
-      if (ticks >= need) {
-        const n = Math.floor(ticks);
-        ticks -= n;
-        session.addTicks(n);
-        const r = session.pass();
+      // The original waits for [0xfe96a] > max(1, AL) ticks in every pass (4 in the reference runs): a
+      // pass takes exactly `need` ticks of host time, and a host frame that finds more ticks than that
+      // runs the next pass too (at most 3, no catch-up burst), so the game runs at 70 / need passes a
+      // second whatever the display rate is [host].
+      let r = null;
+      for (let n = 0; n < 3; n++) {
+        const need = session.ticksPerPass();
+        if (ticks < need) break;
+        ticks -= need;
+        session.addTicks(need);
+        r = session.pass();
         audio.pump();
+        if (r !== 'continue') break;
+      }
+      if (r !== null) {
         // a dialog frame (pause, quit confirmation, in-game menu) shows the page the dialog drew
         // (src/host/session.js renderPages); onDialog names the dialog
         if (r === 'continue' || r === 'modal') {
@@ -178,36 +158,8 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
   const state = { mode: 'front', g, vga, input, session: null, runner: new FrameRunner(g, frames, input), level: null,
     frontFrames: 0, ended: null };
 
-  // pointer -> INT 33h driver events (canvas pixel * 4, src/host/frontend.js); press/release keep order
-  const pos = (e) => {
-    const r = canvas.getBoundingClientRect();
-    return [Math.max(0, Math.min(639, Math.floor((e.clientX - r.left) * 640 / r.width))),
-      Math.max(0, Math.min(399, Math.floor((e.clientY - r.top) * 400 / r.height)))];
-  };
   const target = () => (state.mode === 'level' ? state.session : input);
-  let buttons = 0;
-  canvas.addEventListener('pointermove', (e) => { const [x, y] = pos(e); target().mouseEvent(1, buttons, x, y); });
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
-    const [x, y] = pos(e);
-    buttons = driverButtons(e.buttons);
-    target().mouseEvent(e.button === 2 ? 8 : 2, buttons, x, y);
-  });
-  canvas.addEventListener('pointerup', (e) => {
-    const [x, y] = pos(e);
-    buttons = driverButtons(e.buttons);
-    target().mouseEvent(e.button === 2 ? 16 : 4, buttons, x, y);
-  });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  const key = (down) => (e) => {
-    const codes = scanCodes(e.code, down);
-    if (codes.length === 0) return;
-    e.preventDefault();
-    for (const c of codes) target().keyEvent(c);
-  };
-  canvas.addEventListener('keydown', key(true));
-  canvas.addEventListener('keyup', key(false));
+  attachInput(canvas, target);
 
   // the front end finished: a level number (the level is set up) or the end of the program
   const frontDone = (value) => {
@@ -221,6 +173,7 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
     if (!state.session) {
       state.session = new Session(g.m, { strict, fs, sound, env: g.env, svga: 'empty' });
       state.session.dacFromFadeState();
+      state.session.holdReleases = true;
     }
     state.mode = 'level';
     state.session.render();
@@ -256,13 +209,17 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
         if (state.runner.done) frontDone(state.runner.value);
       } else if (state.mode === 'level') {
         const s = state.session;
-        const need = s.ticksPerPass();
-        if (ticks >= need) {
-          const n = Math.floor(ticks);
-          ticks -= n;
-          s.addTicks(n);
-          const r = s.pass();
+        let r = null;
+        for (let n = 0; n < 3; n++) { // see runGame: exactly `need` ticks per pass, up to 3 passes a frame
+          const need = s.ticksPerPass();
+          if (ticks < need) break;
+          ticks -= need;
+          s.addTicks(need);
+          r = s.pass();
           audio.pump();
+          if (r !== 'continue') break;
+        }
+        if (r !== null) {
           if (r === 'continue' || r === 'modal') {
             s.render();
             presenter.present();

@@ -2,13 +2,15 @@
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
 import { register, IMPL } from '../pass.js';
-import { polyline } from './polyline.js';
+import { polyline, line as polyLine } from './polyline.js';
 import { Draw, s16, digits69d5a, text44211 } from './draw.js';
 import { groupSum78d2a, putPixel } from './control.js';
 import { drawDragBox as dragBoxCore } from './dragbox.js';
 import { markerNear } from './walk.js';
 import { targetBlocked, nearOwnFort } from './orders.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
+import { buildingDoorAt, fortEntranceAt, fortRectBlocks, boxRecordAt, outOfRange } from './probe.js';
+import { objectBox as attackableObjectAt, terrainClass, targetUnit } from './ordercheck.js';
 import { planRoute } from './route.js';
 
 // ---- selection / pointer HUD ----------------------------------------------------------
@@ -171,73 +173,180 @@ export function drawCursorType(g) {
   pointerWithSelection(g);
 }
 
-// 0x1952b: the pointer over the ground (or over a unit that is not an own pointable one) with
-// a selection. Translated: a soldier/plain unit (+0x79 = 0 or 0x10, group sum 0) over open
-// ground: the move pointer (0x19dda) with the path preview, or the "no" pointer (0x19c0c) when
-// the target is blocked, inside a type-0 building of another team or in the own fort area.
+// 0x1952b: the pointer decision with a selection, the original's branch structure as a state machine
+// over its labels [static: local/le/zed.asm 0x1952b..0x19e6c]. AX / BX of the original are `ax` / `bx`.
+// Translated: soldiers (+0x79 = 0 / 0x10, kind 4) with and without grenades (group sum +0x95), guns
+// (+0x79 = 2, kind 0x16); vehicle classes and the kinds 0x20 / 0x22 / 0x24 / 0x26 stop at their label.
 function pointerWithSelection(g) {
   const m = g.m;
-  let ebp = selectedUnit(g); // 0x19539
-  const t30 = m.u8(ebp + 0x30);
-  if (t30 === 0x26) return g.unsupported(0x19659, 'pointer with a selected unit of type 0x26');
-  if (t30 !== 0x16) {
-    if (groupSum78d2a(g, ebp) !== 0) return g.unsupported(0x19579, 'pointer with a selected group carrying +0x95');
-    if (t30 === 0x22) return g.unsupported(0x1977b, 'pointer with a selected unit of type 0x22');
-    const v = m.u8(ebp + 0x79);
-    if (v !== 0 && v !== 0x10) return g.unsupported(0x19579, `pointer with a selected unit of class 0x${v.toString(16)}`);
+  const cursorMap = () => [(pointerScreen(g)[0] + g.w(0xf3f60)) & 0xffff, (pointerScreen(g)[1] + g.w(0xf3f64)) & 0xffff]; // FUN_00067d3c
+  let ebp = selectedUnit(g); // 0x19539 (FUN_000676b2)
+  const cl0 = (((m.u8(ebp + 0x62) & 3) << 4) + 0x14) & 0xff; // its CL
+  let ax = 0, bx = 0;
+  let pc = 0x1952b;
+  const v79 = () => m.u8(ebp + 0x79);
+  const kind = () => m.u8(ebp + 0x30);
+  for (let guard = 0; guard < 64; guard++) {
+    switch (pc) {
+      case 0x1952b:
+        if (kind() === 0x26) { pc = 0x19659; break; }
+        if (kind() === 0x16) { pc = 0x19a2b; break; }
+        if (groupSum78d2a(g, ebp) !== 0) { pc = 0x19579; break; }
+        if (kind() === 0x22) { pc = 0x1977b; break; }
+        pc = v79() === 0 || v79() === 0x10 ? 0x19a2b : 0x19579;
+        break;
+      case 0x19579:
+        [ax, bx] = cursorMap();
+        if (kind() === 0x24) return g.unsupported(0x19588, 'pointer with a selected vehicle of kind 0x24 (FUN_0001bf29 path)');
+        pc = 0x19659;
+        break;
+      case 0x19659:
+        if (v79() === 2 || kind() !== 0x26) { pc = 0x196eb; break; }
+        return g.unsupported(0x19659, 'pointer with a selected unit of kind 0x26');
+      case 0x196eb: // FUN_00049557 at the pointer: an attackable object
+        if (!attackableObjectAt(g, ax, bx)) { pc = 0x19761; break; }
+        {
+          const t = m.u32(g.d(0x11d6e4) + 4);
+          if (t === S(0xd5a55) || t === S(0xd5a6e)) { pc = 0x1973e; break; }
+          pc = [3, 0xf, 0x10, 0].includes(v79()) ? 0x19761 : 0x19963;
+        }
+        break;
+      case 0x1973e:
+        pc = [0xf, 0x10, 0].includes(v79()) ? 0x19754 : 0x19963;
+        break;
+      case 0x19754:
+        pc = groupSum78d2a(g, ebp) !== 0 ? 0x19963 : 0x19761;
+        break;
+      case 0x19761:
+        g.setb(0x10cc47, 1);
+        pc = fortEntranceAt(g, ax, bx) ? 0x19d9f : 0x1977b;
+        g.setb(0x10cc47, 0);
+        break;
+      case 0x1977b: {
+        ax = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
+        bx = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
+        const door = buildingDoorAt(g, ax, bx); // FUN_00028baf
+        if (!door) { pc = 0x197f8; break; }
+        ax = door.ax;
+        bx = door.bx;
+        if (door.cl !== g.b(0xfe91d)) { pc = 0x197ee; break; }
+        if (v79() !== 1) { pc = 0x197f8; break; }
+        return g.unsupported(0x197af, 'pointer of a vehicle over an own building door');
+      }
+      case 0x197ee:
+        pc = kind() === 0x22 ? 0x19a2b : 0x197f8;
+        break;
+      case 0x197f8: // terrain class under the point, then the box records and the fort rectangle
+        if (terrainClass(g, ebp, ax, bx) === 0) { pc = 0x19a2b; break; }
+        if (boxRecordAt(g, ax, bx) !== null) { pc = 0x19a2b; break; }
+        if (v79() === 2 && (g.b(0x1d59c5) & 0x7f) === 0x2b) return g.unsupported(0x1983d, 'gun pointer over a class 0x2b zone (FUN_0002ac6c)');
+        pc = 0x19868;
+        break;
+      case 0x19868: {
+        if (g.b(0xfe91e) !== 0) return g.unsupported(0x19880, 'multiplayer fort rectangles of the pointer (0x19868)');
+        if (g.b(0x10d43e) !== 0xff) { pc = 0x19963; break; }
+        const rx = g.w(0xf3d1f), ry = g.w(0xf3d21);
+        const px = g.w(0x11d6e8), py = g.w(0x11d6ea);
+        if (px >= rx && px <= rx + 0xa0 && py >= ry && py <= ry + 0xa0) { pc = 0x19a2b; break; }
+        const [cx, cy] = cursorMap();
+        pc = fortRectBlocks(g, cx, cy) ? 0x19a2b : 0x19963;
+        break;
+      }
+      case 0x19963:
+        if (v79() !== 1) { pc = 0x199e9; break; }
+        if (kind() === 0x20) return g.unsupported(0x1996d, 'pointer of a kind 0x20 vehicle over a target (0x19971: +0x8b, FUN_0002ac6c)');
+        pc = 0x199c5;
+        break;
+      case 0x199c5: // vehicles: the armoured kind 0x22 goes on at 0x19a2b, kinds 0x24 / 0x26 / 0x16 at 0x19b09
+        pc = kind() === 0x22 ? 0x19a2b : [0x24, 0x26, 0x16].includes(kind()) ? 0x19b09 : 0x199e9;
+        break;
+      case 0x199e9:
+        if (v79() !== 2) return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8); // 0x19d0c: the attack pointer
+        g.setw(0xf3e93, (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff);
+        g.setw(0xf3e95, (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff);
+        if (outOfRange(g, ebp)) return noPointer(g); // FUN_0005885a
+        return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8);
+      case 0x19a2b:
+        if (kind() === 0x26) { pc = 0x19bcd; break; }
+        if (v79() === 2) { pc = 0x19a4b; break; }
+        if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
+        pc = 0x19adf;
+        break;
+      case 0x19a4b: { // a gun selected: an enemy unit under the pointer, in range of the gun's weapon
+        g.setb(0xf3e97, m.u8(m.u32(ebp + 8) + 5));
+        g.setw(0xf3e93, m.u16(ebp + 0x2c));
+        g.setw(0xf3e95, m.u16(ebp + 0x2e));
+        const pu = g.d(0x1dfc89);
+        if (pu === 0 || (m.u8(pu + 0x31) & 3) === g.b(0xfe91d)) { pc = 0x19b09; break; }
+        if (m.u8(pu + 0x79) !== 2) return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8);
+        const sq = (v) => Math.imul(s16(v), s16(v)) >>> 0;
+        const d2 = (sq((m.u16(pu + 0x2c) - g.w(0xf3e93)) & 0xffff) + sq((m.u16(pu + 0x2e) - g.w(0xf3e95)) & 0xffff)) >>> 0;
+        const r = (g.b(0xf3e97) << 3) & 0xffff;
+        pc = ((d2 + cl0) >>> 0) <= (sq(r)) ? 0x19adf : 0x19b09;
+        break;
+      }
+      case 0x19adf: {
+        const pu = g.d(0x1dfc89);
+        if (pu === 0 || m.u8(pu + 0xa5) !== 0 || (m.u8(pu + 0x67) & 0x40) || (m.u8(pu + 0x31) & 3) === g.b(0xfe91d)) { pc = 0x19b09; break; }
+        return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8); // 0x19d0c
+      }
+      case 0x19b09:
+        ebp = selectedUnit(g);
+        if (v79() === 1) { pc = 0x19bc2; break; }
+        if (v79() === 2) { pc = 0x19c38; break; }
+        {
+          const [mx, my] = [(g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff, (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff];
+          g.setb(0x11d769, 1);
+          const obj = objectAt(g, mx, my);
+          if (obj) { // 0x19b4f: the object's class decides the pointer
+            g.setw(0xf3e93, g.w(0xf3d1f) <= mx && mx <= g.w(0xf3d1f) + 0x90 && g.w(0xf3d21) <= my && my <= g.w(0xf3d21) + 0x50 ? 1 : 0);
+            const cls = m.s8(S(0x10746f) + (Math.floor((obj[1] - S(0xd5974)) / 0x19) & 0xff));
+            if (cls > 1) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
+            if (cls === 1) return g.w(0xf3e93) === 0 ? shapeWithPreview(g, 2, 6, 0xfff9, 0xfff5) : noPointer(g); // 0x19d3d / 0x19c0c
+          }
+        }
+        pc = 0x19bc2;
+        break;
+      case 0x19bc2:
+        if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
+        pc = 0x19bcd;
+        break;
+      case 0x19c38: { // a gun: no pointer without a gunner, else the fire pointer over a point in range
+        if (!(m.u8(ebp + 0x31) & 0x10)) return noPointer(g);
+        const [mx, my] = cursorMap();
+        g.setw(0xf3e93, mx);
+        g.setw(0xf3e95, my);
+        if (outOfRange(g, ebp)) return noPointer(g);
+        g.setb(0xfe974, 1);
+        g.setw(0xf3d5d, 8);
+        g.setw(0xf3db7, 0xaec);
+        g.setw(0xf3d5f, 0xfff8);
+        g.setw(0xf3d61, 0xfff8);
+        return;
+      }
+      case 0x19bcd: {
+        ebp = selectedUnit(g);
+        if (v79() === 2) return noPointer(g);
+        const mx = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
+        const my = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
+        if (targetBlocked(g, mx, my)) return noPointer(g); // FUN_00068fff CF
+        pc = 0x19d9f;
+        break;
+      }
+      case 0x19d9f: {
+        // FUN_00068fff left ECX = 7 (the dx of its last corner probe, all four passed)
+        const ecx = 7;
+        if (nearOwnFort(g, ebp, g.w(0x11d6f7), g.w(0x11d6fb))) return noPointer(g); // FUN_00029090 CF
+        // FUN_00028cce (PUSHAD): an alive building at the point whose type byte +4 is 0
+        const b = buildingAtUS(g, g.w(0x11d6f7), g.w(0x11d6fb), false);
+        if (b !== null && m.u8(g.d(0xf4154) + 4) === 0 && g.b(0xfe91d) !== (ecx & 0xff)) return noPointer(g);
+        return shapeWithPreview(g, 0, 3, 0xfff8, 0xfff8); // 0x19dda: the move pointer
+      }
+      default:
+        throw new Error('pointer tree: label 0x' + pc.toString(16));
+    }
   }
-  // 0x19a2b (+0x30 = 0x26 was excluded above, so the JZ 0x19bcd is not taken)
-  if (m.u8(ebp + 0x79) === 2) {
-    // 0x19a4b: a manned gun: its range byte [[+8] + 5] and position into 0xf3e97 / 0xf3e93..
-    g.setb(0xf3e97, m.u8(m.u32(ebp + 8) + 5));
-    g.setw(0xf3e93, m.u16(ebp + 0x2c));
-    g.setw(0xf3e95, m.u16(ebp + 0x2e));
-    const pu = g.d(0x1dfc89);
-    if (pu !== 0 && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) return g.unsupported(0x19a7b, 'gun selected, enemy under the pointer (range test, attack pointer)');
-    // 0x19b09 -> 0x19c38: a gun that cannot turn (+0x31 bit 4 clear) gets the "no" pointer
-    if (!(m.u8(ebp + 0x31) & 0x10)) return noPointer(g);
-    return g.unsupported(0x19c3e, 'pointer of a turning gun (FUN_0005885a)');
-  }
-  if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
-  // 0x19adf: an enemy unit under the pointer gives the attack pointer
-  const pu = g.d(0x1dfc89);
-  if (pu !== 0 && m.u8(pu + 0xa5) === 0 && !(m.u8(pu + 0x67) & 0x40) && (m.u8(pu + 0x31) & 3) !== g.b(0xfe91d)) {
-    return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8); // 0x19d0c: the attack pointer
-  }
-  // 0x19b09
-  ebp = selectedUnit(g);
-  const v = m.u8(ebp + 0x79);
-  if (v === 2) return g.unsupported(0x19c38, 'pointer with a boarded unit selected');
-  if (v !== 1) {
-    const ax = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
-    const bx = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
-    g.setb(0x11d769, 1);
-    if (objectAt(g, ax, bx)) return g.unsupported(0x19b4f, 'pointer over an object with a selection');
-  }
-  // 0x19bc2
-  if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // 0x19d6e
-  // 0x19bcd (0xf3ce1 != 0 here)
-  ebp = selectedUnit(g);
-  if (m.u8(ebp + 0x79) === 2) return noPointer(g);
-  {
-    const ax = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff;
-    const bx = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff;
-    if (targetBlocked(g, ax, bx)) return noPointer(g); // FUN_00068fff CF
-  }
-  // FUN_00068fff left ECX = 7 (the dx of its last corner probe, all four passed)
-  const ecx = 7;
-  // 0x19d9f
-  if (nearOwnFort(g, ebp, g.w(0x11d6f7), g.w(0x11d6fb))) return noPointer(g); // FUN_00029090 CF
-  // FUN_00028cce (PUSHAD): an alive building at the point whose type byte +4 is 0
-  const b = buildingAtUS(g, g.w(0x11d6f7), g.w(0x11d6fb), false);
-  if (b !== null && m.u8(g.d(0xf4154) + 4) === 0 && g.b(0xfe91d) !== (ecx & 0xff)) return noPointer(g);
-  // 0x19dda: the move pointer
-  g.setb(0xfe974, 1);
-  g.setw(0xf3d5d, 0);
-  g.setw(0xf3db7, 3);
-  g.setw(0xf3d5f, 0xfff8);
-  g.setw(0xf3d61, 0xfff8);
-  pathPreview(g);
+  throw new Error('pointer tree does not terminate');
 }
 
 // 0x19d0c / 0x19d6e / 0x19cdb / 0x19d3d: a pointer shape (type [0xf3d5d], sprite [0xf3db7], hot spot
@@ -487,7 +596,18 @@ export function drawObjectName(g) {
   const ebp = g.d(0x1dfc91);
   if (ebp === 0) return;
   if (!(g.m.u8(g.m.u32(ebp + 4) + 0x12) & 0x20)) return;
-  g.unsupported(0x1927f, 'name of the pointed object');
+  // 0x1927f: the object's name (record +4 -> +2) in the small font above it, centred with the half
+  // width 0x1c, no rank icon [static]
+  const m = g.m;
+  const str = (m.u32(ebp + 4) + 2) >>> 0;
+  const lo = (r, v) => ((r & 0xffff0000) | (v & 0xffff)) >>> 0;
+  let ax = lo(0xfffffff6, 0xfffffff6 + m.u16(ebp) - 1 - g.w(0xf3f60) + 3);
+  const bx = lo(0xfffffff5, 0xfffffff5 + m.u16(ebp + 2) - 1 - g.w(0xf3f64) + 2);
+  g.setd(0x11d6dc, 0x1c);
+  ax = lo(ax, ax + ((0x1c - (textWidth(g, str) >>> 1)) >>> 0));
+  const d = new Draw(g);
+  smallText(d, ax, bx, str, 0x1272, 0x80); // 0x5b9d0
+  d.done();
 }
 
 // FUN_0004d79b draw_cursor_object / FUN_0004d639 gun placement grid: src/game/subsys/gunplace.js
@@ -532,8 +652,21 @@ export function showCurrentOrder(g) {
   }
   // 0x4d1f7: the list starts at the last waypoint (ESI = EDI + 8)
   esi = (edi + 8) >>> 0;
-  if (m.u8(ebp + 0x35) === 8) { g.unsupported(0x4d247, 'order path of a unit in state 8 (attack target 0x73324)'); return; }
-  if (m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
+  if (m.u8(ebp + 0x35) === 8) {
+    // 0x4d247: an attacking unit's path starts at its target: the point +0x52 / +0x54 for a ground attack (0xd80), else the
+    // position of the unit the order aims at (FUN_00073324; none: nothing is drawn); it takes the free slot below the list
+    esi = edi >>> 0;
+    if (m.u16(ebp + 0x50) === 0xd80) {
+      m.w32(esi, m.u16(ebp + 0x52));
+      m.w32(esi + 4, m.u16(ebp + 0x54));
+    } else {
+      const t = targetUnit(g, ebp);
+      if (t.cf) return;
+      m.w32(esi, m.u16(t.esi + 0x2c));
+      m.w32(esi + 4, m.u16(t.esi + 0x2e));
+    }
+  }
+  if (m.u8(ebp + 0x35) !== 8 && m.u8(ebp + 0x79) === 1 && (m.u8(ebp + 0x31) & 0x10)) { g.unsupported(0x4d210, 'order path of a vehicle (FUN_0004d3bd)'); return; }
   m.w32(esi + 4, m.u32(esi + 4) + 6);
   if (g.drawn) g.drawn.orderPath = { phase: g.b(0x13c6fe), points: m.get(esi, S(0x1a4404) - esi).slice() };
   polyline(g, esi, 0x5a, (x, y, dl) => {
@@ -543,8 +676,45 @@ export function showCurrentOrder(g) {
     putPixel(g, x, y + 1, dl);
   });
   m.w32(esi + 4, m.u32(esi + 4) - 6);
-  if (g.b(0x115670) !== 0) { g.unsupported(0x4d2a1, 'order path to a fort entrance (FUN_0004d2f8)'); return; }
+  if (g.b(0x115670) !== 0) { // 0x4d298: the alternative chain: a segment from the current order's target to the path's end
+    const t = currentOrderTarget(g, ebp); // FUN_0004d2f8
+    if (t === 'vehicle') { g.unsupported(0x4d35d, 'order path: the target of a vehicle order (FUN_0004d2f8)'); return; }
+    if (t === null) { g.unsupported(0x4d2b3, 'order path: no target position (CF; 0xf4138 keeps register leftovers)'); return; }
+    g.setd(0xf4138, t[0]);
+    g.setd(0xf413c, t[1]);
+    if (m.u32(esi) !== t[0] || m.u32(esi + 4) !== t[1]) {
+      polyLine(g, t[0], (t[1] + 6) | 0, m.u32(esi), (m.u32(esi + 4) + 6) | 0, 0x5a, (x, y, dl) => {
+        putPixel(g, x, y, dl);
+        putPixel(g, x + 1, y, dl);
+        putPixel(g, x + 1, y + 1, dl);
+        putPixel(g, x, y + 1, dl);
+      });
+    }
+    orderEndMarker(g, ebp, t[0], t[1]);
+    return;
+  }
   orderEndMarker(g, ebp, m.u32(esi), m.u32(esi + 4)); // FUN_0004d424
+}
+
+// FUN_0004d2f8: the position the unit's current order (+0x5a) aims at: [x, y], null (CF) or 'vehicle'
+function currentOrderTarget(g, ebp) {
+  const m = g.m;
+  let al = m.s8(ebp + 0x5a);
+  if (al < 0) al = -al;
+  if (al === 1) return [m.u16(ebp + 0x50), m.u16(ebp + 0x52)];
+  if (m.u8(ebp + 0x79) === 1) return 'vehicle';
+  let ax = m.u16(ebp + 0x50);
+  let leader;
+  if (ax & 0x8000) { // a group: its leader
+    const grp = (ax ^ 0xffff) + 1 & 0xffff;
+    const gi = (grp - 1) & 0xff;
+    leader = m.u8(S(0x1857a4) + ((gi * 0x48) & 0xffff) + 0x13);
+    if (leader === 0xff) return null;
+    ax = ((((gi * 0x48) >> 8) & 0xff) << 8) | leader; // AH keeps the product's high byte
+  } else leader = ax & 0xff;
+  if (ax === 0xd80) return null;
+  const unit = S(0x162e54) + ((leader * 0xb8) & 0xffff);
+  return [m.u16(unit + 0x2c), m.u16(unit + 0x2e)];
 }
 
 // FUN_0004d424: the order's end marker for print_conf_cursor 0x4d580: sprite [+0xa3] (word;

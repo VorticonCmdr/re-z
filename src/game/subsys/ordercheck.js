@@ -68,7 +68,7 @@ export function terrainClass(g, ebp, ax, bx) {
 
 // FUN_00073324 for units other than robots: the unit the order words (+0x50 / +0x52) aim at.
 // Returns {cf, esi} (esi as the original leaves it: the group record when its leader is gone)
-function targetUnit(g, ebp) {
+export function targetUnit(g, ebp) {
   const m = g.m;
   let ax = m.u16(ebp + 0x50);
   let esi;

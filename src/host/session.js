@@ -68,7 +68,7 @@ export class Session {
           return n;
         },
       },
-      input: { takeEvents: () => session.mouse.splice(0) },
+      input: { takeEvents: () => session.takeEvents() },
       // bootAudio: the reference Miles answers plus the driver loaders a restart needs
       audio: recording(sound ? sound.provider(bootAudio()) : bootAudio(), session.audioCalls),
       fs,
@@ -102,6 +102,12 @@ export class Session {
         this.g.env.video.setDac = (i, r, gg, b) => { set(i, r, gg, b); dac[i * 3] = r; dac[i * 3 + 1] = gg; dac[i * 3 + 2] = b; };
       }
     }
+    // INT 33h through FUN_0006f339: function 4 (set the pointer position; the right-button drag scroll
+    // warps it to the centre and back) re-bases the host pointer; every other function is the boot
+    // environment's answer [host]
+    this.drv = { ox: 0, oy: 0, lx: 0, ly: 0 }; // host pointer -> driver position offset (canvas px)
+    this.bootInt33 = this.g.env.mouse ? this.g.env.mouse.int33 : null;
+    this.g.env.mouse = { int33: (r) => session.int33(r) };
     // driver structure fields the sample library reads (environment values, see ail.js)
     installDigDriver(this.g);
     if (svga) {
@@ -129,7 +135,46 @@ export class Session {
   // INT 33h event: ax = event mask (1 move, 2 left down, 4 left up, 8 right down, 16 right
   // up), bx = buttons, cx/dx = driver coordinates (in game: screen pixels * 4)
   mouseEvent(ax, bx, x, y) {
-    this.mouse.push({ mouse: { ax, bx, cx: (x * 4) & 0xffff, dx: (y * 4) & 0xffff } });
+    const d = this.drv;
+    d.lx = x;
+    d.ly = y;
+    // a free pointer move outside a drag scroll (0xfe97b) re-bases to the host pointer
+    if (bx === 0 && ax === 1 && this.g.b(0xfe97b) === 0) { d.ox = 0; d.oy = 0; }
+    this.driverEvent(ax, bx, Math.max(0, Math.min(0x9f8, (x + d.ox) * 4)), Math.max(0, Math.min(0x638, (y + d.oy) * 4)));
+  }
+
+  // The events one pass applies. With holdReleases (the browser host) a button release stays
+  // queued for the next pass when its press is delivered in the same batch: the original polls
+  // the button state at the loop head (0xfe968), so a click shorter than a pass would be lost
+  // (a press and its release within one 57 ms pass; a human click lasts 60..150 ms) [host].
+  takeEvents() {
+    if (!this.holdReleases) return this.mouse.splice(0);
+    const down = new Set();
+    let n = 0;
+    for (; n < this.mouse.length; n++) {
+      const m = this.mouse[n].mouse;
+      if (!m) continue;
+      if (m.ax & 2) down.add('L');
+      if (m.ax & 8) down.add('R');
+      if (m.ax & 4 && down.has('L')) break;
+      if (m.ax & 0x10 && down.has('R')) break;
+    }
+    return this.mouse.splice(0, n);
+  }
+
+  // a driver event as the original's callback 0x11ec3 receives it (driver units)
+  driverEvent(ax, bx, cx, dx) {
+    this.mouse.push({ mouse: { ax, bx, cx: cx & 0xffff, dx: dx & 0xffff } });
+  }
+
+  // INT 33h/4 (set position, driver units): the host pointer now stands at that position
+  int33(r) {
+    if ((r.eax & 0xffff) === 4) {
+      const d = this.drv;
+      d.ox = ((r.ecx & 0xffff) >> 2) - d.lx;
+      d.oy = ((r.edx & 0xffff) >> 2) - d.ly;
+    }
+    return this.bootInt33 ? this.bootInt33(r) : r;
   }
 
   // a scan code from the keyboard controller (make code, or break code = make | 0x80)

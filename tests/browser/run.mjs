@@ -206,6 +206,96 @@ try {
       selected.sel !== 0 && ordered.marker !== 0 && !after.stoppedAt && gerrors.length === 0,
       `unit at screen ${ux},${uy}; selection ${selected.sel}, marker ${ordered.marker}; ${diag}`);
   }
+  // Level 1 input and host pacing in a fresh game (strict): the pace (70 Hz / ticks per pass), no
+  // stall, edge scroll with the pointer at the canvas edge (the clipped pointer save-under), the
+  // right-button drag scroll with the pointer leaving the canvas, the suppressed context menu,
+  // held keys released when the focus is lost, and a selection + order, with real pointer events.
+  {
+    const l1 = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const l1err = [];
+    l1.on('pageerror', (e) => l1err.push(String(e)));
+    const name = 'level 1 host: pace, edge scroll, right-drag scroll, context menu, focus loss, select + order (strict)';
+    try {
+      await bootToGame(l1);
+      const L = () => l1.evaluate(async () => {
+        const { S } = await import('/src/game/memory.js');
+        const z = window.__z;
+        const s = z.game.session;
+        const m = s.g.m;
+        const D = 0x1fe000;
+        return { passes: s.passes, stoppedAt: z.stoppedAt || null, sel: m.u16(0xf3ce1 + D), scroll: [m.u16(0xf3f60 + D), m.u16(0xf3f64 + D)],
+          drag: m.u8(0xfe97b + D), shift: s.g.m.u8((s.g.d(0xf4158) + S(0xc00ec)) >>> 0), tpp: s.ticksPerPass(),
+          unit: [m.u16(0x162e54 + D + 0x2c), m.u16(0x162e54 + D + 0x2e)], t: performance.now() };
+      });
+      const box = await l1.locator('#screen').boundingBox();
+      const at = (x, y) => [box.x + (x + 0.5) * box.width / 640, box.y + (y + 0.5) * box.height / 400];
+      const waitP = async (n) => {
+        const p0 = (await L()).passes;
+        await l1.waitForFunction((t) => window.__z.stoppedAt || window.__z.game.session.passes >= t, p0 + n, { timeout: 30000 });
+        return L();
+      };
+      await l1.focus('#screen');
+      // pace: passes per second over 6 s against 70 / ticks per pass (rAF-paced host)
+      const a = await waitP(2);
+      await l1.waitForTimeout(6000);
+      const b = await L();
+      const rate = (b.passes - a.passes) * 1000 / (b.t - a.t);
+      const want = 70 / b.tpp;
+      // stall: the pass counter moves every 300 ms
+      let stalled = false;
+      let prev = (await L()).passes;
+      for (let i = 0; i < 10; i++) { await l1.waitForTimeout(300); const c = await L(); if (c.passes <= prev) stalled = true; prev = c.passes; }
+      // edge scroll: the pointer at the left edge of the view scrolls it left (the view starts at (208, 924))
+      const s0 = await waitP(1);
+      await l1.mouse.move(...at(0, 200));
+      const s1 = await waitP(30);
+      await l1.mouse.move(...at(639, 399)); // bottom-right corner: clipped pointer save-under
+      const s2 = await waitP(30);
+      await l1.mouse.move(...at(320, 200));
+      await waitP(10);
+      // right-button drag from the middle, the pointer leaves the canvas to the right: the view follows
+      await l1.mouse.move(...at(300, 200));
+      await waitP(3);
+      await l1.mouse.down({ button: 'right' });
+      await waitP(2);
+      const d0 = await L();
+      await l1.mouse.move(box.x + box.width + 60, at(300, 200)[1], { steps: 6 });
+      await waitP(6);
+      const d1 = await L();
+      await l1.mouse.up({ button: 'right' });
+      await waitP(3);
+      const d2 = await L();
+      // the context menu is suppressed, held keys are released on blur
+      const ctx = await l1.evaluate(() => {
+        const ev = new MouseEvent('contextmenu', { cancelable: true, bubbles: true });
+        document.getElementById('screen').dispatchEvent(ev);
+        return ev.defaultPrevented;
+      });
+      await l1.keyboard.down('Shift');
+      await waitP(2);
+      const k1 = await L();
+      await l1.evaluate(() => document.getElementById('screen').blur());
+      await waitP(2);
+      const k2 = await L();
+      await l1.keyboard.up('Shift');
+      await l1.focus('#screen');
+      // selection and a move order
+      const u = await waitP(1);
+      await l1.mouse.move(...at(u.unit[0] - u.scroll[0] + 8, u.unit[1] - u.scroll[1] + 6));
+      await waitP(3);
+      await l1.mouse.down(); // an instant click (press and release inside one pass): the host keeps the release back a pass
+      await l1.mouse.up();
+      const sel = await waitP(4);
+      const end = await waitP(30);
+      check(name,
+        Math.abs(rate - want) / want < 0.15 && !stalled && s1.scroll[0] < s0.scroll[0] && s2.scroll[1] >= s1.scroll[1] &&
+        d0.drag === 1 && d1.scroll[0] !== d0.scroll[0] && d2.drag === 0 && ctx && k1.shift !== 0 && k2.shift === 0 &&
+        sel.sel !== 0 && !end.stoppedAt && l1err.length === 0,
+        `${rate.toFixed(1)} passes/s (want ${want.toFixed(1)}), stalled ${stalled}; edge scroll x ${s0.scroll[0]} -> ${s1.scroll[0]}, y ${s1.scroll[1]} -> ${s2.scroll[1]}; drag ${d0.scroll} -> ${d1.scroll}, ended ${d2.drag === 0}; context menu prevented ${ctx}; shift ${k1.shift} -> ${k2.shift} after blur; selection ${sel.sel}${end.stoppedAt ? '; stopped: ' + end.stoppedAt.message : ''}${l1err.length ? '; ' + l1err.join(' | ') : ''}`);
+    } catch (e) {
+      check(name, false, String(e.message || e));
+    }
+  }
   // ?devstate (dev server: the DOSBox-captured level start, no front end) and ?demo (non-strict,
   // the front end behind Start) keep working
   {

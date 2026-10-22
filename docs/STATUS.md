@@ -225,6 +225,35 @@ Details: `docs/re/NOTES.md`.
 - `docs/evidence/scenarios/level1_topleft.json`: level 1 with the scroll **injected** to
   (0, 0) (conditional evidence: view position only).
 
+## Level 1 playability (player input; docs/re/NOTES.md "Level 1 player input")
+
+Method: random player input (tools/dev/fuzz_input.mjs, strict mode stops at the first gate; STRICT=1 EMITFILE=... turns a session into a scenario
+that tools/dev/pscen.mjs, pi/cmp.sh-style runs and tools/dev/input_fixture.mjs compare with the Unicorn oracle), scripted scenarios
+(tests/unit/scen.js, tools/dev/scen/*.mjs) and the browser test. "works [oracle]" = memory equal to the in-game oracle outside the classes
+(tests/unit/inputscen.test.js fixtures in local/captures/oracle/input), "[static]" = translated from the listing, run strictly without a gate, not
+compared (no oracle scenario reaches it), "gated" = stops in strict mode at the address named.
+
+| player action on level 1 | state |
+|---|---|
+| click a soldier / the gun / the vehicle (kind 0x22, from pass ~4200), shift click, drag box, A, group hotkeys (Ctrl+n, n), double click | works (main's selection tests, input scenarios shift2 / box3 / listclick [oracle]) |
+| selection lists: orders spread over formation slots, a squad leaving the list | move orders with spread [oracle]; a squad ending inside a list [static: needs combat past the danger mood gate 0x45c97] |
+| move order on open ground, onto a flag (marker pointer 0x2d, order marker 0xac3), onto a building entrance / fort entrance cell, onto an object of type 0x1f, blocked target | open ground [oracle]; flag [oracle flag1 / flag2 when listed in meta.json]; building / fort entrance [static] |
+| attack click on an enemy soldier, grenade throw at ground / building (pointer 0x19d0c, 0x68258 -> FUN_000726b1) | enemy soldier works (main, attack scenarios [oracle]); ground attack [static] |
+| orders for the gun (command 2 / 4, FUN_00072cbb, handlers 2 / 4), vehicle move / aim (vehicleAim 0x7b2e2) | [static]; the gun is unmanned at the start (+0x31 bit 4): its turret code (0x74ab9 / 0x76af4) is the simulation's gate |
+| pointers of the selected unit class (soldier with / without grenades, gun, vehicle 0x22), over objects, markers, enemies, buildings | works [oracle: grenadeptr, plainptr, gunptr, vptr sweeps of the whole view]; kind 0x20 vehicles, 0x24 / 0x26 gated |
+| order path (dotted, incl. attack paths in state 8 and the alternative chain) and its marker | works (main) + alternative chain / state 8 [static] |
+| scrolling: edge hot spots, right-button drag (0x69740 / 0x695e8 / 0x6982d, pointer warp), radar click and radar scroll, minimap tooltip | works [oracle: rdrag; main's edge / radar tests]; there is no keyboard scroll in the original |
+| panels and menus: unit / building panel, production menu, F1..F5, bottom bar, game control menu, pause, quit, save / load | works (main) |
+| long session (select, move, radar, box, list order, right-drag, edge scroll, hotkey, A, pause, Space, more orders; 2600 passes strict) | tests/unit/session1.test.js; its first 590 passes equal the oracle (inputscen long1) |
+| host: speed 70 Hz / ticks per pass, input latency, focus loss, pointer capture, right button | src/ui/input.js, src/ui/game.js; tests/browser/run.mjs "level 1 host" |
+
+Remaining gates for level 1 in priority order (fuzz sessions of 3500 passes, seeds 1..11): (1) 0x7306d: FUN_000291d1 examined no record, EDI of the caller
+(modelled as the map row - 2; [static]); (2) the simulation's gates the input reaches: 0x45c97 danger mood countdown (leaked AL/ESI), 0x57f0b / 0x57e4f vehicle
+against soldiers, 0x850e9 vehicle destroyed by a blast, the gun's turret 0x74ab9 / 0x76af4 / 0x76888 once a soldier mans it; (3) vehicles: kind 0x20, 0x24, 0x26 pointers and
+orders (0x1996d, 0x68434, 0x682fe), ground attack lists with class 0xf (0x6d681, 0x6d6c1); (4) 0x68113 banner of the fort camera, 0x67f3a cursor type 5, 0x73041
+paths beyond the marker order. Captures wanted: DOSBox: a gun manned by a soldier and ordered (command 2 / 4), a player vehicle (kind 0x22) ordered and
+entered / left by soldiers, a squad dying inside a selection list (0x75f1c), the first click on a map point left of every object (EDI at 0x7306d).
+
 ## Known limitations / approximations
 
 - Keys and buttons whose original paths are not translated stop the strict game with the
