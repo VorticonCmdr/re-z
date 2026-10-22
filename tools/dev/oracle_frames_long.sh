@@ -14,8 +14,14 @@ one() {
   L=$1; N=$2; NN=$(printf %02d "$L")
   [ -f "$OUT/start$NN.mem" ] || node tools/dev/level_run.mjs "$L" 0 1 0 "$OUT/start$NN.mem" > /dev/null
   HEADS=$(seq 7 "$STEP" "$N" | paste -sd, -),$N
+  # AIL=1: the Miles answers the game's own code received in the port's run (tools/dev/ail_script.mjs) are replayed (--ail-returns)
+  AILARG=""
+  if [ -n "$AIL" ]; then
+    node tools/dev/ail_script.mjs "$L" "$N" "$OUT/ail$NN.json" > /dev/null
+    AILARG="--ail-returns $OUT/ail$NN.json"
+  fi
   $PY ${ORC:-tools/oracle/emu_m2.py} --image "$OUT/image.bin" --start-mem "$OUT/start$NN.mem" --lo 21f000 --entry 14741 --ingame \
-    --swapticks 4 --tickins 2000000 --svga --svgaheads "$HEADS" --framehash --stop "14741#$((N + 1))" --out "$OUT/s$NN" > "$OUT/s$NN.log" 2>&1
+    --swapticks 4 --tickins 2000000 --svga --svgaheads "$HEADS" --framehash $AILARG --stop "14741#$((N + 1))" --out "$OUT/s$NN" > "$OUT/s$NN.log" 2>&1
   echo "level $L done ($N passes)"
 }
 for item in $PLAN; do

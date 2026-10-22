@@ -174,6 +174,9 @@ export class Draw {
     if (this.log) this.log.push([1, slot]);
     if (this.g.fxLog) this.g.fxLog.push([1, slot]);
     this.pf.setColour(slot);
+    // VGA: the sprite core reads the remap table 0xd0008 from game memory, which the original's colour function has just written (SVGA draws
+    // from the playfield state and commit at the end)
+    if (this.g.b(0xff352) === 0) this.pf.commitDrawState();
   }
   done() {
     if (DRAW_CONTROL.commit) this.pf.commitDrawState();

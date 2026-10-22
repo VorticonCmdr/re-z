@@ -3136,3 +3136,12 @@ of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed
 - Tools: tools/oracle/emu_m2.py --entry FUNC --regs eax=..,ebp=sADDR --retaddr ADDR (one function called with registers, stop at its return) and
   tools/dev/fn_cmp.mjs (the port's translation called the same way, compared outside the classes); tools/dev/watch_var.mjs (passes where a dword changes);
   tools/dev/level_bisect.mjs IGNORE=lo-hi (static byte ranges to leave out, the stubbed-Miles bytes).
+- Long runs after the economy / combat merges [oracle] (docs/evidence/video-long.md): SVGA to 3400..6300 passes, VGA to 3400..6950 per level; a bug found
+  by them: in VGA the sprite core reads the remap table 0xd0008 from game memory, which the original's colour function (FUN_0005f3c9 family) has just
+  written, while the port's Draw applied the playfield colour state at the end of the draw (SVGA reads it from that state): two pixels of the
+  "hardware manufactured" bar (printHardwareManufactured: a sprite pair at (0x56, 8) and + 0x78) took the previous colour slot; fixed in Draw.colour (commit at
+  once in VGA). The damaged building bar of the building panel (FUN_00026bae 0x26bbc: percentage = hp * 100 / max, bar height 10 - pct / 10 rows of colour
+  0x79 through the clipped box FUN_0007faa0 -> [0xf4318] = FUN_0003d449, then "NN%") is translated for SVGA [static] (not exercised by an oracle run: no
+  damaged own building in the scenarios; VGA gated at 0x7fb23, the planar box fill). Still gated: the loop-head renderer's factory-in-view cases 0x41343 /
+  0x4185b (src/render/playfield.js; the model path draws buildings by the simulation), barrel pieces landing near the view 0x6b886 (needs BX of the
+  particle loop: the particle step would have to keep its screen y).

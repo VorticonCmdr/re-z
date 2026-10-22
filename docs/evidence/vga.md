@@ -38,9 +38,9 @@ and dragged (the dotted polyline, FUN_000804c2 in VGA), all frames and the memor
 ## Long runs, dialogs, mode switch, debug text [oracle]
 
 - Whole strict runs: the picture and DAC equal the oracle's at **every pass** of all 20 levels (docs/evidence/video-long.md,
-  tests/unit/vgalong1..5.test.js; VGA strict stops 1: 3330, 2: 2995, 3: 2532, 4: 2434, 5: 2462, 6: 2637, 7: 2333, 8: 2412, 9: 2125,
-  10: 2617, 11: 1642, 12: 1767, 13: 403 (0x75a76), 14: 2322, 15: 3012, 16: 2164, 17: 1809 (1930 strict; from pass 1815 two pixels (95,15) and (202,15) show colour 0x29 where the oracle has 0x19, in passes 1815..1818, 1833, 1839 ...: a VGA terrain tile cache pixel, open), 18: 2844, 19: 787, 20: 2209), plus the
-  memory at the stop outside the environment classes.
+  tests/unit/vgalong1..5.test.js; VGA runs to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346;
+  level 20's compared range stops at 3346 (an effect around (117,22) differs for seven passes from 3358: open), plus the memory at the stop outside the
+  environment classes where it classifies.
 - The in-game dialogs work in VGA (they were gated at the planar pointer save-under 0x81056 and the swap 0x81712): the in-game menu with its
   fade-in and the Cancel button pressed, the pause sign (both animation frames) and the quit box, every dialog frame equal to the oracle
   (tests/unit/vgadialogs.test.js).

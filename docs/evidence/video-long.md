@@ -20,12 +20,14 @@ levels table of docs/STATUS.md for SVGA, the VGA stops below) and the displayed 
   level whose speech bytes do not differ: the oracle stubs Miles, so levels 5, 8 and 17 (SVGA) and 5 (VGA) differ in the speech variables
   0x11d730..0x11d73b / 0x11d630 exactly as in docs/evidence/levels.md "Play" (those levels' pictures and DAC are compared all the same).
 
-**Result: 0 differing pictures or DAC bytes at any pass of any level in either mode** (all 20 levels, five planets), with one exception: VGA level 17
-from pass 1815 (two pixels, (95,15) and (202,15), colour 0x29 in the port and 0x19 in the oracle in passes 1815..1818, 1833, 1839, ...; same
-row and 107 apart: probably an animated terrain tile in the VGA tile cache; sampled pictures up to pass 1809 equal; the compared range of that
-level is capped at 1809; SVGA level 17 is equal to its stop). Nothing else in the drawing of the long runs had to be changed. The start state of each oracle run is the port's own (SVGA: the level after its set-up, both pages empty
-as the oracle starts; VGA: the first loop head after SVGA Off, Scenes Off and New Game / Replay Level), tied to the fixtures by its sha256
-(`start` in meta.json; the tests assert it).
+**Result: 0 differing pictures or DAC bytes at any pass of any level in either mode** over the compared ranges (all 20 levels, five planets):
+SVGA to 1: 5416, 2: 4770, 3: 6287, 4: 5690, 5: 4140, 6: 5837, 7: 5300, 8: 4229, 9: 4341, 10: 6068, 11: 3415, 12: 5000, 13: 4606, 14: 5091, 15: 3599, 16: 5239, 17: 3923, 18: 4862, 19: 5158, 20: 3376; VGA to 1: 5730, 2: 5600, 3: 6319, 4: 2434, 5: 4700, 6: 5940, 7: 4830, 8: 5220, 9: 5700, 10: 6950, 11: 5573, 12: 5061, 13: 3434, 14: 5093, 15: 3599, 16: 4341, 17: 3773, 18: 4854, 19: 3856, 20: 3346. Exceptions kept out of the ranges: VGA level 20 from pass 3358 (a ~30 pixel effect around (117,22) for seven passes, colours
+244 / 47 / 91 / 217 / 85: open), SVGA level 6 from pass 5871 (a row of text-like marks at y 11 differs: the speech / mood path near the 0x45c97 gate:
+open). Found and fixed by these runs: the VGA remap table staleness (Draw.colour; two pixels of the "hardware manufactured" bar in many levels).
+The start state of each oracle run is the port's own (SVGA: the level after its set-up, both pages empty as the oracle starts; VGA: the first loop
+head after SVGA Off, Scenes Off and New Game / Replay Level), tied to the fixtures by its sha256 (`start` in meta.json; the tests assert it). The
+oracle runs without the Miles answers of the port unless `AIL=1` (tools/dev/oracle_frames_long.sh: tools/dev/ail_script.mjs, emu_m2.py
+--ail-returns; used for SVGA levels 6 and 18); pictures and DAC do not depend on them in the other levels.
 
 ## Fixtures (ignored, rebuilt from the commands; never committed)
 
@@ -67,51 +69,51 @@ loop head 9 (unit 4 +0x4c / +0x4e / +0x50, 0x185860, 0xd7b03 by 0x20); the oracl
 
 | level | passes | sampled heads | memory at the stop | start state sha256 | per-pass hash list sha256 |
 |---|---|---|---|---|---|
-| 1 | 3330 | 64 | yes | 4cfb213adf0a8c6c.. | 99c6aae61b5bbba6.. |
-| 2 | 2882 | 56 | yes | 0b49eea3f998df31.. | a4a1ae00d74e4d9c.. |
-| 3 | 2612 | 51 | yes | 61d94feda031bf07.. | 54c9cab42a9edcb1.. |
-| 4 | 2690 | 52 | yes | 26996749aea87eaf.. | 1db689a4b4bbd139.. |
-| 5 | 2380 | 46 | no | 64bd5335a5f5d945.. | 52bffd6f77be4083.. |
-| 6 | 2721 | 53 | yes | 91a125d891e1b927.. | 900e667882f73ba4.. |
-| 7 | 2327 | 45 | yes | 6b7e803bee13bbbe.. | 6afb65ed96e4ca7f.. |
-| 8 | 2258 | 44 | no | 4e7fdb8509270243.. | 1593b5568b6bac86.. |
-| 9 | 1746 | 34 | yes | becbf45aaefa5a9f.. | 3a8aaa03980fd7bf.. |
-| 10 | 2522 | 49 | yes | c4c10f84fb0dd734.. | e73d02e3dd365a92.. |
-| 11 | 1727 | 34 | yes | cdf69e70ac7fc777.. | 5ae1fabd56ff8d3f.. |
-| 12 | 1283 | 26 | yes | c3cfa63b3565d618.. | 8501a1af684e4b7b.. |
-| 13 | 2590 | 50 | yes | 2bae6ac58da70971.. | d93d0d27b13cc99d.. |
-| 14 | 2322 | 45 | yes | a938bba197d91d37.. | 2f0ac92b3b8da830.. |
-| 15 | 3012 | 58 | yes | f868c3144f01eb11.. | 6a0d687b90409e1a.. |
-| 16 | 2124 | 41 | yes | 972d0d91a91b6bce.. | 2e326e24c62f686a.. |
-| 17 | 1863 | 37 | no | dc071dc78fe7f3f2.. | e1796ba04d2111ba.. |
-| 18 | 2844 | 55 | yes | b876089760b458bf.. | 5b003e2ca32dacbc.. |
-| 19 | 787 | 16 | yes | 476240e9fcef2600.. | 9c5c4d591a602463.. |
-| 20 | 2202 | 43 | yes | e55527d324b7fd24.. | 018d25643bfc8905.. |
+| 1 | 5416 | 106 | yes | 4cfb213adf0a8c6c.. | da0691882a956f2f.. |
+| 2 | 4770 | 93 | yes | 0b49eea3f998df31.. | 061d5ca7a64be005.. |
+| 3 | 6287 | 121 | yes | 61d94feda031bf07.. | f1795a6828c9d6a9.. |
+| 4 | 5690 | 111 | yes | 26996749aea87eaf.. | feb51bdc8c35ea13.. |
+| 5 | 4140 | 80 | yes | 64bd5335a5f5d945.. | d348cb0c6ab494d7.. |
+| 6 | 5837 | 113 | no | 91a125d891e1b927.. | d498158c580d0e18.. |
+| 7 | 5300 | 103 | yes | 6b7e803bee13bbbe.. | 5ea920c9b89e7457.. |
+| 8 | 4229 | 83 | yes | 4e7fdb8509270243.. | ced3139a5c3d6d2d.. |
+| 9 | 4341 | 84 | yes | becbf45aaefa5a9f.. | dd0aec19447a420a.. |
+| 10 | 6068 | 118 | yes | c4c10f84fb0dd734.. | 85a9e0a2250257b2.. |
+| 11 | 3415 | 67 | yes | cdf69e70ac7fc777.. | d6b05782252f47e8.. |
+| 12 | 5000 | 97 | yes | c3cfa63b3565d618.. | 2470504b906cbe7e.. |
+| 13 | 4606 | 89 | yes | 2bae6ac58da70971.. | f20ba08e537e6061.. |
+| 14 | 5091 | 99 | yes | a938bba197d91d37.. | aceae50f43bbec97.. |
+| 15 | 3599 | 71 | yes | f868c3144f01eb11.. | b3de3fa21bc25d1e.. |
+| 16 | 5239 | 102 | no | 972d0d91a91b6bce.. | 8c68e2b3603c41a8.. |
+| 17 | 3923 | 76 | yes | dc071dc78fe7f3f2.. | 7b807a2a92f2b6c2.. |
+| 18 | 4862 | 95 | no | b876089760b458bf.. | 4d6bb2d47f201264.. |
+| 19 | 5158 | 100 | yes | 476240e9fcef2600.. | 082ea9fc24c2ea4c.. |
+| 20 | 3376 | 66 | yes | e55527d324b7fd24.. | 69752809191d1f67.. |
 
 ### VGA (SVGA Off, 320x200): local/captures/oracle/vga_long
 
 | level | passes | sampled heads | memory at the stop | start state sha256 | per-pass hash list sha256 |
 |---|---|---|---|---|---|
-| 1 | 3330 | 64 | yes | 229efca880a1b770.. | 731cc0e450f1e59f.. |
-| 2 | 2995 | 58 | yes | ff4663046357f9af.. | 24f7e6aef8dd77a3.. |
-| 3 | 2532 | 49 | yes | 79e539477dfbbd5e.. | 0508ab83997bbc0a.. |
+| 1 | 5730 | 111 | yes | 229efca880a1b770.. | 54f4a9e08eac61ce.. |
+| 2 | 5600 | 109 | yes | ff4663046357f9af.. | 0a75ac556ff9c7a4.. |
+| 3 | 6319 | 122 | yes | 79e539477dfbbd5e.. | 0a2d70c217cd3717.. |
 | 4 | 2434 | 47 | yes | 1f3725c6e6ff8acf.. | b36927a47757a588.. |
-| 5 | 2462 | 48 | no | 5302aeb5c81630c8.. | 287e43dca38ef75f.. |
-| 6 | 2637 | 51 | yes | 3f1339a1392a4f67.. | 8d70e547e0a3436f.. |
-| 7 | 2333 | 45 | yes | dcd2239b0721f501.. | 8e146c888280388a.. |
-| 8 | 2412 | 47 | yes | 7f7b9718ee0ba039.. | 7939bf2e7d1c23e1.. |
-| 9 | 2125 | 41 | yes | dcd9f764ff28b0d6.. | a1850b12422996cd.. |
-| 10 | 2617 | 51 | yes | 67015a6d55f9f307.. | 47b4ce4034b350b4.. |
-| 11 | 1642 | 32 | yes | 570c61a0f9614d50.. | d021a2fc4ae10aa7.. |
-| 12 | 1767 | 35 | yes | b505f92c6812a5ab.. | b9ed271d5b72fc29.. |
-| 13 | 403 | 9 | yes | df231905cd28f825.. | 5c9ecca23f61a022.. |
-| 14 | 2322 | 45 | yes | 4b6e4247dd4e31c5.. | d2dbb971e83705a5.. |
-| 15 | 3012 | 58 | yes | f4ae5aacfadb9179.. | 5b5ce02a1908d562.. |
-| 16 | 2164 | 42 | yes | f25cbf2329389c2a.. | fa223f63bec68d95.. |
-| 17 | 1809 | 35 | no | 3ffe07f5c23c189a.. | 96f4e2c6053c2449.. |
-| 18 | 2844 | 55 | yes | 9ea818721551d445.. | ba294d20eaf8a43f.. |
-| 19 | 787 | 16 | yes | 8202e8c158b8b12f.. | 452e15de1e6da4c0.. |
-| 20 | 2209 | 43 | yes | 6ea713fd1be5e862.. | 1ff55f4ab98f9485.. |
+| 5 | 4700 | 91 | yes | 5302aeb5c81630c8.. | dc810df3dd33a771.. |
+| 6 | 5940 | 115 | yes | 3f1339a1392a4f67.. | 09e3c2bc8e04b943.. |
+| 7 | 4830 | 94 | yes | dcd2239b0721f501.. | e3be10ef9a8e9ca8.. |
+| 8 | 5220 | 102 | no | 7f7b9718ee0ba039.. | 48832d44011e8011.. |
+| 9 | 5700 | 111 | yes | dcd9f764ff28b0d6.. | a96422c7a0e994c0.. |
+| 10 | 6950 | 133 | yes | 67015a6d55f9f307.. | 5c146cae519d17c1.. |
+| 11 | 5573 | 108 | yes | 570c61a0f9614d50.. | dc9509acba01ac86.. |
+| 12 | 5061 | 98 | yes | b505f92c6812a5ab.. | 0881af3b4f1a8963.. |
+| 13 | 3434 | 67 | yes | df231905cd28f825.. | 77d932ea4e400366.. |
+| 14 | 5093 | 99 | yes | 4b6e4247dd4e31c5.. | 8caf486f4c78787c.. |
+| 15 | 3599 | 71 | yes | f4ae5aacfadb9179.. | 99715413a2567d2c.. |
+| 16 | 4341 | 84 | yes | f25cbf2329389c2a.. | aa701338ac8cd6c7.. |
+| 17 | 3773 | 74 | yes | 3ffe07f5c23c189a.. | c05386e59c2f43e9.. |
+| 18 | 4854 | 95 | no | 9ea818721551d445.. | a2262ad774e8cbba.. |
+| 19 | 3856 | 75 | yes | 8202e8c158b8b12f.. | 4d7d175b426b7c78.. |
+| 20 | 3346 | 66 | no | 6ea713fd1be5e862.. | b7d399827cf40862.. |
 
 extras: showres (level 1, 3 pictures), radar (level 1, 10 pictures)
 

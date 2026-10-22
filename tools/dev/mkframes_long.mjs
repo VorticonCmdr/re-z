@@ -33,8 +33,11 @@ for (let L = 1; L <= 20; L++) {
   // the oracle's per-pass frame hashes (emu_m2.py --framehash: "N sha1" per loop head), if present
   const hf = path.join(src, `s${NN}.framehash.txt`);
   let hash = null;
+  const cap = Number((process.env.CAPS || '').split(',').map((x) => x.split(':')).find(([l]) => Number(l) === L)?.[1] || Infinity); // CAPS=6:5860: compare only to a pass (a known divergence after it)
   if (fs.existsSync(hf)) {
-    const raw = fs.readFileSync(hf);
+    const lines = fs.readFileSync(hf, 'utf8').split('\n').filter(Boolean);
+    while (heads.length && (heads[heads.length - 1] > lines.length - 1 || heads[heads.length - 1] > cap)) heads.pop();
+    const raw = Buffer.from(lines.slice(0, heads[heads.length - 1] + 1).join('\n') + '\n');
     hash = `${NN}_hashes.txt.gz`;
     fs.writeFileSync(path.join(DEST, hash), zlib.gzipSync(raw, { level: 9 }));
     meta.files[hash] = sha(raw);
