@@ -33,6 +33,9 @@ export class Scenario {
   // a driver event as the INT 33h driver reports it (driver units: SVGA pixel * 4), for sequences that
   // follow a pointer warp (the right-button drag scroll)
   raw(p, ax, bx, cx, dy) { this.ev.push({ p, raw: [ax, bx, cx, dy] }); return this; }
+  // a memory write at the loop head of pass p before its events (static data address, 1 / 2 / 4 bytes): authoring of exploratory
+  // sessions that put the view on a unit (the oracle: `@14741#N:poke:ADDR=VALUE:SIZE`)
+  poke(p, addr, value, size = 2) { this.ev.push({ p, poke: [addr, value, size] }); return this; }
   key(p, name) { this.ev.push({ p, key: SCAN[name] }); return this; }       // make
   keyUp(p, name) { this.ev.push({ p, key: SCAN[name] | 0x80 }); return this; } // break
   tap(p, name) { return this.key(p, name).keyUp(p + 1, name); }
@@ -78,7 +81,8 @@ export class Scenario {
       this.ev.splice(this.ev.indexOf(e), 1, ...e.dyn(session));
     }
     for (const e of this.at(q)) {
-      if (e.raw) session.driverEvent(...e.raw);
+      if (e.poke) { const [a, v, n] = e.poke; if (n === 1) session.g.setb(a, v); else if (n === 2) session.g.setw(a, v); else session.g.setd(a, v); }
+      else if (e.raw) session.driverEvent(...e.raw);
       else if (e.mouse) session.mouseEvent(e.mouse.ax, e.mouse.bx, e.mouse.x, e.mouse.y);
       else session.keyEvent(e.key);
     }
@@ -88,6 +92,7 @@ export class Scenario {
     const K = this.start;
     return this.concrete().map((e, i) => [i, e]).sort((a, b) => a[1].p - b[1].p || a[0] - b[0]).map((x) => x[1]).map((e) => e.mouse
       ? `@14741#${e.p - K + 1}:mouse:${e.mouse.ax},${e.mouse.bx},${(e.mouse.x * 4) & 0xffff},${(e.mouse.y * 4) & 0xffff}`
+      : e.poke ? `@14741#${e.p - K + 1}:poke:${e.poke[0].toString(16)}=${e.poke[1].toString(16)}:${e.poke[2]}`
       : e.raw ? `@14741#${e.p - K + 1}:mouse:${e.raw.join(',')}`
       : `@14741#${e.p - K + 1}:make:${e.key}`).join(';');
   }

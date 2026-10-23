@@ -3,7 +3,7 @@
 // clicked ground / building for groups with +0x95 units), guns and vehicles FUN_00072cbb (not
 // translated). Static addresses in comments; untranslated branches stop with g.unsupported. [static]
 import { S } from '../memory.js';
-import { selectedUnit, unitAtCursor, setOrderCursor, issueCommand, unlock, orderMarker, orderSpeech, randomUnusedBit, mapCursor } from './orders.js';
+import { selectedUnit, unitAtCursor, setOrderCursor, issueCommand, unlock, orderMarker, orderSpeech, randomUnusedBit, mapCursor, click24, click26 } from './orders.js';
 import { terrainClass, objectBox } from './ordercheck.js';
 import { buildingAt } from './unitsprites.js';
 import { outOfRange } from './probe.js';
@@ -19,8 +19,9 @@ export function enemyClick(g) {
   const m = g.m;
   if (g.w(0xf3ce1) === 0) return;
   const ebp = selectedUnit(g);
-  if (m.u8(ebp + 0x30) === 0x26) { g.unsupported(0x682fe, 'attack click with a selected unit of type 0x26'); return; }
-  if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x68434, 'attack click with a selected unit of type 0x24'); return; }
+  const cl0 = (((m.u8(ebp + 0x62) & 3) << 4) + 0x14) & 0xff; // CL of FUN_000676b2
+  if (m.u8(ebp + 0x30) === 0x26) { click26(g, ebp, cl0); return; } // 0x682fe
+  if (m.u8(ebp + 0x30) === 0x24) { click24(g, ebp, cl0); return; } // 0x68434
   if (m.u8(ebp + 0x79) === 1 || m.u8(ebp + 0x79) === 2) {
     vehicleClick(g); // 0x68420
     return;

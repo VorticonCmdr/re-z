@@ -8,6 +8,7 @@
 // original's: the port's memory has the original's layout, so the blocks are the same bytes.
 // Static addresses in comments and tables; live = S(static).
 import { S } from '../memory.js';
+import { shiftKeysHeld } from '../input.js';
 import { dos } from '../dos.js';
 import * as sys from '../boot-sys.js';
 import * as snd from '../sound.js';
@@ -304,8 +305,7 @@ function editName(g) {
   if (room <= 7) return;
   let bl = al;
   if (al >= 0x61 && al <= 0x7a) {
-    const edi = g.d(0xf4158);
-    if ((g.m.u8(edi + S(0xc00ec)) | g.m.u8(edi + S(0xc00ed))) !== 0) bl = (bl - 0x20) & 0xff;
+    if (shiftKeysHeld(g)) bl = (bl - 0x20) & 0xff;
   } else if (!(al === 0x2e || al === 0x20 || al === 0x2c || (al >= 0x30 && al <= 0x39))) return;
   const n = g.w(0x138de5);
   g.setb(0x140cc8 + n, bl);

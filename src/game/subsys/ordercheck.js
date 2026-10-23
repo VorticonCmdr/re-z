@@ -13,6 +13,11 @@ const s16 = (v) => (v << 16) >> 16;
 // FUN_0002ac6c: CF when (ax, bx) lies in a box record of 0xff3d4 whose +0xf bit 1 is CLEAR
 // (FUN_0002acb0 wants it set); signed 16-bit compares, inclusive
 export function boxRecordPlain(g, ax, bx) {
+  return boxRecordPlainAt(g, ax, bx) !== null;
+}
+
+// the same with the record (ESI at the STC return of FUN_0002ac6c) or null
+export function boxRecordPlainAt(g, ax, bx) {
   const m = g.m;
   for (let n = 0, esi = S(0xff3d4); n < 0xc; n++, esi += 0x1a) {
     if (m.u16(esi) === 0xffff) continue;
@@ -25,9 +30,9 @@ export function boxRecordPlain(g, ax, bx) {
     if (s16(bx) < s16(dx)) continue;
     dx = (dx + m.u16(esi + 6)) & 0xffff;
     if (s16(bx) > s16(dx)) continue;
-    return true;
+    return esi;
   }
-  return false;
+  return null;
 }
 
 // FUN_00049557 (PUSHAD; [0x11d6e4] = the record on a hit): CF when (ax, bx) is within an object

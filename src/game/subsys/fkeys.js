@@ -5,6 +5,7 @@
 // (FUN_00069200) or, for a building, centred and its panel opened. A list is built again when
 // its flag is set (by the others, and every 170 passes by FUN_0001beee). Static addresses.
 import { S } from '../memory.js';
+import { shiftKeysHeld } from '../input.js';
 import { selectUnit, unlock } from './orders.js';
 import { centreOnBuilding, openPanel } from './building.js';
 
@@ -128,10 +129,7 @@ function unitNumber(eax, limit) {
   return ((d & 0xff) + 1) >>> 0;
 }
 
-const shiftDown = (g) => {
-  const edi = g.d(0xf4158);
-  return (g.m.u8(edi + S(0xc00ec)) | g.m.u8(edi + S(0xc00ed))) !== 0;
-};
+const shiftDown = shiftKeysHeld;
 
 // one unit-list key (FUN_0001b6f3 F1, FUN_0001b87a F2, FUN_0001ba01 F4)
 function unitKey(g, { flag, build, cur, end, base, others }) {

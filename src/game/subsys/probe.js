@@ -100,3 +100,31 @@ export function outOfRange(g, ebp) {
   const r = (al << 3) & 0xffff;
   return ecx > Math.imul(s16(r), s16(r)) >>> 0;
 }
+
+// FUN_000754da (PUSHAD / POPAD; CF = a hit, then [0xf4134] = the record): the first of the object records (200 of 0x28 bytes at
+// 0x1b188c, word +0 not 0xffff) whose type is one of the seven object types of the table below (static type-record addresses)
+// and whose box (the record's position .. + 0x10 both ways, signed compares, inclusive) holds one of five sample points of the
+// square [(ax, bx), (ax + size, bx + size)] (FUN_00029011: the four corners, then the middle); size = [0x1078be], 0x10 without it.
+// The probe is kept in 0x11f0b0 / 0x11f0b4 / 0x11f0b8 / 0x11f0bc [static]
+const NEAR_TYPES = [0xd607c, 0xd6095, 0xd60e0, 0xd60f9, 0xd6063, 0xd60ae, 0xd60c7];
+export function objectNear(g, ax, bx) {
+  const m = g.m;
+  ax &= 0xffff;
+  bx &= 0xffff;
+  g.setd(0x11f0b0, ax);
+  g.setd(0x11f0b4, bx);
+  const size = g.b(0x1078be) !== 0 ? g.b(0x1078be) : 0x10;
+  g.setd(0x11f0b8, size);
+  g.setd(0x11f0bc, size);
+  const pts = [[ax, bx], [ax + size, bx], [ax, bx + size], [ax + size, bx + size], [(size >>> 1) + ax, (size >>> 1) + bx]];
+  for (let n = 0, esi = S(0x1b188c); n < 0xc8; n++, esi += 0x28) {
+    if (m.u16(esi) === 0xffff) continue;
+    if (!NEAR_TYPES.some((t) => m.u32(esi + 4) === S(t))) continue;
+    const x0 = m.u16(esi), y0 = m.u16(esi + 2);
+    if (pts.some(([px, py]) => px >= x0 && px <= x0 + 0x10 && py >= y0 && py <= y0 + 0x10)) {
+      g.setd(0xf4134, esi);
+      return esi;
+    }
+  }
+  return null;
+}

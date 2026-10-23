@@ -9,8 +9,8 @@ import { drawDragBox as dragBoxCore } from './dragbox.js';
 import { markerNear } from './walk.js';
 import { targetBlocked, nearOwnFort } from './orders.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
-import { buildingDoorAt, fortEntranceAt, fortRectBlocks, boxRecordAt, outOfRange } from './probe.js';
-import { objectBox as attackableObjectAt, terrainClass, targetUnit } from './ordercheck.js';
+import { buildingDoorAt, fortEntranceAt, fortRectBlocks, boxRecordAt, outOfRange, objectNear } from './probe.js';
+import { objectBox as attackableObjectAt, terrainClass, targetUnit, boxRecordPlainAt } from './ordercheck.js';
 import { planRoute } from './route.js';
 import { nearestMember } from './engage.js';
 
@@ -162,7 +162,7 @@ export function drawCursorType(g) {
           selectCursor(g);
           return;
         }
-        g.unsupported(0x19cdb, 'gun cursor with path preview (0x5eefa)');
+        shapeWithPreview(g, 5, 0xa, 0xfff9, 0xffff); // 0x19cdb: the cursor over the selected gun (the preview does nothing for a gun)
         return;
       }
     }
@@ -198,12 +198,59 @@ function pointerWithSelection(g) {
         break;
       case 0x19579:
         [ax, bx] = cursorMap();
-        if (kind() === 0x24) return g.unsupported(0x19588, 'pointer with a selected vehicle of kind 0x24 (FUN_0001bf29 path)');
-        pc = 0x19659;
+        if (kind() !== 0x24) { pc = 0x19659; break; }
+        // 0x19588: kind 0x24 (it repairs): a marker, a wrecked building of its team with damage left (FUN_00028f3f), a box record
+        // (a different one than the unit stands in), a building door of its team that is damaged, else the target must be free [static]
+        if (markerAtPointer(g)) return shapeWithPreview(g, 2, 0x2d, 0xfff7, 0xfff9); // FUN_0001bf29 CF: 0x19d6e
+        if (buildingAtUS(g, g.w(0x11d6f7), g.w(0x11d6fb), true) !== null) { // FUN_00028f3f
+          const rec = g.d(0xf4154);
+          if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) !== g.b(0xfe91d)) return noPointer(g);
+          return shapeWithPreview(g, 3, 0x2b, 0xfff8, 0xfffa); // 0x19e0b
+        }
+        {
+          const r = boxRecordAt(g, ax, bx); // 0x195c9: FUN_0002acb0
+          if (r !== null) {
+            g.setd(0x1c51ae, r);
+            const r2 = boxRecordAt(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)); // the unit's own box
+            if (r2 === r) return noPointer(g);
+            return shapeWithPreview(g, 3, 0x2b, 0xfff8, 0xfffa);
+          }
+        }
+        {
+          const px = (g.w(0xf3e9b) + g.w(0xf3f60)) & 0xffff, py = (g.w(0xf3e9d) + g.w(0xf3f64)) & 0xffff; // 0x195f6
+          const door = buildingDoorAt(g, px, py); // FUN_00028baf
+          if (door) {
+            if (door.cl !== g.b(0xfe91d)) return noPointer(g);
+            const rec = m.u32(ebp + 8);
+            if (m.u16(rec + 8) === m.u16(rec + 0xa)) return noPointer(g);
+            return shapeWithPreview(g, 3, 0x2b, 0xfff8, 0xfffa);
+          }
+        }
+        if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) return noPointer(g); // 0x1963c: FUN_00068fff ZF
+        pc = 0x19d9f;
         break;
       case 0x19659:
         if (v79() === 2 || kind() !== 0x26) { pc = 0x196eb; break; }
-        return g.unsupported(0x19659, 'pointer with a selected unit of kind 0x26');
+        {
+          // 0x1966d: kind 0x26: an alive building at the point: of its team with damage left the cursor 4 (sprite 0x2c), undamaged the
+          // "no" pointer; else (also a foreign building, the unit register then holding the building: unused) the objects near the
+          // point (FUN_000754da, probe size 4): cursor 4; else the target must be free [static]
+          [ax, bx] = cursorMap();
+          if (buildingAtUS(g, ax, bx, false) !== null) { // FUN_00028e6e
+            const rec = g.d(0xf4154);
+            if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) === g.b(0xfe91d)) {
+              if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) return noPointer(g);
+              return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5); // 0x19e3c
+            }
+          }
+          g.setb(0x1078be, 4);
+          const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
+          g.setb(0x1078be, 0);
+          if (near !== null) return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5);
+          if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) return noPointer(g);
+          pc = 0x19d9f;
+        }
+        break;
       case 0x196eb: // FUN_00049557 at the pointer: an attackable object
         if (!attackableObjectAt(g, ax, bx)) { pc = 0x19761; break; }
         {
@@ -232,7 +279,15 @@ function pointerWithSelection(g) {
         bx = door.bx;
         if (door.cl !== g.b(0xfe91d)) { pc = 0x197ee; break; }
         if (v79() !== 1) { pc = 0x197f8; break; }
-        return g.unsupported(0x197af, 'pointer of a vehicle over an own building door');
+        {
+          // 0x197af: a vehicle over its own team's door: damaged (+8 != +0xa of its record): the repair pointer 0x19e0b; kind 0x22 and
+          // the kind 0x20 that does not carry class 3 / 0xf: 0x19a2b; else the attack pointer 0x19d0c [static]
+          const rec = m.u32(ebp + 8);
+          if (m.u16(rec + 8) !== m.u16(rec + 0xa)) return shapeWithPreview(g, 3, 0x2b, 0xfff8, 0xfffa);
+          if (kind() === 0x22) { pc = 0x19a2b; break; }
+          if (kind() === 0x20 && m.u8(ebp + 0x8b) !== 3 && m.u8(ebp + 0x8b) !== 0xf) { pc = 0x19a2b; break; }
+          return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8);
+        }
       }
       case 0x197ee:
         pc = kind() === 0x22 ? 0x19a2b : 0x197f8;
@@ -240,7 +295,19 @@ function pointerWithSelection(g) {
       case 0x197f8: // terrain class under the point, then the box records and the fort rectangle
         if (terrainClass(g, ebp, ax, bx) === 0) { pc = 0x19a2b; break; }
         if (boxRecordAt(g, ax, bx) !== null) { pc = 0x19a2b; break; }
-        if (v79() === 2 && (g.b(0x1d59c5) & 0x7f) === 0x2b) return g.unsupported(0x1983d, 'gun pointer over a class 0x2b zone (FUN_0002ac6c)');
+        if (v79() === 2 && (g.b(0x1d59c5) & 0x7f) === 0x2b) {
+          // 0x1983d: a gun over a class 0x2b cell inside a plain box record aims at the box's centre line (FUN_0002a1fc: the
+          // coordinate along the box's longer side axis is its middle), in range (FUN_0005885a): the attack pointer, else "no"
+          const rec = boxRecordPlainAt(g, ax, bx);
+          if (rec !== null) {
+            if (m.u8(rec + 0xc) !== 0) ax = ((m.u16(rec + 4) >>> 1) + m.u16(rec)) & 0xffff;
+            else bx = ((m.u16(rec + 6) >>> 1) + m.u16(rec + 2)) & 0xffff;
+            g.setw(0xf3e93, ax);
+            g.setw(0xf3e95, bx);
+            if (outOfRange(g, ebp)) return noPointer(g);
+            return shapeWithPreview(g, 1, 4, 0xfff8, 0xfff8); // 0x19d0c
+          }
+        }
         pc = 0x19868;
         break;
       case 0x19868: {
@@ -255,7 +322,18 @@ function pointerWithSelection(g) {
       }
       case 0x19963:
         if (v79() !== 1) { pc = 0x199e9; break; }
-        if (kind() === 0x20) return g.unsupported(0x1996d, 'pointer of a kind 0x20 vehicle over a target (0x19971: +0x8b, FUN_0002ac6c)');
+        if (kind() === 0x20) {
+          // 0x19971: a kind 0x20 (+0x8b = 3: the attack pointer; not 0xf: 0x19a2b); class 0xf: a plain box record or an alive
+          // building at the point (FUN_0002ac6c, FUN_00028e6e with 0x13ad0c = 1) goes on at 0x199c5, else 0x19a2b [static]
+          if (m.u8(ebp + 0x8b) === 3) { pc = 0x199e9; break; }
+          if (m.u8(ebp + 0x8b) !== 0xf) { pc = 0x19a2b; break; }
+          if (boxRecordPlainAt(g, ax, bx) !== null) { pc = 0x199c5; break; }
+          g.setb(0x13ad0c, 1);
+          const building = buildingAtUS(g, ax, bx, false) !== null;
+          g.setb(0x13ad0c, 0);
+          pc = building ? 0x199c5 : 0x19a2b;
+          break;
+        }
         pc = 0x199c5;
         break;
       case 0x199c5: // vehicles: the armoured kind 0x22 goes on at 0x19a2b, kinds 0x24 / 0x26 / 0x16 at 0x19b09

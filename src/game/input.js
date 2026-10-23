@@ -126,6 +126,13 @@ function doubleClick(g, bl, cx, dx) {
   g.setw(0x1d5a24, 0xfc18);
 }
 
+// Left or right Shift held ([EDI + 0xc00ec] | [EDI + 0xc00ed] of the INT 9 handler's state; EDI = [0xf4158] is a DS-relative
+// offset that wraps, so the live address is taken modulo 2^32).
+export function shiftKeysHeld(g) {
+  const edi = g.d(0xf4158);
+  return (g.m.u8((edi + S(0xc00ec)) >>> 0) | g.m.u8((edi + S(0xc00ed)) >>> 0)) !== 0;
+}
+
 // Keyboard: the protected-mode INT 9 handler 0x6e5c7 (installed by FUN_0006e511) with the
 // scan code `al` the host's keyboard controller delivers (port 0x60). Its state lives in the
 // obj2 copy in DOS memory ([0xf4158] + static obj2 offsets): shift/ctrl/alt flags 0xc00ea..
