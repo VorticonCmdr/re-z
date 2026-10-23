@@ -302,7 +302,7 @@ const INPUT = [
   ['do_replay: replay state 2', 0x15057, 0x95d54, (g) => g.setb(0x1a4709, 2), 'throw'],
   // the fader state 0x1fb7dc..0x1fc3e6 lies inside STACK_RANGE (excluded): only 0xff30a shows
   ['fly_fade: two steps left -> 0xff30a = 1', 0x175d4, 0x82629, (g) => g.setw(0x1fc3dc, 2), 'diff', 0],
-  ['overlay animations: record position set', 0x15d19, 0x42bbf, (g) => g.setd(0x1d6271, 0x100), 'throw'],
+  // (a set record position runs FUN_00042cb7, translated: tests/unit/poke.test.js random-remark-a / -b)
   ['panel: radar blink phase 0x12a020 = 3 -> blink colours written', 0x170a2, 0x36b19,
     (g) => g.setb(0x12a020, 3), 'diff', 1],
   ['panel: view scroll x moved -> view rectangle', 0x170a2, 0x36b19,

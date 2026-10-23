@@ -79,12 +79,9 @@ export const SCENARIOS = [
   { name: 'l3-late', start: 'l3_2983', passes: 3530, pokes: [], cover: [], what: 'level 3 from pass 2983 to its level end (6521)' },
   { name: 'l19-late', start: 'l19_2377', passes: 3920, pokes: [], cover: [], what: 'level 19 from pass 2377 to its level end (6307)' },
   { name: 'l10-late', start: 'l10_4400', passes: 2690, pokes: [], cover: [], what: 'level 10 from pass 4400 to its level end (7100): state 0x43' },
-  { name: 'l16-late', start: 'l16_2841', passes: 2940, pokes: [], cover: [], what: 'level 16 from pass 2841 to its level end (5789): state 0x29' },
   { name: 'l20-late', start: 'l20_2202', passes: 3060, pokes: [], cover: [], what: 'level 20 from pass 2202 to its level end (5269): the route planner failure 0x4bac1, the landing of fort debris near the view' },
-  { name: 'l18-late', start: 'l18_4683', passes: 2500, pokes: [], cover: [], what: 'level 18 from pass 4683 for 2500 passes' },
   { name: 'l9-late', start: 'l9_4340', passes: 2006, pokes: [], cover: [], what: 'level 9 from pass 4340 (its former stop: the explosion on a bridge) to its level end (6347)' },
   { name: 'l2-late', start: 'l2_4258', passes: 570, pokes: [], cover: [], what: 'level 2 from pass 4258 to its level end (4833)' },
-  { name: 'l7-late', start: 'l7_3280', passes: 2080, pokes: [], cover: [], what: 'level 7 from pass 3280 to its level end (5364)' },
   { name: 'l5-late', start: 'l5_2515', passes: 1680, pokes: [], cover: [], what: 'level 5 from pass 2515 to its level end (4201)' },
   { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
 ];

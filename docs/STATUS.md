@@ -119,25 +119,25 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | level | planet | set-up | oracle-equal passes | strict stop (pass: gate) |
 |---|---|---|---|---|
 | 1 | desert | exact | whole games to the level end and the next level / the retry: idle (5631), rush, allin, micro, three wins (4313 / 4996 / 5199), pointer shapes: tests/unit/level1play.test.js | idle: the level ends at 5631 (the computer player wins; was 5416: 0x45c97); scripted play: none in 14000 passes (docs/re/NOTES.md "Level 1 whole games") |
-| 2 | desert | exact | 4258 | 4833: the level ends (levelEndFrames) |
-| 3 | desert | exact | 2611 | 6521: the level ends (measured with the level 1 work, port only) |
-| 4 | desert | exact | 358 | 5749: the level ends |
-| 5 | volcanic | exact | 2372 | 4201: the level ends |
-| 6 | volcanic | exact | 5159 | 6176: the level ends (0x45c97 translated; port only beyond 5159) |
-| 7 | volcanic | exact | 3280 | 5364: the level ends |
-| 8 | volcanic | exact | 3947 | 5601: the level ends (0x57f0b / 0x57e4f translated; port only beyond 3947) |
-| 9 | arctic | exact | 13 | 4341: 0x83192 explosion on a bridge (FUN_0002aa42) |
-| 10 | arctic | exact | 4400 | 6000+: no stop |
-| 11 | arctic | exact | 1726 | 3415: 0x791a0 leader takes over the type-0x1435 object |
-| 12 | arctic | exact | 1282 | 5000: 0x74645 unit state 0x41 |
-| 13 | jungle | exact | 4605 | 4606: 0x7455d unit state 0x47 |
-| 14 | jungle | exact | 4870 | 5091: 0x60a9d death of a type 0x24 unit |
-| 15 | jungle | exact | 3455 | 3599: 0x60a9d death of a type 0x24 unit |
-| 16 | jungle | exact | 2841 | 5239: 0x621df unit state 0x29 |
-| 17 | city | exact | 1350 | 3923: 0x791a0 leader takes over the type-0x1435 object |
-| 18 | city | exact | 4683 | 4862: 0x7455d unit state 0x47 |
-| 19 | city | exact | 786 | 5232: 0x7455d unit state 0x47 (0x7b2a3 translated; port only beyond 786) |
-| 20 | city | exact | 0 | 3376: 0x4bac1 route planner failure after the target record was reused |
+| 2 | desert | exact | 4258, 4833 - 1 = 4832 (poke l2-late) | 4833: the level ends |
+| 3 | desert | exact | 6513 (poke l3-late from 2983) | 6521: the level ends |
+| 4 | desert | exact | 5740 (poke l4-late from 2690) | 5749: the level ends |
+| 5 | volcanic | exact | 4195 (poke l5-late from 2515) | 4201: the level ends |
+| 6 | volcanic | exact | 6169 (poke l6-late from 5159) | 6176: the level ends |
+| 7 | volcanic | exact | 3280 (l7-late: port only; the oracle's sample channel table differs from the port's at the end, speech.js doRepeatedSounds) | 5364: the level ends |
+| 8 | volcanic | exact | 5597 (poke l8-late from 3947) | 5601: the level ends |
+| 9 | arctic | exact | 6346 (poke l9-late from 4340; the bridge explosion 0x83192 is translated) | 6347: the level ends |
+| 10 | arctic | exact | 7090 (poke l10-late from 4400: state 0x43) | 7100: the level ends |
+| 11 | arctic | exact | 4367 (poke l11-takeover from 3414) | 4368: the level ends |
+| 12 | arctic | exact | 5975 (poke l12-flame41 from 4999) | 5976: the level ends |
+| 13 | jungle | exact | 6030 (poke l13-fire47 from 4600) | 6036: the level ends |
+| 14 | jungle | exact | 6490 (poke l14-unit24dies from 5090) | 9000+: no stop (the level does not end idle) |
+| 15 | jungle | exact | 6598 (poke l15-unit24dies from 3598) | 9000+: no stop |
+| 16 | jungle | exact | 2841 (l16-late: 2 bytes of unit 10 +0x7f / +0x86 differ at the end, open) | 5789: the level ends (state 0x29 translated) |
+| 17 | city | exact | 6922 (poke l17-takeover from 3922) | 7757: the level ends |
+| 18 | city | exact | 4683 (l18-late: 6 bytes at 0x1eb0e8 / 0x1eb0f8 differ after 2500 passes, open) | 9000+: no stop |
+| 19 | city | exact | 6297 (poke l19-late from 2377) | 6307: the level ends |
+| 20 | city | exact | 5262 (poke l20-late from 2202) | 5269: the level ends |
 
 "exact" = 0 bytes outside the classified environment bytes. In the browser any reached level
 starts through Replay Level (browser test: level 12, 60 strict passes with the renderer; the
@@ -180,6 +180,18 @@ pathfinder search 0x4a388..0x4a4bc, the no-way path FUN_0004a2ba, FUN_0004b57b's
 paths, state 0x44, unit kind 0x24 trip step and end (bridge cells), parking, walk end with +0x34 / +0x62
 bit 5. The stops now left in the table belong to combat (states 0x13 / 0x47 / 0x49 / 0x4a, order 0xc, gun path 0x76af4), the panel
 and speech (levels 4, 9, 17).
+
+### Late-level gates, poke scenarios (docs/re/NOTES.md "Late-level gates ...", docs/evidence/levels.md "Poke scenarios")
+
+Every level 1..20 now reaches its level end in strict mode (levels 14, 15, 18 do not end idle: 9000 passes without a stop); the generic `raid` strategy (tools/dev/strategies.mjs) ran 3000..6000 strict passes on levels 2, 5, 7, 11, 12, 13, 15, 17, 19, 20 without a stop.
+Closed (oracle-equal in tests/unit/poke.test.js): the turret position targets 0x74ab9 (guns and vehicles ordered at ground, FUN_0007509f), own-team turret targets, the shell lead carry, unit states 0x41 / 0x47 / 0x43 / 0x29 / 0x20, the blast flag damage 0x8536d,
+death of type 0x24 units 0x60a9d and of crewed vehicles, the object takeover 0x791a0 with states 0x3d / 0x3e / 0x40 and the walk end 0x794d0, vehicle 0x20 state 0x38 and its crew fire, the bridge explosion 0x83192, the route planner carry 0x4bac1, the particle landing
+BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt. [static only: the other idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16, the 0x794af EAX
+(= the sector word of FUN_00078d78), the tank burst FUN_0001f6b8, the selected unit's release 0x77f47.]
+Open, in priority order: (1) level 16 (2 bytes of unit 10, idle animation fields +0x7f / +0x86 after 2940 passes from 2841) and level 18 (6 bytes at 0x1eb0e8 / 0x1eb0f8 after 2500 passes) differ from the oracle: first divergent pass not bisected;
+(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0;
+(5) 0x577de (vehicle aims at its record target), 0x629dd, 0x45c97 after the attack notice; (6) states 3 (FUN_00060835), 0x3c / 0x3f, 0x48; (7) FUN_00077f57 (type 0x24 leaves its record). Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
+(frames and the speech), level 16 / 18 after 2900 / 7100 passes.
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
 
