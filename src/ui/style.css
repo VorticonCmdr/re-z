@@ -27,3 +27,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 #start { text-align: center; }
 #start button { font: inherit; padding: 8px 18px; background: transparent; color: var(--accent);
   border: 1px solid var(--accent); border-radius: 4px; cursor: pointer; }
+#screen-wrap:fullscreen { display: flex; align-items: center; justify-content: center; background: #000;
+  width: 100vw; height: 100vh; max-width: none; aspect-ratio: auto; }
+#screen-wrap:fullscreen #screen { width: min(100vw, 160vh); height: auto; aspect-ratio: 640 / 400; }
