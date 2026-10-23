@@ -17,7 +17,7 @@ import { nearView, playSample } from './sound.js';
 import { unitDies } from './damage.js';
 import { TERRAIN_HANDLERS } from '../units.js';
 import { stateAttack, stateRocketAim } from './attackwalk.js';
-import { stateFire49, stateFire4a } from './soldierfire.js';
+import { stateFire49, stateFire4a, stateFire47, stateFlame41 } from './soldierfire.js';
 import { repairBayHandler } from './repairbay.js';
 
 function addState(st, f) {
@@ -66,6 +66,8 @@ addState(0x13, stateRocketAim);
 // entries 0x49 / 0x4a: FUN_00075a2e / FUN_00075a76, the fire states of the +0x79 = 0xf / 0x10 soldiers
 addState(0x49, stateFire49);
 addState(0x4a, stateFire4a);
+addState(0x47, stateFire47); // FUN_0007455d (soldierfire.js)
+addState(0x41, stateFlame41); // FUN_00074645 (soldierfire.js)
 
 // entries 9 and 0xa: FUN_00057466 itself (vehicles of +0x30 = 6 start in state 9)
 addState(9, vehicleUpdate);

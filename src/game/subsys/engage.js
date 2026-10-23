@@ -19,6 +19,8 @@ import { speechRequest } from './speech.js';
 import { createProjectile, createMissile } from './projectiles.js';
 import { orderDone, orderAtOwnPlace } from './walk.js';
 import { stateIdle } from './states.js';
+import { turretPosition } from './turretpos.js';
+import { cover } from '../cover.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -549,7 +551,7 @@ export function stateRapidFire(g, ebp) {
 // (FUN_00028938); a blocked line of sight (FUN_0006ca27) walks it to that unit
 // (FUN_000747ab); else every second miss streak walks it (FUN_0007453b) or it engages a
 // member of the target group (FUN_000747ca). Without a target: stand, members regroup.
-function fireContinue(g, ebp) {
+export function fireContinue(g, ebp) {
   const m = g.m;
   const ebx = g.d(0xf3f84);
   const stop = () => {
@@ -609,7 +611,16 @@ export function inWeaponRange(g, ebp, esi) {
   g.setd(0x1e58b0, soldier(esi) ? 8 : 0xc);
   g.setd(0x1e58b4, 8);
   let al = m.u8(ebp + 0x71);
-  if (!soldier(ebp)) al = m.u8(m.u32(ebp + 8) + 5);
+  if (!soldier(ebp)) {
+    // the stat record's +5; the soldier kinds 0xf / 0x10 have no record ([+8] = -1): the byte at linear 4 (real-mode IVT, DOSBox's
+    // low memory from the environment) [oracle: level 13]
+    const p = m.u32(ebp + 8);
+    if (p === 0xffffffff) {
+      const lm = g.env.lowMemory;
+      if (!lm || typeof lm.u8 !== 'function') { g.unsupported(0x289a5, 'weapon range of a soldier kind without a stat record: the byte at linear 4 needs env.lowMemory'); return false; }
+      al = lm.u8(4);
+    } else al = m.u8(p + 5);
+  }
   const r = s16((al << 3) & 0xffff);
   const ecx = (r * r) >>> 0;
   const part = (a, b, o1, o2) => {
@@ -643,7 +654,7 @@ export function accuracyBoost(g, ebp) {
 
 // FUN_0007453b: CF after the second missed shot (+0x9a >= 2, reset): walk to the target
 // (FUN_000747ab), +0x9b = 6
-function missStreak(g, ebp, esi) {
+export function missStreak(g, ebp, esi) {
   const m = g.m;
   if (m.u8(ebp + 0x9a) < 2) return false;
   m.w8(ebp + 0x9a, 0);
@@ -654,7 +665,7 @@ function missStreak(g, ebp, esi) {
 
 // FUN_000747ab: walk to unit ESI: a new path of one waypoint at its position (FUN_000607b9),
 // follow it (FUN_0007a2d3), +0x89 = 4 (FUN_00079fde), +0x87 bit 3
-function walkToUnit(g, ebp, esi) {
+export function walkToUnit(g, ebp, esi) {
   const m = g.m;
   newPathTo(g, ebp, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_000607b9
   followPath(g, ebp);
@@ -902,7 +913,11 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
     const leader = unitAt(m.u8(grp + 0x13));
     if (m.u8(leader + 0x67) & 0x40) { attackOver(g, ebp); return null; }
     if ((m.u8(leader + 0x31) & 3) === (m.u8(ebp + 0x31) & 3)) {
-      g.unsupported(0x74d7f, 'turret target group of the own team (FUN_000826f9)');
+      // FUN_000826f9 (AL = 0) returns at once unless [0x6593e] is set (debug); then as a vanished leader: 0x74d85
+      if (g.b(0x6593e) !== 0) { g.unsupported(0x74d7f, 'turret target group of the own team (FUN_000826f9 with [0x6593e] set)'); return null; }
+      cover('turretOwnGroup');
+      accuracyBoost(g, ebp); // FUN_00075810
+      attackOver(g, ebp); // FUN_0007506b
       return null;
     }
     esi = nearestMember(g, ebp, grp); // FUN_000636af
@@ -917,7 +932,9 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
     m.w8(eg + 0x44, indexOf(ebp));
     const live = (m.u8(esi + 0x31) & 4) !== 0;
     if (live && (m.u8(ebp + 0x31) & 3) === (m.u8(esi + 0x31) & 3)) {
-      g.unsupported(0x74fc2, 'turret target unit of the own team (FUN_000826f9)');
+      if (g.b(0x6593e) !== 0) { g.unsupported(0x74fc2, 'turret target unit of the own team (FUN_000826f9 with [0x6593e] set)'); return null; }
+      cover('turretOwnUnit');
+      attackOver(g, ebp); // 0x74fc8: FUN_0007506b
       return null;
     }
     if (!live) {
@@ -926,8 +943,11 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
       return null;
     }
   } else {
-    g.unsupported(0x74ab9, `turret target position (0x${cx.toString(16)}, FUN_00074a95)`);
-    return null;
+    // 0x74ab9: a map position (FUN_00074a95 returns the aim point or ends the order)
+    const r = turretPosition(g, ebp, cx, dx);
+    if (r.r === 'lost') { targetLost(g, ebp, true); return null; } // 0x74db0
+    if (r.r === 'stc') return null;
+    return { cx: r.cx, dx: r.dx, esi: null };
   }
   // 0x74df6
   let tx = (m.u16(esi + 0x2c) + 0xc) & 0xffff;
@@ -984,7 +1004,6 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
       // the call with CLC, the old aim point; else the vehicle approaches the target and gives STC
       if (m.u8(m.u32(esi + 8) + 0x17) & 1) {
         const lead = leadTarget(g, ebp, esi, ax, bx, tx, ty);
-        if (leadState.cf === null) { g.unsupported(0x74f08, 'lead of a shell weapon in the out-of-sight branch (carry not tracked)'); return null; }
         if (leadState.cf) return { cx: lead[0], dx: lead[1], esi }; // 0x74f0f: CLC with the led aim point (CX / DX)
       }
       approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_00073457 (PUSHAD)
@@ -1062,7 +1081,7 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
       if (!(m.u8(m.u32(esi + 8) + 0x17) & 1)) return [cx, dx];
     } else if (st !== 8) return [cx, dx];
   }
-  leadState.cf = true; // 0x74a8d: STC whether the aim roll failed or the lead was applied (CLC only at the early exits 0x74a91)
+  leadState.cf = true; // 0x74992: STC whether the aim roll failed or the lead was applied (CLC only at the early exits 0x74996)
   if (aimRoll(g, ebp)) return [cx, dx]; // FUN_00063613 CF
   const sqb = (a, b) => {
     const v = s8((s16((a - b) & 0xffff) >> 4) & 0xff);
@@ -1097,14 +1116,14 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
 // roll succeeds (FUN_00063613), the aim point moves along the target's facing by
 // (distance byte from (ax, bx) << 4) / [0xff302] (8 when 0) * speed / 8, the speed being
 // +0x6 >> 2 (vehicles: the record's +7 >> 2). Other types: shell prediction, not translated.
-// leadState.cf = the carry FUN_0007483c returns for the tank types (STC at 0x74a8d: the aim roll failed or the lead was applied; CLC: no
-// lead, the target does not move), null when not tracked (shell prediction)
+// leadState.cf = the carry FUN_0007483c returns (STC at 0x74a8d / 0x74992: the aim roll failed or the lead was applied; CLC: no
+// lead, the target does not move)
 export const leadState = { cf: false };
 export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
   const m = g.m;
   const t = m.u8(ebp + 0x30);
   leadState.cf = false;
-  if (t !== 0x16 && t !== 0x21 && t !== 0x22) { leadState.cf = null; return shellLead(g, ebp, esi, ax, bx, cx, dx); }
+  if (t !== 0x16 && t !== 0x21 && t !== 0x22) return shellLead(g, ebp, esi, ax, bx, cx, dx);
   if (esi === 0xffffffff) return [cx, dx];
   g.setb(0xf3e93, m.u8(esi + 6) >> 2);
   const st = m.u8(esi + 0x35);
