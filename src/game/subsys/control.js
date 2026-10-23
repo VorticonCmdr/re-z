@@ -3,6 +3,7 @@
 // cursor 0xf3cdb/0xf3cdd, buttons 0xfe968, edge latches 0xfe97d (left) / 0xfe97e (right) /
 // 0xff35b (middle). Drawing is only reproduced for its memory effects (SVGA bank state).
 import { S, D_CODE } from '../memory.js';
+import { shiftKeysHeld } from '../input.js';
 import { register, checkQuitKeys } from '../pass.js';
 import { buildingAt } from './unitsprites.js';
 import { gunFinished } from './gunplace.js';
@@ -283,8 +284,7 @@ const HOTSPOT = new Map([
 // (so it repeats while held), 0xd6876 = 1, the pointed unit is dropped
 function radarClick(g) {
   if (g.d(0xf3f68) !== 0) { g.setb(0xfe97d, 0); return; }
-  const edi = g.d(0xf4158);
-  if ((g.m.u8(edi + 0xc00ec) | g.m.u8(edi + 0xc00ed)) !== 0) return;
+  if (shiftKeysHeld(g)) return;
   for (const a of [0x11d5cf, 0x11d5d1, 0x11d5d2, 0x11d5d0, 0x11d5d3]) g.setb(a, 1);
   const out = () => g.setb(0xfe97d, 0); // 0x674d5
   if (g.b(0xfe91c) === 0 || g.b(0xff37c) !== 0 || g.b(0x11ed81) !== 0) { out(); return; }

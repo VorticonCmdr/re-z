@@ -4,16 +4,14 @@
 // scrolling. Static addresses; the handlers are called by check_hotspots (src/game/subsys/
 // control.js) with the button state of the pass.
 import { S } from '../memory.js';
+import { shiftKeysHeld } from '../input.js';
 import { registerHotspot } from './control.js';
 import { fKey } from './fkeys.js';
 import { closePanel } from './building.js';
 import { selectUnit } from './orders.js';
 
 const busy = (g) => g.b(0xff37c) !== 0 || g.b(0x11ed81) !== 0; // a drag box or a building being placed
-const shiftDown = (g) => {
-  const edi = g.d(0xf4158);
-  return (g.m.u8(edi + S(0xc00ec)) | g.m.u8(edi + S(0xc00ed))) !== 0;
-};
+const shiftDown = shiftKeysHeld;
 // FUN_00067a4c: the pointed unit dropped
 function dropPointed(g) {
   if (g.w(0xf3de9) !== 0) g.setw(0xf3de9, 0); // FUN_00067a1d with [0xf3de9] set

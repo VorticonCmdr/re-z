@@ -3268,3 +3268,29 @@ delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events,
   (Session.holdReleases: the original polls the button state at the loop head, so a click shorter than a pass would be lost on the real machine as well); the
   level loop runs exactly `ticksPerPass()` ticks per pass and up to 3 passes per frame (70 / 4 = 17.5 passes a second at any display rate, no catch-up burst
   beyond 12 ticks).
+
+## Player input gates closed (second pass: fuzz divergence, orders, pointers; tools/dev/scen/gates.mjs, fuzz1..6.mjs, tests/unit/inputfuzz.test.js)
+
+- **Shift test wrap** [oracle]: [0xf4158] is the DS-relative base 0xffe70ad0; `edi + S(0xc00ec)` leaves the 32-bit range, `Memory.u8` returned undefined and
+  the hot spots 0x6771b / 0x677a7 / 0x67830 / 0x678bc (edge scroll), the radar click 0x6735b, F-key shift, the save-name letters
+  (FUN_00069140 users) never saw Shift. input.js `shiftKeysHeld` reads the bytes modulo 2^32 (the INT 9 handler already did). Evidence: the
+  original at tick 116 enters 0x677a7 and returns before 0x677dc while Shift is down. Seeds 1..6 (800 passes) equal the oracle afterwards.
+  The key / mouse delivery order within a pass is the same in oracle and port (script order = Session queue order).
+- FUN_0006d4df (spread probe) PUSHAD / POPADs around FUN_000291d1 and stores nothing: the port wrote [0xf4134] / [0xf40c0] (orders.js objectAt store = false).
+  FUN_00073008's failed object search keeps the click's EDI = [0xf4158] (0x68046 loads it) [oracle norec; the former "map row - 2" model was wrong].
+- FUN_00012d99 fort camera (0x68113): view target = the own fort corner - (0x40, 0x20) (SVGA - (0xa0, 0x64) more), [0xf3ce7/9] = the view [oracle banner].
+- FUN_0006d5fc ground attack (command 5, 0xd80), the original's order: ESI = 0x139f56; selected unit class 0xf and the point's plane-1 cell 0x3b / 0x33: that table; DH = 0
+  and the leader's class 0xf: FUN_0002ac6c / FUN_00028e6e (+0x13ad0c) probe at 0x6d6c1 (DH = 1 on a hit, 0xf3e93 / 0xf3e95 / 0xf4154 restored); CL = 0xd (kind 0x20):
+  CL from table 0x115860[+0x8b], DH = 0, CL = 5 runs the probe again; then 0x139f3a (DH = 0) / 0x139f2c [oracle gatkf: 0x6d681, gatkk: 0x6d6c1 and the case 3 move].
+- FUN_00019e97 (terrain class by unit class 0xf / kind 0x26 / kind 0x20 with +0x8b = 0xf) is ordercheck.js terrainClass; orders.js cursorTerrain uses it.
+- Pointers: 0x1983d: a gun over a plain box record on a class 0x2b cell aims at the box centre line (FUN_0002a1fc), in range (FUN_0005885a) the attack pointer else "no" [oracle boxptr2,
+  level 9]; 0x197af: a vehicle over its own team's door: damaged -> repair pointer 0x19e0b, kind 0x22 / kind 0x20 not carrying 3 / 0xf -> 0x19a2b, else attack [oracle door15 / door15h,
+  level 15 with the bays given to the player: they are neutral, owner byte 4]; kind 0x24 (0x19588..0x1963c: marker, wrecked own building, box record other than the unit's own, door
+  of its team with damage, free target) [oracle kind24 / repair24 / box24]; kind 0x26 (0x1966d: building with damage left -> cursor 4, objects near FUN_000754da size 4, free
+  target) and kind 0x20 (+0x8b = 3 attack, not 0xf: 0x19a2b, 0xf: box / building probe) [static]; 0x19cdb the cursor over the selected gun (type 5, sprite 0xa) [static].
+- Clicks: kind 0x24 (0x68434: FUN_00068cae, wrecked own building -> repair order FUN_000731f2 to its door side with +0x84 / +0x7f = damage / (type +6 >> 4) >> 3; box record
+  -> +0x28 / +0x87 bit 6 and the box order; else release 0x684a3) [oracle], kind 0x26 (0x682fe: damaged own building or objects near -> attack point +0xfe95e with 0xfe967) [static],
+  also as attack clicks (0x683eb); cursor type 5 click 0x683d9 (order 0xd, speech, deselect unless gun, order word -1) [static].
+- Route planner: after 0x4baa3 the first and the last FUN_0004bd84 are untested (ESI stays on a full pool / list); a failing region chain FUN_0004bd1d or target road point ends with CF.
+- Method: differential GEN fuzz (fuzz_input.mjs GEN=1 STRICT=1 EMITFILE; mixes all / ui; the view jumps are poke events) against the oracle at levels 2..13 (and 14..20 in
+  the logs of the STATUS commit): 0 differing bytes outside the classes; non-strict GEN sessions on all levels list only simulation gates besides the ones closed here.

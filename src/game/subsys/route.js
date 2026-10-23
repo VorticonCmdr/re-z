@@ -38,30 +38,25 @@ export function planRoute(g, ebp, rec) {
   if (dl === null) return true;
   if (dl === dh) return true;
   if (nextHop(g, dh, dl) === 0xff) return true; // FUN_0004bb07
-  // 0x4baa3: the target record is reused for the route; its x/y are kept on the stack
+  // 0x4baa3: the target record is reused for the route; its x/y are kept on the stack. The result of the first and the last
+  // FUN_0004bd84 is not tested (a full pool or chain list leaves ESI as it was and the plan goes on); a failure of the region
+  // chain FUN_0004bd1d or of the road point of the target ends the plan with CF (the registers popped, 0x4bac1 / 0x4bb03) [static]
   const saved = m.u32(rec);
   m.w32(rec + 4, 0xffffffff);
   let esi = rec;
-  if (g.d(0x134f88) === 0) {
-    esi = addWaypoint(g, esi, u.ax, u.bx);
-    if (esi === null) return routeFail(g);
-  }
-  esi = viaRegions(g, esi, dh, dl); // FUN_0004bd1d
-  if (esi === null) return routeFail(g);
+  if (g.d(0x134f88) === 0) esi = addWaypoint(g, esi, u.ax, u.bx) ?? esi;
+  const via = viaRegions(g, esi, dh, dl); // FUN_0004bd1d
+  if (via === null) return true;
+  esi = via;
   if (g.d(0x134f8c) === 0) {
-    esi = addWaypoint(g, esi, g.w(0xf3edd), g.w(0xf3edf));
-    if (esi === null) return routeFail(g);
+    const r = addWaypoint(g, esi, g.w(0xf3edd), g.w(0xf3edf));
+    if (r === null) return true;
+    esi = r;
   }
-  esi = addWaypoint(g, esi, saved & 0xffff, saved >>> 16);
-  if (esi === null) return routeFail(g);
+  esi = addWaypoint(g, esi, saved & 0xffff, saved >>> 16) ?? esi;
   shortcut(g); // FUN_0004bde7
   if (g.b(0x135211) === 0) smoothRoute(g); // FUN_0004bc51
   return false;
-}
-
-function routeFail(g) {
-  g.unsupported(0x4bac1, 'route planner failure after the target record was reused');
-  return true;
 }
 
 // FUN_0004bec2: road point for (ax, bx): the cell itself when it is a road (0x134f88 = 1),

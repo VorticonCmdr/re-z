@@ -251,29 +251,43 @@ compared (no oracle scenario reaches it), "gated" = stops in strict mode at the 
 | click a soldier / the gun / the vehicle (kind 0x22, from pass ~4200), shift click, drag box, A, group hotkeys (Ctrl+n, n), double click | works (main's selection tests, input scenarios shift2 / box3 / listclick [oracle]) |
 | selection lists: orders spread over formation slots, a squad leaving the list | move orders with spread [oracle]; a squad ending inside a list [static: needs combat past the danger mood gate 0x45c97] |
 | move order on open ground, onto a flag (marker pointer 0x2d, order marker 0xac3), onto a building entrance / fort entrance cell, onto an object of type 0x1f, blocked target | open ground [oracle]; flag [oracle flag1 / flag2 when listed in meta.json]; building / fort entrance [static] |
-| attack click on an enemy soldier, grenade throw at ground / building (pointer 0x19d0c, 0x68258 -> FUN_000726b1) | enemy soldier works (main, attack scenarios [oracle]); ground attack [static] |
+| attack click on an enemy soldier, grenade throw at ground / building (pointer 0x19d0c, 0x68258 -> FUN_000726b1) | enemy soldier works (main, attack scenarios [oracle]); ground attack lists incl. class 0xf [oracle gatkf / gatkk], single squad [static] |
 | orders for the gun (command 2 / 4, FUN_00072cbb, handlers 2 / 4), vehicle move / aim (vehicleAim 0x7b2e2) | [static]; the gun is unmanned at the start (+0x31 bit 4): its turret code (0x74ab9 / 0x76af4) is the simulation's gate |
-| pointers of the selected unit class (soldier with / without grenades, gun, vehicle 0x22), over objects, markers, enemies, buildings | works [oracle: grenadeptr, plainptr, gunptr, vptr sweeps of the whole view]; kind 0x20 vehicles, 0x24 / 0x26 gated |
+| pointers of the selected unit class (soldier with / without grenades, gun, vehicle 0x22), over objects, markers, enemies, buildings | works [oracle: grenadeptr, plainptr, gunptr, vptr sweeps of the whole view]; kinds 0x24 [oracle], 0x26 / 0x20 [static], gun over a box record, vehicle over an own door [oracle] |
 | order path (dotted, incl. attack paths in state 8 and the alternative chain) and its marker | works (main) + alternative chain / state 8 [static] |
 | scrolling: edge hot spots, right-button drag (0x69740 / 0x695e8 / 0x6982d, pointer warp), radar click and radar scroll, minimap tooltip | works [oracle: rdrag; main's edge / radar tests]; there is no keyboard scroll in the original |
 | panels and menus: unit / building panel, production menu, F1..F5, bottom bar, game control menu, pause, quit, save / load | works (main) |
 | long session (select, move, radar, box, list order, right-drag, edge scroll, hotkey, A, pause, Space, more orders; 2600 passes strict) | tests/unit/session1.test.js; its first 590 passes equal the oracle (inputscen long1) |
 | host: speed 70 Hz / ticks per pass, input latency, focus loss, pointer capture, right button | src/ui/input.js, src/ui/game.js; tests/browser/run.mjs "level 1 host" |
 
-Remaining gates for level 1 in priority order (fuzz sessions of 3500 passes, seeds 1..11): (1) 0x7306d: FUN_000291d1 examined no record, EDI of the caller
-(modelled as the map row - 2; [static]); (2) the simulation's gates the input reaches: 0x45c97 danger mood countdown (leaked AL/ESI), 0x57f0b / 0x57e4f vehicle
-against soldiers, 0x850e9 vehicle destroyed by a blast, the gun's turret 0x74ab9 / 0x76af4 / 0x76888 once a soldier mans it; (3) vehicles: kind 0x20, 0x24, 0x26 pointers and
-orders (0x1996d, 0x68434, 0x682fe), ground attack lists with class 0xf (0x6d681, 0x6d6c1); (4) 0x68113 banner of the fort camera, 0x67f3a cursor type 5, 0x73041
-paths beyond the marker order. Captures wanted: DOSBox: a gun manned by a soldier and ordered (command 2 / 4), a player vehicle (kind 0x22) ordered and
-entered / left by soldiers, a squad dying inside a selection list (0x75f1c), the first click on a map point left of every object (EDI at 0x7306d).
+Closed by the input / order / pointer work (second pass; evidence in docs/re/NOTES.md "Player input gates closed", fixtures in
+local/captures/oracle/input via tools/dev/input_fixture.mjs, scenarios tools/dev/scen/gates.mjs, fuzz1..6.mjs):
+- the open fuzz divergence: the Shift state bytes were read at `[0xf4158] + S(offset)` without the 32-bit wrap (the DS-relative base is
+  0xffe70ad0), so every Shift test of the edge hot spots, the radar click, F-keys, save-name typing saw "not held" [oracle: fuzz seeds 1..6 at 800
+  passes equal the oracle, tests/unit/inputfuzz.test.js; the key / mouse delivery order was never the cause];
+- 0x7306d (EDI of the caller = [0xf4158], [oracle norec]), the spread probe FUN_0006d4df stores nothing (fuzz4);
+- 0x68113 fort camera banner [oracle banner]; ground-attack lists with class 0xf / 0xd (0x6d681, 0x6d6c1, 0x6d739; [oracle gatkf, gatkk]; the
+  box / building probe 0x6d71f [static]); terrain class table of class 0xf / kind 0x26 units (FUN_00019e97 was duplicated with a gate);
+- pointers: gun over a class 0x2b box record (0x1983d, level 9) [oracle boxptr2], vehicle over its own building door (0x197af) [oracle door15 /
+  door15h], kind 0x24 [oracle kind24, repair24, box24: pointer, repair order 0x68537, box order 0x684ea, FUN_000731f2], kinds 0x26 and 0x20 [static];
+- clicks / orders of kinds 0x24 [oracle] and 0x26 [static] (orders.js click24 / click26, also as attack clicks), cursor type 5 over the selected gun
+  (0x19cdb, 0x67f3a: [static], needs a manned gun, its order 0xd stays gated in unitorders.js);
+- route planner failure 0x4bac1 (a full waypoint pool: CF, the results of the first and the last FUN_0004bd84 are not tested) [static];
+- vehicle sessions of other levels (select, pointer sweep, two move orders) equal the oracle: level 9 jeep, level 3 kind 0x1e, level 14 kind 0x19, level 15
+  kind 0x22 (jeep9, tank3, medium14, armour15); differential GEN fuzz sessions (tools/dev/fuzz_input.mjs GEN=1 STRICT=1 EMITFILE, the view moves
+  delivered to the oracle as poke events, tests/unit/scen.js poke) on levels 2..13 (all mix, 600 passes) equal the oracle.
+- 0x73041 beyond the marker order: nothing is gated there (flag1 / flag2 equal the oracle); 0x73113 (blocked target) is covered by scenario `blocked`.
 
-Open divergence (input, oracle): differential fuzz seeds 1..6 (800 passes, each compared at its last pass) all run strictly but seeds
-1/2/3/5 differ from the oracle; the first difference (seed 1, _fz1, pass 30) is the edge scroll speed [0xf3db5] off by one when the
-bottom edge is pointed while Left Shift is pressed in the same pass (make 42 at pass 29, break 170 at 31): the translated hot spots
-0x6771b / 0x677a7 and the decay in 0x67a5c match the listing line by line, so the suspect is the delivery order of a key and a mouse
-event within one pass (Session.takeEvents vs the oracle script), not yet checked. Seeds 4 and 6 differ by a handful of bytes only
-(a unit state flag 0xf3ef5 / 0x17c0e8). The 590-pass long session and all scripted scenarios are oracle-equal. Mid-level oracle
-runs must not use `--poke 1d5b05=1` (it changes the state when the start is past pass 0).
+Remaining gates for level 1 in priority order: (1) the simulation's gates the input reaches (other agent): 0x45c97 danger mood countdown,
+0x57f0b / 0x57e4f / 0x577de vehicles (aim at record target FUN_00074a95, run over), 0x850e9 vehicle destroyed by a blast, the gun's turret
+0x74ab9 / 0x76af4 / 0x76888 once a soldier mans it, unit states 0x20 / 0x2c / 0x43 / 0x47 (0x61f71, 0x62281, 0x6175c, 0x7455d), 0x629dd, death of a
+type 0x24 unit 0x60a9d, explosion on a bridge 0x83192; (2) player input: the gun's own order 0xd / 3 / 7 handlers (FUN_0007b6a8 with FUN_00076cca, the crew
+leaving a manned gun: unitorders.js ORDER_HANDLERS), the pointer over the selected kind 0x20 (0x194c4: FUN_00063d3f, FUN_000609e3, FUN_00063f27,
+FUN_00028a00), 0x794af (AH of EAX at the call 0x79467 when the path is empty from the start: the leaked caller register of the state-2 handler;
+only the reached-waypoint case, EAX = 0, is known); the [static] translations above have no oracle scenario yet (kinds 0x26 / 0x20 need a sim
+state the other agent gates: 0x7ce4d type 0x26). Captures wanted: DOSBox: a gun manned by a soldier and the click on the selected gun (cursor type 5,
+order 0xd), a player vehicle of kind 0x26 and 0x20 selected with the pointer over buildings / objects, a squad dying inside a selection list
+(0x75f1c), a passenger of a vehicle whose path is empty (EAX at 0x79467).
 
 ## Known limitations / approximations
 

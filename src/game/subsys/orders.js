@@ -16,7 +16,7 @@ import { followPath, advancePath } from './movement.js';
 import { findEnemyUnit } from './targeting.js';
 import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
-import { objectBox } from './ordercheck.js';
+import { objectBox, boxRecordPlain, terrainClass } from './ordercheck.js';
 import { enemyClick, soldierAttack, vehicleClick } from './attackclick.js';
 import { boxRecordAt, buildingDoorAt } from './probe.js';
 import { groupSum78d2a } from './control.js';
@@ -99,8 +99,12 @@ export function playfieldLeftClick(g) {
     }
   }
   if (g.b(0xf3d5d) === 5) {
-    g.unsupported(0x67f3a, 'cursor type 5 (0x683d9)');
-    return;
+    // 0x67f3a: the cursor over the selected own gun / unit: its order 0xd (FUN_0006867f), the order word -1 (FUN_00069dbe)
+    const ebp = selectedUnit(g);
+    if (!(m0(g, ebp + 0x67) & 0x40) && (m0(g, ebp + 0x31) & 4)) {
+      selfOrder(g, ebp);
+      return;
+    }
   }
   let cx = unitAt(g, true);
   if (cx === null) cx = unitAt(g, false);
@@ -109,6 +113,27 @@ export function playfieldLeftClick(g) {
     return;
   }
   clickOnUnit(g, cx);
+}
+
+// 0x683d9: FUN_0006867f (order 0xd for the selected unit with the order word 0xabb, the speech FUN_00045f7d while the unit's
+// class is its +0x8b, then deselect unless it is a gun) and FUN_00069dbe with EAX = -1
+function selfOrder(g, ebp) {
+  const m = g.m;
+  g.setb(0xff210, 0xd);
+  g.setd(0xf4048, ebp);
+  setOrderCursor(g, ebp, 0xabb);
+  g.setb(0x1436c4, 1);
+  issueCommand(g);
+  g.setb(0x1436c4, 0);
+  const cls = m.u8(ebp + 0x79);
+  m.w8(ebp + 0x79, m.u8(ebp + 0x8b));
+  orderSpeech(g); // FUN_00045f7d
+  m.w8(ebp + 0x79, cls);
+  if (cls !== 2) {
+    unlock(g); // FUN_00067945
+    g.setw(0xf3deb, 0);
+  }
+  setOrderCursor(g, ebp, 0xffff);
 }
 
 // 0x67f62: click on unit CX (1-based, from the LOOP counter of FUN_00078e69)
@@ -552,10 +577,23 @@ function adaptCommand(g) {
       esi = 0x139f48;
       const sel = g.d(0xf4154);
       if (m.u8(sel + 0x30) !== 0x26) {
-        if (m.u8(sel + 0x79) === 0xf) { g.unsupported(0x6d681, 'ground attack of a list with a selected vehicle of class 0xf (FUN_0005f36d probe)'); return true; }
-        if (dh === 0 && m.u8(ebp + 0x79) === 0xf) { g.unsupported(0x6d6c1, 'ground attack for a class 0xf leader without grenades'); return true; }
-        if (cl === 0xd) { g.unsupported(0x6d739, 'ground attack for class 0xd'); return true; }
-        esi = dh === 0 ? 0x139f3a : 0x139f2c;
+        esi = 0x139f56; // 0x6d676
+        // 0x6d67b: the selected unit is of class 0xf and the target point's cell (plane 1) is class 0x3b / 0x33: the table 0x139f56
+        const cell = S(0xf6910) + (g.w(0xf3e11) >>> 4) + (g.w(0xf3e13) & 0xfff0) * 8 + 0x4000;
+        const c1 = m.u8(sel + 0x79) === 0xf ? m.u8(cell) & 0x7f : 0;
+        if (!(m.u8(sel + 0x79) === 0xf && (c1 === 0x3b || c1 === 0x33))) {
+          let ebpX = sel; // EBP at 0x6d6b0 (FUN_0006d6b0 on)
+          if (dh === 0) {
+            ebpX = ebp;
+            if (m.u8(ebp + 0x79) === 0xf) dh = groundAttackProbe(g, dh); // 0x6d6c1
+          }
+          if (cl === 0xd) { // 0x6d739: the class the unit had before (+0x8b) decides again
+            cl = g.b(0x115860 + m.u8(ebpX + 0x8b));
+            dh = 0;
+            if (cl === 5) dh = groundAttackProbe(g, dh); // JZ 0x6d6c1
+          }
+          esi = dh === 0 ? 0x139f3a : 0x139f2c; // 0x6d752
+        }
       }
     }
   } else if (dl !== 2) { g.unsupported(0x6d76e, `command 0x${dl.toString(16)} in FUN_0006d5fc (the original divides by zero)`); return true; }
@@ -604,6 +642,22 @@ function adaptCommand(g) {
   }
   g.unsupported(0x6d767, `FUN_0006d5fc case ${c}`);
   return true;
+}
+
+// 0x6d6c1: the ground attack's point (0xf3e11, 0xf3e13) lies in a plain box record or on an alive building (FUN_0002ac6c,
+// FUN_00028e6e with 0x13ad0c = 1): DH becomes 1; the registers FUN_00028e6e stores (0xf3e93 / 0xf3e95 / 0xf4154) come back [static]
+function groundAttackProbe(g, dh) {
+  const save = [g.d(0xf3e93), g.d(0xf3e95), g.d(0xf4154)];
+  let hit = boxRecordPlain(g, g.w(0xf3e11), g.w(0xf3e13));
+  if (!hit) {
+    g.setb(0x13ad0c, 1);
+    hit = buildingAtUS(g, g.w(0xf3e11), g.w(0xf3e13), false) !== null;
+    g.setb(0x13ad0c, 0);
+  }
+  g.setd(0xf3e93, save[0]);
+  g.setd(0xf3e95, save[1]);
+  g.setd(0xf4154, save[2]);
+  return hit ? 1 : dh;
 }
 
 // FUN_0006d29b: a move outside the fort spreads the groups of a selection list
@@ -668,9 +722,9 @@ function spreadBlocked(g, ax, bx, ebp) {
     return fn68feb(g, ax, bx, ebp);
   }
   g.setb(0x11d769, 1);
-  const obj = objectAt(g, (eax + 8) & 0xffff, (ebx + 8) & 0xffff); // FUN_000291d1
+  const obj = objectAt(g, (eax + 8) & 0xffff, (ebx + 8) & 0xffff, null, false); // FUN_000291d1; EDI = the record's type pointer
   if (obj !== null) {
-    const off = (g.d(0xf4134) - S(0xd5974)) & 0xffff; // DIV BL
+    const off = (m.u32(obj + 4) - S(0xd5974)) & 0xffff; // DIV BL
     if ((Math.floor(off / 0x19) & 0xff) === 0x1f) return true;
   }
   return fn68feb(g, ax, bx, ebp); // FUN_00068feb at the slot's own position (the pushed AX / BX, 0x6d552)
@@ -1097,6 +1151,19 @@ function inSelectionList(g, al) {
   return false;
 }
 
+// FUN_00012d99: the view target [0xf3ce3] / [0xf3ce5] is the own fort's corner (the team's record at 0xf3d1b + 4 * team; team 0:
+// 0xf3d1f / 0xf3d21) less (0x40, 0x20), SVGA less (0xa0, 0x64) more; the current view is remembered in [0xf3ce7] / [0xf3ce9] [static]
+function fortCamera(g) {
+  g.setw(0xf3ce7, g.w(0xf3f60));
+  g.setw(0xf3ce9, g.w(0xf3f64));
+  const team = g.b(0xfe91d);
+  const base = team === 0 ? 0xf3d1f : team === 2 ? 0xf3d23 : team === 3 ? 0xf3d27 : 0xf3d1b;
+  let ax = (g.w(base) - 0x40) & 0xffff, bx = (g.w(base + 2) - 0x20) & 0xffff;
+  if (g.b(0xff352) !== 0) { ax = (ax - 0xa0) & 0xffff; bx = (bx - 0x64) & 0xffff; }
+  g.setw(0xf3ce3, ax);
+  g.setw(0xf3ce5, bx);
+}
+
 // 0x6806e: a click on the "manufactured" banner (print_hardware_manufactured: SVGA 0xe0..0x188
 // x 8..0x15): the new squad [0x10cc0e] is selected and the view centres on the building
 // [0x11eac0] (0x4d2: the fort camera instead); a building without a queue opens its panel
@@ -1111,7 +1178,8 @@ function bannerClick(g) {
   if (!(s16(ax) >= s16(g.w(0x11ed8b)) && s16(ax) <= s16(g.w(0x11ed8d)) && s16(bx) >= s16(g.w(0x11ed8f)) && s16(bx) <= s16(g.w(0x11ed91)))) return false;
   if (g.w(0xf3ce1) !== 0) unlock(g);
   if (g.d(0x11eac0) === 0x4d2) {
-    g.unsupported(0x68113, 'banner of the fort camera (FUN_00012d99)');
+    fortCamera(g); // 0x68113
+    g.setd(0x11eab8, 0);
     return true;
   }
   let dl = 0;
@@ -1183,14 +1251,8 @@ function orderClick(g) {
     orderTail(g, cl0, (ebp & 0xffff), g.w(0xf3cdd));
     return;
   }
-  if (type === 0x24) {
-    g.unsupported(0x68434, 'order for unit type 0x24');
-    return;
-  }
-  if (type === 0x26) {
-    g.unsupported(0x682fe, 'order for unit type 0x26');
-    return;
-  }
+  if (type === 0x24) { click24(g, ebp, cl0); return; } // 0x68434
+  if (type === 0x26) { click26(g, ebp, cl0); return; } // 0x682fe
   if (nearOwnFort(g, ebp, g.w(0x1396c8), g.w(0x1396ca))) return; // FUN_00029090 CF: 0x682fd
   if (m.u8(ebp + 0x79) === 1) {
     // 0x6821b: a damaged vehicle (+0x8 != +0xa of its record) over a repair facility's door goes there
@@ -1222,6 +1284,130 @@ function orderClick(g) {
     if (!soldierAttack(g)) return;
   }
   orderTail(g, cl0, t.al, t.bx);
+}
+
+// FUN_000731f2: the selected unit gets a move order (command 1) to (ax, bx) with the order word 0xacb; the marker position is pinned
+// there ([0xfe962] = 1 for FUN_000732a5) [static]
+function repairOrder(g, ax, bx) {
+  const ebp = selectedUnit(g);
+  g.setw(0xf3e13, 0);
+  g.setd(0xf4048, ebp);
+  g.setb(0xff210, 1);
+  g.setw(0xf3e0f, ax);
+  g.setw(0xf3e11, bx);
+  g.setw(0xfe958, ax);
+  g.setw(0xfe95a, bx);
+  g.setb(0xfe962, 1);
+  setOrderCursor(g, ebp, 0xacb);
+  g.setb(0x1436c4, 1);
+  issueCommand(g);
+  g.setb(0x1436c4, 0);
+  g.setw(0xf3d09, g.w(0xf3ce1));
+  g.setb(0xfe928, 0x17);
+  orderMarker(g);
+  g.setb(0xff331, 0);
+  g.setb(0xff304, 3);
+  orderSpeech(g); // FUN_00045f7d
+  unlock(g);
+  g.setb(0xff370, 0xff);
+  // FUN_00072ff7: RET
+}
+
+// 0x68434: a click with the selected unit of kind 0x24 (it repairs): a wrecked building of its team: repair order to its door side
+// (0x68537; +0x84 / +0x7f = the damage / (the vehicle's +6 >> 4) >> 3); a box record other than the one the unit stands in: the
+// box order (0x684ea; +0x28 = the record, +0x87 bit 6); anything else lets go of the box / building it was assigned to and goes
+// on as a move order (0x684a3) [static]
+export function click24(g, ebp, cl0) {
+  const m = g.m;
+  if (enteringVehicle(g, ebp)) return; // FUN_00068cae CF
+  const [ax, bx] = mapCursor(g);
+  g.setw(0xf3e93, ax);
+  g.setw(0xf3e95, bx);
+  const release = () => { // 0x684a3
+    if (m.u32(ebp + 0x28) !== 0x2084) {
+      const e = m.u32(ebp + 0x28);
+      if (m.u8(ebp + 0x87) & 0x40) m.w8(e + 0xf, m.u8(e + 0xf) & 0xfb);
+      else m.w8(e + 6, m.u8(e + 6) & 0xfb);
+      m.w32(ebp + 0x28, 0x2084);
+    }
+    m.w8(ebp + 0x96, 0);
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xbf);
+    orderTail(g, cl0, ax, bx); // 0x6827b
+  };
+  if (buildingAtUS(g, ax, bx, true) !== null) { // FUN_00028f3f
+    const rec = g.d(0xf4154);
+    if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) !== g.b(0xfe91d)) { release(); return; }
+    // 0x68537
+    const damage = (m.u16(rec + 0x1a) - m.u16(rec + 0x1c)) & 0xffff;
+    let bxd = m.u8(m.u32(ebp + 8) + 6) >>> 4;
+    if (bxd === 0) bxd = 1;
+    const al = (Math.floor(damage / bxd) >>> 3) & 0xff;
+    m.w8(ebp + 0x84, al);
+    m.w8(ebp + 0x7f, al);
+    m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xbf);
+    m.w32(ebp + 0x28, rec);
+    m.w8(ebp + 0x96, 0xff);
+    const te = S(0xd6120) + ((0x4a * m.u8(rec + 4)) & 0xffff);
+    repairOrder(g, (m.s8(te + 0x34) + m.u16(rec)) & 0xffff, (m.s8(te + 0x35) + m.u16(rec + 2)) & 0xffff);
+    return;
+  }
+  const r = boxRecordAt(g, ax, bx); // FUN_0002acb0
+  if (r !== null) {
+    g.setd(0x1c51ae, r);
+    if (boxRecordAt(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e)) !== r) {
+      // 0x684ea
+      m.w32(ebp + 0x28, r);
+      m.w8(ebp + 0x87, m.u8(ebp + 0x87) | 0x40);
+      m.w8(ebp + 0x96, 0xff);
+      let tx = ((m.u16(r + 4) >>> 1) + m.u16(r)) & 0xffff;
+      let ty = (((m.u16(r + 6) >>> 1) + m.u16(r + 2)) - 8) & 0xffff;
+      if (m.u16(r + 0xc) === 0) { ty = (ty + 8) & 0xffff; tx = (tx - 8) & 0xffff; }
+      repairOrder(g, tx, ty);
+      return;
+    }
+  }
+  release();
+}
+
+// 0x682fe: a click with the selected unit of kind 0x26: a building of its team with damage left (+0x1a above +0x1c): it is the
+// unit's target (+0x28) and the door side the attack point (the point order word 0xfe95e / 0xfe960 with 0xfe967 = 1: the attack
+// FUN_000726b1); an object near the point (FUN_000754da, size 4): the target 0x2084 and the point itself; else a move order [static]
+export function click26(g, ebp, cl0) {
+  const m = g.m;
+  const [ax, bx] = mapCursor(g);
+  let px = ax, py = bx;
+  const attack = () => { // 0x68398
+    g.setw(0xfe95e, px);
+    g.setw(0xfe960, py);
+    g.setb(0xfe967, 1);
+    const go = soldierAttack(g); // FUN_000726b1 CF
+    g.setb(0xfe967, 0);
+    if (go) orderTail(g, cl0, ax, bx);
+  };
+  if (buildingAtUS(g, ax, bx, false) === null) { // FUN_00028e6e
+    objectAt(g, ax, bx, null, false); // FUN_000291d1 (only the 0x11d769 reset)
+    g.setb(0x1078be, 4);
+    const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
+    g.setb(0x1078be, 0);
+    if (near === null) { orderTail(g, cl0, ax, bx); return; } // 0x6833b: 0x6827b
+    g.setd(0x1eed58, near);
+    m.w32(ebp + 0x28, 0x2084);
+    attack();
+    return;
+  }
+  const rec = g.d(0xf4154); // 0x68341
+  const moveOn = () => { // 0x683bf
+    g.setb(0x11567c, 0);
+    const sel = moveOrder(g);
+    if (sel !== null) setOrderCursor(g, sel, 0xabb);
+  };
+  if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) !== g.b(0xfe91d)) { moveOn(); return; }
+  if (m.s16(rec + 0x1a) <= m.s16(rec + 0x1c)) { moveOn(); return; }
+  m.w32(ebp + 0x28, rec);
+  const te = S(0xd6120) + ((0x4a * m.u8(rec + 4)) & 0xffff);
+  px = (((m.u8(te + 0x30) << 3) - 8) + m.u16(rec)) & 0xffff;
+  py = (((m.u8(te + 0x31) << 3) - 8) + m.u16(rec + 2)) & 0xffff;
+  attack();
 }
 
 // 0x6827b: the move order of the click unless the pointer is the "no" / blank one; (ax, bx) are the
@@ -1283,22 +1469,10 @@ function fortCellBlocks(g, unit, esi, edi) {
 // (0xf3e93/0xf3e95 = map position; 0x11d6ba / 0x1d59c5 = plane 0 / plane 1 cells,
 // 0x11d64c = plane-1 class) -> AL (0 = plain ground)
 function cursorTerrain(g, ebp) {
-  const m = g.m;
   const [ax, bx] = mapCursor(g);
   g.setw(0xf3e93, ax);
   g.setw(0xf3e95, bx);
-  const esi = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8;
-  g.setb(0x11d6ba, m.u8(esi));
-  const c1 = m.u8(esi + 0x4000);
-  g.setb(0x1d59c5, c1);
-  const eax = c1 & 0x7f;
-  g.setd(0x11d64c, eax);
-  if (m.u8(ebp + 0x79) === 0xf || m.u8(ebp + 0x30) === 0x26 ||
-    (m.u8(ebp + 0x30) === 0x20 && m.u8(ebp + 0x8b) === 0xf)) {
-    g.unsupported(0x19eda, 'terrain class table for vehicles / types 0x20, 0x26');
-    return { al: 0, bx: bx & 0xfff0 };
-  }
-  return { al: m.u8(S(0x1071d1) + eax), bx: bx & 0xfff0 };
+  return { al: terrainClass(g, ebp, ax, bx), bx: bx & 0xfff0 }; // FUN_00019e97 (ordercheck.js): the class tables of 0xf / 0x26 / 0x20
 }
 
 // FUN_00069dbe: order cursor word +0xa3 of the unit, and of all members for a leader
@@ -1335,9 +1509,9 @@ function moveOrder(g) {
     // 0x73060: object under the target (FUN_000291d1 with 0x11d769 = 1); only the object type 0x1f
     // (its position, +8 / +8 more when the unit stands on it) changes the target
     g.setb(0x11d769, 1);
-    // the caller's EDI when no record is examined: the click handler's unit scan (FUN_00078e69 / 0x78dfc) leaves EDI = the
-    // map row - 2 (16-bit) [static; checked against the oracle: scenario norecord]
-    const obj = objectAt(g, ax, bx, (bx - 2) & 0xffff);
+    // the caller's EDI when no record is examined: the click's EDI is the DS-relative [0xf4158] (0x68046 loads it in the order click;
+    // the main loop's EDI before) [oracle: scenario norec, EDI = 0xffe70ad0 = [0xf4158]]
+    const obj = objectAt(g, ax, bx, g.d(0xf4158));
     if (obj !== null && (Math.floor((m.u32(obj + 4) - S(0xd5974)) / 0x19) & 0xff) === 0x1f) {
       ax = m.u16(obj);
       bx = m.u16(obj + 2);
@@ -1396,7 +1570,9 @@ function moveOrder(g) {
 
 // FUN_000291d1: object (200 records of 0x28 at 0x1b188c) whose box contains (ax, bx); the
 // last examined record pointer is left in 0xf4134 (EDI) and the end of the table in 0xf40c0
-function objectAt(g, ax, bx, callerEdi = null) {
+// store = false: the caller keeps its registers (FUN_0006d4df: PUSHAD / POPAD around the call) and stores nothing, so the
+// registers a failed search leaves do not matter [static]
+function objectAt(g, ax, bx, callerEdi = null, store = true) {
   const m = g.m;
   let esi = S(0x1b188c);
   let edi = null; // the caller's EDI until a record passes the first two tests
@@ -1416,6 +1592,7 @@ function objectAt(g, ax, bx, callerEdi = null) {
     break;
   }
   g.setb(0x11d769, 0);
+  if (!store) return hit;
   if (edi === null) {
     if (callerEdi === null) {
       g.unsupported(0x7306d, 'FUN_000291d1 examined no record: 0xf4134 gets the caller EDI');
