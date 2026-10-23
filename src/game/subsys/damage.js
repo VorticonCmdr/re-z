@@ -10,6 +10,7 @@ import { playSample, panToScreenX, nearView } from './sound.js';
 import { dropChains, leaveSlot, releaseSpot } from './movement.js';
 import { leaveGroup } from './board.js';
 import { objectDamage } from './blast.js';
+import { cover } from '../cover.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -120,8 +121,16 @@ export function damageUnit(g, ebp, dh) {
   if (!(m.u8(ebp + 0x98) & 0x14)) {
     m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xfd);
     if (g.b(0x13c96b) !== 0) {
-      g.unsupported(0x8536d, 'damage with [0x13c96b] (blast flag)');
-      return false;
+      // 0x8536d: a blast of an object (blastObject, [0x13c96b]) marks the unit (+0x87 bit 1); a type 0x26 unit takes no damage: its hit
+      // flag is cleared and +0x8e = 2 (0x85384 -> 0x853b6, not dead)
+      m.w8(ebp + 0x87, m.u8(ebp + 0x87) | 2);
+      cover('damageBlastFlag');
+      if (m.u8(ebp + 0x30) === 0x26) {
+        m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xfb);
+        m.w16(ebp + 0x8e, 2);
+        groupAlarm(g, ebp);
+        return false;
+      }
     }
     const edi = m.u32(ebp + 8);
     if (edi !== 0xffffffff) {
@@ -269,6 +278,7 @@ function killed84827(g, ebp) {
 // the byte 0x13c965 and no [0x1c543e] test for the sample
 export function vehicleDestroyed(g, ebp, blast = false) {
   const m = g.m;
+  cover(blast ? 'vehicleBlast' : 'vehicleDestroyed');
   const ax = m.u16(ebp + 0x2c), bx = m.u16(ebp + 0x2e);
   if (blast) g.setw(0xf3e93, m.u8(ebp + 0x30));
   if (nearView(g, ax, bx) && g.b(0x107dc8) === 0 && (blast || g.b(0x1c543e) === 0)) {
@@ -325,12 +335,41 @@ export function unitDies(g, edi) {
   if (!(m.u8(edi + 0x31) & 4)) return;
   leaveSlot(g, edi); // FUN_000612c6
   const t = m.u8(edi + 0x30);
-  if (t === 0x20 || t === 0x3b) { g.unsupported(0x60a6f, 'death of a type 0x20 / 0x3b unit (FUN_00060c14)'); return; }
+  if (t === 0x20 || t === 0x3b) {
+    // 0x60a6f FUN_00060c14: the crew inside (the group's member slots +0x14..) become corpses (FUN_000611fc)
+    cover('crewCorpses');
+    const grp = S(0x1857a4) + ((0x48 * m.u8(edi + 0x5d)) & 0xffff);
+    for (let i = 0; i < 0x14; i++) {
+      const slot = m.u8(grp + 0x14 + i);
+      if (slot === 0xff) continue;
+      const member = S(0x162e54) + ((0xb8 * slot) & 0xffff);
+      if (!(m.u8(member + 0x31) & 4)) continue;
+      corpse(g, member);
+    }
+  }
   if (m.u8(edi + 0x87) & 0x10) {
     const esi = S(0x1b188c) + 0x28 * m.u8(edi + 0x36);
     if (m.u8(esi + 0x12) !== 0) m.w8(esi + 0x22, 0xff);
   }
-  if (t === 0x24) { g.unsupported(0x60a9d, 'death of a type 0x24 unit'); return; }
+  if (t === 0x24 && m.u32(edi + 0x28) !== 0x2084) {
+    // 0x60a9d: the object record the unit works on ([+0x28]) is released: with +0x87 bit 6 its +0xf bit 3 (and +0x19, +0x11) cleared, else
+    // its +6 bit 3 and +0x37; a unit with +0x6f bit 4 also clears +0xf bit 2 / +6 bit 2
+    cover('unit24dies');
+    const o = m.u32(edi + 0x28);
+    const bit6 = (m.u8(edi + 0x87) & 0x40) !== 0;
+    if (bit6) {
+      m.w8(o + 0xf, m.u8(o + 0xf) & 0xf7);
+      m.w8(o + 0x19, 0);
+      m.w8(o + 0x11, 0);
+    } else {
+      m.w8(o + 6, m.u8(o + 6) & 0xf7);
+      m.w8(o + 0x37, 0);
+    }
+    if (m.u8(edi + 0x6f) & 0x10) {
+      if (bit6) m.w8(o + 0xf, m.u8(o + 0xf) & 0xfb);
+      else m.w8(o + 6, m.u8(o + 6) & 0xfb);
+    }
+  }
   if (m.u8(edi + 0x79) === 2 && inFortArea(g, m.u16(edi + 0x2c), m.u16(edi + 0x2e))) {
     m.w16(m.u32(edi + 8) + 8, 0xffff); // a gun inside a fort area: its stat record +8 = -1
   }

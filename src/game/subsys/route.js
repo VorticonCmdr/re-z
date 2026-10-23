@@ -43,8 +43,8 @@ export function planRoute(g, ebp, rec) {
   m.w32(rec + 4, 0xffffffff);
   let esi = rec;
   if (g.d(0x134f88) === 0) {
-    esi = addWaypoint(g, esi, u.ax, u.bx);
-    if (esi === null) return routeFail(g);
+    const r = addWaypoint(g, esi, u.ax, u.bx); // 0x4bab5: its CF is not looked at (ESI stays as it was on a failure)
+    if (r !== null) esi = r;
   }
   esi = viaRegions(g, esi, dh, dl); // FUN_0004bd1d
   if (esi === null) return routeFail(g);
@@ -52,15 +52,15 @@ export function planRoute(g, ebp, rec) {
     esi = addWaypoint(g, esi, g.w(0xf3edd), g.w(0xf3edf));
     if (esi === null) return routeFail(g);
   }
-  esi = addWaypoint(g, esi, saved & 0xffff, saved >>> 16);
-  if (esi === null) return routeFail(g);
+  const last = addWaypoint(g, esi, saved & 0xffff, saved >>> 16); // 0x4bae8: its CF is not looked at either
+  if (last !== null) esi = last;
   shortcut(g); // FUN_0004bde7
   if (g.b(0x135211) === 0) smoothRoute(g); // FUN_0004bc51
   return false;
 }
 
-function routeFail(g) {
-  g.unsupported(0x4bac1, 'route planner failure after the target record was reused');
+// 0x4bac1 / 0x4bae6: the failure exit (POPAD, STC) after the target record was reused: the writes already made stay
+function routeFail() {
   return true;
 }
 

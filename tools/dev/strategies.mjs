@@ -527,3 +527,26 @@ export function* raze(c) {
   }
   for (;;) yield* c.wait(100);
 }
+
+// any level: every `PERIOD` passes the player's idle soldier squads (and robot vehicles) in turn are selected and a click on the nearest enemy
+// unit orders the attack (the attack click of the pointer; the squad walks, fights, grenades, vehicles take part). A generic player for the
+// strict runs of levels 2..20 (strat.mjs STRATEGY N LEVEL): finds the combat gates the idle games do not reach
+export function* raid(c) {
+  yield* c.wait(30);
+  const period = Number(process.env.PERIOD || 150);
+  let turn = 0;
+  for (;;) {
+    const mine = c.units(0).filter((u) => (u.type === 4 && u.member === 0xff) || (u.kind === 1 && (u.type === 0x22 || u.type === 0x20 || u.type === 0x1e)));
+    if (mine.length) {
+      const u = mine[turn++ % mine.length];
+      const foes = c.units(1).filter((e) => e.kind !== 2 || process.env.GUNS);
+      if (foes.length) {
+        foes.sort((a, b) => (a.x - u.x) ** 2 + (a.y - u.y) ** 2 - ((b.x - u.x) ** 2 + (b.y - u.y) ** 2));
+        const ok = yield* c.selectUnit(u.i);
+        if (ok) { yield* c.wait(4); yield* c.selectUnit(foes[0].i); }
+      }
+    }
+    if (c.p % 600 < period) console.log('raid', c.p, c.status());
+    yield* c.wait(period);
+  }
+}

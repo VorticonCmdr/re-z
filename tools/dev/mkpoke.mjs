@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { DATA_ROOT, ROOT } from '../../tests/unit/fixtures.js';
 import { SCENARIOS, BASES } from '../../tests/unit/pokescen.js';
-import { pokeStart } from '../../tests/unit/pokefix.js';
+import { pokeStart, oracleScript } from '../../tests/unit/pokefix.js';
 
 const DIR = path.join(DATA_ROOT, 'local/captures/oracle/poke');
 fs.mkdirSync(DIR, { recursive: true });
@@ -18,6 +18,11 @@ const metaFile = path.join(DIR, 'meta.json');
 const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : { files: {} };
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const want = process.argv.slice(2);
+if (want[0] === '--rehash') { // meta.json again from the files present (after parallel runs)
+  for (const f of fs.readdirSync(DIR)) if (f.endsWith('.emu.bin') || (f.startsWith('base_') && f.endsWith('.bin'))) meta.files[f] = sha(fs.readFileSync(path.join(DIR, f)));
+  fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
+  process.exit(0);
+}
 const PY = process.env.ORACLE_PY, IMAGE = process.env.ORACLE_IMAGE;
 if (!PY || !IMAGE) throw new Error('set ORACLE_PY and ORACLE_IMAGE');
 
@@ -55,7 +60,18 @@ for (const sc of SCENARIOS) {
   const tmp = path.join(os.tmpdir(), `poke_${process.pid}_${sc.name}.bin`);
   fs.writeFileSync(tmp, start);
   const out = path.join(DIR, sc.name);
-  oracleRun(tmp, sc.passes, out);
+  if (sc.call) {
+    // stage 1: the original function called with registers on the base (--entry FUNC --regs .. --retaddr 60000); its end state is the start of stage 2
+    const stage1 = `${out}.call`;
+    const r1 = spawnSync(PY, [path.join(ROOT, 'tools/oracle/emu_m2.py'), '--image', IMAGE, '--start-mem', tmp, '--lo', '21f000', '--entry', sc.call.entry, '--regs', sc.call.regs,
+      '--retaddr', '60000', '--ingame', '--swapticks', '4', '--tickins', '2000000', '--out', stage1], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
+    if (r1.status !== 0) throw new Error(`oracle call failed for ${sc.name}`);
+    if (sc.passes > 0) {
+      fs.copyFileSync(`${stage1}.emu.bin`, tmp);
+      oracleRun(tmp, sc.passes, out, sc.at ? ['--script', oracleScript(sc.at)] : []);
+    } else fs.copyFileSync(`${stage1}.emu.bin`, `${out}.emu.bin`);
+    for (const x of ['emu.bin', 'emu.json', 'log']) fs.rmSync(`${stage1}.${x}`, { force: true });
+  } else oracleRun(tmp, sc.passes, out, sc.at ? ['--script', oracleScript(sc.at)] : []);
   fs.rmSync(tmp);
   meta.files[`${sc.name}.emu.bin`] = sha(fs.readFileSync(`${out}.emu.bin`));
   for (const x of ['emu.json', 'log']) fs.rmSync(`${out}.${x}`, { force: true });

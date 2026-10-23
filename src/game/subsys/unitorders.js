@@ -2,6 +2,7 @@
 // update before the state handler), the order handlers of table 0x13b994 and the unit states
 // that a selection or an order starts (0x2a turn, 0x25 acknowledge, 0 stand up). Static
 // addresses in comments; untranslated branches stop with g.unsupported.
+import { membersUndo } from './takeover.js';
 import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { randRange } from './fxcommon.js';
@@ -79,7 +80,7 @@ export function orderStep(g, ebp) {
     return;
   }
   if (mixedBit5(g, g.d(0xf3f84))) return;
-  membersBit4(g, ebp); // FUN_00063cbd
+  membersUndo(g, ebp); // FUN_00063cbd
   cancelFetch(g, ebp); // FUN_0007a659
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);
   const k = m.u8(ebp + 0x5a);
@@ -103,18 +104,6 @@ function mixedBit5(g, grp) {
     return false;
   };
   return scan(true) && scan(false);
-}
-
-// FUN_00063cbd -> FUN_00063cf0 for every group member with +0x87 bit 4
-function membersBit4(g, ebp) {
-  const m = g.m;
-  const esi = S(0x1857b7) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
-  for (let i = 0; i < 0x15; i++) {
-    const u = m.u8(esi + i);
-    if (u === 0xff) continue;
-    const e = S(UNIT0) + ((0xb8 * u) & 0xffff);
-    if (m.u8(e + 0x87) & 0x10) g.unsupported(0x63cf9, 'member with +0x87 bit 4 (FUN_00063cf0)');
-  }
 }
 
 // FUN_0007a659: a leader's members that fetch (+0x5a = 5 / -5 with +0x50 = 0xd80) stop

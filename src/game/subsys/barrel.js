@@ -7,7 +7,7 @@ import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
 import { spawnParticles, spawnSparks, spawnDebris } from './particles.js';
 import { explosion } from './blast.js';
-import { playSample } from './sound.js';
+import { playSample, nearView } from './sound.js';
 
 const w16 = (v) => v & 0xffff;
 const s16 = (v) => (v << 16) >> 16;
@@ -74,12 +74,14 @@ CODE_CALLBACKS.set(0x6b833, (g, { ebp }) => {
 // the view (FUN_00082d00; only AX of a landing is modelled: outside the view's x range the answer is
 // certain), a blast of 0x28 at its position (FUN_00082e0c with [0x13c967] = 1); on water the particle is
 // freed, else it turns into a smoke puff (sprite 0x1d9) with sparks and debris around it
-CODE_CALLBACKS.set(0x6b87f, (g, { ebp, ax }) => {
+CODE_CALLBACKS.set(0x6b87f, (g, { ebp, ax, bx }) => {
   const m = g.m;
   if (ax === null || ax === undefined) { g.unsupported(0x6b87f, 'barrel piece expiring by its life: AX/BX of the particle loop unknown'); return; }
-  const dx = s16(ax - g.w(0xf3f60));
-  const far = dx < -0x30 || dx > s16(g.w(0xf4104) + 0x20);
-  if (!far) { g.unsupported(0x6b886, 'barrel piece landing near the view: BX of the particle loop unknown'); return; }
+  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0) { // 0x6b886: FUN_00082d00 CLC; the sample 0x1e once per pass
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x1e));
+    g.setb(0x107dc8, 1);
+  }
   const pos = () => [w16(m.u16(ebp + 6) + g.w(0x1398c0)), w16(m.u16(ebp + 8) + g.w(0x1398c2))];
   let [px, py] = pos();
   const esi = mapCell(px, py) + 0x4000;

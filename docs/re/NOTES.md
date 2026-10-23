@@ -3147,6 +3147,45 @@ of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed
   particle loop: the particle step would have to keep its screen y).
 
 
+## Late-level gates, turret position targets, poke scenarios (src/game/subsys/turretpos.js, takeover.js, crewfire.js, bridge.js, soldierfire.js, levelunits.js; tests/unit/poke.test.js)
+
+Evidence tags as above. New method [oracle]: **poke scenarios** (tests/unit/pokescen.js, tools/dev/mkpoke.mjs, docs/evidence/levels.md "Poke scenarios"): a path the compared games do not reach is forced by changing bytes of a loop-head
+dump (`pokes`, at the start; `at`, delivered at a loop head: the oracle's `@14741#N:poke:`), or by calling the original function with registers (`call`: `--entry FUNC --regs .. --retaddr 60000`, then the passes
+continue from its end state); the port and the oracle run the same bytes and the whole memory is compared. Coverage marks (src/game/cover.js, `cover('name')`) prove that a scenario reaches the branch it is
+named for; the test asserts them. Bases that are oracle loop heads (`oracle: true`) start a late part of a level at the oracle's own state (levels 9, 11..15, 17).
+
+- Turret position targets, FUN_00074a95 branch 0x74ab9 (turretpos.js; guns and vehicles ordered to shoot at ground: stat record +0xe / +0x10 not 0xfb2e / 0xef1f): out of range (0x74aef) aims at the point;
+  the object box test of +0xad (FUN_00049557; 0x74ccc), a marked box record (FUN_0002acb0; 0x74cb4: the group order is complete), a building door (FUN_00028baf; its CL compare is the POPAD-restored
+  low byte of the target x: the original's quirk), an alive building of the player's team (+0x6f bit 4), FUN_0007509f's aim point search (the target, one random neighbour of the 3 x 3 table 0x13aa84, the nine
+  neighbours with the range one lower; none: the "go" speech FUN_000461d8 and the object box test; found: the shot record list 0x1cd2ac) with FUN_000755b8 (terrain class and range), then 0x74ce4
+  (a moving vehicle stops: stat +0x17 bit 0, +0x62 bit 6, FUN_0007a326) or 0x74c45 (the order ends: a gun takes 0x74db0, a vehicle STC). [oracle: gun-pos-direct / -blocked / -range / -objbox / -boxrec / -edge1 / -edge2,
+  veh-pos, veh-pos-moving] The type 0x26 branch (FUN_0007533e) stays gated. Own-team group / unit targets (0x74d7f / 0x74fc2): FUN_000826f9 returns at once unless [0x6593e] is set [oracle: gun-own-group, gun-own-unit].
+  FUN_0007483c's shell lead returns its carry (STC at 0x74992 after the state checks) for the non-tank types too (0x74f08 was gated for it).
+- Unit states 0x47 (FUN_0007455d, kind 0x10 soldier fire: frame 1 is the shot FUN_00060307, frame 2 the continuation = state 5's 0x74480) and 0x41 (FUN_00074645, kind 0xf: the shot FUN_000603bb, the 0x746ee target check,
+  an attack order 0xfb becomes 5) (soldierfire.js) [oracle: levels 13, 12 from the stop to the level end: l13-fire47, l12-flame41]. Found: FUN_00028938's weapon range for a soldier kind without a stat record ([+8] = -1)
+  reads the byte at linear 4 (the real-mode vector table: env.lowMemory, 0xf4 in DOSBox); FUN_00085344's blast flag branch ([0x13c96b]: +0x87 bit 1, a type 0x26 unit takes no damage) was gated; the message bar text
+  pointer of FUN_00012564 is the relocated immediate (timers.js stored the static address).
+- Death of a type 0x24 unit (0x60a9d, damage.js unitDies): the object record it works on ([+0x28]) is released (+0xf bit 3 / +0x19 / +0x11 with +0x87 bit 6, else +6 bit 3 / +0x37; +0x6f bit 4 also bit 2) [oracle: levels 14, 15].
+- A leader takes over the object of type word 0x1435 at its group target (FUN_00079145 from 0x791a0, takeover.js): FUN_00079749 (another group reserved it), FUN_00063f27 (the cells beside it), the member walks to the cells beside the object
+  (FUN_000792ed; a member already on a job leaves the group: FUN_00075c99 = board.js splitMember), the squad enters it (walk end of +0x87 bit 4: 0x794d0, FUN_000796df, formation spot 0x77413; states 0x3d / 0x3e / 0x40 =
+  FUN_00063a2b / 00063b25 / 00063a5d), and the leader becomes the vehicle when every member is in (FUN_00063b70; FUN_00063c30 clears the members' +0x87 bits 3 / 4, +0xaf and the WORD +0x36); the undo FUN_00063cbd /
+  FUN_00063cf0 / FUN_00063c82 (also at 0x5f972 when the object vanished under a state 0x3d unit). [oracle: levels 11, 17 (l11-takeover, l17-takeover)]
+- Vehicle type 0x20, state 0x38 (crewfire.js; FUN_0001f590 = state 9 + FUN_00057466 + the crew's fire FUN_0001f5c1): the four ports (FUN_0001fd0c..: FUN_0001fd68 = the nearest enemy in range and live, direction offsets 2, -2, 0, 4), the shots
+  FUN_0001f7c7 / FUN_0001fb44 by the crew variant +0x8b (3 missile, 0xf shot, 0x10 and others bullet), the burst of the vehicle's own fire FUN_0001f6b8 (turret fire 0x58310 and order-point fire 0x57713).
+  [oracle: levels 11, 17 run the wrapper and the update only (no enemy in range); the crew's fire and the burst: scenario tank-crew] 
+- Idle / special animation states 0x1e, 0x20, 0x24, 0x27, 0x28, 0x29, 0x2c, 0x30, 0x43, 0x46, 0x10, 0x11, 0x12, 6, 0x16 (levelunits.js) [oracle: 0x29 level 16, 0x43 level 10, 0x20 level 15; the rest static]. Not translated: 3 (FUN_00060835),
+  0x3c / 0x3f (FUN_000258a8), 0x48 (FUN_00063f98: FUN_0007979d needs the caller's ESI).
+- Route planner failure (0x4bac1): FUN_0004bd84's carry is not looked at for the first and the last waypoint (ESI stays as it was): the port treated them as failures [oracle: level 20].
+- An explosion on a bridge (0x83192: FUN_0002aa42, bridge.js): the box record of 0xff3d4, damage, half-damage flag (debris FUN_0002abfd / FUN_0002ab8e through FUN_0002b1b2 = FUN_0006aea7, init 0x6aeca), destruction (the shooter's speech 0x726,
+  FUN_00082794, FUN_000638dc kills the units on it but guns, FUN_0004943b removes objects and restores the cells from the record +0x14, FUN_0002ad2a turns the cells to class 0x32 / 0x2f, FUN_0002b0d5 cuts the route region,
+  [0x1f21bc]); the shooter of a destroyed bridge loses its attack (0x831a2) [oracle: level 9 from pass 4340 to the end; bridge-half, bridge-destroyed, bridge-destroyed-v].
+- Particle expiry registers: a landing's BX (the particle's screen y) is kept (g.particleBx) for the callbacks of barrel pieces 0x6b87f (sample 0x1e) and fort debris 0x6b734 (sample 1) [oracle: level 20]; a life expiry still needs the previous iteration's AX / BX (gated).
+- The random event (FUN_00042f5f, FUN_00042fbc; timers.js remarkEvent) and its overlay animation (FUN_00042cb7, FUN_00042e77; misc2.js) [oracle: random-remark-a / -b by calling FUN_00042fbc; its 1 / 60 roll needs [0x1c5424] = 0].
+- The selected unit entering a repair bay / a type 0x24 unit ending its trip (FUN_00077f20) releases the selection (FUN_00067945, [0xf3deb] = 0) [static].
+- Vehicle destroyed by a blast (0x850e9), a soldier killed by a blast (FUN_0008479d), building damage / destruction / rebuild on level 1's buildings of types 8 and 4 [oracle: blast-vehicle, blast-soldier, building-damage-t8, -t4].
+- Level 1 whole games are unchanged. Building destroy routine of type 3: the table entry 0x402d1 + 3 * 4 is 0xffffffff (the original would crash; not a building type).
+
+
 ## Level 1 whole games: scripted players, the win, the defeat (tools/dev/strat*.mjs, tests/unit/level1play.test.js; docs/evidence/levels.md "Level 1 whole games")
 
 Evidence tags: [static] listing; [oracle] tools/oracle/emu_m2.py --ingame --swapticks 4 --tickins 2000000 --ail-returns from level 1's first loop head with the

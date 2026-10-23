@@ -5,6 +5,7 @@
 // record found for the damage list (FUN_0003f8be), the vehicle being repaired inside it killed, and
 // every unit inside its footprint killed by the explosion (FUN_000638dc, FUN_0008479d). Static
 // addresses [static; oracle: tests/unit/economy.test.js].
+import { cover } from '../cover.js';
 import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { spawnParticles } from './particles.js';
@@ -87,6 +88,7 @@ export function buildingDestroyed(g, ebp) {
   g.setb(0x11d5d2, 1);
   if (g.d(0x11eab4) === ebp) g.setd(0x11eab4, 0);
   const type = m.u8(ebp + 4);
+  cover('buildingDestroyed:' + type);
   if (type === 2) { // the fort's factory record: just freed
     m.w32(ebp + 0x4b, 0xffffffff);
     m.w8(ebp + 4, 0xff);

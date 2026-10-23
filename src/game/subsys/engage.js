@@ -20,6 +20,7 @@ import { createProjectile, createMissile } from './projectiles.js';
 import { orderDone, orderAtOwnPlace } from './walk.js';
 import { stateIdle } from './states.js';
 import { turretPosition } from './turretpos.js';
+import { tankBurst } from './crewfire.js';
 import { cover } from '../cover.js';
 
 const UNITS = S(0x162e54);
@@ -675,7 +676,7 @@ export function walkToUnit(g, ebp, esi) {
 
 // FUN_000607b9 ([0x1396ad] = 1): drop the chains, the path +0x14 = a free waypoint at (ax, bx),
 // +0x31 bit 5 cleared. Returns CF (no free waypoint).
-function newPathTo(g, ebp, ax, bx) {
+export function newPathTo(g, ebp, ax, bx) {
   const m = g.m;
   g.setb(0x1396ad, 1);
   let edi = S(0xd7adb);
@@ -1210,7 +1211,18 @@ function fireShell(g, ebp) {
   g.setb(0x138afc, 0);
   const t = m.u8(ebp + 0x30);
   if (t === 0x18) return fireMissiles(g, ebp); // 0x584bf
-  if (t === 0x20) { g.unsupported(0x58310, 'type 0x20 fires (FUN_0001f6b8)'); return false; }
+  if (t === 0x20) {
+    cover('fireShell20');
+    // 0x58310: the burst of the crew (FUN_0001f6b8) at the turret target; a variant other than 3 fires at position targets only
+    const edi20 = m.u32(ebp + 8);
+    if (m.u8(ebp + 0x8b) !== 3 && (m.u16(edi20 + 0xe) === 0xfb2e || m.u16(edi20 + 0xe) === 0xef1f)) return false;
+    const p = muzzleOffset(g, ebp, edi20, muzzle(g, ebp, edi20)); // FUN_0005872b, FUN_000587ef
+    g.setb(0xff302, m.u8(ebp + 0x76));
+    const r = turretTarget(g, ebp, p.cx, p.dx, p.ax, p.bx);
+    if (r === null) return false;
+    tankBurst(g, ebp, r.cx & 0xffff, r.dx & 0xffff);
+    return true;
+  }
   if (t === 0x24) return false; // 0x5830e: STC
   if (t !== 0x22) return fireGeneric(g, ebp);
   const edi = m.u32(ebp + 8);

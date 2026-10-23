@@ -6,6 +6,8 @@
 // Pokes: [static address, hex bytes in memory order] (the addresses of docs/re/NOTES.md; tools/dev/poke_dump.mjs). A scenario that never
 // runs its branch proves nothing: `cover` lists the coverage marks (src/game/cover.js) it must reach.
 const UNIT = (i) => 0x162e54 + 0xb8 * i;
+// move a unit to (x, y) (map position, its 128-pixel sector byte +0x38)
+const moveUnit = (unit, x, y) => [[UNIT(unit) + 0x2c, le16(x)], [UNIT(unit) + 0x2e, le16(y)], [UNIT(unit) + 0x38, ((x >> 7) + ((y >> 7) << 4)).toString(16).padStart(2, '0')]];
 const le16 = (v) => [v & 0xff, v >> 8].map((b) => b.toString(16).padStart(2, '0')).join('');
 // the attack-ground order of a gun (order 2, FUN_0007b2a3 / FUN_0007b361 run by the order step): the target in the order words +0x50 / +0x52
 const gunAim = (unit, x, y) => [[UNIT(unit) + 0x50, le16(x)], [UNIT(unit) + 0x52, le16(y)], [UNIT(unit) + 0x5a, '02']];
@@ -19,6 +21,21 @@ export const BASES = {
   l1_4290: { level: 1, pass: 4290 },
   // the oracle's own loop head after `pass` passes of the level (the port's strict run stops at an untranslated path there)
   l13_4600: { level: 13, pass: 4600, oracle: true },
+  l12_4999: { level: 12, pass: 4999, oracle: true },
+  l14_5090: { level: 14, pass: 5090, oracle: true },
+  l15_3598: { level: 15, pass: 3598, oracle: true },
+  l11_3414: { level: 11, pass: 3414, oracle: true },
+  l9_4340: { level: 9, pass: 4340, oracle: true },
+  // the oracle's loop heads of the earlier fixtures (play/NN_pN.emu.bin, eco/lN_pM.emu.bin: pass 2983 = play 03_p2983, 5159 = eco l6_p2439 ...)
+  l3_2983: { level: 3, pass: 2983, oracle: true },
+  l6_5159: { level: 6, pass: 5159, oracle: true },
+  l8_3947: { level: 8, pass: 3947, oracle: true },
+  l10_4400: { level: 10, pass: 4400, oracle: true },
+  l16_2841: { level: 16, pass: 2841, oracle: true },
+  l18_4683: { level: 18, pass: 4683, oracle: true },
+  l19_2377: { level: 19, pass: 2377, oracle: true },
+  l20_2202: { level: 20, pass: 2202, oracle: true },
+  l17_3922: { level: 17, pass: 3922, oracle: true },
 };
 // level 1, unit 9 = the player's fort gun at (447, 1049): range (15 + 1) * 8 pixels; the only passable cells around it: x >= 452, y >= 1062
 export const SCENARIOS = [
@@ -34,4 +51,31 @@ export const SCENARIOS = [
   { name: 'veh-pos', start: 'l1_4290', passes: 150, pokes: vehAim(5, 0x177fcc, 440, 1060), cover: ['search:random', 'search:loop', 'turretPos:ce4'], what: 'the jeep (unit 5, level 1 pass 4290) shoots at a ground position (0x5815b)' },
   { name: 'veh-pos-moving', start: 'l1_4290', passes: 150, pokes: [...vehAim(5, 0x177fcc, 440, 1060), [0x177fcc + 0x17, '01']], cover: ['turretPos:ce4'], what: 'the same with the stat record\'s moving bit (0x74cf6: the move is stopped)' },
   { name: 'l13-fire47', start: 'l13_4600', passes: 1430, pokes: [], cover: ['state47'], what: 'level 13 from pass 4600 to the level end: the kind 0x10 soldiers fire in state 0x47 (FUN_0007455d; the weapon range of a soldier without a stat record reads linear 4)' },
+  { name: 'l12-flame41', start: 'l12_4999', passes: 976, pokes: [], cover: ['state41', 'damageBlastFlag'], what: 'level 12 from pass 4999 to the level end: the kind 0xf soldiers burn in state 0x41 (FUN_00074645) and the blast flag damage of FUN_00085344 (0x8536d)' },
+  { name: 'l14-unit24dies', start: 'l14_5090', passes: 1400, pokes: [], cover: ['unit24dies', 'state47'], what: 'level 14 from pass 5090: a type 0x24 unit dies (FUN_00060a52, 0x60a9d: the object it works on is released)' },
+  { name: 'l15-unit24dies', start: 'l15_3598', passes: 3000, pokes: [], cover: ['unit24dies'], what: 'level 15 from pass 3598 for 3000 passes: type 0x24 units die (0x60a9d)' },
+  { name: 'l11-takeover', start: 'l11_3414', passes: 953, pokes: [], cover: ['takeover:go', 'enterReserved:go', 'stateInside:board', 'state38'], what: 'level 11 from pass 3414 to the level end: a squad takes over the type-0x1435 object (FUN_00079145 0x791a0, FUN_000792ed), its members walk in (0x794d0, FUN_000796df, states 0x3d / 0x3e: FUN_00063b70), the vehicle of type 0x20 in state 0x38 (FUN_0001f590)' },
+  { name: 'l17-takeover', start: 'l17_3922', passes: 3000, pokes: [], cover: ['takeover:go', 'enterReserved:go', 'stateInside:board', 'state38', 'state47'], what: 'level 17 from pass 3922 for 3000 passes: three takeovers, vehicles of type 0x20, state 0x47' },
+  { name: 'tank-crew', start: 'l17_3922', passes: 600, pokes: [], at: [[400, moveUnit(7, 751, 1647)]], cover: ['state38', 'crewFire'], what: 'level 17 from pass 3922: the type-0x20 vehicle 28 (a taken-over object, state 0x38) with its crew in the ports (FUN_0001f5c1) shoots at a soldier of the other team moved next to it at pass 400' },
+  // the original function called with registers on the base (tools/dev/mkpoke.mjs: --entry FUNC --regs .. --retaddr 60000), then `passes` passes; `args` are the port's arguments of the same call
+  { name: 'blast-vehicle', start: 'l1_4290', passes: 80, pokes: [[0x177fcc + 8, '0100']], call: { entry: '85003', regs: 'eax=15e,ebx=3d4,edx=30,ebp=s1c0000', fn: 'blast', args: { ax: 350, bx: 980, dl: 0x30, ebp: 0x1c0000 } }, cover: ['vehicleBlast'], what: 'a blast of strength 0x30 next to the jeep (unit 5, 1 hit point left, poked): FUN_00085003, the vehicle destroyed by a blast (0x850e9, FUN_00085115), its wreck and burning pieces' },
+  { name: 'blast-soldier', start: 'l1_4290', passes: 80, pokes: [[UNIT(0) + 0x3a, '01']], call: { entry: '85003', regs: 'eax=15e,ebx=3c0,edx=30,ebp=s1c0000', fn: 'blast', args: { ax: 350, bx: 960, dl: 0x30, ebp: 0x1c0000 } }, cover: ['soldierKilledByBlast'], what: 'a blast of strength 0x30 next to soldier 0 (1 hit point left, poked): the soldier killed by an explosion (FUN_0008479d, body parts)' },
+  { name: 'building-damage-t8', start: 'l1_0', passes: 400, at: [[1, [[0x17c0d8 + 3 * 0x50 + 0x45, 'b80b0000']]]], pokes: [[0x17c0d8 + 3 * 0x50 + 0x1c, 'c800']], call: { entry: '3f7cb', regs: 'eax=2bc,ebx=395,edx=ff,ebp=s1c0000', fn: 'buildingDamage', args: { ax: 700, bx: 917, dl: 0xff, ebp: 0x1c0000 } }, cover: ['buildingDestroyed:8', 'rebuildStart'], what: 'level 1 power station (building 3, type 8) with 200 of 1500 hit points (poked) takes 255: destroyed (FUN_0003f7cb, FUN_0003ea87); its rebuild counter +0x45 = 3000 (poked at pass 1) runs out: the rebuild (0x3f1bd, FUN_0003f715)' },
+  { name: 'building-damage-t4', start: 'l1_0', passes: 400, pokes: [[0x17c0d8 + 0 * 0x50 + 0x1c, 'c800']], call: { entry: '3f7cb', regs: 'eax=7b,ebx=395,edx=ff,ebp=s1c0000', fn: 'buildingDamage', args: { ax: 123, bx: 917, dl: 0xff, ebp: 0x1c0000 } }, cover: ['buildingDestroyed:4'], what: 'level 1 factory (building 0, type 4) with 200 of 2000 hit points takes 255' },
+  // level 9's bridges (box records 0xff3d4: 0 and 3, 4 vertical, 1 and 2 horizontal; hit points 600): a blast of strength 100 on a bridge cell (the cell at (X, Y) is hit by a blast at (X - 0xc, Y - 0x20))
+  { name: 'bridge-half', start: 'l9_4340', passes: 60, pokes: [[0xff3d4 + 1 * 0x1a + 8, '9001']], call: { entry: '85003', regs: 'eax=f4,ebx=310,edx=64,ebp=s1c0000', fn: 'blast', args: { ax: 244, bx: 784, dl: 0x64, ebp: 0x1c0000 } }, cover: ['bridge:half'], what: 'a horizontal bridge (record 1) with 400 of 600 hit points takes 100: down to half, the debris along it (FUN_0002aa42 0x2ab51, FUN_0002ab8e / FUN_0002abfd with only the middle ones)' },
+  { name: 'bridge-destroyed', start: 'l9_4340', passes: 200, pokes: [[0xff3d4 + 1 * 0x1a + 8, '6400']], call: { entry: '85003', regs: 'eax=f4,ebx=310,edx=64,ebp=s1c0000', fn: 'blast', args: { ax: 244, bx: 784, dl: 0x64, ebp: 0x1c0000 } }, cover: ['bridge:destroyed'], what: 'the same bridge with 100 hit points takes 100: destroyed (the speech, the debris, units and objects on it, the cells under it turn to water, the route region is cut, FUN_000638dc, FUN_0004943b, FUN_0002ad2a, FUN_0002b0d5)' },
+  { name: 'bridge-destroyed-v', start: 'l9_4340', passes: 200, pokes: [[0xff3d4 + 0 * 0x1a + 8, '6400']], call: { entry: '85003', regs: 'eax=2f6,ebx=1b6,edx=64,ebp=s1c0000', fn: 'blast', args: { ax: 758, bx: 438, dl: 0x64, ebp: 0x1c0000 } }, cover: ['bridge:destroyed'], what: 'a vertical bridge (record 0) destroyed' },
+  { name: 'random-remark-a', start: 'l1_0', passes: 40, pokes: [[0xf3cdf, '3412']], call: { entry: '42fbc', regs: '', fn: 'remarkEvent', args: {} }, cover: ['remarkEvent'], what: 'the random event FUN_00042fbc called (not by its 1 / 60 roll, which needs [0x1c5424] = 0): a territory cell, the request words 0x1d6271..' },
+  { name: 'random-remark-b', start: 'l1_0', passes: 40, pokes: [[0xf3cdf, '7856']], call: { entry: '42fbc', regs: '', fn: 'remarkEvent', args: {} }, cover: [], what: 'the same with another random word' },
+  { name: 'tank-dies', start: 'l17_3922', passes: 600, pokes: [], at: [[400, [...moveUnit(7, 751, 1647), ...vehAim(28, 0x178470, 751, 1647)]]], cover: ['state38', 'crewCorpses'], what: 'the same vehicle ordered at a blocked ground point beside it dies at pass 417 (the gun port fight): its crew becomes corpses (FUN_00060a52 -> FUN_00060c14, FUN_000611fc)' },
+  // late parts of levels up to their level end (the oracle fixtures of the economy / play tests end earlier: levels.md "Play", "Economy")
+  { name: 'l6-late', start: 'l6_5159', passes: 1010, pokes: [], cover: [], what: 'level 6 from pass 5159 to its level end (6176)' },
+  { name: 'l8-late', start: 'l8_3947', passes: 1650, pokes: [], cover: [], what: 'level 8 from pass 3947 to its level end (5601)' },
+  { name: 'l3-late', start: 'l3_2983', passes: 3530, pokes: [], cover: [], what: 'level 3 from pass 2983 to its level end (6521)' },
+  { name: 'l19-late', start: 'l19_2377', passes: 3920, pokes: [], cover: [], what: 'level 19 from pass 2377 to its level end (6307)' },
+  { name: 'l10-late', start: 'l10_4400', passes: 2690, pokes: [], cover: [], what: 'level 10 from pass 4400 to its level end (7100): state 0x43' },
+  { name: 'l16-late', start: 'l16_2841', passes: 2940, pokes: [], cover: [], what: 'level 16 from pass 2841 to its level end (5789): state 0x29' },
+  { name: 'l20-late', start: 'l20_2202', passes: 3060, pokes: [], cover: [], what: 'level 20 from pass 2202 to its level end (5269): the route planner failure 0x4bac1, the landing of fort debris near the view' },
+  { name: 'l18-late', start: 'l18_4683', passes: 2500, pokes: [], cover: [], what: 'level 18 from pass 4683 for 2500 passes' },
 ];

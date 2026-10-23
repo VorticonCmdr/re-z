@@ -12,6 +12,7 @@ import { parkVehicle, advancePath, followPath, startMove, regroup, clearMode89, 
 import { randRange, buildingAt } from './unitsprites.js';
 import { roll02 } from './states.js';
 import { enterObject, followUnit } from './board.js';
+import { takeObject, walkEndedAtJob } from './takeover.js';
 import { gatherArrived, joinArrived } from './idle.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { issueCommand, stopPending, stopUnit } from './orders.js';
@@ -976,7 +977,7 @@ export function markerNear(g, ax, bx) {
 
 // FUN_00063987: for a leader whose group order is 1 (move): is the group target inside an
 // object listed in 0x10746f (CF, EAX = record index), or near a marker (CF, EAX = -id)?
-function objectAtGroupTarget(g, ebp, dh) {
+export function objectAtGroupTarget(g, ebp, dh) {
   const m = g.m;
   const none = { cf: false, eax: null };
   if (ebp === S(0x16dad4) || m.u8(ebp + 0x5c) !== 0xff) return none;
@@ -1022,8 +1023,7 @@ export function boarding(g, ebp) {
   // 0x79185: only an object of type word 0x1435 at the group target is taken over here
   const esi = S(0x1b188c) + ((0x28 * dh) & 0xffff);
   if (m.u16(m.u32(esi + 4)) !== 0x1435) return false;
-  g.unsupported(0x791a0, 'leader taking over the type-0x1435 object at the group target (0x79749, 0x63f27, 0x57379, 0x792ed)');
-  return true;
+  return takeObject(g, ebp, esi); // 0x791a0
 }
 
 // FUN_00078d2a: sum of the byte +0x95 over the 0x15 member slots (+0x13..) of the unit's
@@ -1262,7 +1262,7 @@ export function walkEnded(g, ebp) {
     m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
   }
   m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xbf);
-  if (m.u8(ebp + 0x87) & 0x10) { g.unsupported(0x794d0, 'walk ended inside a vehicle (+0x87 bit 4)'); return; }
+  if (m.u8(ebp + 0x87) & 0x10) { walkEndedAtJob(g, ebp); return; } // 0x794d0
   if (m.u8(ebp + 0x5b) !== 0) {
     if (boardingEnded(g, ebp)) return;
   } else if (m.u8(ebp + 0x6f) & 1) {
@@ -1303,8 +1303,10 @@ export function walkEnded(g, ebp) {
         // FUN_000773d5 returned CF (the unit sits in a vehicle slot, +0x31 bit 3) with AX / BX untouched: AH from the
         // EAX FUN_0007a395 left (0 or 0xff after a reached last waypoint), AL = the group's flags (+9) before the OR,
         // BX = the low word of the group record pointer (EBX); then FUN_0007a04e walks there
-        if (adv.eax === null || adv.eax === undefined) { g.unsupported(0x794af, 'formation spot not available (AX undefined: FUN_0007a395 left the caller\'s EAX)'); return; }
-        startMove(g, ebp, (((adv.eax & 0xff00) | old) & 0xffff), g.d(0xf3f84) & 0xffff);
+        // FUN_0007a395 without a path leaves the caller's EAX (AL cleared): at 0x79467 that is what FUN_00078d78 (the step's sector update, 0x7908a /
+        // 0x73b8f) left in AX, ((x >> 7) + ((y >> 7) << 4)) & 0xffff [static]
+        const eaxIn = adv.eax === null || adv.eax === undefined ? (((m.u16(ebp + 0x2c) >> 7) + ((m.u16(ebp + 0x2e) >> 7) << 4)) & 0xffff) : adv.eax;
+        startMove(g, ebp, (((eaxIn & 0xff00) | old) & 0xffff), g.d(0xf3f84) & 0xffff);
         return;
       }
       startMove(g, ebp, spot.ax, spot.bx);

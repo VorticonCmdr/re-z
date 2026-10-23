@@ -1,5 +1,7 @@
 // do_robots (FUN_0005f8ad) and the per-unit update (FUN_0005f92f) with its state handlers.
 import { randomUnusedBit } from './orders.js';
+import { membersUndo, membersDie } from './takeover.js';
+import { cover } from '../cover.js';
 import { speechRequest } from './speech.js';
 import { S } from '../memory.js';
 import { register } from '../pass.js';
@@ -226,7 +228,9 @@ export function updateUnit(g, ebp) {
     if (m.u16(esi) === 0xffff) {
       m.w8(ebp + 0x35, 0);
       m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xe7);
-      g.unsupported(0x5f972, 'state 0x3d cleanup (FUN_00063cbd/63c82)');
+      cover('state3dCleanup');
+      membersUndo(g, ebp); // FUN_00063cbd
+      membersDie(g, ebp); // FUN_00063c82
     }
   }
   if (m.u8(ebp + 0x79) === 3) setAnimTables(g, ebp);

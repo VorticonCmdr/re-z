@@ -238,6 +238,27 @@ CODE_CALLBACKS.set(0x6adc3, (g, { ebp }) => {
   m.w16(ebp + 0x20, ((rand(g, 0x6adde) & 0x3f) - 0x20) & 0xffff);
   m.w16(ebp + 0x1e, 0);
 });
+// FUN_0006aea7's particle (init 0x6aeca, expiry 0x6adef as the rocks): a big rock thrown from a destroyed bridge (frame +0x19 = rand & 3, a
+// velocity of 20-ish pixels per axis, climb -max(3, (rand & 0xf) - 3), life 0x1f4, spinning)
+CODE_CALLBACKS.set(0x6aeca, (g, { ebp }) => {
+  const m = g.m;
+  m.w8(ebp + 0x19, rand(g, 0x6aecf) & 3);
+  const r = rand(g, 0x6aed9);
+  let al = r & 0x1f, ah = (r >> 8) & 0x1f;
+  al = (al + (al >> 2)) & 0xff;
+  ah = (ah + (ah >> 2)) & 0xff;
+  m.w8(ebp + 0xa, (al - 0x14) & 0xff);
+  m.w8(ebp + 0xb, (ah - 0x14) & 0xff);
+  let c = ((rand(g, 0x6aefa) & 0xf) - 3) | 0;
+  if (c < 3) c = 3;
+  m.w8(ebp + 0xc, (-c) & 0xff);
+  m.w8(ebp + 0xd, 1);
+  m.w8(ebp + 0xe, 3);
+  m.w32(ebp + 0x14, S(0x6adef));
+  m.w16(ebp + 0x12, 0x1f4);
+  m.w16(ebp + 0x20, ((rand(g, 0x6af23) & 0x3f) - 0x20) & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+});
 CODE_CALLBACKS.set(0x6adef, (g, { ebp }) => {
   const m = g.m;
   g.setw(0xf3d47, (m.u16(ebp + 6) + g.w(0x1398c0) - 0x98) & 0xffff);
@@ -560,7 +581,8 @@ export function doPixelFx(g) {
     const life = (m.u16(ebp + 0x12) - 1) & 0xffff;
     m.w16(ebp + 0x12, life);
     let state = life & 0x8000 ? 'expire' : 'move';
-    g.particleAx = null; // AX at the life expiry 0x6c20c: the previous iteration's (not modelled)
+    g.particleAx = null; // AX / BX at the life expiry 0x6c20c: the previous iteration's (not modelled)
+    g.particleBx = null;
     for (;;) {
       if (state === 'move') {
         state = particleStep(g, ebp);
@@ -573,7 +595,7 @@ export function doPixelFx(g) {
         m.w8(esi + 0xb, m.u8(ebp + 0x23));
       }
       const cb = m.u32(ebp + 0x14);
-      callCode(g, cb, { ebp, ax: g.particleAx }, 0x6c631);
+      callCode(g, cb, { ebp, ax: g.particleAx, bx: g.particleBx }, 0x6c631);
       if (!CODE_CALLBACKS.has((cb - D_CODE) >>> 0)) break; // gated expiry (non-strict): leave the particle
       if (m.s16(ebp + 4) < 0) break;
       if (m.u16(ebp) === FREE) break;
@@ -733,6 +755,7 @@ function particleStep(g, ebp) {
   const z = m.s16(ebp + 4) + s8(m.u8(ebp + 0xc));
   m.w16(ebp + 4, z & 0xffff);
   g.particleAx = s8(m.u8(ebp + 0xc)) & 0xffff; // AX at a landing expiry: CBW of +0xc (0x6c595)
+  g.particleBx = bx & 0xffff; // BX there: the screen y of the particle (0x6c24e; the draw calls are taken to keep it)
   if (z > 0) {
     m.w16(ebp + 4, 0);
     if (!(m.u8(ebp + 0x18) & 1)) return 'expire';

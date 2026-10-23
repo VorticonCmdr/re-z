@@ -4,6 +4,7 @@ import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { rand } from '../core.js';
 import { startMove } from './movement.js';
+import { randRange } from './fxcommon.js';
 import { buildingAt } from './unitsprites.js';
 import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { drawPage } from '../svga.js';
@@ -157,9 +158,98 @@ export function vehicleChecks(g) {
 
 // ---- FUN_00042bbf: overlay animations (two 6-dword records 0x1d6271 / 0x1d6289)
 // FUN_00042cb7: one record; idle when its position (0x1d6271/0x1d6275) is zero
+// The request (words 0x1d6271..: x, y, frame, sequence, countdown, table at 0x1d6285 of sequence records: +0 base sprite, +4 delay,
+// +8.. frame offsets, -1 ends): each pass the frame sprite (base + offset) is listed at the point (FUN_0007b882); the pointer within 12 pixels
+// right / below the sprite with a button down (or a unit of another team within 0x8d00 squared: FUN_00042e77) ends it ([0x1da47d] = 1),
+// else the delay counts down and the frame advances; at the end of a sequence the next one is chosen (0 -> 3, 1 -> 2, others 4..7; 3 ends it)
+// [static: the request is made by FUN_00042fbc (timers.js remarkEvent, rare); oracle: poke scenario random-remark-*]
+const s32 = (v) => v | 0;
+function nearestForeign(g, px, py) { // FUN_00042e77: the squared distance to the nearest unit of teams 1..3 (kinds 0 / 1 / 3 / 0xf / 0x10), sorted list at 0x1da47e
+  const m = g.m;
+  g.setd(0x11d6f7, px);
+  g.setd(0x11d6fb, py);
+  g.setb(0x1dc27e, 0);
+  let edi = S(0x1da47e);
+  const sq = (v) => { const d = (v << 16) >> 16; return d * d; };
+  for (let i = 0, esi = S(0x162e54); i < 0xf0; i++, esi += 0xb8) {
+    if ((m.u8(esi + 0x31) & 3) === 0 || !(m.u8(esi + 0x31) & 4)) continue;
+    const k = m.u8(esi + 0x79);
+    if (k !== 1 && k !== 0 && k !== 3 && k !== 0xf && k !== 0x10) continue;
+    const d = (sq(m.u16(esi + 0x2c) - s32(g.d(0x11d6f7))) + sq(m.u16(esi + 0x2e) - s32(g.d(0x11d6fb)))) | 0;
+    m.w32(edi, esi);
+    m.w32(edi + 4, d >>> 0);
+    g.setb(0x1dc27e, g.b(0x1dc27e) + 1);
+    edi += 8;
+  }
+  const n = g.b(0x1dc27e);
+  if (n === 0) return -1;
+  if (n > 1) {
+    for (let cl = n; cl > 0; cl--) {
+      let esi = S(0x1da47e);
+      for (let ch = n - 1; ch > 0; ch--, esi += 8) {
+        if (s32(m.u32(esi + 4)) < s32(m.u32(esi + 0xc))) continue;
+        const a = m.u32(esi + 4), p = m.u32(esi);
+        m.w32(esi + 4, m.u32(esi + 0xc));
+        m.w32(esi + 0xc, a);
+        m.w32(esi, m.u32(esi + 8));
+        m.w32(esi + 8, p);
+      }
+    }
+  }
+  return s32(m.u32(S(0x1da47e) + 4));
+}
+
 function overlayAnim(g) {
+  const m = g.m;
   if ((g.d(0x1d6271) | g.d(0x1d6275)) === 0) return;
-  g.unsupported(0x42cc5, 'overlay animation step (sprite list, 0x42e77, RNG)');
+  for (;;) {
+    const seq = () => m.u32(g.d(0x1d6285) + g.d(0x1d627d) * 4);
+    let esi = seq();
+    let ecx = m.u32(esi);
+    g.setd(0xf413c, m.u32(esi + 4));
+    const ebx = m.u32(esi + g.d(0x1d6279) * 4 + 8);
+    if (ebx === 0xffffffff) { // 0x42df5: the sequence is over
+      const st = g.d(0x1d627d);
+      if (st === 3) { // 0x42e5e
+        g.setd(0x1d6271, 0);
+        g.setd(0x1d6275, 0);
+        return;
+      }
+      let eax;
+      if (st === 0) eax = 3;
+      else if (st === 1) eax = 2;
+      else eax = randRange(g, 4, 8); // FUN_0006f2ec
+      eax &= 0xf;
+      g.setd(0x1d627d, eax);
+      g.setd(0x1d6279, 0);
+      esi = seq();
+      g.setd(0x1d6281, m.u32(esi + 4));
+      continue;
+    }
+    ecx = (ecx + ebx) >>> 0;
+    const sx = (g.d(0x1d6271) - g.w(0xf3f60)) & 0xffff, sy = (g.d(0x1d6275) - g.w(0xf3f64)) & 0xffff;
+    addSprite(g, sx, sy, ecx, 0); // FUN_0007b882
+    const [cx0, cy0] = g.b(0xfe97b) !== 0 ? [g.w(0xf3d51), g.w(0xf3d53)] : [g.w(0xf3cdb), g.w(0xf3cdd)]; // FUN_00067d72
+    const dx = (((sx - cx0) << 16) >> 16), dy = (((sy - cy0) << 16) >> 16);
+    let caught = false;
+    if (dx < 0 && dy < 0 && -dx <= 0xc && -dy <= 0xc) {
+      addSprite(g, sx, (sy - 0xc) & 0xffff, g.b(0x1da47c) + 0x189, 0);
+      if (g.d(0x1d627d) !== 3 && (g.b(0xfe968) & 3) !== 0) caught = true;
+    }
+    if (!caught && g.d(0x1d627d) !== 3 && g.d(0x1d627d) !== 0) {
+      const e = nearestForeign(g, g.d(0x1d6271), g.d(0x1d6275));
+      if (e !== -1 && e <= 0x8d00) caught = true;
+    }
+    if (caught) { g.setb(0x1da47d, 1); return; }
+    let delay = 0;
+    g.setd(0x1d6281, g.d(0x1d6281) - 1);
+    if (g.d(0x1d6281) !== 0) return;
+    delay = g.d(0xf413c);
+    if (g.d(0x1d627d) >= 4) delay = (rand(g, 0x42de0) & 7) + 8;
+    g.setd(0x1d6281, delay);
+    g.setd(0x1d6279, g.d(0x1d6279) + 1);
+    return;
+  }
 }
 
 export function overlayAnimations(g) {

@@ -69,7 +69,7 @@ function enterGun(g, ebp, esi) {
 }
 
 // FUN_0007979d (+0x5b = 3)
-function becomeVehicle(g, ebp, esi) {
+export function becomeVehicle(g, ebp, esi) {
   const m = g.m;
   vehicleFromObject(g, ebp, esi); // FUN_00062c6e
   if (m.u8(ebp + 0x30) !== 0x20) {
@@ -385,6 +385,37 @@ export function splitGroup(g, eax, cl) {
       g.setd(0x1f2194, ebp);
     }
   }
+  return g.d(0x1f2194);
+}
+
+// FUN_00075c99 (EAX = the unit's group record, EBP = the unit): the unit leaves the group (FUN_00075d85, +0x5d restored) and leads
+// a group of its own (FUN_00076278 with [0x13ad30] = 1, FUN_0009bfab; [0x1f219c] = that group, [0x1f2194] = the unit), or joins the
+// group [0x1f219c] names when a gate of the leave set it. Returns the unit ([0x1f2194]) or null (CF: the group has no members, no
+// group number left, or a gate)
+export function splitMember(g, eax, ebp) {
+  const m = g.m;
+  if (m.u8(eax + 0x12) === 0) return null;
+  g.setb(0x1f219c, 0xff);
+  dropChains(g, ebp); // FUN_0007a326
+  const al = m.u8(ebp + 0x5d);
+  g.setb(0x1d5bb4, 0);
+  if (!leaveGroup(g, ebp)) return null;
+  m.w8(ebp + 0x5d, al);
+  if (g.b(0x1f219c) !== 0xff) {
+    const idx = Math.floor(((ebp - UNITS) & 0xffff) / 0xb8);
+    if (idx > 0xff) throw new Error('ZED.EXE 0x75cd7: DIV overflow');
+    const esi = joinGroup(g, idx, g.b(0x1f219c)); // FUN_00076588
+    m.w8(esi + 0x3f, 4);
+    return g.d(0x1f2194);
+  }
+  g.setb(0x13ad30, 1);
+  if (!newGroup(g, ebp)) return null;
+  g.setb(0x13ad30, 0);
+  cpuRecord(g, ebp); // FUN_0009bfab
+  const bl = m.u8(ebp + 0x5d);
+  if (bl === 0xff) return null;
+  g.setb(0x1f219c, bl);
+  g.setd(0x1f2194, ebp);
   return g.d(0x1f2194);
 }
 

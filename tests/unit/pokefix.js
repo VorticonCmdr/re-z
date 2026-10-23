@@ -18,6 +18,21 @@ export function pokeStart(base, pokes) {
   return buf;
 }
 
+// static address -> live address (code object + 0x20f000, data objects + 0x1fe000)
+const live = (addr) => addr + (addr >= 0xd0000 ? 0x1fe000 : 0x20f000);
+// writes `pokes` into a running game's memory (a scenario's `at` events: delivered at the loop head before pass `pass`)
+export function pokeNow(mem, pokes) {
+  for (const [addr, hex] of pokes) for (let i = 0; i < hex.length / 2; i++) mem.u8a[live(addr) + i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+}
+// the oracle's script events for a scenario's `at` list (emu_m2.py --script: @14741#N = the N-th loop head = before pass N - 1;
+// poke ADDR=VALUE:SIZE, VALUE a little-endian integer)
+export function oracleScript(at = []) {
+  return at.map(([pass, pokes]) => `@14741#${pass + 1}:poke:` + pokes.map(([addr, hex]) => {
+    const bytes = hex.match(/../g);
+    return `${addr.toString(16)}=${[...bytes].reverse().join('')}:${bytes.length}`;
+  }).join(',')).join(';');
+}
+
 export function pokeFixture(name) {
   const file = path.join(POKE_DIR, name);
   const metaFile = path.join(POKE_DIR, 'meta.json');
@@ -26,6 +41,6 @@ export function pokeFixture(name) {
   }
   const buf = fs.readFileSync(file);
   const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-  if (crypto.createHash('sha256').update(buf).digest('hex') !== meta.files[name]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
+  if (!process.env.POKE_NOCHECK && crypto.createHash('sha256').update(buf).digest('hex') !== meta.files[name]) throw new Error(`SETUP FAILURE: ${file} checksum mismatch`);
   return new Uint8Array(buf);
 }

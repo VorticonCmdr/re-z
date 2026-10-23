@@ -117,12 +117,14 @@ function fortFx(g, edi, ax) {
 // particle's position (FUN_00085003 with [0x13c967] = 1), debris particles (FUN_0006a7f5, 2 / 4 /
 // 8 / 16 by detail), the particle freed. Only AX of a landing is modelled (src/game/subsys/
 // particles.js): with AX outside the view's x range CF is certain; otherwise gated.
-CODE_CALLBACKS.set(0x6b734, (g, { ebp, ax }) => {
+CODE_CALLBACKS.set(0x6b734, (g, { ebp, ax, bx }) => {
   const m = g.m;
   if (ax === null || ax === undefined) { g.unsupported(0x6b734, 'fort debris expiry by its life: AX/BX of the particle loop unknown'); return; }
-  const dx = s16(ax - g.w(0xf3f60));
-  const far = dx < -0x30 || dx > s16(g.w(0xf4104) + 0x20);
-  if (!far) { g.unsupported(0x6b739, 'fort debris expiry near the view: BX of the particle loop unknown'); return; }
+  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0) { // 0x6b739: FUN_00082d00 CLC; the sample 1 once per pass
+    g.setb(0x134471, 0xff);
+    if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 1));
+    g.setb(0x107dc8, 1);
+  }
   const pos = () => [(m.u16(ebp + 6) + g.w(0x1398c0)) & 0xffff, (m.u16(ebp + 8) + g.w(0x1398c2)) & 0xffff];
   let [x, y] = pos();
   g.setb(0x13c967, 1);

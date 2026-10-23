@@ -13,11 +13,17 @@ import '../../src/game/level.js';
 import { Session } from '../../src/host/session.js';
 import { coverage, coverageReset } from '../../src/game/cover.js';
 import { SCENARIOS } from './pokescen.js';
-import { pokeFixture, pokeStart } from './pokefix.js';
+import { S } from '../../src/game/memory.js';
+import { blast } from '../../src/game/subsys/blast.js';
+import { buildingDamage } from '../../src/game/subsys/blast.js';
+import { remarkEvent } from '../../src/game/subsys/timers.js';
+import { pokeFixture, pokeStart, pokeNow } from './pokefix.js';
 
 const D3 = 0x1fe000;
 // the sample channel bytes the oracle's stubbed Miles never updates (the speechStub class of tests/unit/economy.test.js, 0x11d738 added)
-const CLASSES = { ...INGAME_CLASSES, speechStub: [[0x11d630 + D3, 0x11d631 + D3], [0x11d730 + D3, 0x11d73c + D3], [0x13c96e + D3, 0x13c970 + D3]] };
+const CLASSES = { ...INGAME_CLASSES, speechStub: [[0x11d630 + D3, 0x11d631 + D3], [0x11d730 + D3, 0x11d73c + D3], [0x13c96e + D3, 0x13c970 + D3]],
+  // [0x136354] = ESI at FUN_0004fb02: what the sprite blitter FUN_0003cf5a left in ESI (as economy.test.js)
+  scratchEsi: [[0x136354 + D3, 0x136358 + D3]] };
 const NAMES = Object.keys(CLASSES);
 const LO = 0x21f000;
 function classify(mem, o) {
@@ -33,6 +39,13 @@ function classify(mem, o) {
   return { counts, rest };
 }
 
+// the ported functions of the `call` scenarios (the oracle calls the original with the same registers, tools/dev/mkpoke.mjs)
+const CALLS = {
+  blast: (g, a) => blast(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_00085003
+  buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_0003f7cb
+  remarkEvent: (g) => remarkEvent(g), // FUN_00042fbc
+};
+
 let exe;
 async function run(sc, mutate) {
   exe ??= await gameFile('hd:ZED.EXE');
@@ -42,7 +55,12 @@ async function run(sc, mutate) {
   mem.set(0x21f000, start);
   const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
   coverageReset();
-  for (let p = 0; p < sc.passes; p++) { s.addTicks(4); s.pass(); }
+  if (sc.call) CALLS[sc.call.fn](s.g, sc.call.args);
+  for (let p = 0; p < sc.passes; p++) {
+    for (const [pass, pk] of sc.at || []) if (pass === p) pokeNow(mem, pk);
+    s.addTicks(4);
+    s.pass();
+  }
   return s;
 }
 
@@ -64,4 +82,14 @@ test('poke negative controls: a moved target and a missing order are detected', 
   assert.ok(classify(moved.g.m.u8a, o).rest.length > 0, 'a target 20 pixels off');
   const missing = await run(sc, (pk) => pk.filter(([a]) => a !== pk[2][0]));
   assert.ok(classify(missing.g.m.u8a, o).rest.length > 0, 'no order');
+});
+
+// negative controls for the other kinds of scenario: the RNG word changed at the start makes every one of them leave the oracle's state
+// (a path that consumed the random numbers differently, or a changed target, must be seen)
+test('poke negative controls: a changed RNG word is detected in a call scenario, a bridge and a building run', async () => {
+  for (const name of ['blast-vehicle', 'bridge-destroyed', 'building-damage-t8']) {
+    const sc = SCENARIOS.find((x) => x.name === name);
+    const bad = await run(sc, (pk) => [...pk, [0xf3cdf, '0100']]);
+    assert.ok(classify(bad.g.m.u8a, pokeFixture(`${name}.emu.bin`)).rest.length > 0, `${name}: the RNG word`);
+  }
 });

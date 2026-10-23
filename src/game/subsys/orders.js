@@ -874,6 +874,12 @@ function inListCheck(g, al) {
   return true;
 }
 
+// FUN_0006dae1 + FUN_0006db89 (takeover.js): group AL leaves the selection list that holds it
+export function groupDropsFromList(g, al) {
+  const esi = findSelectionList(g, al);
+  if (esi !== null) selectionListRemove(g, esi, al);
+}
+
 // FUN_0006db89: remove group AL from list ESI (the list is freed when one group or none is
 // left; DH = the remaining group); CF = not in the list
 function selectionListRemove(g, esi, al) {

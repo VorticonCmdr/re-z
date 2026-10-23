@@ -3,6 +3,7 @@
 // record). A unit's current path is +0x14, a secondary chain +0xc (used while +0x31 bit 5).
 import { S } from '../memory.js';
 import { buildingAt } from './unitsprites.js';
+import { enterReserved, membersUndo, membersDie } from './takeover.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const s8 = (v) => (v << 24) >> 24;
@@ -343,8 +344,11 @@ export function formationSpot(g, ebp) {
   const edx = g.d(0xd63bc + dl * 4);
   if (g.b(0x13b5dd) === 0) {
     if (m.u8(ebp + 0x87) & 0x10) {
-      g.unsupported(0x7741c, 'formation spot while +0x87 bit 4 (FUN_000796df)');
-      return none;
+      // 0x77413: a member on a boarding job walks to / enters at the group's spot (+0x32 / +0x38) [takeover.js]
+      const ax = m.u16(ebx + 0x32), bx = m.u16(ebx + 0x38);
+      if (m.u16(ebp + 0x2c) !== ax || m.u16(ebp + 0x2e) !== bx) return { cf: false, ax, bx };
+      if (enterReserved(g, ebp)) { membersUndo(g, ebp); membersDie(g, ebp); }
+      return { cf: true, ax, bx };
     }
     if (!(m.u8(ebx + 9) & 1)) return none;
   }

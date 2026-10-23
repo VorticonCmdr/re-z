@@ -4,7 +4,7 @@
 // src/game/subsys/draw.js building403fe. Static addresses.
 import { S } from '../memory.js';
 import { buildingAt } from './unitsprites.js';
-import { setOrderCursor, issueCommand } from './orders.js';
+import { setOrderCursor, issueCommand, unlock } from './orders.js';
 import { compMessage } from './speech.js';
 import { dropChains } from './movement.js';
 import { orderDone } from './walk.js';
@@ -86,8 +86,8 @@ function enterBay(g, ebp) {
   m.w16(b + 0xa, 0);
   // FUN_00077f20: the selected unit is dropped from the selection (FUN_00067945)
   if (g.w(0xf3ce1) !== 0 && ((S(0x162e54) + (((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) % 0x10000) >>> 0) === ebp) {
-    g.unsupported(0x77f47, 'the selected vehicle enters a repair bay (FUN_00067945)');
-    return;
+    unlock(g); // 0x77f47: FUN_00067945
+    g.setw(0xf3deb, 0);
   }
   m.w8(ebp + 2, m.u8(ebp + 3));
 }

@@ -240,6 +240,37 @@ Found by these comparisons: the wreck object (FUN_00060901) takes the position F
 [region + 0x19] through a live pointer.
 
 
+## Poke scenarios and the late-level runs (tests/unit/poke.test.js, tests/unit/pokescen.js, tools/dev/mkpoke.mjs)
+
+A path that the compared games do not reach (or reach only late) is forced from a loop-head dump of the port or of the oracle, and the port's strict run is compared with the oracle's loop head after the same N
+passes, the whole of live 0x21f000..0x860000, 0 differing bytes outside INGAME_CLASSES and two more classes (speechStub: the sample channel bytes of the oracle's stubbed Miles, 0x11d630, 0x11d730..0x11d73b,
+0x13c96e; scratchEsi: [0x136354]) [oracle]. Fixtures (never committed): local/captures/oracle/poke (`base_NAME.bin` the start dumps, `SCENARIO.emu.bin` the oracle's end states, sha256 in meta.json), made by
+`ORACLE_PY=VENV/bin/python ORACLE_IMAGE=IMAGE node tools/dev/mkpoke.mjs [SCENARIO ...]` (the bases: `l1_0`, `l1_4290` are the port's loop heads of level 1 (tools/dev/level_run.mjs 1 N 1 N OUT), `lL_P` with `oracle: true` the
+oracle's own loop head after P passes of level L). A scenario is `{ name, start, passes, pokes, at, call, cover, what }`: `pokes` change bytes at the start, `at: [[pass, pokes]]` at the loop head before that pass (the oracle: the
+script event `@14741#(pass + 1):poke:ADDR=VALUE:SIZE`), `call` calls the original function with registers on the start (`--entry FUNC --regs .. --retaddr 60000`; the port calls its translation; the passes then continue from
+the function's end state), `cover` lists the coverage marks (src/game/cover.js: `cover('name')` in the simulation code, a test aid outside the game state) the scenario must reach. Negative controls: a target 20 pixels off and a
+missing order are detected (first scenario). Dev: `node tools/dev/poke_run.mjs NAME` runs a scenario in the port only (coverage, first stop; POKE_NOCHECK=1 skips the fixture checksums), tools/dev/dump_run.mjs DUMP N runs any dump.
+
+| scenario | start | passes | what it covers |
+|---|---|---|---|
+| gun-pos-direct, -blocked, -range, -objbox, -boxrec, -edge1, -edge2 | level 1 start | 80 | the fort gun (unit 9) ordered to shoot at ground (order 2 poked): FUN_00074a95's position branch 0x74ab9, FUN_0007509f |
+| gun-own-unit, gun-own-group | level 1 start | 80 | a gun whose target is of its own team (0x74fc2, 0x74d7f) |
+| veh-pos, veh-pos-moving | level 1 pass 4290 | 150 | the jeep (unit 5) shooting at a ground position (the stat record's target poked) |
+| blast-vehicle, blast-soldier | level 1 pass 4290 | 80 | FUN_00085003 called next to the jeep with 1 hit point (vehicle destroyed by a blast 0x850e9) / next to a soldier (FUN_0008479d) |
+| building-damage-t8, -t4 | level 1 start | 400 | FUN_0003f7cb on level 1's power station (type 8) / factory (type 4) with 200 hit points: destroyed (FUN_0003ea87), the rebuild (0x3f1bd) |
+| bridge-half, bridge-destroyed, bridge-destroyed-v | level 9 pass 4340 (oracle head) | 60 / 200 / 200 | FUN_00085003 on a bridge cell: FUN_0002aa42 half damage, destroyed (horizontal, vertical) |
+| l11-takeover | level 11 pass 3414 (oracle head) | 954 | to the level end: a squad takes over the 0x1435 object (0x791a0 ...), states 0x3d / 0x3e, the vehicle of type 0x20, state 0x38 |
+| l12-flame41, l13-fire47 | levels 12 / 13 at their former stops | 976 / 1430 | to the level end: states 0x41 / 0x47, the blast flag damage |
+| l14-unit24dies, l15-unit24dies | levels 14 / 15 at their former stops | 1400 / 3000 | death of a type 0x24 unit (0x60a9d) |
+| l17-takeover | level 17 pass 3922 | 3000 | three takeovers, state 0x47 |
+| tank-crew, tank-dies | level 17 pass 3922 + a soldier moved next to vehicle 28 at pass 400 | 600 | the crew's fire of the type-0x20 vehicle (FUN_0001f5c1), its death with the crew (FUN_00060c14) |
+| random-remark-a, -b | level 1 start | 40 | FUN_00042fbc called with two RNG words, the overlay animation (FUN_00042cb7) |
+
+Found by these comparisons: the weapon range of a soldier kind without a stat record reads the byte at linear 4 (the vector table: DOSBox 0xf4); FUN_00063c30 clears the WORD +0x36 of the members (not +0x8a); the message bar's text
+pointer of FUN_00012564 is a relocated immediate; FUN_0004bd84's carry is ignored by the route planner for its first and last waypoint.
+
+Late-level strict runs (tools/dev/level_run.mjs, docs/STATUS.md levels table): every level 1..20 now reaches its level end in strict mode (port only beyond the passes of the levelplay / economy / poke tests).
+
 ## Level 1 whole games (tests/unit/level1play.test.js; tools/dev/strat.mjs, strat_ctx.mjs, strategies.mjs)
 
 Whole games of level 1 with a scripted player, from the first main-loop head (set up as above) to the level end and the next level's (or the retry's) first loop head. The port

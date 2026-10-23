@@ -2,6 +2,7 @@
 import { S } from './memory.js';
 import { flagCell, pickupCell } from './subsys/flags.js';
 import { fortCell } from './subsys/fort.js';
+import { unlock } from './subsys/orders.js';
 
 const CODE = 0x20f000; // live - static for obj1
 // table 0x13b624 (classes 0x64..0x70): the translated handlers
@@ -140,8 +141,8 @@ function kind24(g, ebp, al) {
     }
     // FUN_00077f20
     if (g.w(0xf3ce1) !== 0 && S(0x162e54) + ((((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) & 0xffff) === ebp) {
-      g.unsupported(0x77f47, 'unit kind 0x24 is the selected unit (FUN_00067945)');
-      return false;
+      unlock(g); // 0x77f47: FUN_00067945
+      g.setw(0xf3deb, 0);
     }
     m.w8(ebp + 0xab, (m.u8(ebp + 0x39) & 7) >> 1);
     m.w8(ebp + 0x83, 0);

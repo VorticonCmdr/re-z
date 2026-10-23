@@ -17,6 +17,9 @@ import { speechRequest } from './speech.js';
 import { fortTaken } from './fort.js';
 import { buildingDestroyed } from './destroy.js';
 import { barrelExplosion } from './barrel.js';
+import { cover } from '../cover.js';
+import { bridgeDamage } from './bridge.js';
+import { orderAtOwnPlace } from './walk.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -145,7 +148,7 @@ function blastHitsUnit(g, unit, dh) {
   parts();
   spawnBlood(g, 2); // FUN_0006a869
   if (!damageUnit(g, unit, dh)) return;
-  if (g.b(0x13c96a) === 0) { unitKilled(g, unit); return; } // FUN_0008479d
+  if (g.b(0x13c96a) === 0) { cover('soldierKilledByBlast'); unitKilled(g, unit); return; } // FUN_0008479d
   g.setb(0x1396ab, 1);
   unitDies(g, unit); // FUN_000604cc
   g.setb(0x1396ab, 0);
@@ -194,7 +197,7 @@ export function explosion(g, ax, bx, dl, ebp) {
     g.setb(0xff32d, 0x81);
     spawnSmoke(g); // FUN_0006bf68
   }
-  ground(g, cell, dl);
+  ground(g, cell, dl, ebp);
   if (g.b(0x13c940) !== 0) return;
   if (g.b(0x13c966) === 0 && g.b(0x13c942) !== 0 && (m.u8(ebp + 0x21) & 0x40)) {
     g.unsupported(0x83227, 'explosion of a unit\'s shell at a building (0x83508..)');
@@ -271,7 +274,7 @@ function explosionRecord(g, ax, bx, dl, ebp) {
 // 0x83014..0x83190: the cell and its four neighbours: a bridge (class 0x17) or, unless
 // [0x13c969], a tree/rock class (0x12, 1..6) is hit first; then the cell and its neighbours
 // for grass (class 0: crater FUN_00083deb) or road (class 7: FUN_00083d97)
-function ground(g, cell, dl) {
+function ground(g, cell, dl, ebp) {
   const m = g.m;
   const cls = (e) => {
     g.setd(0x13c954, e);
@@ -279,7 +282,17 @@ function ground(g, cell, dl) {
   };
   for (const e of [cell, cell - 1, cell + 1, cell - 0x80, cell + 0x80]) {
     const c = cls(e);
-    if (c === 0x17) { g.unsupported(0x83192, 'explosion on a bridge (FUN_0002aa42)'); return; }
+    if (c === 0x17) {
+      // 0x83192: the bridge takes the damage; when it is destroyed by a unit's shot (not [0x13c967]) the shooter's attack is over
+      if (bridgeDamage(g, e, dl, ebp) && g.b(0x13c967) === 0) {
+        const u = S(0x162e54) + ((0xb8 * m.u8(ebp + 0x20)) & 0xffff);
+        m.w8(u + 0x31, m.u8(u + 0x31) & 0xef);
+        m.w8(u + 0x62, m.u8(u + 0x62) & 0xf7);
+        m.w8(u + 0x67, m.u8(u + 0x67) & 0x7f);
+        orderAtOwnPlace(g, u, S(0x1857a4) + ((0x48 * m.u8(u + 0x5d)) & 0xffff)); // FUN_00057379
+      }
+      return;
+    }
     if (g.b(0x13c969) === 0 && (c === 0x12 || (c > 0 && c <= 6))) {
       treeRockDamage(g, e, dl); // 0x831ed: FUN_00044288 (DL = the strength, DH = 0)
       return;

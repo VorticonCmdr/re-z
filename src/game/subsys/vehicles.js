@@ -2,6 +2,7 @@
 // +0x08 points to a 0x2c-byte record per gun (level 1: 0x177f74.., +0x12 = allowed facing
 // mask, +0x20: the firing code sets +0x78 = 0x64 - this, +0x0e/+0x10 = a target position
 // written by the order code 0x7b361).
+import { tankBurst } from './crewfire.js';
 import { vehicleFire, turretAttack, shellAtRecordTarget, fireMissiles, cpuTargetList, fireAtUnit, vehicleTarget, targetReaction, leadTarget, turretTarget, beyondRange } from './engage.js';
 import { aimSpread, createBullet } from './combat.js';
 import { createProjectile, createMissile } from './projectiles.js';
@@ -592,8 +593,14 @@ function fireAtOrderPoint(g, ebp, edi) {
   m.w16(edi + 0xe, cx);
   m.w16(edi + 0x10, dx);
   const t = m.u8(ebp + 0x30);
-  if (t === 0x20) {
-    g.unsupported(0x57713, 'type 0x20 fires at the order point (FUN_0001f6b8)');
+  if (t === 0x20) { // 0x57713: the crew's burst at the order point (reloaded: +0x78 = 0), the record target restored, then 0x578d9
+    if (m.u8(ebp + 0x78) === 0) {
+      tankBurst(g, ebp, cx, dx); // FUN_0001f6b8
+      g.setb(0x138b00, 1);
+    }
+    m.w16(edi + 0xe, cx0);
+    m.w16(edi + 0x10, dx0);
+    groupOrderIfIdle(g, ebp);
     return;
   }
   m.w8(edi + 0x15, directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), cx, dx));

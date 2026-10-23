@@ -3,7 +3,8 @@
 import { S } from '../memory.js';
 import { register } from '../pass.js';
 import { randRange } from './fxcommon.js';
-import { randAlt } from '../core.js';
+import { cover } from '../cover.js';
+import { randAlt, rand } from '../core.js';
 import { setTeamColours } from './control.js';
 import { speechRequest, compMessage } from './speech.js';
 import { randomUnusedBit } from './orders.js';
@@ -78,7 +79,7 @@ function commentary(g) {
   }
   if (g.d(0x11eab8) === 0) {
     g.setd(0x11eab8, 0xdd);
-    g.setd(0x11eabc, 0x11edb7);
+    g.setd(0x11eabc, S(0x11edb7)); // the relocated immediate (found by level 12's oracle comparison)
     g.setd(0x11eac0, 0x4d2);
   }
 }
@@ -126,6 +127,64 @@ function wibbleNearTimer(g) {
   for (const a of [0x1cce8e, 0x11d5d0, 0x11d5cf, 0x11d5d1, 0x11d5d2]) g.setb(a, 1);
 }
 
+// FUN_00042fbc (not with a request pending, [0x1d6271] / [0x1d6275] = 0): a place for the event request: the territory record holding the
+// point ([0xf3d1f], [0xf3d21]) (FUN_0009c1c5, none: nothing), then (rand & 0x3f < 4) the point + (0x40, 0x30) or a random cell of that
+// territory whose four plane-1 cells are all grass / road (FUN_000430fb); the request words 0x1d6271.. (x, y, 0, 1, 2, a table, the
+// same 0x10 right of it), and with [0x134ef0] = 2 and two random bits (0x20, 0x40) the flag request [0x11569b] = 1 at (AX, BX) (FUN_000859b2)
+export function remarkEvent(g) {
+  const m = g.m;
+  if (g.b(0xfe91e) !== 0) return;
+  if (g.d(0x1d6271) !== 0 || g.d(0x1d6275) !== 0) return;
+  const ax0 = g.w(0xf3d1f), bx0 = g.w(0xf3d21);
+  // FUN_0009c1c5: the territory (0x40 records of 0x1e bytes at 0x17de88: +0 / +2 the corner, +4 / +6 the far corner, in 16-pixel cells)
+  let esi = null;
+  const cx = ax0 >>> 4, cy = bx0 >>> 4;
+  for (let n = 0, r = S(0x17de88); n < 0x40; n++, r += 0x1e) {
+    if (m.u16(r) === 0xffff) continue;
+    if (cx < m.u16(r)) continue;
+    if (s16(cx) >= s16(m.u16(r + 4))) continue;
+    if (cy < m.u16(r + 2)) continue;
+    if (s16(cy) >= s16(m.u16(r + 6))) continue;
+    esi = r;
+    break;
+  }
+  if (esi === null) return;
+  let eax, ebx;
+  if ((rand(g, 0x42fff) & 0x3f) < 4) {
+    eax = (ax0 + 0x40) & 0xffff;
+    ebx = (bx0 + 0x30) & 0xffff;
+  } else {
+    const rx = randRange(g, m.u16(esi), m.u16(esi + 4));
+    const ry = randRange(g, m.u16(esi + 2), m.u16(esi + 6));
+    eax = (rx & 0xff) << 4;
+    ebx = (ry & 0xff) << 4;
+    const cell = S(0xf6910) + (eax >>> 4) + (ebx & 0xfff0) * 8; // FUN_0005f36d
+    for (const o of [0x4000, 0x4001, 0x4080, 0x4081]) { // FUN_000430fb: CF = a cell that is neither grass (0) nor road (7)
+      const c = m.u8(cell + o) & 0x7f;
+      if (c !== 0 && c !== 7) return;
+    }
+  }
+  cover('remarkEvent');
+  g.setd(0x1d6271, eax);
+  g.setd(0x1d6275, ebx);
+  g.setd(0x1d6279, 0);
+  g.setd(0x1d627d, 1);
+  g.setd(0x1d6281, 2);
+  g.setd(0x1d6285, S(0x1d62cd));
+  g.setd(0x1d6289, eax + 0x10);
+  g.setd(0x1d628d, ebx);
+  g.setd(0x1d6291, 0);
+  g.setd(0x1d6295, 1);
+  g.setd(0x1d6299, 2);
+  g.setd(0x1d629d, S(0x1d62a1));
+  if (g.b(0x134ef0) !== 2) return;
+  if ((rand(g, 0x430e0) & 0x20) !== 0x20) return;
+  if ((rand(g, 0x430eb) & 0x40) !== 0x40) return;
+  g.setw(0x11569c, eax); // FUN_000859b2
+  g.setw(0x11569e, ebx);
+  g.setb(0x11569b, 1);
+}
+
 // FUN_00042f5f: occasional random remark (single player)
 function randomRemark(g) {
   if (g.b(0xfe91e) !== 0) return;
@@ -135,7 +194,7 @@ function randomRemark(g) {
   }
   if (g.sb(0x115e56) > 0xf || g.sb(0x115e55) < 0x50 || g.d(0x1c5424) !== 0) return;
   if (s16(randRange(g, 0, 0x9c4)) > 0x2a) return;
-  g.unsupported(0x42fab, 'random remark (FUN_00042fbc)');
+  remarkEvent(g); // 0x42fab: FUN_00042fbc
   g.setd(0x1dc283, 0x2710);
 }
 

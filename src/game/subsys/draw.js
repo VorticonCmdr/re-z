@@ -26,6 +26,7 @@ import { Playfield, MemorySprites } from '../../render/playfield.js';
 import { Framebuffer } from '../../render/framebuffer.js';
 import { drawPage, svgaOf } from '../svga.js';
 import { hline as hlinePixels, vline as vlinePixels } from '../../render/selection.js';
+import { cover } from '../cover.js';
 
 export const s16 = (v) => (v << 16) >> 16;
 const s8 = (v) => (v << 24) >> 24;
@@ -2111,6 +2112,7 @@ export const REPLAYED = new Set([0x41ded, 0x403fe, 0x4106f]);
 // building: +0, step count +0xb -> +0xc); the list's +0x10 = the building, +0x14 = 0 (shwing.js plays it)
 function rebuildStart(g, ebp) {
   const m = g.m;
+  cover('rebuildStart');
   const esi = freeShwing(g);
   if (esi === null) return;
   m.w32(esi + 4, ebp);
