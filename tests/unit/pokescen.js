@@ -27,7 +27,11 @@ export const BASES = {
   l11_3414: { level: 11, pass: 3414, oracle: true },
   l9_4340: { level: 9, pass: 4340, oracle: true },
   // the oracle's loop heads of the earlier fixtures (play/NN_pN.emu.bin, eco/lN_pM.emu.bin: pass 2983 = play 03_p2983, 5159 = eco l6_p2439 ...)
+  l2_4258: { level: 2, pass: 4258, oracle: true },
   l3_2983: { level: 3, pass: 2983, oracle: true },
+  l4_2690: { level: 4, pass: 2690, oracle: true },
+  l5_2515: { level: 5, pass: 2515, oracle: true },
+  l7_3280: { level: 7, pass: 3280, oracle: true },
   l6_5159: { level: 6, pass: 5159, oracle: true },
   l8_3947: { level: 8, pass: 3947, oracle: true },
   l10_4400: { level: 10, pass: 4400, oracle: true },
@@ -78,4 +82,9 @@ export const SCENARIOS = [
   { name: 'l16-late', start: 'l16_2841', passes: 2940, pokes: [], cover: [], what: 'level 16 from pass 2841 to its level end (5789): state 0x29' },
   { name: 'l20-late', start: 'l20_2202', passes: 3060, pokes: [], cover: [], what: 'level 20 from pass 2202 to its level end (5269): the route planner failure 0x4bac1, the landing of fort debris near the view' },
   { name: 'l18-late', start: 'l18_4683', passes: 2500, pokes: [], cover: [], what: 'level 18 from pass 4683 for 2500 passes' },
+  { name: 'l9-late', start: 'l9_4340', passes: 2006, pokes: [], cover: [], what: 'level 9 from pass 4340 (its former stop: the explosion on a bridge) to its level end (6347)' },
+  { name: 'l2-late', start: 'l2_4258', passes: 570, pokes: [], cover: [], what: 'level 2 from pass 4258 to its level end (4833)' },
+  { name: 'l7-late', start: 'l7_3280', passes: 2080, pokes: [], cover: [], what: 'level 7 from pass 3280 to its level end (5364)' },
+  { name: 'l5-late', start: 'l5_2515', passes: 1680, pokes: [], cover: [], what: 'level 5 from pass 2515 to its level end (4201)' },
+  { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
 ];

@@ -86,10 +86,18 @@ test('poke negative controls: a moved target and a missing order are detected', 
 
 // negative controls for the other kinds of scenario: the RNG word changed at the start makes every one of them leave the oracle's state
 // (a path that consumed the random numbers differently, or a changed target, must be seen)
-test('poke negative controls: a changed RNG word is detected in a call scenario, a bridge and a building run', async () => {
-  for (const name of ['blast-vehicle', 'bridge-destroyed', 'building-damage-t8']) {
+test('poke negative controls: a changed RNG word is detected in a call scenario, a bridge, a building and a takeover run', async () => {
+  for (const name of ['blast-vehicle', 'bridge-destroyed', 'building-damage-t8', 'l11-takeover']) {
     const sc = SCENARIOS.find((x) => x.name === name);
     const bad = await run(sc, (pk) => [...pk, [0xf3cdf, '0100']]);
     assert.ok(classify(bad.g.m.u8a, pokeFixture(`${name}.emu.bin`)).rest.length > 0, `${name}: the RNG word`);
   }
+});
+
+// a scenario whose timed poke (`at`) is missing leaves the oracle's state: the soldier is not moved next to the vehicle, its crew does not fire
+test('poke negative control: the crew of vehicle 28 does not fire without the soldier moved next to it', async () => {
+  const sc = SCENARIOS.find((x) => x.name === 'tank-crew');
+  const noAt = { ...sc, at: [] };
+  const s = await run(noAt);
+  assert.ok(classify(s.g.m.u8a, pokeFixture('tank-crew.emu.bin')).rest.length > 0, 'no moved soldier');
 });

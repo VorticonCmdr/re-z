@@ -191,7 +191,8 @@ function crewBullet(g, ebp, ax, bx, esi) {
     let x = ax, y = bx;
     if (k === 0x10) { g.setb(0x138d9d, 1); x = (x - 7) & 0xffff; y = (y - 7) & 0xffff; }
     g.setd(0x138d44, 0);
-    createBullet(g, ebp, x, y, cx, dx, dmg); // FUN_0005a611
+    // EBX keeps the high word the port search left in it (FUN_00077515 loads the group pointer [0xf3f84]): FUN_0005a611 stores the whole EBX in [0x1ee5a0]
+    createBullet(g, ebp, x, ((g.d(0xf3f84) & 0xffff0000) | y) >>> 0, cx, dx, dmg); // FUN_0005a611
     g.setb(0x138d9d, 0);
     const rec = g.d(0x138d44);
     if (rec !== 0) m.w8(rec + 0xb, (m.u8(rec + 0xb) + 1) & 0xff);
