@@ -12,6 +12,7 @@ import { gammaTable, applyGamma, PaletteFader } from '../formats/palette.js';
 import { devStartState, bootFiles, runGame, runFlow } from './game.js';
 import { savedFiles } from './saves.js';
 import { AudioPlayer } from './audio.js';
+import { attachFullscreen } from './fullscreen.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -243,4 +244,5 @@ async function startFlow(fs, provider, params) {
   $('screen').focus();
 }
 
+attachFullscreen({ wrap: $('screen-wrap'), canvas: $('screen'), button: $('fullscreen') });
 main().catch(fail);

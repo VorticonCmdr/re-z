@@ -296,6 +296,30 @@ try {
       check(name, false, String(e.message || e));
     }
   }
+  // Full screen: the button (and Alt+Enter) puts the canvas in full screen at 8:5 inside the
+  // viewport and back; the pointer lock itself needs a real user gesture and is covered by
+  // tests/unit/pointerlock.test.js.
+  {
+    const fp = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+    const ferr = [];
+    fp.on('pageerror', (e) => ferr.push(String(e)));
+    const name = 'full screen: button and Alt+Enter toggle, canvas fits the viewport at 8:5';
+    try {
+      await bootToGame(fp);
+      await fp.click('#fullscreen');
+      await fp.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.id === 'screen-wrap', null, { timeout: 5000 });
+      const on = await fp.evaluate(() => {
+        const r = document.getElementById('screen').getBoundingClientRect();
+        return { w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, label: document.getElementById('fullscreen').textContent };
+      });
+      await fp.keyboard.press('Alt+Enter');
+      await fp.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 });
+      const fits = on.w <= on.vw + 1 && on.h <= on.vh + 1 && Math.abs(on.w / on.h - 1.6) < 0.01 && (on.w >= on.vw - 1 || on.h >= on.vh - 1);
+      check(name, fits && on.label === 'Exit full screen' && ferr.length === 0, `canvas ${on.w}x${on.h} in ${on.vw}x${on.vh}, label ${on.label}`);
+    } catch (e) {
+      check(name, false, String(e.message || e));
+    }
+  }
   // ?devstate (dev server: the DOSBox-captured level start, no front end) and ?demo (non-strict,
   // the front end behind Start) keep working
   {
