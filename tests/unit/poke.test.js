@@ -17,6 +17,9 @@ import { S } from '../../src/game/memory.js';
 import { blast } from '../../src/game/subsys/blast.js';
 import { buildingDamage } from '../../src/game/subsys/blast.js';
 import { remarkEvent } from '../../src/game/subsys/timers.js';
+import { fireShell } from '../../src/game/subsys/engage.js';
+import { drawCursorType } from '../../src/game/subsys/hud.js';
+import { playfieldLeftClick } from '../../src/game/subsys/orders.js';
 import { pokeFixture, pokeStart, pokeNow } from './pokefix.js';
 
 const D3 = 0x1fe000;
@@ -44,6 +47,9 @@ const CALLS = {
   blast: (g, a) => blast(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_00085003
   buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_0003f7cb
   remarkEvent: (g) => remarkEvent(g), // FUN_00042fbc
+  fireShell: (g, a) => fireShell(g, S(a.ebp)), // FUN_00058255
+  pointer: (g) => drawCursorType(g), // FUN_000192e2
+  click: (g) => playfieldLeftClick(g), // FUN_00067d9a
 };
 
 let exe;
@@ -125,4 +131,20 @@ test('poke negative controls of the gate scenarios: a missing poke or a changed 
   const sc = SCENARIOS.find((x) => x.name === 'tank-burst');
   const noAt = await run({ ...sc, at: [] });
   assert.ok(classify(noAt.g.m.u8a, pokeFixture('tank-burst.emu.bin')).rest.length > 0, 'tank-burst: no burst order');
+});
+
+// negative controls of the crew / passenger / type 0x26 scenarios: the same start without the poke that makes the path, and a scenario against a neighbour's
+// oracle state (a 0-pass call comparison must discriminate), differ from the oracle
+test('poke negative controls: passenger, order 3, type 0x26 shell / pointer scenarios', async () => {
+  const find = (n) => SCENARIOS.find((x) => x.name === n);
+  const noPassenger = await run(find('passenger-spot'), (pk) => pk.filter(([a]) => a !== 0x162e54 + 0xb8 + 0x31));
+  assert.ok(classify(noPassenger.g.m.u8a, pokeFixture('passenger-spot.emu.bin')).rest.length > 0, 'passenger bit missing');
+  const noOrder3 = await run(find('order3-walk'), (pk) => pk.filter(([a]) => a !== 0x162e54 + 0x5a));
+  assert.ok(classify(noOrder3.g.m.u8a, pokeFixture('order3-walk.emu.bin')).rest.length > 0, 'order 3 missing');
+  const obj = await run(find('fire26-object'));
+  assert.ok(classify(obj.g.m.u8a, pokeFixture('fire26-none.emu.bin')).rest.length > 0, 'fire26-object against the state of fire26-none');
+  const dmg = await run(find('ptr26-damaged'));
+  assert.ok(classify(dmg.g.m.u8a, pokeFixture('ptr26-undamaged.emu.bin')).rest.length > 0, 'ptr26-damaged against the state of ptr26-undamaged');
+  const clk = await run(find('click26-object'));
+  assert.ok(classify(clk.g.m.u8a, pokeFixture('click26-ground.emu.bin')).rest.length > 0, 'click26-object against the state of click26-ground');
 });

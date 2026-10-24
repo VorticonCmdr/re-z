@@ -680,6 +680,13 @@ export function vehicleUpdate(g, ebp) {
     // 0x577de: the record's target is looked up (FUN_00074a95, [0xff302] = +0x76; its result and
     // registers are dropped: it only updates the target state), then the turret turn 0x577fb
     cover('vehAimRecord');
+    const w = m.u16(edi + 0xe);
+    if (w === 0xfb2e || w === 0xef1f) {
+      // a unit / group word: an attack on a repair bay's door by a damaged jeep (level 15) differed from the oracle by one search after 400 passes
+      // (docs/re/NOTES.md "Not closed: 0x577de"): only ground-point record targets are oracle-checked (veh-aim-record)
+      g.unsupported(0x577de, 'vehicle aims at a unit / group record target (FUN_00074a95): not oracle-equal yet');
+      return;
+    }
     g.setb(0xff302, m.u8(ebp + 0x76));
     turretTarget(g, ebp, m.u16(edi + 0xe), m.u16(edi + 0x10), m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
   }

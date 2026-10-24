@@ -403,6 +403,14 @@ function inFortArea(g, ax, bx) {
 // 0xff. A destroyed vehicle (stat record health < 0) of type 0x22 burns (FUN_000849d5) and
 // becomes a wreck object (FUN_00060901) carrying its record's values; the record is freed
 // (FUN_000786ab places the wreck). Returns false after a gate.
+// The ESI the original returns: the dummy remains record 0x1a4208 it starts with, the new object after a success (FUN_00063df6 /
+// FUN_00076cca read it)
+let wreckEsi = 0;
+export function wreckUnit(g, edi) {
+  wreckEsi = S(0x1a4208);
+  const ok = wreck(g, edi);
+  return { ok, esi: wreckEsi };
+}
 const WRECK_SUB4 = new Set([6, 0x19, 0x1e, 0x18, 0x22, 0x24, 0x26, 5, 0x15, 0x16, 0x17]);
 function wreck(g, edi) {
   const m = g.m;
@@ -467,6 +475,7 @@ function finishWreck(g, edi, cl, ax, bx) {
   const m = g.m;
   const esi = remainsObject(g, edi, ax, bx, cl); // FUN_00060901
   if (esi === null) { m.w8(edi + 0x30, 0xff); return true; }
+  wreckEsi = esi;
   // 0x6104d: the object takes the stat record's values
   const rec = m.u32(edi + 8);
   g.setd(0x1c51b4, rec);

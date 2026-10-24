@@ -1,6 +1,7 @@
 // Main-loop pointer and selection HUD subsystems: state effects (static addresses in
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { register, IMPL } from '../pass.js';
 import { polyline, line as polyLine } from './polyline.js';
 import { Draw, s16, digits69d5a, text44211 } from './draw.js';
@@ -13,6 +14,7 @@ import { buildingDoorAt, fortEntranceAt, fortRectBlocks, boxRecordAt, outOfRange
 import { objectBox as attackableObjectAt, terrainClass, targetUnit, boxRecordPlainAt } from './ordercheck.js';
 import { planRoute } from './route.js';
 import { nearestMember } from './engage.js';
+import { cannotLeave } from './crew.js';
 
 // ---- selection / pointer HUD ----------------------------------------------------------
 // The paths below run only with a selection, a pointed unit/object, a drag box, a held
@@ -154,7 +156,12 @@ export function drawCursorType(g) {
           return;
         }
         if (m.u8(sel + 0x30) === 0x20) {
-          g.unsupported(0x194c4, 'pointer over the selected unit in state 0x20');
+          // 0x194c4: a kind 0x20 vehicle: the crew can step out (FUN_00063d3f) and no object lies at the vehicle's position
+          // (FUN_000291d1): the cursor 5 (0x19cdb); an object there: the "no" pointer; the crew cannot: the select pointer
+          if (cannotLeave(g, sel)) { cover('hud:crewPointer:select'); selectCursor(g); return; }
+          if (objectAt(g, m.u16(sel + 0x2c), m.u16(sel + 0x2e)) !== null) { cover('hud:crewPointer:no'); noPointer(g); return; }
+          cover('hud:crewPointer:5');
+          shapeWithPreview(g, 5, 0xa, 0xfff9, 0xffff); // 0x19cdb
           return;
         }
         if (m.u8(sel + 0x79) !== 2 || (m.u8(m.u32(sel + 0x10) + 0x81) & 0x7f) === 0x10 ||
@@ -239,15 +246,17 @@ function pointerWithSelection(g) {
           if (buildingAtUS(g, ax, bx, false) !== null) { // FUN_00028e6e
             const rec = g.d(0xf4154);
             if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) === g.b(0xfe91d)) {
-              if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) return noPointer(g);
+              if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) { cover('ptr26:undamaged'); return noPointer(g); }
+              cover('ptr26:damaged');
               return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5); // 0x19e3c
             }
           }
           g.setb(0x1078be, 4);
           const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
           g.setb(0x1078be, 0);
-          if (near !== null) return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5);
-          if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) return noPointer(g);
+          if (near !== null) { cover('ptr26:object'); return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5); }
+          if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) { cover('ptr26:blocked'); return noPointer(g); }
+          cover('ptr26:ground');
           pc = 0x19d9f;
         }
         break;
@@ -832,11 +841,20 @@ function currentOrderTarget(g, ebp) {
 function orderEndMarker(g, ebp, eax, ebx) {
   const m = g.m;
   IMPL.get(0x438d0)(g); // set_team_colours
-  if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x4d435, 'order end marker of unit type 0x24'); return; }
-  let kind = m.u16(ebp + 0xa3);
-  if ((kind & 0xff) === 0xff) return;
-  let kindW = kind;
-  if (kind === 0xac3) {
+  // 0x4d42f: a type 0x24 unit whose order ends at an alive building of type 0 (FUN_00028cce) gets the repair marker 0xacb (0x4d49e)
+  let kind = 0;
+  let kindW = 0;
+  let repairMarker = false;
+  if (m.u8(ebp + 0x30) === 0x24 && buildingAtUS(g, eax & 0xffff, ebx & 0xffff, false) !== null && m.u8(g.d(0xf4154) + 4) === 0) {
+    cover('hud:endMarker24');
+    repairMarker = true;
+    kindW = 0xacb;
+  } else {
+    kind = m.u16(ebp + 0xa3);
+    if ((kind & 0xff) === 0xff) return;
+    kindW = kind;
+  }
+  if (!repairMarker && kind === 0xac3) {
     // 0x4d46a: the marker 0xac3 looks at the objects under the target (every object, [0x11d6f0] = 1): none: the plain marker
     // 0xabb; else by the object's index (type record - 0xd5974) / 0x19 and its kind in table 0x10746f (a vehicle other than
     // type 0x22: by the index range) [oracle: level 1 games]

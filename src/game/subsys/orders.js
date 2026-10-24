@@ -3,6 +3,7 @@
 // layer FUN_00046a75 / FUN_00046e55. Static addresses in comments; every original branch that
 // is not translated stops with g.unsupported.
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { feetOnWater } from './idle.js';
 import { rand } from '../core.js';
 import { randAltEax, randAltRange, randRange } from './fxcommon.js';
@@ -18,7 +19,7 @@ import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
 import { objectBox, boxRecordPlain, terrainClass } from './ordercheck.js';
 import { enemyClick, soldierAttack, vehicleClick } from './attackclick.js';
-import { boxRecordAt, buildingDoorAt } from './probe.js';
+import { boxRecordAt, buildingDoorAt, objectNear } from './probe.js';
 import { groupSum78d2a } from './control.js';
 import { markerNear } from './walk.js';
 const m0 = (g, a) => g.m.u8(a);
@@ -1272,6 +1273,7 @@ function orderClick(g) {
       const door = buildingDoorAt(g, ax, bx); // FUN_00028baf
       if (door) {
         if (door.cl === g.b(0xfe91d)) { // 0x682e5
+          cover('click:repair');
           g.setb(0x11567c, 0);
           const sel = moveOrder(g);
           if (sel !== null) setOrderCursor(g, sel, 0xacb);
@@ -1399,9 +1401,10 @@ export function click26(g, ebp, cl0) {
     g.setb(0x1078be, 4);
     const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
     g.setb(0x1078be, 0);
-    if (near === null) { orderTail(g, cl0, ax, bx); return; } // 0x6833b: 0x6827b
+    if (near === null) { cover('click26:ground'); orderTail(g, cl0, ax, bx); return; } // 0x6833b: 0x6827b
     g.setd(0x1eed58, near);
     m.w32(ebp + 0x28, 0x2084);
+    cover('click26:object');
     attack();
     return;
   }
@@ -1414,6 +1417,7 @@ export function click26(g, ebp, cl0) {
   if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) !== g.b(0xfe91d)) { moveOn(); return; }
   if (m.s16(rec + 0x1a) <= m.s16(rec + 0x1c)) { moveOn(); return; }
   m.w32(ebp + 0x28, rec);
+  cover('click26:building');
   const te = S(0xd6120) + ((0x4a * m.u8(rec + 4)) & 0xffff);
   px = (((m.u8(te + 0x30) << 3) - 8) + m.u16(rec)) & 0xffff;
   py = (((m.u8(te + 0x31) << 3) - 8) + m.u16(rec + 2)) & 0xffff;
@@ -1522,6 +1526,7 @@ function moveOrder(g) {
     // the caller's EDI when no record is examined: the click's EDI is the DS-relative [0xf4158] (0x68046 loads it in the order click;
     // the main loop's EDI before) [oracle: scenario norec, EDI = 0xffe70ad0 = [0xf4158]]
     const obj = objectAt(g, ax, bx, g.d(0xf4158));
+    if (obj !== null) cover((Math.floor((m.u32(obj + 4) - S(0xd5974)) / 0x19) & 0xff) === 0x1f ? 'move:hulk' : 'move:object');
     if (obj !== null && (Math.floor((m.u32(obj + 4) - S(0xd5974)) / 0x19) & 0xff) === 0x1f) {
       ax = m.u16(obj);
       bx = m.u16(obj + 2);
@@ -1540,6 +1545,7 @@ function moveOrder(g) {
     if (b) { ax = b.ax; bx = b.bx; }
     else if (f) { ax = f.ax; bx = f.bx; }
     else if (targetBlocked(g, ax, bx)) {
+      cover('move:blocked');
       g.setb(0x11567c, 0); // 0x73113
       return ((sel & 0xffff0000) | bp) >>> 0;
     }
@@ -1582,7 +1588,7 @@ function moveOrder(g) {
 // last examined record pointer is left in 0xf4134 (EDI) and the end of the table in 0xf40c0
 // store = false: the caller keeps its registers (FUN_0006d4df: PUSHAD / POPAD around the call) and stores nothing, so the
 // registers a failed search leaves do not matter [static]
-function objectAt(g, ax, bx, callerEdi = null, store = true) {
+export function objectAt(g, ax, bx, callerEdi = null, store = true) {
   const m = g.m;
   let esi = S(0x1b188c);
   let edi = null; // the caller's EDI until a record passes the first two tests

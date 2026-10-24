@@ -274,6 +274,12 @@ missing order are detected (first scenario). Dev: `node tools/dev/poke_run.mjs N
 | tank-burst | level 17 pass 3922 + pokes at pass 400 | 520 | the type-0x20 vehicle 28 (taken over) with +0x67 bit 5 and an order point: the crew's burst at the ground (FUN_0001f6b8) |
 | building-damage-t5, -t6, -t7 | level 1 start | 200 | the factory's type poked to 5 / 6 / 7, 200 hit points, 255 damage: the destroy routines of the types 5 / 6 (RET) and 7 (FUN_000400a6) |
 | kind24-leave, -leave-object, -leave-cpu, -stop-selected | level 14 pass 5090 (oracle head) | 60 | a type-0x24 worker at the stop cell with +0x83 = 0xff, +0x96 = 1: it leaves a taken box record (team 0, FUN_00077f57 0x77f85), a free object record (0x77ffc), the computer player's worker (command queue FUN_000965f4), the selected worker's release (0x77f47) |
+| order3-walk, order3-there | level 1 start | 160 / 40 | order 3 (FUN_0007b1e1) of squad 0's leader: walk to unit 5 / to itself (FUN_0007a04e CF, FUN_0007b3b5) |
+| order7-noop, orderE-noop | level 1 start | 30 | the POP EBX / RET order handlers 7 and 0xe |
+| passenger-spot | level 1 start | 60 | a member in a vehicle slot ends its walk with an empty path (0x794af: FUN_000773d5 gives AX = BX = 0) |
+| fire26-object, -offset, -none, -building | level 1 pass 4290 | 0 (the call) | FUN_00058255 called for the jeep made a type 0x26 (target 0x2084, an object near the ground target / beside it / none, or a damaged building): 0x74b38, FUN_0007533e, FUN_0005968b |
+| ptr26-damaged, -undamaged, -object, -ground | level 1 pass 4290 (view and pointer poked) | 0 (the call) | FUN_000192e2 called with the jeep made a selected type 0x26: the pointer over an own damaged / undamaged building (the power station made the player's), an object, plain ground (0x19659) |
+| click26-building, -object, -ground | level 1 pass 4290 | 0 (the call) | FUN_00067d9a (the left click) for the same: the building as the target, the object target 0x2084, the move order |
 
 Found by these comparisons: the weapon range of a soldier kind without a stat record reads the byte at linear 4 (the vector table: DOSBox 0xf4); FUN_00063c30 clears the WORD +0x36 of the members (not +0x8a); the message bar's text
 pointer of FUN_00012564 is a relocated immediate; FUN_0004bd84's carry is ignored by the route planner for its first and last waypoint.
