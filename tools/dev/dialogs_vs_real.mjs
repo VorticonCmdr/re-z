@@ -13,14 +13,20 @@ import { Session } from '../../src/host/session.js';
 import { runScript } from '../../tests/unit/ingame.js';
 
 const dir = process.argv[2];
+const START0 = process.env.START0; // START0=path of a real pass-0 loop-head dump (e.g. local/captures/game/win1_real2/tick0.mem): the port runs the first 100 idle passes itself (real ticks 130, 4, 4, ...) so the page history is the port's own, not the seed's
 const CAP = 0x2ce000;
-async function session() {
+async function session(startFile) {
   const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
-  mem.set(CAP, new Uint8Array(fs.readFileSync(path.join(dir, 'tick100.mem'))));
+  mem.set(CAP, new Uint8Array(fs.readFileSync(START0 || path.join(dir, startFile))));
   const fsys = await nodeSyncFS();
   const env = bootEnvironment({ fs: fsys, dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} } });
   const s = new Session(mem, { env, fs: fsys, svga: 'seed' });
   s.dacFromFadeState();
+  if (START0) {
+    s.render();
+    for (let i = 0; i < 100; i++) { s.addTicks(i === 0 ? 130 : 4); s.pass(); s.render(); }
+    console.log('  head pass 100: differing pixels vs the real tick100.rgb', diff(s, path.join(dir, 'tick100.rgb')));
+  }
   return s;
 }
 const box = [999, 999, -1, -1]; // BOX=1 prints the bounding box of the differing pixels (x0 y0 x1 y1)
@@ -35,13 +41,18 @@ function diff(s, rgbFile) {
   return n;
 }
 const shots = (names) => names.map((n) => path.join(dir, `dialog_${n}.rgb`)).filter((f) => fs.existsSync(f));
-for (const [title, script, names, until] of [
-  ['menu (M)', 'L1:make:0x32;F2:brk:0xb2', ['menu'], 4],
-  ['pause sign (P)', 'L1:make:0x19;F1:brk:0x99', (process.env.ONLY ? [process.env.ONLY] : ['pause_a', 'pause_b']), 4],
+// each dialog from the head dump it started from (capture_dialog.py: tick100 = the menu's, quithead / pausehead = the later heads; dumps of
+// an older capture without them: tick100 for all). 0x1d = Ctrl, 0x10 = Q, 0x19 = P
+const have = (f) => fs.existsSync(path.join(dir, f));
+for (const [title, startFile, script, names, until] of [
+  ['menu (M)', 'tick100.mem', 'L1:make:0x32;F2:brk:0xb2', ['menu'], 4],
+  ['quit box (Ctrl+Q)', have('quithead.mem') ? 'quithead.mem' : 'tick100.mem', 'L1:make:0x1d;L1:make:0x10;F2:brk:0x90;F2:brk:0x9d', ['quit'], 4],
+  ['pause sign (P)', have('pausehead.mem') ? 'pausehead.mem' : 'tick100.mem', 'L1:make:0x19;F1:brk:0x99', (process.env.ONLY ? [process.env.ONLY] : ['pause_a', 'pause_b', 'pause_c']), 4],
 ]) {
-  const s = await session();
+  if (!shots(names).length) continue;
+  const s = await session(startFile);
   const out = [];
-  runScript(s, script, until, { ticks: 4, maxFrames: 12, frame: (n, ss) => { out.push([n, shots(names).map((f) => diff(ss, f))]); } });
-  console.log(title, process.env.BOX ? JSON.stringify(box) : '');
+  runScript(s, script, until, { ticks: 4, maxFrames: +(process.env.FRAMES || 12), frame: (n, ss) => { out.push([n, shots(names).map((f) => diff(ss, f))]); } });
+  console.log(title, startFile, process.env.BOX ? JSON.stringify(box) : '');
   for (const [n, d] of out) console.log(`  dialog frame ${n}: differing pixels vs ${names.join(' / ')}: ${d.join(' / ')}`);
 }

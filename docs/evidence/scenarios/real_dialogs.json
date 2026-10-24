@@ -1,0 +1,54 @@
+{
+ "description": "Level 1 in real DOSBox (SVGA, Scenes Off, New Game): the in-game menu (M) at pass 100, the quit box (Ctrl+Q) at pass 101 and the pause sign (P) at pass 102, each from its own loop-head dump (the dialogs before it moved the page history and the 70 Hz phase on: the first pass-100 comparison of the pause sign differed at the animated building light because the port started the pause at pass 100). dialog_*.rgb = the raw 640x400 frame, taken while the dialog is up.",
+ "artifacts": {
+  "dir": "local/captures/dialogs/dlg5",
+  "files": {
+   "tick100": {
+    "file": "tick100.mem",
+    "sha256": "a5f078cd5228083b495c3d710fbd05b6d56380f801aee44c82f0dc07b8128654",
+    "bytes": 5840896
+   },
+   "quithead": {
+    "file": "quithead.mem",
+    "sha256": "fa24b486bef15cce15abb432f10641edb5aa1815469f27dd42980b458a5699fe",
+    "bytes": 5840896
+   },
+   "pausehead": {
+    "file": "pausehead.mem",
+    "sha256": "401616064eef6d4b52dc081a093536826d2858babf5472a6932de21e00209661",
+    "bytes": 5840896
+   },
+   "dialog_menu": {
+    "file": "dialog_menu.rgb",
+    "sha256": "fd437fe8532bf02540989f2ab0678359b57e3c9601a2b582a0091c5e3ed6d953",
+    "bytes": 768000
+   },
+   "dialog_quit": {
+    "file": "dialog_quit.rgb",
+    "sha256": "673c5048ef41e72dd5afca3f0c8f0bf571e5d9523b59e18d7b82a7dd51259583",
+    "bytes": 768000
+   },
+   "dialog_pause_a": {
+    "file": "dialog_pause_a.rgb",
+    "sha256": "bb02caa606f0b2a632266e69b9d5c179782e8c63753462646eda9ab88d5eca66",
+    "bytes": 768000
+   },
+   "dialog_pause_b": {
+    "file": "dialog_pause_b.rgb",
+    "sha256": "da83b58fa5363faffc96941c5f79d1c97b94a88806a9502e7997688520ad5643",
+    "bytes": 768000
+   },
+   "dialog_pause_c": {
+    "file": "dialog_pause_c.rgb",
+    "sha256": "bb02caa606f0b2a632266e69b9d5c179782e8c63753462646eda9ab88d5eca66",
+    "bytes": 768000
+   }
+  }
+ },
+ "recreate": "python3 tools/dosbox/capture_dialog.py dlg5 100 (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py",
+ "start_passes": {
+  "start_pass": 100,
+  "quit_start_pass": 101,
+  "pause_start_pass": 102
+ }
+}

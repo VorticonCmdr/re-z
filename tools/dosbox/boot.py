@@ -18,6 +18,12 @@ def fresh_copy():
     if os.path.exists(dst):
         shutil.rmtree(dst)
     shutil.copytree(os.path.join(ROOT, 'game/Z'), os.path.join(dst, 'Z'))
+    if os.environ.get('OPTIONS_SVGA0'):
+        # OPTIONS_SVGA0=1: the menu's "SVGA Off" as saved (OPTIONS.CFG byte 196, src/formats/options.js): the level runs in VGA mode (320x200, mode X)
+        p = os.path.join(dst, 'Z', 'OPTIONS.CFG')
+        b = bytearray(open(p, 'rb').read())
+        b[196] = 0
+        open(p, 'wb').write(bytes(b))
 
 
 def shot(name):
@@ -44,6 +50,11 @@ def prepare():
 
 
 def launch():
+    # PRELAUNCH_FRAMES=n: n extra frames at the DOS prompt before the game starts. The level's RNG seed is clock() at main (centiseconds of the
+    # DOS time of day since the C run-time's start stamp, FUN_000aa0ca): it follows the emulated time of the boot, so a boot that took longer
+    # gives another seed (another game: map decor, RNG stream); the same boot sequence gives the same seed every time (docs/re/NOTES.md "Verify phase").
+    if os.environ.get('PRELAUNCH_FRAMES'):
+        z.wait_frames(int(os.environ['PRELAUNCH_FRAMES']))
     z.type_text('z\n')
 
 

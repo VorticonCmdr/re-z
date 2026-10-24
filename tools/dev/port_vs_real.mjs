@@ -22,7 +22,7 @@ const { mem } = buildMemory(await gameFile('hd:ZED.EXE'));
 mem.set(CAP, new Uint8Array(fs.readFileSync(path.join(dir, `tick${startStop}.mem`))));
 const fsys = await nodeSyncFS();
 const env = bootEnvironment({ fs: fsys, dos: { ...DOSBOX_REFERENCE, cwd: { C: '\\Z', D: '\\Z' } }, console: { write() {} } });
-const s = new Session(mem, { env, fs: fsys, svga: process.env.SVGA === '0' ? null : 'seed' }); // the SVGA model: draw-time frames; without it the renderer stops at the object name drawn under the pointer
+const s = new Session(mem, { env, fs: fsys, svga: process.env.SVGA === '0' ? null : (process.env.SVGA === 'empty' ? 'empty' : 'seed') }); // the SVGA model: draw-time frames; without it the renderer stops at the object name drawn under the pointer
 s.dacFromFadeState();
 if (process.env.EXTRA_TICKS) s.addTicks(+process.env.EXTRA_TICKS); // e.g. 126: the real first pass takes 130 ticks (index.json ticks_prev_pass[1])
 const want = new Map(pairs.split(',').map((p) => p.split(':').map(Number)));

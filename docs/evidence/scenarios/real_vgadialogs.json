@@ -1,0 +1,99 @@
+{
+ "description": "Level 1 in real DOSBox with SVGA Off (OPTIONS.CFG byte 196 = 0: VGA mode, 320x200): the first loop head (tick0.mem), the displayed frame at passes 100 / 101 / 103 (heads before the menu, the quit box, the pause sign) and the dialogs' raw 320x200 frames + DAC.",
+ "artifacts": {
+  "dir": "local/captures/dialogs/vgadlg",
+  "files": {
+   "tick0": {
+    "file": "tick0.mem",
+    "sha256": "9424ad473eef217baef576a41338bdc5bbb2ef7cbdd990c2b1c211497951a1c8",
+    "bytes": 5840896
+   },
+   "tick100rgb": {
+    "file": "tick100.rgb",
+    "sha256": "ca4852d066db1d46dfe24aec84f86ece67c7f230d4999b2a21740dc54c7dbf5d",
+    "bytes": 192000
+   },
+   "quithead": {
+    "file": "quithead.rgb",
+    "sha256": "80d4f2bba7e326a0f80d2c3da0a86057f93702678224d1eb807d1a37bc53350f",
+    "bytes": 192000
+   },
+   "pausehead": {
+    "file": "pausehead.rgb",
+    "sha256": "3c30085bbd897994229c9c253158ce1b0ae513cee1a372d2a89a909ea10c794a",
+    "bytes": 192000
+   },
+   "dialog_menu": {
+    "file": "dialog_menu.rgb",
+    "sha256": "1b10e37c824f0636cb9761868316948d0d6c79d7443e94399896606dc9564c23",
+    "bytes": 192000
+   },
+   "dialog_quit": {
+    "file": "dialog_quit.rgb",
+    "sha256": "baf3563e675bb232d12e6b4d2a577eb3fd9e31db502efe6bac10f730a6f3709b",
+    "bytes": 192000
+   },
+   "dialog_pause_a": {
+    "file": "dialog_pause_a.rgb",
+    "sha256": "4884b338e4ccafaa8058bc728a007beaafde261bb60817d69b9233cc42d929b4",
+    "bytes": 192000
+   },
+   "dialog_pause_b": {
+    "file": "dialog_pause_b.rgb",
+    "sha256": "272bea2e005d48beb92618c1d1eafe39dde4d4ee6fda8d9cdfa719f2a90a82fa",
+    "bytes": 192000
+   },
+   "dialog_pause_c": {
+    "file": "dialog_pause_c.rgb",
+    "sha256": "4884b338e4ccafaa8058bc728a007beaafde261bb60817d69b9233cc42d929b4",
+    "bytes": 192000
+   },
+   "dialog_menudac": {
+    "file": "dialog_menu.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "dialog_quitdac": {
+    "file": "dialog_quit.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "dialog_pause_adac": {
+    "file": "dialog_pause_a.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "dialog_pause_bdac": {
+    "file": "dialog_pause_b.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "dialog_pause_cdac": {
+    "file": "dialog_pause_c.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "tick100dac": {
+    "file": "tick100.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "quitheaddac": {
+    "file": "quithead.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   },
+   "pauseheaddac": {
+    "file": "pausehead.dac",
+    "sha256": "ef9602eda41c5de79583dd1b82d7f26fec81c2f507f2e697c3fc29dfbc5487f0",
+    "bytes": 768
+   }
+  }
+ },
+ "recreate": "OPTIONS_SVGA0=1 DUMP0=1 python3 tools/dosbox/capture_dialog.py vgadlg 100 (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py",
+ "start_passes": {
+  "start_pass": 100,
+  "quit_start_pass": 101,
+  "pause_start_pass": 103
+ }
+}

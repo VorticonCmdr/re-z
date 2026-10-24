@@ -7,6 +7,8 @@ import path from 'node:path';
 import '../../src/game/level.js';
 import { endgameSession, applyPokes } from '../../tests/unit/endgame.js';
 import { classifyIngame, levelSetupFromCapture } from '../../tests/unit/levels.js';
+import { parseScript } from '../../tests/unit/ingame.js';
+import { timerTick } from '../../src/game/timer.js';
 import { Vga } from '../../src/game/vga.js';
 import { presentVga } from '../../src/host/frontend.js';
 
@@ -14,18 +16,22 @@ const [dir, pokes] = process.argv.slice(2);
 const CAP = 0x2ce000, LO = 0x21f000;
 const { c, error } = await levelSetupFromCapture(1); // the environment (fs, audio, video model); the memory is replaced by the real dump
 if (error) throw error;
-c.mem.set(CAP, new Uint8Array(fs.readFileSync(path.join(dir, 'head0.mem'))));
+c.mem.set(CAP, new Uint8Array(fs.readFileSync(path.join(dir, process.env.HEAD || 'head0.mem'))));
 const s = await endgameSession(c, { strict: true });
 s.g.env.video.vga = new Vga(); // the results screen is drawn through the VGA model
-applyPokes(s.g, pokes);
+if (pokes && pokes !== '-') applyPokes(s.g, pokes);
+// SCRIPT=file: a level-1 script in the oracle's syntax (driver events at loop heads, L1 = the dump's head) instead of / besides the pokes
+const byK = new Map();
+if (process.env.SCRIPT) for (const e of parseScript(fs.readFileSync(process.env.SCRIPT, 'utf8').trim())) { if (!byK.has(e.k)) byK.set(e.k, []); byK.get(e.k).push(e); }
 let passes = 0;
-for (; passes < 400; passes++) {
+for (; passes < +(process.env.MAXP || 400); passes++) {
+  for (const ev of byK.get(passes + 1) || []) { const [ax, bx, cx, dx] = ev.val.split(',').map((v) => parseInt(v, 0)); s.mouse.push({ mouse: { ax, bx, cx, dx } }); }
   s.addTicks(4);
   if (s.pass() === 'levelend') break;
 }
 console.log('level end after', passes + 1, 'passes');
-const real = fs.readFileSync(path.join(dir, 'end_300.rgb'));
-const realDac = fs.readFileSync(path.join(dir, 'end_300.dac'));
+const real = fs.readFileSync(path.join(dir, process.env.END || 'end_300') + '.rgb');
+const realDac = fs.readFileSync(path.join(dir, process.env.END || 'end_300') + '.dac');
 const it = s.levelEndFrames();
 // MODE=lose: the next head is level 1 again
 let polls = 0, swaps = 0;
@@ -54,7 +60,7 @@ for (;;) {
   if (r.value === 'poll') {
     polls++;
     if (polls === 1 || polls === 2) { const d = cmp(); console.log(`results screen poll ${polls}: differing pixels (320x200) ${d}`); }
-    if (polls === 2) s.mouse.push({ key: 0x1c }, { key: 0x9c });
+    if (polls === 2) { if (process.env.ENDTICKS) for (let i = 0; i < +process.env.ENDTICKS; i++) timerTick(s.g); s.mouse.push({ key: 0x1c }, { key: 0x9c }); } // ENDTICKS: host ticks the real results screen ran before Enter (the level clock keeps counting)
   }
 }
 const nextReal = new Uint8Array(fs.readFileSync(path.join(dir, 'next.mem')));

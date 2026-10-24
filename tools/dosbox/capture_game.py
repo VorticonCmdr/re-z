@@ -19,6 +19,8 @@ import boot
 from capture_scenario import wait_stop, LOOP, LO, HI
 
 TIMER = 0xfe96d
+HASHRANGE = [int(x) for x in os.environ['DETHASH'].split(',')] if os.environ.get('DETHASH') else None
+hashes = {}
 
 
 def parse(path):
@@ -67,6 +69,9 @@ def main():
             last = k
             ticks[k] = z.mem(TIMER + d['obj3'], 1)[0]
             ptr[k] = z.mem(0xf3d5d + d['obj3'], 0x60).hex()
+            if HASHRANGE and HASHRANGE[0] <= k <= HASHRANGE[1]:  # DETHASH=from,to : sha1 of every 64 KB block of the dump range at each pass (determinism probe)
+                m = z.mem(LO, HI - LO)
+                hashes[k] = [hashlib.sha1(m[i:i + 65536]).hexdigest()[:10] for i in range(0, len(m), 65536)]
             if k in dumps:
                 mem = z.mem(LO, HI - LO)
                 open(os.path.join(out, 'tick%d.mem' % k), 'wb').write(mem)
@@ -107,7 +112,43 @@ def main():
             print('loop head not reached after pass', k, '(the level ended or a dialog is up)', flush=True)
             break
     json.dump({'script': os.path.basename(script), 'passes': k, 'left_loop': left, 'ticks_prev_pass': ticks, 'pointer_block_f3d5d': ptr,
-               'events': delivered, 'deltas': {a: hex(b) for a, b in d.items()}}, open(os.path.join(out, 'index.json'), 'w'))
+               'events': delivered, 'block_hashes': hashes, 'deltas': {a: hex(b) for a, b in d.items()}}, open(os.path.join(out, 'index.json'), 'w'))
+    if left and os.environ.get('ENDKEY'):
+        # ENDKEY=KBD_enter: the level was won (or lost) by the script: the results screen (raw frame + DAC at 150 / 300 frames, as capture_endgame.py),
+        # the key, the next loop head dumped (next.*), HISC.DAT as the game wrote it. The loop-head breakpoint stays (the next level's head is a stop).
+        hisc = os.path.join(z.ROOT, 'local/dosrun/Z/HISCORE/HISC.DAT')
+        log = {'passes_until_left': k}
+        for n in (150, 300):
+            z.wait_frames(n if n == 150 else n // 2)
+            z.req('POST', '/debug/pause')
+            w, h, rgb = z.capture_frame()
+            open(os.path.join(out, 'end_%d.rgb' % n), 'wb').write(rgb)
+            open(os.path.join(out, 'end_%d.dac' % n), 'wb').write(z.read_dac())
+            open(os.path.join(out, 'end_%d.png' % n), 'wb').write(z.frame_png())
+            z.req('POST', '/debug/continue')
+        sid2 = (z.req('GET', '/debug/status').get('stop') or {}).get('stop_id', 0)
+        key = os.environ['ENDKEY']
+        z.req('POST', '/input/sequence', {'events': [{'key': key, 'pressed': True, 'delay_ms': 0}, {'key': key, 'pressed': False, 'delay_ms': 150}]})
+        r = None
+        for _ in range(12):
+            r = z.req('GET', '/debug/wait?since_stop_id=%d&timeout_ms=5000' % sid2, timeout=20)
+            if r.get('satisfied'):
+                break
+        log['next_head_reached'] = bool(r and r.get('satisfied'))
+        if log['next_head_reached']:
+            mem = z.mem(LO, HI - LO)
+            open(os.path.join(out, 'next.mem'), 'wb').write(mem)
+            w, h, rgb = z.capture_frame()
+            open(os.path.join(out, 'next.rgb'), 'wb').write(rgb)
+            open(os.path.join(out, 'next.dac'), 'wb').write(z.read_dac())
+            log['next_level_byte_f3d63'] = z.mem(0xf3d63 + d['obj3'], 1)[0]
+        if os.path.exists(hisc):
+            open(os.path.join(out, 'HISC.DAT'), 'wb').write(open(hisc, 'rb').read())
+        json.dump(log, open(os.path.join(out, 'end.json'), 'w'), indent=1)
+        print(json.dumps(log))
+        z.req('DELETE', '/debug/breakpoints')
+        z.req('POST', '/debug/continue')
+        return
     z.req('DELETE', '/debug/breakpoints')
     if left:
         z.req('POST', '/debug/continue')

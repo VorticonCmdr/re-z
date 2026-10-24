@@ -1,0 +1,91 @@
+{
+ "description": "docs/evidence/scenarios/level1/win1.script (the scripted win of tools/dev/strat.mjs) played in real DOSBox with the events delivered at the loop heads (capture_game.py: the pass is [0xf3f78]): the real game wins level 1 at pass 4313 exactly as the port does (the loop is left after pass 4313; the port's level end is the 4314th loop head). Dumps tick<k>.mem (0x2ce000..0x860000) at passes 0 / 500 / 1000 / 2000 / 3000 / 4000 / 4100 / 4144 / 4200 / 4250 / 4300 / 4313, the results screen (end_150.rgb 320x200 RGB + DAC: YOU WON, BATTLE LASTED 0:03:57, UNITS LOST 005, UNITS KILLED 010, SCORE 007612, RANK WARLORD), Enter, level 2's first loop head (next.mem) and the HISC.DAT the game wrote. HISC.DAT +0x7c / +0x7e = 4:08 = the shown 3:57 plus the 11 s the real results screen stayed up (the level clock runs).",
+ "artifacts": {
+  "dir": "local/captures/game/win1_new",
+  "files": {
+   "mem0": {
+    "file": "tick0.mem",
+    "sha256": "fe3340ae5b0f76560548a93606afd2da40e05b3daa8c3245c5ea8e9ef6ad592d",
+    "bytes": 5840896
+   },
+   "mem500": {
+    "file": "tick500.mem",
+    "sha256": "4477067e4872274aa853d4daeb28302a0e699624dba0933a68d7715cd62fe3ff",
+    "bytes": 5840896
+   },
+   "mem1000": {
+    "file": "tick1000.mem",
+    "sha256": "de801769eb1cb300d113a4404d7c161e4839831c18d8bb05284cfd3156d799e3",
+    "bytes": 5840896
+   },
+   "mem2000": {
+    "file": "tick2000.mem",
+    "sha256": "3071eba7304349ff785efe73e6da3a89c837e4446c050f2929a7c84d2aa614b4",
+    "bytes": 5840896
+   },
+   "mem3000": {
+    "file": "tick3000.mem",
+    "sha256": "5385bd44b48e6cca10cdf6d2f4c28f91c30d85ab13867a961612d4a4a783b213",
+    "bytes": 5840896
+   },
+   "mem4000": {
+    "file": "tick4000.mem",
+    "sha256": "e5a96f74d2d780be197995e017565377d86246840962f83b88df182dd04051e3",
+    "bytes": 5840896
+   },
+   "mem4100": {
+    "file": "tick4100.mem",
+    "sha256": "5789bf6aca26a8ed035fa1674d1d141c37d1049bdbab9b92328df20650523162",
+    "bytes": 5840896
+   },
+   "mem4144": {
+    "file": "tick4144.mem",
+    "sha256": "a2c5ba3a460369835098f844391523b8b9105306519bc780075b1cee28a7d075",
+    "bytes": 5840896
+   },
+   "mem4200": {
+    "file": "tick4200.mem",
+    "sha256": "57aaab3e144e76ca2924f8c87471863b1d99026e77f560d581ea3591ea9ce9d3",
+    "bytes": 5840896
+   },
+   "mem4250": {
+    "file": "tick4250.mem",
+    "sha256": "cceccbe65a701a182c291377a02acf9c1389425c2f48534bf2b15352d99861e5",
+    "bytes": 5840896
+   },
+   "mem4300": {
+    "file": "tick4300.mem",
+    "sha256": "9e08400a682367899b17099cf0d51ee71307640fd835ae6e2c19b7d8a5878a0c",
+    "bytes": 5840896
+   },
+   "mem4313": {
+    "file": "tick4313.mem",
+    "sha256": "58d89cf70f87c3643439d9a0183c32e5f61870a76ad79aee368eb899445f022b",
+    "bytes": 5840896
+   },
+   "end150": {
+    "file": "end_150.rgb",
+    "sha256": "084652a851e0e16b8f414ec07506f2622ce7ef8fd206dade9c06394fd2aa6751",
+    "bytes": 192000
+   },
+   "end150dac": {
+    "file": "end_150.dac",
+    "sha256": "6597717d00f5cdf103da5490f55f4488ec38b1c34dc0a09e48c5627cadd70567",
+    "bytes": 768
+   },
+   "next": {
+    "file": "next.mem",
+    "sha256": "05408b1897e41645941a6dbb06ca4273fa3f6c4ec680a85c52ae1df02b5cd10e",
+    "bytes": 5840896
+   },
+   "hisc": {
+    "file": "HISC.DAT",
+    "sha256": "b8321602e774983c2b4d7dc48e3616adea91af053d81ffcbd84f0522eab7b12a",
+    "bytes": 360
+   }
+  }
+ },
+ "recreate": "DUMPS=0,500,1000,2000,3000,4000,4100,4144,4200,4250,4300,4313 SHOTS=500 ENDKEY=KBD_enter python3 tools/dosbox/capture_game.py win1_new docs/evidence/scenarios/level1/win1.script 9000 (fresh DOSBox via MCP bridge_start, mute / headless as the bridge config; about 30 minutes); python3 tools/dev/mk_real_manifest.py",
+ "win_pass": 4313,
+ "left_loop": true
+}

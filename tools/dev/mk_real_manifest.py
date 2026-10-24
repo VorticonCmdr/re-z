@@ -58,3 +58,34 @@ f = [('head0', 'head0.mem'), ('end150', 'end_150.rgb'), ('next', 'next.mem')]
 build('real_lose', D, f,
       'Level 1 in real DOSBox, the oracle\'s lose1 poke at the first loop head (1635b0=1f0:2,1635b2=450:2,1634fd=0: unit 10 of team 1 on fort 1\'s cell, unit 9 inactive): the defeat after 168 loop heads, the mission report (end_150.rgb: 320x200 RGB), R (retry), level 1\'s first loop head again (next.mem). HISC.DAT stays unchanged.',
       'python3 tools/dosbox/capture_endgame.py lose1poke 1635b0=1f0:2,1635b2=450:2,1634fd=0 KBD_r (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py')
+
+# ---- real_win2: the win1 script won in real DOSBox (second verify pass: the game is deterministic from its boot; the RNG seed class of the boot decides the game)
+D = 'local/captures/game/win1_new'
+f = [('mem%d' % k, 'tick%d.mem' % k) for k in (0, 500, 1000, 2000, 3000, 4000, 4100, 4144, 4200, 4250, 4300, 4313)]
+f += [('end150', 'end_150.rgb'), ('end150dac', 'end_150.dac'), ('next', 'next.mem'), ('hisc', 'HISC.DAT')]
+idx = json.load(open(os.path.join(D, 'index.json')))
+build('real_win2', D, f,
+      'docs/evidence/scenarios/level1/win1.script (the scripted win of tools/dev/strat.mjs) played in real DOSBox with the events delivered at the loop heads (capture_game.py: the pass is [0xf3f78]): the real game wins level 1 at pass 4313 exactly as the port does (the loop is left after pass 4313; the port\'s level end is the 4314th loop head). Dumps tick<k>.mem (0x2ce000..0x860000) at passes 0 / 500 / 1000 / 2000 / 3000 / 4000 / 4100 / 4144 / 4200 / 4250 / 4300 / 4313, the results screen (end_150.rgb 320x200 RGB + DAC: YOU WON, BATTLE LASTED 0:03:57, UNITS LOST 005, UNITS KILLED 010, SCORE 007612, RANK WARLORD), Enter, level 2\'s first loop head (next.mem) and the HISC.DAT the game wrote. HISC.DAT +0x7c / +0x7e = 4:08 = the shown 3:57 plus the 11 s the real results screen stayed up (the level clock runs).',
+      'DUMPS=0,500,1000,2000,3000,4000,4100,4144,4200,4250,4300,4313 SHOTS=500 ENDKEY=KBD_enter python3 tools/dosbox/capture_game.py win1_new docs/evidence/scenarios/level1/win1.script 9000 (fresh DOSBox via MCP bridge_start, mute / headless as the bridge config; about 30 minutes); python3 tools/dev/mk_real_manifest.py',
+      {'win_pass': idx['passes'], 'left_loop': idx['left_loop']})
+
+# ---- real_dialogs: the in-game dialogs in SVGA from the heads they started from (second verify pass)
+D = 'local/captures/dialogs/dlg5'
+f = [('tick100', 'tick100.mem'), ('quithead', 'quithead.mem'), ('pausehead', 'pausehead.mem')]
+f += [(n, n + '.rgb') for n in ('dialog_menu', 'dialog_quit', 'dialog_pause_a', 'dialog_pause_b', 'dialog_pause_c')]
+idx = json.load(open(os.path.join(D, 'index.json')))
+build('real_dialogs', D, f,
+      'Level 1 in real DOSBox (SVGA, Scenes Off, New Game): the in-game menu (M) at pass 100, the quit box (Ctrl+Q) at pass 101 and the pause sign (P) at pass 102, each from its own loop-head dump (the dialogs before it moved the page history and the 70 Hz phase on: the first pass-100 comparison of the pause sign differed at the animated building light because the port started the pause at pass 100). dialog_*.rgb = the raw 640x400 frame, taken while the dialog is up.',
+      'python3 tools/dosbox/capture_dialog.py dlg5 100 (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py',
+      {'start_passes': {k: idx[k] for k in ('start_pass', 'quit_start_pass', 'pause_start_pass')}})
+
+# ---- real_vgadialogs: the same dialogs with SVGA Off (VGA mode, 320x200)
+D = 'local/captures/dialogs/vgadlg'
+f = [('tick0', 'tick0.mem'), ('tick100rgb', 'tick100.rgb'), ('quithead', 'quithead.rgb'), ('pausehead', 'pausehead.rgb')]
+f += [(n, n + '.rgb') for n in ('dialog_menu', 'dialog_quit', 'dialog_pause_a', 'dialog_pause_b', 'dialog_pause_c')]
+f += [(n + 'dac', n + '.dac') for n in ('dialog_menu', 'dialog_quit', 'dialog_pause_a', 'dialog_pause_b', 'dialog_pause_c')] + [('tick100dac', 'tick100.dac'), ('quitheaddac', 'quithead.dac'), ('pauseheaddac', 'pausehead.dac')]
+idx = json.load(open(os.path.join(D, 'index.json')))
+build('real_vgadialogs', D, f,
+      'Level 1 in real DOSBox with SVGA Off (OPTIONS.CFG byte 196 = 0: VGA mode, 320x200): the first loop head (tick0.mem), the displayed frame at passes 100 / 101 / 103 (heads before the menu, the quit box, the pause sign) and the dialogs\' raw 320x200 frames + DAC.',
+      'OPTIONS_SVGA0=1 DUMP0=1 python3 tools/dosbox/capture_dialog.py vgadlg 100 (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py',
+      {'start_passes': {k: idx[k] for k in ('start_pass', 'quit_start_pass', 'pause_start_pass')}})
