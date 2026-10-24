@@ -3355,7 +3355,7 @@ the original addresses the oracle must execute) and poke scenarios (tests/unit/p
   RETs without the POP EBX of the order step: the return would go to the pushed state byte as an address (a crash), nothing issues them: stay gated.
 - A gun against a gun (hud.js 0x19a4b..0x19adf) [oracle: gungun (in range of the selected gun: the attack pointer), gungunfar (beyond: the gun branch 0x19c38)].
 - The repair order 0x682e5 [oracle: repair15]: a damaged vehicle (record +8 != +0xa) clicked on the door of an own repair bay: FUN_00073008 with the order word 0xacb. A type 0x24 unit clicked on a repair bay that is not wrecked ends the click: its release() path calls orderTail with the map cursor, and orderTail's
-  FUN_00028cce test compares the team byte with CL = ((+0x62 & 3) << 4) + 0x14 for a type-0 building, which never matches [oracle: scenario end24 first version: no order].
+  FUN_00028cce test compares the team byte with CL = ((+0x62 & 3) << 4) + 0x14 for a type-0 building, which never matches [static; the port's run of a first end24 version (an undamaged bay) made no order].
 - The move order onto an object that is not a hulk (0x7307c: type index != 0x1f falls to 0x730cf) [oracle: objmove] and the blocked target 0x73113 [oracle: blockedobj]: the stop needs the cursor 2 (an object of pointer class 2, table 0x10746f: the
   type-10 objects) on ground that is plain for the pointer (table 0x1071d1 = 0) but blocked in the unit's table (class 0x13 at the map edge): any other blocked target gives the "no" pointer and the click ends at 0x6827b.
   The scenario moves object 9 to the top-left corner (synthetic); the order cursor is then written through EBP = the unit pointer's high word + its 16-bit offset, as the port does.
