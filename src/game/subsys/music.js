@@ -9,6 +9,7 @@ import { S } from '../memory.js';
 import { randAlt } from '../core.js';
 import { randAltEax } from './fxcommon.js';
 import { register } from '../pass.js';
+import { cover } from '../cover.js';
 
 // FUN_00045ca1: squared distance (32-bit wrap) of (eax, ebx) to (ecx, edx); the x term is
 // left in [0xf40c0] first, then the sum.
@@ -175,8 +176,11 @@ function countdown(g, esi) {
     // [oracle: level 1, ESI = 0x166 at every entry of FUN_0004591d over 300 passes; AL = the low
     // byte of the squared distance (EAX after FUN_00045cc6's hit)] The mood byte 0xd7968 becomes
     // that AL and the table is read at ESI + (rand & 0xf) in low memory.
-    if (g.dangerNotice) { g.unsupported(0x45c97, 'danger mood countdown expiry right after the attack notice (AL unknown)'); return; }
-    const al = g.d(0xf40c0) & 0xff;
+    // right after the attack notice (0x45b3a CALL 0x45469) EAX is the notice's [0xd6a5c] + 0xa
+    // (FUN_00045688 pushes / pops it, FUN_00012564 leaves it) and ESI is still the caller's:
+    // FUN_000463b2 / FUN_000238b3 keep ESI [static]
+    const al = g.dangerNotice ? (g.d(0xd6a5c) + 0xa) & 0xff : g.d(0xf40c0) & 0xff;
+    if (g.dangerNotice) cover('dangerNoticeExpiry');
     g.setd(0x115ea6, 0xff);
     g.setb(0xd7968, al);
     const eax = randAlt(g) & 0xf;
