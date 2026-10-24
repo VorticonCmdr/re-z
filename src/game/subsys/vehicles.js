@@ -7,6 +7,7 @@ import { vehicleFire, turretAttack, shellAtRecordTarget, fireMissiles, cpuTarget
 import { aimSpread, createBullet } from './combat.js';
 import { createProjectile, createMissile } from './projectiles.js';
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { randAlt } from '../core.js';
 import { findEnemyUnit, findEnemyObject } from './targeting.js';
 import { nearView } from './sound.js';
@@ -675,7 +676,13 @@ export function vehicleUpdate(g, ebp) {
   if (m.u8(ebp + 0x31) & 0x10) { turretAttack(g, ebp); return; } // 0x5815b
   if ((m.u8(ebp + 0x62) & 8) && (m.u8(ebp + 0x67) & 0x80)) { turretAttack(g, ebp); return; } // 0x577b8 -> 0x5815b
   if (g.b(0xfe91b) === 0) { turretSweep(g, ebp); return; }
-  if (m.u8(ebp + 0x62) & 8) { g.unsupported(0x577de, 'vehicle aims at its record target (FUN_00074a95)'); return; }
+  if (m.u8(ebp + 0x62) & 8) {
+    // 0x577de: the record's target is looked up (FUN_00074a95, [0xff302] = +0x76; its result and
+    // registers are dropped: it only updates the target state), then the turret turn 0x577fb
+    cover('vehAimRecord');
+    g.setb(0xff302, m.u8(ebp + 0x76));
+    turretTarget(g, ebp, m.u16(edi + 0xe), m.u16(edi + 0x10), m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
+  }
   // 0x577fb: the turret turns to the next allowed facing when +0x3c runs out
   const c = (m.u8(ebp + 0x3c) - 1) & 0xff;
   m.w8(ebp + 0x3c, c);

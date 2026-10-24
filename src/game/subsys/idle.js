@@ -3,6 +3,7 @@
 // 0x2a, which turns to +0x86 and then continues in state +0x85). Static addresses in comments.
 import { S } from '../memory.js';
 import { rand } from '../core.js';
+import { cover } from '../cover.js';
 import { randRange, CODE_CALLBACKS } from './fxcommon.js';
 import { spawnParticles, spawnSmoke } from './particles.js';
 import { findEnemyUnit } from './targeting.js';
@@ -459,9 +460,16 @@ export function joinArrived(g, ebp) {
   m.w8(ebp + 0x7f, 0xff);
   m.w8(ebp + 0x7c, 0);
   m.w8(ebp + 0x7b, 5);
-  // MOV AX,0x14 is overwritten by the RNG inside FUN_0006f2ec: the range is BX = 0x28 and CX
-  // as the walk code left it (not modelled)
-  g.unsupported(0x629dd, "FUN_000629ac: random range with the caller's CX (FUN_0006f2ec)");
+  // MOV AX,0x14 is overwritten by the RNG inside FUN_0006f2ec: the range is BX = 0x28 .. CX, CX
+  // as the walk step (0x790a6 / 0x73ba5) left it: [0xf3dbb] after the step (MOV CX at 0x79044),
+  // 0 after FUN_000793b9 (a leader); FUN_0005f36d / FUN_00078d78 / FUN_0007a255 and the walk end
+  // code keep it; g.walkCx = null: the step's head code left it (not modelled)
+  if (g.walkCx === null || g.walkCx === undefined) {
+    g.unsupported(0x629dd, "FUN_000629ac: random range with the caller's CX (FUN_0006f2ec; walk step without a CX load)");
+    return;
+  }
+  cover('joinWalkEnd');
+  m.w8(ebp + 0x7d, randRange(g, 0x28, g.walkCx) & 0xff);
 }
 
 // ---- state 0x19 (FUN_000619a9): the gathering ----------------------------------------------

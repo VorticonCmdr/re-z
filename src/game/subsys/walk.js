@@ -1140,6 +1140,7 @@ export function countWaiting(g, grp) {
 export function stateWalk(g, ebp) {
   const m = g.m;
   let skipMove = false;
+  let cx = null; // CX at 0x790a6: unknown unless one of the paths below sets it (walkEnded -> joinArrived reads it)
   if (m.u8(ebp + 0x5c) === 0xff) {
     if (m.u16(ebp + 0x32) & 0x8000) m.w16(ebp + 0x32, 0);
     const c = m.u8(ebp + 0x9b); // FUN_00079134
@@ -1149,6 +1150,7 @@ export function stateWalk(g, ebp) {
     const ebx = g.d(0xf3f84);
     if (!(m.u8(ebp + 0x6f) & 4)) m.w8(ebx + 8, m.u8(ebx + 0x3c));
     if ((m.u8(ebp + 0x62) & 0x80) || (m.u8(m.u32(ebp + 0x10)) & 0x7f) === 0x17) m.w8(ebx + 8, 0xff);
+    cx = 0; // FUN_000793b9 leaves ECX = 0 (LOOP) [static]
     if (countWaiting(g, ebx) !== 0) {
       m.w8(ebx + 9, m.u8(ebx + 9) & 0xfe);
       m.w16(ebp + 0x32, -(m.u8(ebp + 0x39) * 3) - 8);
@@ -1165,6 +1167,7 @@ export function stateWalk(g, ebp) {
       }
       m.w16(ebp + 0x2c, g.w(0xf3dbb));
       m.w16(ebp + 0x2e, g.w(0xf3dbd));
+      cx = g.w(0xf3dbb); // MOV CX,[0xf3dbb] at 0x79044
       if (m.u8(ebp + 0x5c) & 0x80) {
         const ebx = g.d(0xf3f84);
         m.w8(ebx + 0x11, m.u8(ebp + 0x39));
@@ -1179,6 +1182,7 @@ export function stateWalk(g, ebp) {
   // 0x790a6
   const st = m.u8(ebp + 0x35);
   g.setd(0x11d530, 1);
+  g.walkCx = cx;
   if (st !== 2) { walkEnded(g, ebp); return; }
   if (m.u8(ebp + 0x5b) !== 0) return;
   if (g.b(0xfe91b) !== 0) {

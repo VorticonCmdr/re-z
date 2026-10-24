@@ -106,8 +106,10 @@ function walkStep(g, ebp) {
 function attackStep(g, ebp) {
   const m = g.m;
   let skip = false;
+  let cx = null; // CX at 0x73ba5 (see walk.js stateWalk)
   if (m.u8(ebp + 0x5c) === 0xff) {
     const grp = g.d(0xf3f84);
+    cx = 0; // FUN_000793b9 leaves ECX = 0 (LOOP) [static]
     if (countWaiting(g, grp) !== 0) { // FUN_000793b9: members still to come
       m.w8(grp + 9, m.u8(grp + 9) & 0xfe);
       skip = true;
@@ -123,6 +125,7 @@ function attackStep(g, ebp) {
       }
       m.w16(ebp + 0x2c, g.w(0xf3dbb));
       m.w16(ebp + 0x2e, g.w(0xf3dbd));
+      cx = g.w(0xf3dbb); // MOV CX,[0xf3dbb] at 0x73b49
       if (m.u8(ebp + 0x5c) & 0x80) {
         const ebx = g.d(0xf3f84);
         m.w8(ebx + 0x11, m.u8(ebp + 0x39));
@@ -137,6 +140,7 @@ function attackStep(g, ebp) {
   // 0x73ba5
   const st = m.u8(ebp + 0x35);
   g.setd(0x11d530, 2);
+  g.walkCx = cx;
   if (st !== 2) { walkEnded(g, ebp); return; } // 0x793f8
   if (g.b(0xfe91b) !== 0) {
     const r = findEnemyObject(g, ebp, 0); // FUN_000775a1
