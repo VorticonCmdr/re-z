@@ -972,7 +972,7 @@ function selectionListRemoveDH(g, esi, al) {
 
 // FUN_00075f1c (a group ended while its squad is in a selection list; ebp = its last unit, dl the unit
 // index, gi the group): the group leaves the list; if the dying unit is the selected one, the next squad's
-// leader (the one left, or the nearest of the list) is selected [static]
+// leader (the one left, or the nearest of the list) is selected [oracle: poke list-death-next / -nearest / -unselected]
 export function groupLeavesList(g, ebp, gi, dl) {
   const m = g.m;
   const esi = findSelectionList(g, gi);

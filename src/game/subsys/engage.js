@@ -895,8 +895,8 @@ function targetLost(g, ebp, full) {
 
 // FUN_00074a95 for the unit targets of a vehicle's turret (CX = 0xfb2e: the group at offset
 // DX, its nearest live member; CX = 0xef1f: the unit at offset DX). Returns null (CF) or
-// { cx, dx } = the aim point (target + (0xc, 8)); [0x1f2180] = the target unit. Position
-// targets are not translated.
+// { cx, dx } = the aim point (target + (0xc, 8)); [0x1f2180] = the target unit. Position targets: turretpos.js turretPosition (AX / BX = the
+// caller's registers, which the building-door probe at 0x74bfa uses) [oracle: poke gun-pos-*, veh-pos*, veh-aim-*, input attack15].
 export function turretTarget(g, ebp, cx, dx, ax, bx) {
   const m = g.m;
   g.setb(0x13ad0e, 0);

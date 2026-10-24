@@ -3430,20 +3430,25 @@ the player, so the click takes the attack branch 0x68261; fixture local/captures
 
 ## States 0x3c / 0x3f / 0x48 / 0x4b (src/game/subsys/crewfire.js stateBeam3c, levelunits.js; tools/dev/state_writers.py; poke state3c-*)
 
-Where the state byte [unit + 0x35] is written [static; exhaustive over the listing: a scan of every `0x35]` operand finds only the form `[reg + 0x35]`; word / dword stores covering the byte were checked too]:
+Where the state byte [unit + 0x35] is written [static, tools/dev/state_writers.py: every `0x35]` operand of the listing is of the form `[reg + 0x35]` (the script prints any other form: none), and the word / dword
+stores whose bytes cover +0x35 are listed too; what it cannot see is a store through a computed address, and none uses the unit table's constants]:
 - immediates: the list printed by tools/dev/state_writers.py. 0x3f, 0x48 and 0x4b are in none of them (0x3c: 0x73526 and 0x258b1);
 - register stores: 0x4b336 (the spare path unit, AL = 2 / 9), 0x57fc7 (0x17 / 0x2e), 0x61547 (the byte +0x85, which only immediates set: 0x1a..0x2d, 0x43..0x45; no register store into +0x85 exists), 0x736be / 0x73706
   (XCHG / restore of the state saved at 0x736a9 itself), 0x7ad63 and 0x7b355 (by the unit kind: 6 -> 9, 0x19 -> 0x36, 0x1e -> 0x37, 0x18 -> 0x35, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else 0x35 /
   0x36), 0x7b807 (BL from the order table: FUN_0007b839 -> 0x7ab60); the stores at 0x2c99d, 0x33973, 0x34063, 0x34a5c are the colour / picture tables of another record (EDI records with 0x30..0x3b fields), not units;
-- word / dword stores over +0x35: `word [EBP + 0x34]` = 0 (0x2587f, 0x3f361, 0x3f693) or 0x44 (0x412b3, 0x415b3, 0x4207d: state 0 / 0x44); the dword stores at +0x34 (0x63e7e writes the group record's +0x34 = the
-  object pointer; 0x2c5a4, 0xab66e, ... are other tables) are not units.
+- word / dword stores over +0x35: `word [EBP + 0x34]` = 0 (0x2587f, 0x3f361, 0x3f693) or 0x44 (0x412b3, 0x415b3, 0x4207d: state 0 / 0x44); the others (0x2e014.., 0x2c5a4: picture / fade tables, 0x63e7e: the group
+  record's +0x34 = the object pointer, 0xab66e.. and 0xae65a..: library frames and records at 0xa0000+) are not units (contexts read);
+- the +0x85 byte (copied into the state by 0x61541) is only stored by the immediates 0x1a..0x2d, 0x43..0x45 (tools/dev/state_writers.py lists every other store covering it: two dword stores at +0x84 in library code, 0xb065b / 0xb0672).
 So **0x3f and 0x48 are never stored** and **0x4b is not a state**: the table at static 0x1391f4 has 0x4b entries (states 0 .. 0x4a); the dword at index 0x4b is the first entry of the table after it (0x139320, the
 movement steppers: FUN_00079e06 for 0x4b, 0x79e7b, 0x79ef0), so a state byte above 0x4a would jump into the steppers. 0x3f only appears as a state a vehicle is restored to (0x736e8) and has the same handler as 0x3c.
 
-State 0x3c (and the table entry 0x3f) = FUN_000258a8, stored (0x73526, 0x7ad5d, 0x7b349) only for `+0x30 == 0x26`. Such a unit does not occur in the campaign [static + a scan of the 20 levels' start states
-(tools-less node script over tests/unit/levels.js levelSetupFromCapture)]: the start units' kinds are a subset of {0, 4, 5, 6, 0x15, 0x16, 0x17, 0x19, 0x1e, 0x22, 0x24} (level 20 has one 0x24; 0x20 and 0x26 none), and no level
+State 0x3c (and the table entry 0x3f) = FUN_000258a8, stored (0x73526, 0x7ad5d, 0x7b349) only for `+0x30 == 0x26`. Such a unit does not occur in the campaign [static + tools/dev/scan_kinds.mjs over the 20 levels' start states]: the start units' kinds are a subset of {0, 4, 5, 6, 0x15, 0x16, 0x17, 0x19, 0x1e, 0x22, 0x24} (level 20 has one 0x24; 0x20 and 0x26 none), and no level
 has an object record of type 0x24, 0x25 or 0x26 (the types present: 0x0 5 8 9 0xa 0xb 0xc 0x11 0x12 0x13 0x15..0x18 0x1a 0x1c 0x1d 0x1f 0x21 0x23 0x27..0x2b 0x2e 0x2f 0x30..0x39 0x3c 0x3d 0x4b); the boarding path (enterObject)
-needs the object type's pointer class 0x10746f[type] != 0 (type 0x26: 0). The original also cannot draw such a unit (the composite sprite routine 0x7ce4d is a bare RET, "Level 1 input gates closed", type 0x26).
+needs the object type's pointer class 0x10746f[type] != 0 (type 0x26: 0; the boardable types are 5 7 8 9 0xa 0x15..0x18 0x1a 0x1d 0x1f 0x21 0x23 0x25 0x3a). What this does not prove: that no runtime path makes a
+kind that is not among the start kinds or boardable types (units are made from object types by boarding and from the soldier / vehicle kinds by the level loader and the production: the register writes of +0x30 are 0x5060c (the
+spawn kind CL), 0x63115 / 0x63be6 / 0x79671 (the object type index, boarding), 0x63e34 / 0x7ada7 (+0x8a back: the crew), 0x4b341 (the spare path unit), 0x27132 (another record); the immediate stores into +0x30
+are 0 4 5 6 0x10 0x15 0x16 0x17 0x18 0x19 0x1e 0x20 0x22 0x24 0xff (the vehicle initialisation FUN_00062c6e .. 0x62f0f sets 6 / 0x18 / 0x19 / 0x1e / 0x20 / 0x22 / 0x24, the gun's 0x50078.. the guns 0x15..0x17): no
+instruction stores 0x26, and the only register path that could carry it is the object type index of a boarded object, which needs the pointer class != 0), so the claim is [static + scan], not an oracle fact. The original also cannot draw such a unit (the composite sprite routine 0x7ce4d is a bare RET, "Level 1 input gates closed", type 0x26).
 Translated anyway (crewfire.js stateBeam3c, registered for 0x3c and 0x3f): state 9, FUN_00057466 (vehicleUpdate), state 0x3c again; with +0x87 bit 1: the turret facing +1 & 7 (stat record +0x15), the point = muzzle
 (FUN_0005872b / 0x587ef) + the word pair 0x11deb8 [facing] (x) / 0x11deba (y), two beams FUN_0005968b (createBeam, size +0x76), +0x8e counts down (below 0x80: DEC, else bit 1 cleared); then a building-record target
 (+0x28 != 0x2084) with +0x1a == +0x1c ends the group's order (FUN_00057379 with EAX = [0xf3f84], +0x31 bit 4 cleared) [oracle: poke state3c-idle (40 passes), state3c-burst / -order-end / -damaged (3 passes: the beams
