@@ -21,6 +21,7 @@ import { stateFire49, stateFire4a, stateFire47, stateFlame41 } from './soldierfi
 import { repairBayHandler } from './repairbay.js';
 import { stateEntering, stateInside, stateLeaving } from './takeover.js';
 import { stateTank38 } from './crewfire.js';
+import { stateMelee } from './melee.js';
 
 function addState(st, f) {
   if (STATE_HANDLERS.has(st)) throw new Error(`unit state 0x${st.toString(16)} registered twice`);
@@ -74,6 +75,11 @@ addState(0x3e, stateInside); // FUN_00063b25
 addState(0x40, stateLeaving); // FUN_00063a5d
 addState(0x47, stateFire47); // FUN_0007455d (soldierfire.js)
 addState(0x41, stateFlame41); // FUN_00074645 (soldierfire.js)
+
+// entry 3: FUN_00060835, a soldier hitting an enemy next to it (melee.js)
+addState(3, stateMelee);
+// entries 0xb .. 0xe: FUN_00069ae2 = RET
+for (const st of [0xb, 0xc, 0xd, 0xe]) addState(st, () => {});
 
 // entries 9 and 0xa: FUN_00057466 itself (vehicles of +0x30 = 6 start in state 9)
 addState(9, vehicleUpdate);

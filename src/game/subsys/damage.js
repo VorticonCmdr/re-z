@@ -330,7 +330,11 @@ export function stateGoingDown(g, ebp) {
 }
 
 // FUN_000604cc -> FUN_00060a52 (EDI = EBP = the unit): the unit dies
-export function unitDies(g, edi) {
+// `ebp` = the unit the caller's EBP names: the victim itself for FUN_000604cc (MOV EDI,EBP), the attacker for a
+// melee hit (state 3, FUN_00060835 calls FUN_00060a52 with EDI = the victim); FUN_00060a52 reads the +0x87 / +0x36 job
+// of EBP (0x60a75), the object word +0x28 / +0x6f / +0x87 of EBP for a victim of type 0x24 (0x60a97) and EBP's position
+// and stat record for a gun victim (0x60afe)
+export function unitDies(g, edi, ebp = edi) {
   const m = g.m;
   if (!(m.u8(edi + 0x31) & 4)) return;
   leaveSlot(g, edi); // FUN_000612c6
@@ -347,16 +351,16 @@ export function unitDies(g, edi) {
       corpse(g, member);
     }
   }
-  if (m.u8(edi + 0x87) & 0x10) {
-    const esi = S(0x1b188c) + 0x28 * m.u8(edi + 0x36);
+  if (m.u8(ebp + 0x87) & 0x10) {
+    const esi = S(0x1b188c) + 0x28 * m.u8(ebp + 0x36);
     if (m.u8(esi + 0x12) !== 0) m.w8(esi + 0x22, 0xff);
   }
-  if (t === 0x24 && m.u32(edi + 0x28) !== 0x2084) {
+  if (t === 0x24 && m.u32(ebp + 0x28) !== 0x2084) {
     // 0x60a9d: the object record the unit works on ([+0x28]) is released: with +0x87 bit 6 its +0xf bit 3 (and +0x19, +0x11) cleared, else
     // its +6 bit 3 and +0x37; a unit with +0x6f bit 4 also clears +0xf bit 2 / +6 bit 2
     cover('unit24dies');
-    const o = m.u32(edi + 0x28);
-    const bit6 = (m.u8(edi + 0x87) & 0x40) !== 0;
+    const o = m.u32(ebp + 0x28);
+    const bit6 = (m.u8(ebp + 0x87) & 0x40) !== 0;
     if (bit6) {
       m.w8(o + 0xf, m.u8(o + 0xf) & 0xf7);
       m.w8(o + 0x19, 0);
@@ -365,13 +369,13 @@ export function unitDies(g, edi) {
       m.w8(o + 6, m.u8(o + 6) & 0xf7);
       m.w8(o + 0x37, 0);
     }
-    if (m.u8(edi + 0x6f) & 0x10) {
+    if (m.u8(ebp + 0x6f) & 0x10) {
       if (bit6) m.w8(o + 0xf, m.u8(o + 0xf) & 0xfb);
       else m.w8(o + 6, m.u8(o + 6) & 0xfb);
     }
   }
-  if (m.u8(edi + 0x79) === 2 && inFortArea(g, m.u16(edi + 0x2c), m.u16(edi + 0x2e))) {
-    m.w16(m.u32(edi + 8) + 8, 0xffff); // a gun inside a fort area: its stat record +8 = -1
+  if (m.u8(edi + 0x79) === 2 && inFortArea(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e))) {
+    m.w16(m.u32(ebp + 8) + 8, 0xffff); // a gun victim, EBP inside a fort area: EBP's stat record +8 = -1
   }
   if (!wreck(g, edi)) return; // FUN_00060c5b
   corpse(g, edi); // FUN_000611fc
