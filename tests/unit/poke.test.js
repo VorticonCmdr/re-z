@@ -120,6 +120,10 @@ test('poke negative controls of the gate scenarios: a missing poke or a changed 
     ['kind24-leave-cpu', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)],
     ['melee-hit', (pk) => pk.map(([a, h]) => (a === U1_HP ? [a, '40'] : [a, h]))], // another hit point count
     ['danger-notice-expiry', (pk) => pk.filter(([a]) => a !== 0x115ea6)], // the countdown not at 1
+    ['veh-aim-unit', (pk) => pk.filter(([a]) => a !== 0x162e54 + 0xb8 * 2 + 0x2c)], // the enemy unit not moved next to the jeep: the approach instead of the shot
+    ['veh-aim-group', (pk) => pk.map(([a, h]) => (a === 0x177fcc + 0x10 ? [a, '4826'] : [a, h]))], // another group offset (0x2648: not a group)
+    ['state3c-burst', (pk) => pk.filter(([a]) => a !== 0x162e54 + 0xb8 * 10 + 0x87)], // no burst running
+    ['state3c-order-end', (pk) => pk.map(([a, h]) => (a === 0x162e54 + 0xb8 * 10 + 0x28 ? [a, '84200000'] : [a, h]))], // a ground target: no order end
     ['idle-states-a', (pk) => [...pk, [0xf3cdf, '0100']]],
     ['building-damage-t7', (pk) => [...pk, [0xf3cdf, '0100']]],
   ];
