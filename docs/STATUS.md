@@ -12,10 +12,12 @@ Done: the oracle (from real dumps, with the events mapped to passes) and the por
 the walk to the enemy (880 stops), the hover script with the grenade squad (pointer shape words and frames with the object-name label), the win1 script's first 3000 passes, the poked win (fort
 sequence 168 heads, results screen picture + DAC, hisc.dat, level 2's first loop head) and the poked defeat (mission report, R, level 1 again), the in-game menu frame. No port or oracle bug was found by
 these comparisons; two harness findings: loop-head stops are not passes (a pointer move stops the head twice: use [0xf3f78]) and frames with draw-time labels need the SVGA model (`svga: 'seed'`).
-Open from the real runs: (1) two real runs of one script diverge after ~1000..3000 passes (sound-clock dependent, not isolated) so the scripted wins of tools/dev/strat.mjs cannot be replayed in real DOSBox
-(the real game did not win win1); (2) the pause sign differs in 66 pixels at an animated building light (the SVGA seed of a mid-level session is the loop-head renderer's frame); (3) closed: the first computer-player planning pass p289 (real capture, whole-pass test equal); not captured: the Ctrl+Q quit box,
-VGA-mode dialogs, a repair facility / factory completion / building destruction / bridge shell / levels 16, 18 late / a crewed type-0x20 vehicle's burst, the boarded tank order cursor and the fort gun kill
-frames were not captured (not reachable with the level 1 scripts in the time available; the real runs need other levels or exact timing).
+Verify phase 2 (docs/re/NOTES.md "Verify phase 2"; tests/unit/realmix2.test.js; manifests real_win2 / real_dialogs / real_vgadialogs): the real runs are deterministic (the first pass's "divergence" compared two different games: the boot's
+RNG seed class); the real game WINS the scripted level 1 at pass 4313 as the port does (the port from the real pass-0 dump equals the real run at passes 500..4300, the end sequence from the pass-4300 dump: results screen picture + DAC, level 2's first head,
+HISC.DAT equal when the real results-screen wait is fed as ticks: the +0x7e difference is the level clock running at the results screen); the pause sign's 66 pixels were the port started at the wrong pass (refuted as a port bug); the menu, the Ctrl+Q quit
+box and the pause sign equal the real frames from their real heads in SVGA and in VGA mode (frames and DAC). Differences left, all environment: tick placement inside a pass (the port applies a pass's ticks at swap_wait, the original asynchronously: the speech
+countdown [0x10cc02] reaches 0 one pass apart at 4300, which shifts the idle-chatter counter [0x133049] and later the second RNG stream), and the fort pool's shade phase in the fort sequence frames (port = oracle, both differ from the real frames from pass 4162
+by one colour step; not isolated). Not captured: repair facility / factory completion, building destruction, bridge shell, levels 16, 18 late, a crewed type-0x20 vehicle's burst, the boarded tank order cursor / speech as frames.
 
 ## Working route in the browser
 

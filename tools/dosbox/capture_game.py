@@ -21,6 +21,7 @@ from capture_scenario import wait_stop, LOOP, LO, HI
 TIMER = 0xfe96d
 HASHRANGE = [int(x) for x in os.environ['DETHASH'].split(',')] if os.environ.get('DETHASH') else None
 hashes = {}
+FRAMES = [int(x) for x in os.environ['FRAMES'].split(',')] if os.environ.get('FRAMES') else None
 
 
 def parse(path):
@@ -72,6 +73,9 @@ def main():
             if HASHRANGE and HASHRANGE[0] <= k <= HASHRANGE[1]:  # DETHASH=from,to : sha1 of every 64 KB block of the dump range at each pass (determinism probe)
                 m = z.mem(LO, HI - LO)
                 hashes[k] = [hashlib.sha1(m[i:i + 65536]).hexdigest()[:10] for i in range(0, len(m), 65536)]
+            if FRAMES and FRAMES[0] <= k <= FRAMES[1]:  # FRAMES=from,to : the raw frame (tick<k>.rgb) and a memory dump of the pass range 0x1e0000.. only for the effects (small)
+                w, h, rgb = z.capture_frame()
+                open(os.path.join(out, 'tick%d.rgb' % k), 'wb').write(rgb)
             if k in dumps:
                 mem = z.mem(LO, HI - LO)
                 open(os.path.join(out, 'tick%d.mem' % k), 'wb').write(mem)
