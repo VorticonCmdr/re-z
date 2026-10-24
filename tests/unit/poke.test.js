@@ -101,3 +101,27 @@ test('poke negative control: the crew of vehicle 28 does not fire without the so
   const s = await run(noAt);
   assert.ok(classify(s.g.m.u8a, pokeFixture('tank-crew.emu.bin')).rest.length > 0, 'no moved soldier');
 });
+
+// negative controls of the gate scenarios (src/game/subsys vehicles, idle, music, melee, particles, units): a poke left out or a changed random
+// word leaves the oracle's state, so each scenario depends on the path it names
+test('poke negative controls of the gate scenarios: a missing poke or a changed RNG word is detected', async () => {
+  const U1_HP = 0x162e54 + 0xb8 * 1 + 0x3a;
+  const cases = [
+    ['particle-life-near', (pk) => pk.slice(2)], // the view not scrolled to the corner: the sample is not played
+    ['join-walk-end', (pk) => [...pk, [0xf3cdf, '0100']]], // the walk end's random draw
+    ['kind24-leave', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)], // the record not taken: the worker stays
+    ['kind24-leave-cpu', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)],
+    ['melee-hit', (pk) => pk.map(([a, h]) => (a === U1_HP ? [a, '40'] : [a, h]))], // another hit point count
+    ['danger-notice-expiry', (pk) => pk.filter(([a]) => a !== 0x115ea6)], // the countdown not at 1
+    ['idle-states-a', (pk) => [...pk, [0xf3cdf, '0100']]],
+    ['building-damage-t7', (pk) => [...pk, [0xf3cdf, '0100']]],
+  ];
+  for (const [name, mutate] of cases) {
+    const sc = SCENARIOS.find((x) => x.name === name);
+    const bad = await run(sc, mutate);
+    assert.ok(classify(bad.g.m.u8a, pokeFixture(`${name}.emu.bin`)).rest.length > 0, `${name}: the changed start`);
+  }
+  const sc = SCENARIOS.find((x) => x.name === 'tank-burst');
+  const noAt = await run({ ...sc, at: [] });
+  assert.ok(classify(noAt.g.m.u8a, pokeFixture('tank-burst.emu.bin')).rest.length > 0, 'tank-burst: no burst order');
+});

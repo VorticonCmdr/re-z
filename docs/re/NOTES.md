@@ -3333,3 +3333,40 @@ delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events,
 - Route planner: after 0x4baa3 the first and the last FUN_0004bd84 are untested (ESI stays on a full pool / list); a failing region chain FUN_0004bd1d or target road point ends with CF.
 - Method: differential GEN fuzz (fuzz_input.mjs GEN=1 STRICT=1 EMITFILE; mixes all / ui; the view jumps are poke events) against the oracle at levels 2..13 (and 14..20 in
   the logs of the STATUS commit): 0 differing bytes outside the classes; non-strict GEN sessions on all levels list only simulation gates besides the ones closed here.
+
+## Gates in unit states and callbacks closed against the oracle (tests/unit/pokescen.js; src/game/subsys/melee.js, vehicles.js, idle.js, music.js, particles.js, units.js)
+
+Every item below has a poke scenario [oracle] (docs/evidence/levels.md "Poke scenarios": 0 bytes outside the classes; negative controls in tests/unit/poke.test.js "negative controls of the gate scenarios").
+
+- **0x577de** [oracle veh-aim-record]: a vehicle with +0x62 bit 3 but no attack order (+0x31 bit 4 and +0x67 bit 7 clear), on a pass with [0xfe91b] != 0: [0xff302] = +0x76 and FUN_00074a95 looks the record's
+  target (+0xe / +0x10) up (engage.js turretTarget); its result and registers are dropped, the turret turn 0x577fb follows.
+- **0x629dd** [oracle join-walk-end]: the join walk's end (+0x36 = 0xfffe, 0x7955b, FUN_000629ac) draws +0x7d with FUN_0006f2ec BX = 0x28, CX = the walk step's CX: `MOV CX,[0xf3dbb]` at
+  0x79044 / 0x73b49 (the position after the step), 0 after FUN_000793b9 (its LOOP leaves ECX = 0: a leader), unknown for a member with +0x67 bit 3 (that step loads no CX): gated
+  (g.walkCx; FUN_0005f36d / FUN_00078d78 / FUN_0007a255 and the walk end code keep CX [static]).
+- **0x45c97 after the attack notice** [oracle danger-notice-expiry]: the notice (0x45b3a CALL 0x45469) leaves EAX = [0xd6a5c] + 0xa (FUN_00045688 pushes / pops EAX, FUN_00012564 leaves it) and ESI as the
+  caller's (FUN_000463b2 / FUN_000238b3 keep ESI): the new mood byte [0xd7968] = (the notice's [0xd6a5c] + 0xa) & 0xff. Note that [0xf3f68] != 0 (a fort sequence is running) returns before FUN_0004591d does anything.
+- **Particle life expiry (0x6b734 fort debris, 0x6b87f barrel pieces)** [oracle particle-life-near / -far]: the expiry by a life below 0 (0x6c20c JS 0x6c615) runs the callback with the AX / BX the previous
+  loop iteration left (free slots keep them): the step's exits are modelled (particles.js g.pAx / g.pBx): out of range 0x6c649 AX = the x / y sum just compared; normal end AX = CBW(+0xc) with AL
+  = the new +0xb after the drag block and = +0x11 after the colour fade; a landing expiry AX = CBW(+0xc); BX = the screen y (+0x46 after the +0xc8 / -0x10e adjustments of the sprite path; the pixel
+  drivers FUN_0003d5d9 / FUN_0003d646 add [0x13134d] (+ 1), FUN_000801c0 keeps it; draw calls are taken to keep BX [oracle: the landings of poke l19-late / l20-late]); the callbacks 0x6c05a and 0x6b734
+  (PUSHAD / POPAD) keep the registers, the others leave them unknown (null; sound.js nearViewRegs stops only when the unknown register decides FUN_00082d00). FUN_00082d00 subtracts the
+  view from AX / BX that already are screen coordinates: with the view far from the map's top edge the y test of these callbacks fails for every screen y.
+- **State 3, FUN_00060835** (melee.js) [oracle melee-hit / melee-kill]: +0x3c counts down (frame 2: 3 passes, else 1); at frame 3 the nearest enemy within 2 (signed DL, FUN_00077515) turns to face the attacker
+  (standing: +0x40 = facing + 4 & 7, +0x41 = (rand & 2) - 1), loses the attacker's +0 byte >> 3 hit points (+0x3a; below 0: FUN_00060a52 with EDI = the victim, EBP = the attacker); crossing a 16 boundary its +0 / +7 lose 5
+  (at least 1); then the frame / counter restart while an enemy stays within 2, else the attacker stands. FUN_00060a52 reads EBP for the job object (+0x87 bit 4, +0x36), the type 0x24 object (+0x28 / +0x6f / +0x87) and a gun's
+  record (damage.js unitDies(g, edi, ebp)); a victim with a stat record would run FUN_00057224 on the attacker inside FUN_000611fc: gated. States 0xb..0xe are FUN_00069ae2 = RET.
+  States 0x3f / 0x48 / 0x4b: tools/dev/state_writers.py finds no store of these numbers into +0x35 (the immediates are listed, the register stores take 0x20..0x45 from the +0x85 immediates, the type tables
+  0x35..0x3c and the unit's own old state): 0x3f runs FUN_000258a8 which writes 0x3c over it; they stay gated [static scan, not a proof]. State 0x3c (+0x30 = 0x26 vehicles, FUN_000258a8) belongs to the type 0x26 work.
+- **Idle / animation states** [oracle idle-states-a / -b, idle-state-16*]: 0x1e 0x24 0x27 0x28 0x2c (both branches) 0x30 0x10 0x11 0x12 6 are equal to the oracle with the fields the handlers read poked into group members
+  (a leader or a unit without a group stands at once: FUN_0006149e). State 0x16 (FUN_000608f0, a parked vehicle) found a bug: FUN_00057150 returns CF when a member of the partner's group is within 0x30 pixels
+  and the caller leaves on JNC: the vehicle **stays** with a member in reach (the port had it inverted).
+- **Tank burst FUN_0001f6b8** [oracle tank-burst]: the type-0x20 vehicle with +0x67 bit 5 and an order point fires its crew's burst at the ground (0x5763c, 0x57713). Found: the burst is entered with
+  EBX = MOVZX DX (0x57720), so the high word of the EBX FUN_0005a611 stores in [0x1ee5a0] is 0 (after the crew's own target search it is the group pointer's, [0xf3f84]).
+- **Building types 5 / 6 / 7** [oracle building-damage-t5 / t6 / t7]: 5 and 6 are the RET 0x3fd4e, 7 the routine FUN_000400a6 (destroyfx.js). Type 3: its table entry (0x402d1 + 12) is 0xffffffff, the
+  original calls it (a crash): no level has a building of type 3; the gate stays with that message.
+- **FUN_00077f57, unit kind 0x24 at its stop cell** (units.js kind24Leave, sidePoint = FUN_00078063) [oracle kind24-leave, -leave-object, -leave-cpu, -stop-selected]: the record taken (box record +0xf bit 3;
+  an object with +0x1c != 0, or +6 bit 3 with +0x1c = 0) makes the worker let go of its path, stand, its group stand at its own place (FUN_00057379), a computer-player leader (+0x6f bit 4) set its CPU
+  record's +0x11 = 0xff, and command 1 (move) go to the point beside the record (the side the unit faces; the +0x28 + 0x28 point for 0x77ffc), then +0x28 = 0x2084, +0x83 = 0xff, +0x96 = 0 (the caller, 0x77d5e).
+  The caller goes on with EAX = [0xf3e13] (the move command's last AX load; the command layer 0x46e55) or, for a team-1 unit, EAX = 0x7f - [0x1f94b0] (the command goes to the computer player's queue:
+  FUN_000965f4 = FUN_00096779 + FUN_0009661f, territory.js removeOrder / queueOrder, orders.js issueCommand 0x46bcd), and reads the terrain class table with it (0x77dfe). Without leaving, the stop releases the
+  selected worker (0x77f47, FUN_00067945) [oracle kind24-stop-selected]. The oracle tool writes the final registers (emu.json `regs`) for `--entry` calls: that is how EAX was found.

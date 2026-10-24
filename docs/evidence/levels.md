@@ -265,6 +265,15 @@ missing order are detected (first scenario). Dev: `node tools/dev/poke_run.mjs N
 | l17-takeover | level 17 pass 3922 | 3000 | three takeovers, state 0x47 |
 | tank-crew, tank-dies | level 17 pass 3922 + a soldier moved next to vehicle 28 at pass 400 | 600 | the crew's fire of the type-0x20 vehicle (FUN_0001f5c1), its death with the crew (FUN_00060c14) |
 | random-remark-a, -b | level 1 start | 40 | FUN_00042fbc called with two RNG words, the overlay animation (FUN_00042cb7) |
+| veh-aim-record | level 1 pass 4290 | 150 | the jeep with +0x62 bit 3 and a ground point in its record, no attack order: 0x577de (FUN_00074a95), the turret turn |
+| join-walk-end | level 13 pass 4600 (oracle head) | 200 | soldier 8 walking with +0x5b = 1, +0x36 = -2: 0x7955b, FUN_000629ac, +0x7d from FUN_0006f2ec with the step's CX (0x629dd) |
+| danger-notice-expiry | level 13 pass 4600 | 20 | mood 8, countdown 1, the attack notice not given: the notice and the expiry in one pass (0x45c97: AL = [0xd6a5c] + 0xa) |
+| particle-life-near, -far | level 1 pass 4290 | 30 | pixel particle, fort debris and barrel piece records poked into slots 4..6: the life expiry callbacks 0x6b734 / 0x6b87f with the previous iteration's AX / BX (view scrolled to the corner / not) |
+| melee-hit, melee-kill | level 1 pass 4290 | 60 | soldier 4 in state 3 (FUN_00060835) with an enemy soldier 12 pixels in front: the blow, the kill (FUN_00060a52 with the attacker as EBP) |
+| idle-states-a, -b, idle-state-16, -16-stay, -16-robot-stay, -16-robot-leave | level 1 pass 4290 | 160 / 40 | group members poked into the idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 6 0x12; the parked vehicle's state 0x16 (FUN_000608f0, FUN_000570f1, FUN_00057150) |
+| tank-burst | level 17 pass 3922 + pokes at pass 400 | 520 | the type-0x20 vehicle 28 (taken over) with +0x67 bit 5 and an order point: the crew's burst at the ground (FUN_0001f6b8) |
+| building-damage-t5, -t6, -t7 | level 1 start | 200 | the factory's type poked to 5 / 6 / 7, 200 hit points, 255 damage: the destroy routines of the types 5 / 6 (RET) and 7 (FUN_000400a6) |
+| kind24-leave, -leave-object, -leave-cpu, -stop-selected | level 14 pass 5090 (oracle head) | 60 | a type-0x24 worker at the stop cell with +0x83 = 0xff, +0x96 = 1: it leaves a taken box record (team 0, FUN_00077f57 0x77f85), a free object record (0x77ffc), the computer player's worker (command queue FUN_000965f4), the selected worker's release (0x77f47) |
 
 Found by these comparisons: the weapon range of a soldier kind without a stat record reads the byte at linear 4 (the vector table: DOSBox 0xf4); FUN_00063c30 clears the WORD +0x36 of the members (not +0x8a); the message bar's text
 pointer of FUN_00012564 is a relocated immediate; FUN_0004bd84's carry is ignored by the route planner for its first and last waypoint.

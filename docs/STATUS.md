@@ -186,11 +186,18 @@ and speech (levels 4, 9, 17).
 Every level 1..20 now reaches its level end in strict mode (levels 14, 15, 18 do not end idle: 9000 passes without a stop); the generic `raid` strategy (tools/dev/strategies.mjs) ran 3000..6000 strict passes on levels 2, 5, 7, 11, 12, 13, 15, 17, 19, 20 without a stop.
 Closed (oracle-equal in tests/unit/poke.test.js): the turret position targets 0x74ab9 (guns and vehicles ordered at ground, FUN_0007509f), own-team turret targets, the shell lead carry, unit states 0x41 / 0x47 / 0x43 / 0x29 / 0x20, the blast flag damage 0x8536d,
 death of type 0x24 units 0x60a9d and of crewed vehicles, the object takeover 0x791a0 with states 0x3d / 0x3e / 0x40 and the walk end 0x794d0, vehicle 0x20 state 0x38 and its crew fire, the bridge explosion 0x83192, the route planner carry 0x4bac1, the particle landing
-BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt. [static only: the other idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16, the 0x794af EAX
-(= the sector word of FUN_00078d78), the tank burst FUN_0001f6b8, the selected unit's release 0x77f47.]
+BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt.
+Closed since (docs/re/NOTES.md "Gates in unit states and callbacks closed against the oracle"; poke scenarios veh-aim-record, join-walk-end, danger-notice-expiry, particle-life-near / -far, melee-hit / -kill,
+idle-states-a / -b, idle-state-16*, tank-burst, building-damage-t5 / t6 / t7, kind24-*): 0x577de (a vehicle looks up its record target), 0x629dd (the join walk's end: the walk step's CX), 0x45c97 after the
+attack notice, the particle life expiry callbacks 0x6b734 / 0x6b87f (the previous iteration's AX / BX), unit state 3 (FUN_00060835, melee) and the RET states 0xb..0xe, the idle animation states 0x1e 0x24 0x27 0x28
+0x2c 0x30 0x10 0x11 0x12 6 0x16 (a real bug found: the parked-vehicle check FUN_00057150 was inverted), the tank burst FUN_0001f6b8 (the high word of EBX), building types 5 / 6 / 7 (type 3's table entry is
+0xffffffff: the original crashes), unit kind 0x24 leaving its record FUN_00077f57 (team 0 and the computer player's command queue FUN_000965f4), the selected worker's release 0x77f47.
+[static only: the 0x794af EAX (= the sector word of FUN_00078d78; another work item has a passenger-spot scenario).]
 Open, in priority order: (1) level 16 (2 bytes of unit 10, idle animation fields +0x7f / +0x86 after 2940 passes from 2841) and level 18 (6 bytes at 0x1eb0e8 / 0x1eb0f8 after 2500 passes) differ from the oracle: first divergent pass not bisected;
-(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0;
-(5) 0x577de (vehicle aims at its record target), 0x629dd, 0x45c97 after the attack notice; (6) states 3 (FUN_00060835), 0x3c / 0x3f, 0x48; (7) FUN_00077f57 (type 0x24 leaves its record). Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
+(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0, and its state 0x3c (FUN_000258a8: no scan finds a store of 0x3f / 0x48 / 0x4b
+into the state byte, tools/dev/state_writers.py; they stay gated); (5) remaining register leaks: the particle loop's BX after a draw call is taken to be kept (checked by the landings of l19 / l20-late and the pixel
+driver path only), a join walk of a member with +0x67 bit 3 (CX of the step's head code), a melee kill of a unit with a stat record (FUN_000611fc runs FUN_00057224 on the attacker), the computer player's command queue
+full at a worker's leave. Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
 (frames and the speech), level 16 / 18 after 2900 / 7100 passes.
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
