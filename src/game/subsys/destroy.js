@@ -104,7 +104,11 @@ export function buildingDestroyed(g, ebp) {
   stampTerrain(g, ax, bx, cl, dl, pattern); // FUN_0003f786
   const effect = DESTROY[type];
   if (effect) effect(g, ebp);
-  else if (type !== 5 && type !== 6) g.unsupported(0x3eafa, `destroy routine of building type ${type}`);
+  else if (type !== 5 && type !== 6) {
+    // types 5 / 6: the RET 0x3fd4e [oracle: building-damage-t5 / t6]; type 3: the table entry 0x402d1 + 12 is
+    // 0xffffffff, the original calls it (a crash): no level has a building of type 3 [static]
+    g.unsupported(0x3eafa, `destroy routine of building type ${type} (table 0x402d1 entry 0xffffffff: the original crashes)`);
+  }
   smokeColumns(g, ebp, rec);
   m.w32(ebp + 0x4b, 0xffffffff);
   destroyedEffects(g, ebp);
