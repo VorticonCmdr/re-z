@@ -1077,7 +1077,8 @@ if vga:
 out = bytes(mu.mem_read(LO, NA))
 open(args.out + '.emu.bin', 'wb').write(out)
 if attr is not None: np.save(args.out + '.attr.npy', attr)
-json.dump({'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'stdout': [s.decode('latin1') for s in stdout],
+json.dump({'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP), ('eflags', UC_X86_REG_EFLAGS))},
+           'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'stdout': [s.decode('latin1') for s in stdout],
            'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()],
            'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},
            'blocks': {hex(stat(k)): v for k, v in blocks.items()}}, open(args.out + '.emu.json', 'w'), indent=0)

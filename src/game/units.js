@@ -2,7 +2,11 @@
 import { S } from './memory.js';
 import { flagCell, pickupCell } from './subsys/flags.js';
 import { fortCell } from './subsys/fort.js';
-import { unlock } from './subsys/orders.js';
+import { unlock, stopUnit, issueCommand } from './subsys/orders.js';
+import { dropChains } from './subsys/movement.js';
+import { orderAtOwnPlace } from './subsys/walk.js';
+import { cpuRecord } from './territory.js';
+import { cover } from './cover.js';
 
 const CODE = 0x20f000; // live - static for obj1
 // table 0x13b624 (classes 0x64..0x70): the translated handlers
@@ -40,7 +44,11 @@ export function calcMapPosAndSpeed(g, ebp) {
   m.w32(ebp + 0x10, cell);
   let eax = m.u8(cell) & 0x7f;
   if (eax === 0x17 && m.u8(ebp + 0x5c) !== 0) m.w8(g.d(0xf3f84) + 8, 0xff);
-  if (m.u8(ebp + 0x30) === 0x24 && !kind24(g, ebp, eax)) return;
+  if (m.u8(ebp + 0x30) === 0x24) {
+    const r = kind24(g, ebp, eax);
+    if (r === null) return;
+    eax = r; // EAX as FUN_00077f57's leaving paths leave it
+  }
   // 0x77de7
   if (ebp === S(UNIT_END)) return;
   if (m.u8(ebp + 0x79) === 1) {
@@ -106,29 +114,76 @@ function boxRecordAt(g, ax, bx) {
   return null;
 }
 
+// FUN_00078063 (EBP = the unit, EDI = the record +0x28; box records and objects alike: +0 / +2 position, +4 / +6 size): the point beside
+// the record on the side the unit faces (+0x39 & 7 >> 1: 0 below, 1 left, 2 above, 3 right) -> [AX, BX]
+function sidePoint(g, ebp, edi) {
+  const m = g.m;
+  const w = (v) => v & 0xffff;
+  const side = (m.u8(ebp + 0x39) & 7) >> 1;
+  if (side === 2) return [w(m.u16(ebp + 0x2c) + 8), w(m.u16(edi + 2) - 0x30)];
+  if (side === 0) return [w(m.u16(ebp + 0x2c) + 8), w(m.u16(edi + 6) + m.u16(edi + 2) + 0x10)];
+  if (side === 3) return [w(m.u16(edi + 4) + m.u16(edi) + 0x30), w(m.u16(ebp + 0x2e) + 8)];
+  return [w(m.u16(edi) - 0x30), w(m.u16(ebp + 0x2e) + 8)];
+}
+
+// FUN_00077f57's leaving paths 0x77f85 (point beside the record, FUN_00078063) and 0x77ffc (below the unit, +0x28): the unit lets go of its
+// path (FUN_0007a326), stands (FUN_000775fd), its group stands at its own place (FUN_00057379) and a computer-player leader (+0x6f bit 4)
+// gets its CPU record's +0x11 = 0xff (FUN_0009a641; -1 on failure: the write lands at linear 0x10); then command 1 (move) to the point
+// (FUN_00046a75, [0xf4048] = the unit, [0xf3e13] = 0), the record word +0x28 = 0x2084, +0x83 = +0x96 = 0. Returns the EAX the caller goes on with
+// (the command's last AX load: [0xf3e13]; a team-1 unit's command goes to the CPU queue FUN_000965f4: EAX = 0x7f - [0x1f94b0]), or null after a gate
+function kind24Leave(g, ebp, edi, site) {
+  const m = g.m;
+  cover('kind24Leave');
+  dropChains(g, ebp);
+  stopUnit(g, ebp);
+  orderAtOwnPlace(g, ebp, S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff));
+  if (m.u8(ebp + 0x6f) & 0x10) {
+    const rec = cpuRecord(g, ebp);
+    if (rec === 0xffffffff) { g.unsupported(site, 'kind 0x24 leaves its record: FUN_0009a641 failed, the write lands at linear 0x10'); return null; }
+    m.w8(rec + 0x11, 0xff);
+  }
+  const [ax, bx] = site === 0x77f85 ? sidePoint(g, ebp, edi) : [m.u16(ebp + 0x2c), (m.u16(ebp + 0x2e) + 0x28) & 0xffff];
+  g.setw(0xf3e0f, ax);
+  g.setw(0xf3e11, bx);
+  g.setw(0xf3e13, 0);
+  g.setd(0xf4048, ebp);
+  g.setb(0xff210, 1);
+  const before = g.recoveries ? g.recoveries.length : 0;
+  g.cmdQueued = undefined;
+  issueCommand(g);
+  if (g.recoveries && g.recoveries.length !== before) return null; // a gate inside (non-strict)
+  m.w32(ebp + 0x28, 0x2084);
+  m.w8(ebp + 0x83, 0);
+  m.w8(ebp + 0x96, 0);
+  if (g.cmdQueued === undefined) return g.w(0xf3e13);
+  // a team-1 unit's command was queued (FUN_0009661f): EAX = 0x7f - [0x1f94b0] (a full queue leaves the caller's EAX high word: not modelled)
+  if (!g.cmdQueued) { g.unsupported(site, 'kind 0x24 leaves its record: the computer player\'s command queue is full'); return null; }
+  return (0x7f - g.b(0x1f94b0)) & 0xff;
+}
+
 // 0x77cc6: unit kind 0x24 and the cell class al under it, with its record +0x28 (a box record
 // of 0xff3d4 when +0x87 bit 6, then only while the unit stands in that box; else an object):
 // the entry class (0x2f / 0x38, [0x13b621]) arms +0x96 = 1 while it is 0xff; the stop class
 // (0x32 / 0x3a, [0x13b620]) with +0x83 = 0xff and +0x96 set ends the trip (FUN_00077f57: CF
 // paths gated) and sets the record's bit 3 (+0xf or +6), +0xab, +0x83 = 0 and the stop place
 // +0x8e / +0x90; with +0x83 = 0xb and +0x96 = 0xfe it sets +0x83 bit 6. Returns false after a
-// gate (EAX is not known there).
+// gate (EAX is not known there); otherwise the EAX the caller goes on with (the class, or the leaving path's).
 function kind24(g, ebp, al) {
   const m = g.m;
   const box = (m.u8(ebp + 0x87) & 0x40) !== 0;
   if (box) {
     const esi = boxRecordAt(g, m.u16(ebp + 0x2c), m.u16(ebp + 0x2e));
-    if (esi === null || esi !== m.u32(ebp + 0x28)) return true;
+    if (esi === null || esi !== m.u32(ebp + 0x28)) return al;
   }
   g.setb(0x13b621, box ? 0x2f : 0x38);
   g.setb(0x13b620, box ? 0x32 : 0x3a);
   if (al === g.b(0x13b621) && m.u8(ebp + 0x96) === 0xff) {
     m.w8(ebp + 0x96, 1);
-    return true;
+    return al;
   }
   if (m.u8(ebp + 0x83) === 0xff) {
-    if (m.u8(ebp + 0x96) === 0) return true;
-    if (al !== g.b(0x13b620)) return true;
+    if (m.u8(ebp + 0x96) === 0) return al;
+    if (al !== g.b(0x13b620)) return al;
     // FUN_00077f57
     const edi = m.u32(ebp + 0x28);
     let leave;
@@ -136,11 +191,17 @@ function kind24(g, ebp, al) {
     else if (m.u16(edi + 0x1c) !== 0) leave = 0x77f85;
     else leave = (m.u8(edi + 6) & 8) ? 0x77ffc : 0;
     if (leave) {
-      g.unsupported(leave, 'unit kind 0x24 leaves its record (FUN_00077f57: FUN_00057379, order FUN_00046a75)');
-      return false;
+      // 0x77d5e: CF (the unit left): +0x83 = 0xff, +0x96 = 0 again; EAX as the command left it
+      const eax = kind24Leave(g, ebp, edi, leave);
+      if (eax === null) return null;
+      m.w8(ebp + 0x83, 0xff);
+      m.w8(ebp + 0x96, 0);
+      return eax;
     }
     // FUN_00077f20
+    cover('kind24Stop');
     if (g.w(0xf3ce1) !== 0 && S(0x162e54) + ((((g.w(0xf3ce1) - 1) & 0xffff) * 0xb8) & 0xffff) === ebp) {
+      cover('kind24Unlock');
       unlock(g); // 0x77f47: FUN_00067945
       g.setw(0xf3deb, 0);
     }
@@ -151,12 +212,12 @@ function kind24(g, ebp, al) {
     else m.w8(r + 6, m.u8(r + 6) | 8);
     m.w16(ebp + 0x8e, m.u16(ebp + 0x2c));
     m.w16(ebp + 0x90, m.u16(ebp + 0x2e));
-    return true;
+    return al;
   }
   if (al === g.b(0x13b620) && m.u8(ebp + 0x96) === 0xfe && m.u8(ebp + 0x83) === 0xb) {
     m.w8(ebp + 0x83, m.u8(ebp + 0x83) | 0x40);
   }
-  return true;
+  return al;
 }
 
 // FUN_0007a4c6 (with EBX != 0, the only form reached from FUN_00077c48)

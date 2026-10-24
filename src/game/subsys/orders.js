@@ -9,7 +9,7 @@ import { randAltEax, randAltRange, randRange } from './fxcommon.js';
 import { speechRequest } from './speech.js';
 import { buildingAt as buildingAtUS } from './unitsprites.js';
 import { unitsInBox } from './dragbox.js';
-import { fn68feb } from '../territory.js';
+import { fn68feb, removeOrder, queueOrder } from '../territory.js';
 import { centreOnBuilding, buildingAtMap, selectBuilding, panelClick, panelDrag, productionCommandExec } from './building.js';
 import { takeQueuedGun, placeGun, placementClick } from './gunplace.js';
 import { followPath, advancePath } from './movement.js';
@@ -395,7 +395,11 @@ export function issueCommand(g) {
   if (g.b(0xf3f39) !== 0) {
     if (g.b(0x1436c4) !== 0) { immediateCommand(g); return; }
     if (s8(g.b(0xff210)) > -1 && (g.m.u8((g.d(0xf4048) + 0x31) >>> 0) & 3) === 1) {
-      g.unsupported(0x46bcd, 'command for a team-1 unit (FUN_000965f4)');
+      // 0x46bcd: FUN_000965f4 for a team-1 unit (the computer player's command queue): the group's old entry goes, the command is queued
+      // (src/game/territory.js, as the computer player's own orders FUN_00046a75); [0x1d5abb] stays 0
+      const ebp = g.d(0xf4048);
+      removeOrder(g, S(GROUP0) + ((0x48 * g.m.u8((ebp + 0x5d) >>> 0)) & 0xffff)); // FUN_00096768 / FUN_00096779
+      g.cmdQueued = queueOrder(g); // FUN_0009661f
       return;
     }
   }

@@ -619,9 +619,10 @@ export function doPixelFx(g) {
 const REGS_KEPT = new Set([0x6c05a, 0x6b734]);
 
 // BX after the pixel driver call [ptr] with BX = rb: FUN_0003d5d9 ends with EBX = BX + [0x13134d] (the screen window offset), the 2x2
-// dot FUN_0003d646 with BX + 1 + that, the shaded dot FUN_000801c0 restores it; the VGA drivers are not modelled (null)
+// dot FUN_0003d646 with BX + 1 + that, the shaded dot FUN_000801c0 restores it; the VGA drivers are taken to keep it [oracle: the landing
+// expiry of fort debris near the view, poke l19-late / l20-late]
 function driverBx(g, ptr, rb) {
-  if (g.b(0xff352) === 0 || rb === null) return null;
+  if (g.b(0xff352) === 0 || rb === null) return rb;
   const t = (g.d(ptr) - D_CODE) >>> 0;
   const d = g.d(0x13134d);
   if (t === 0x3d5d9) return (rb + d) & 0xffff;
@@ -737,7 +738,7 @@ function particleStep(g, ebp) {
         const d = new Draw(g);
         d.sprite(0xf42ec, ax, bx, cx);
         d.done();
-        rb = null; // CALL [0xf42ec] leaves BX as the sprite code had it
+        // CALL [0xf42ec]: the sprite code keeps BX [oracle: as above]
       }
       m.w8(ebp + 0x19, (m.u8(ebp + 0x19) + 1) & 3);
     }
@@ -769,7 +770,7 @@ function particleStep(g, ebp) {
           rb = bx & 0xffff;
           if (bx < g.sw(0xf4108)) {
             particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
-            rb = null; // the colour slot call and the sprite call leave BX as their code had it
+            rb = (bx + 0x46) & 0xffff; // 0x6c3eb ADD BX,0x46; the colour slot call and the sprite call keep it [oracle: as above]
           }
         }
       }

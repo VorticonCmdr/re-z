@@ -389,11 +389,11 @@ export function removeOrder(g, ebx) {
 }
 
 // FUN_0009661f: queue the prepared order in the first free slot of 0xd6a68 (mirrored at 0xd0c74)
-export function queueOrder(g) {
+export function queueOrder(g) { // true when a slot was free
   const m = g.m;
   let esi = S(0xd6a68), edi = S(0xd0c74), n = 0;
   for (; n < 0xf0; n++, esi += 0x10, edi += 0x10) if (m.u8(esi + 0xe) === 0xff) break;
-  if (n === 0xf0) return;
+  if (n === 0xf0) return false;
   const ebp = g.d(0xf4048);
   const ebx = GROUPS + 0x48 * m.u8(ebp + 0x5d);
   m.w32(esi + 4, ebx); m.w32(edi + 4, ebx);
@@ -407,6 +407,7 @@ export function queueOrder(g) {
   const t = ((eax << 1) + g.d(0x1f94ac)) >>> 0;
   m.w32(esi, t); m.w32(edi, t);
   g.setd(0x1f94ac, g.d(0x1f94ac) + eax);
+  return true;
 }
 
 // FUN_00099bd5: CPU group strengths (0x1fb414) and the attack budget 0x143838..0x143848
