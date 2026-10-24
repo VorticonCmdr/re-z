@@ -181,3 +181,6 @@ const hurt = (g) => { const rec = g.m.u32(0x162e54 + 0x1fe000 + 13 * 0xb8 + 8); 
 const ownBays = (g) => { for (const i of [3, 14]) g.m.w8(g.m.u32(0x17c0d8 + 0x1fe000 + i * 0x50 + 0x1e) + 8, 0); };
 export const door15 = hoverMap(new Scenario().withPatch(ownBays).clickUnit(60, 13, { dx: 8, dy: 8 }), 120, doorPts, 3);
 export const door15h = hoverMap(new Scenario().withPatch((g) => { ownBays(g); hurt(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }), 120, doorPts, 3);
+// 0x682e5: the damaged jeep u13 (moved next to the repair bay b14's door) is ordered onto the door: the move order with the order word
+// 0xacb (FUN_00073008, repair), then a plain order away from it
+export const repair15 = new Scenario().withPatch((g) => { ownBays(g); hurt(g); unitAt(13, 704, 1392)(g); lv9view(544, 1230)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickMap(260, 640, 1330);

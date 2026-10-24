@@ -3,6 +3,7 @@
 // layer FUN_00046a75 / FUN_00046e55. Static addresses in comments; every original branch that
 // is not translated stops with g.unsupported.
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { feetOnWater } from './idle.js';
 import { rand } from '../core.js';
 import { randAltEax, randAltRange, randRange } from './fxcommon.js';
@@ -1268,6 +1269,7 @@ function orderClick(g) {
       const door = buildingDoorAt(g, ax, bx); // FUN_00028baf
       if (door) {
         if (door.cl === g.b(0xfe91d)) { // 0x682e5
+          cover('click:repair');
           g.setb(0x11567c, 0);
           const sel = moveOrder(g);
           if (sel !== null) setOrderCursor(g, sel, 0xacb);
@@ -1518,6 +1520,7 @@ function moveOrder(g) {
     // the caller's EDI when no record is examined: the click's EDI is the DS-relative [0xf4158] (0x68046 loads it in the order click;
     // the main loop's EDI before) [oracle: scenario norec, EDI = 0xffe70ad0 = [0xf4158]]
     const obj = objectAt(g, ax, bx, g.d(0xf4158));
+    if (obj !== null) cover((Math.floor((m.u32(obj + 4) - S(0xd5974)) / 0x19) & 0xff) === 0x1f ? 'move:hulk' : 'move:object');
     if (obj !== null && (Math.floor((m.u32(obj + 4) - S(0xd5974)) / 0x19) & 0xff) === 0x1f) {
       ax = m.u16(obj);
       bx = m.u16(obj + 2);
@@ -1536,6 +1539,7 @@ function moveOrder(g) {
     if (b) { ax = b.ax; bx = b.bx; }
     else if (f) { ax = f.ax; bx = f.bx; }
     else if (targetBlocked(g, ax, bx)) {
+      cover('move:blocked');
       g.setb(0x11567c, 0); // 0x73113
       return ((sel & 0xffff0000) | bp) >>> 0;
     }

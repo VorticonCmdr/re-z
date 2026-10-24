@@ -17,6 +17,11 @@ const CASES = [
   // order 0xd of a gun: the template search of a group without a saved one, and with one (FUN_00076cca)
   { ref: `${G}#gunhover`, level: 1, passes: 260, keys: ['crew:template', 'crew:gunLeaves'] },
   { ref: `${G}#gunhover2`, level: 1, passes: 260, keys: ['crew:gunLeaves'] },
+  // the click on the door of an own repair bay with a damaged vehicle: the repair order (0x682e5, order word 0xacb)
+  { ref: `${G}#repair15`, level: 15, passes: 400, keys: ['click:repair'] },
+  // the move order onto an object that is not a hulk (0x7307c falls through to 0x730cf) and the blocked-target stop 0x73113
+  { ref: 'tools/dev/scen/block.mjs#objmove', level: 1, passes: 260, keys: ['move:object'] },
+  { ref: 'tools/dev/scen/block.mjs#blockedobj', level: 1, passes: 260, keys: ['move:object', 'move:blocked'] },
 ];
 
 for (const c of CASES) {
