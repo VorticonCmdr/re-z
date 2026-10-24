@@ -6,6 +6,7 @@
 // Stack note: FUN_0009c206 stores its entry ESP at 0x1fb138, so every path to it carries the
 // ESP of the original (`sp` = ESP at the function's entry, i.e. after the CALL pushed EIP).
 import { S } from './memory.js';
+import { cover } from './cover.js';
 import { rand } from './core.js';
 import { allocTemp, freeTemp } from './files.js';
 import { executeCommand } from './subsys/orders.js';
@@ -352,10 +353,10 @@ export function fn9b344(g, ebp) {
 // FUN_00046a75: issue the order prepared in 0xf4048/0xff210/0xf3e0f.. (single-player CPU path)
 export function fn46a75(g) {
   g.setb(0x1d5abb, 0);
-  if (g.b(0xff210) === 5 && g.m.u8(g.d(0xf4048) + 0x79) === 2) {
-    g.unsupported(0x46b88, 'FUN_00075882 order');
-    return;
-  }
+  // command 5 for a boarded unit (+0x79 = 2): 0x46b88 calls FUN_00075882 (NOP / RET) and goes on at 0x46b8d, past the [0x134e88] test and the
+  // multiplayer gate [static; oracle: poke boarded-issue-*]
+  const boarded = g.b(0xff210) === 5 && g.m.u8(g.d(0xf4048) + 0x79) === 2;
+  if (boarded) cover('boarded:cpuIssue');
   // 0x46bd3: drop the group's queued order, then execute the command at once (FUN_00046e55)
   const now = () => {
     const e = g.d(0xf4048);
@@ -363,11 +364,14 @@ export function fn46a75(g) {
     executeCommand(g);
   };
   const later = () => { executeCommand(g); g.setb(0x1d5abb, 1); }; // 0x46bc0
-  if (g.b(0x134e88) !== 0) { now(); return; }
-  if (g.b(0xfe91e) !== 0) { g.unsupported(0x46ab1, 'multiplayer order'); return; }
+  if (!boarded) {
+    if (g.b(0x134e88) !== 0) { now(); return; }
+    if (g.b(0xfe91e) !== 0) { g.unsupported(0x46ab1, 'multiplayer order'); return; }
+  }
   if (g.b(0xf3f39) === 0) { later(); return; }
   if (g.b(0x1436c4) !== 0) { now(); return; }
   if (s8(g.b(0xff210)) <= -1) { later(); return; }
+  if (g.b(0xfe91e) !== 0) { later(); return; } // 0x46ba8
   const ebp = g.d(0xf4048);
   if ((g.m.u8(ebp + 0x31) & 3) !== 1) { later(); return; }
   // FUN_000965f4

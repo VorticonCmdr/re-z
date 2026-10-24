@@ -444,10 +444,8 @@ export function orderDone(g, ebp) {
     if (!groupOrderStays(g, ebp)) return; // 0x7b460: FUN_0007b546 (CLC: complete or gone)
   } else return;
   // 0x7b467: take the group's order
-  if (m.u8(ebp + 0x79) === 2 && (ga === 5 || ga === 0xfb)) { // FUN_0007586c
-    g.unsupported(0x7587c, 'vehicle order setup (FUN_00075882)');
-    return;
-  }
+  // FUN_0007586c: for class 2 and AL = 5 / 0xfb a call of FUN_00075882 = NOP / RET: nothing changes
+  if (m.u8(ebp + 0x79) === 2 && (ga === 5 || ga === 0xfb)) cover('boarded:groupOrder');
   m.w8(ebp + 0x5a, ga);
   m.w16(ebp + 0x50, m.u16(ebx + 0x2c));
   m.w16(ebp + 0x52, m.u16(ebx + 0x2e));
