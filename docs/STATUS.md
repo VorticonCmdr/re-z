@@ -1,8 +1,20 @@
 # Current status
 
+_Last updated: 2026-10-24 (verify phase: the port and the oracle against real DOSBox runs, docs/re/NOTES.md "Verify phase")._
 _Last updated: 2026-10-22 (level 1 whole games: a scripted player wins and loses level 1 in strict play, equal to the oracle; docs/re/NOTES.md "Level 1 whole games")._
 _Last updated: 2026-10-21 (graphics: every pass of every level's strict run equals the oracle's video in SVGA and VGA; VGA dialogs, Game Control's mode switch, stepped loading screen)._
 _Last updated: 2026-10-21 (economy: production, repair, destroyed buildings, barrels); earlier 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
+
+### Verify phase against real DOSBox (docs/re/NOTES.md "Verify phase"; tests/unit/realmix.test.js; manifests docs/evidence/scenarios/real_*.json)
+
+Done: the oracle (from real dumps, with the events mapped to passes) and the port equal real DOSBox runs of level 1 outside timers / Miles state: F-keys, selection, radar scroll, move order and
+the walk to the enemy (880 stops), the hover script with the grenade squad (pointer shape words and frames with the object-name label), the win1 script's first 3000 passes, the poked win (fort
+sequence 168 heads, results screen picture + DAC, hisc.dat, level 2's first loop head) and the poked defeat (mission report, R, level 1 again), the in-game menu frame. No port or oracle bug was found by
+these comparisons; two harness findings: loop-head stops are not passes (a pointer move stops the head twice: use [0xf3f78]) and frames with draw-time labels need the SVGA model (`svga: 'seed'`).
+Open from the real runs: (1) two real runs of one script diverge after ~1000..3000 passes (sound-clock dependent, not isolated) so the scripted wins of tools/dev/strat.mjs cannot be replayed in real DOSBox
+(the real game did not win win1); (2) the pause sign differs in 66 pixels at an animated building light (the SVGA seed of a mid-level session is the loop-head renderer's frame); (3) the Ctrl+Q quit box,
+VGA-mode dialogs, a repair facility / factory completion / building destruction / bridge shell / levels 16, 18 late / a crewed type-0x20 vehicle's burst, the boarded tank order cursor and the fort gun kill
+frames were not captured (not reachable with the level 1 scripts in the time available; the real runs need other levels or exact timing).
 
 ## Working route in the browser
 

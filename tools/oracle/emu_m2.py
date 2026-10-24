@@ -49,6 +49,7 @@ ap.add_argument('--swapticks', type=int, default=None, help='in-game tick model 
                 'one per wait-loop iteration while AL >= [0xfe96a] (0x816f7); the VGA swap wait 0x817e9 sets [0xfe96a] = AL + 1')
 ap.add_argument('--headsnaps', default='', help='N1,N2,...: with --entry 14741, write OUT.head_N.bin (the --lo range) '
                 'at the main-loop head after N passes (its (N+1)-th execution)')
+ap.add_argument('--tickseq', default='', help='with --swapticks: comma-separated ticks for the 1st, 2nd, ... in-game swap wait instead of N (the measured [0xfe96d] of the real run: its passes take 4..9 ticks); after the list N applies')
 ap.add_argument('--tickins', type=int, default=857142, help='instructions per tick when nothing polls')
 ap.add_argument('--script', default='')
 ap.add_argument('--poke', default='')
@@ -1012,9 +1013,14 @@ swap_pending = [0]
 if args.swapticks is not None:
     swap_armed = [False]
     def hook_swap_entry(uc, addr, size, ud): swap_armed[0] = True
+    tickseq = [int(x) for x in args.tickseq.split(',') if x]
+    swap_hits = [0]
     def hook_swap_wait(uc, addr, size, ud):
         if swap_armed[0]:
-            swap_armed[0] = False; swap_pending[0] = args.swapticks; mu.emu_stop()
+            swap_armed[0] = False
+            swap_pending[0] = tickseq[swap_hits[0]] if swap_hits[0] < len(tickseq) else args.swapticks
+            swap_hits[0] += 1
+            mu.emu_stop()
     def hook_swap_loop(uc, addr, size, ud):
         if (mu.reg_read(UC_X86_REG_EAX) & 0xff) >= mu.mem_read(live(0xfe96a), 1)[0]:
             swap_pending[0] = 1; mu.emu_stop()

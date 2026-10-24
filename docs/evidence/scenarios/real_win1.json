@@ -1,0 +1,34 @@
+{
+ "description": "docs/evidence/scenarios/level1/win1.script (the port's scripted win) replayed in real DOSBox: tick0 / 500 / 1000 of run win1_real2, tick2000 / 3000 of run win1_real (symlinks in win1_both; the real runs of one script stay equal outside timers and sound until about pass 1000 and differ later: docs/re/NOTES.md \"Verify phase\"). The real game does not win with the script (the radar shows the enemy fort red at pass 6000).",
+ "artifacts": {
+  "dir": "local/captures/game/win1_both",
+  "files": {
+   "mem0": {
+    "file": "tick0.mem",
+    "sha256": "5a883638b61a841f4f83dd80e3f784a51962725a39b15fefc9abde1bd4578ef8",
+    "bytes": 5840896
+   },
+   "mem500": {
+    "file": "tick500.mem",
+    "sha256": "4590bc5f5f441f63df92b0b095cbe976dac58e4f51225e4bdb4ca6e5ac355993",
+    "bytes": 5840896
+   },
+   "mem1000": {
+    "file": "tick1000.mem",
+    "sha256": "d5100d55ae49671c8f27122f4a99cc980223bd0a9372a7ae0f1c25036051bc1b",
+    "bytes": 5840896
+   },
+   "mem2000": {
+    "file": "tick2000.mem",
+    "sha256": "185a3e2b8d09b6db4bd086c2589ec0b31c2380db89286dfedc2df60c55b57a10",
+    "bytes": 5840896
+   },
+   "mem3000": {
+    "file": "tick3000.mem",
+    "sha256": "2d9d2ab13fb287ae4b2ddfb4362a258caebe6ecbdfd7780eafe0c80bbed3a35d",
+    "bytes": 5840896
+   }
+  }
+ },
+ "recreate": "DUMPS=0,500,1000 SHOTS=0 python3 tools/dosbox/capture_game.py win1_real2 docs/evidence/scenarios/level1/win1.script 1000 and DUMPS=2000,3000 python3 tools/dosbox/capture_game.py win1_real ... 6000 (fresh DOSBox each; about 35 minutes for the second); mkdir local/captures/game/win1_both and symlink the five tick<k>.mem; python3 tools/dev/mk_real_manifest.py"
+}

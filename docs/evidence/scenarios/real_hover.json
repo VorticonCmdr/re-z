@@ -1,0 +1,119 @@
+{
+ "description": "Level 1 in real DOSBox: units 0..5 +0x95 poked to 5 at the first loop head (a grenade squad: POKE=162ee9=5,162fa1=5,163059=5,163111=5,1631c9=5,163281=5), docs/evidence/scenarios/level1/hover.script delivered by pass ([0xf3f78]; the script's pointer moves make heads stop twice). Dumps at passes 149 .. 699 (every 57th).",
+ "artifacts": {
+  "dir": "local/captures/game/hover_real",
+  "files": {
+   "mem149": {
+    "file": "tick149.mem",
+    "sha256": "6dc4070990aa1f7614629d153d64d98f828c73d289c56b0d05ddadd4d1dd831b",
+    "bytes": 5840896
+   },
+   "rgb149": {
+    "file": "tick149.rgb",
+    "sha256": "567a810ab4016f251c0d1de7a6b4df1b9b8fe7e297bee47f686a218b3a35fea0",
+    "bytes": 768000
+   },
+   "mem206": {
+    "file": "tick206.mem",
+    "sha256": "f74e69e2e1bff7e6c3eb0ac79fb0b4e544734f1575d9a388df1e3c98cbb9f9b9",
+    "bytes": 5840896
+   },
+   "rgb206": {
+    "file": "tick206.rgb",
+    "sha256": "7db22cf2e7d57d951a3978ec404ef63cc2e622ccceb2c646b0b518cadfc7f688",
+    "bytes": 768000
+   },
+   "mem263": {
+    "file": "tick263.mem",
+    "sha256": "e6d840190651183c601c058c5e45f347160ba55405681c8faab760a5232d2422",
+    "bytes": 5840896
+   },
+   "rgb263": {
+    "file": "tick263.rgb",
+    "sha256": "6009e7c37720e48b66b44edd48bf0481c2a8d5374eb59927f99af4e155fc8dfd",
+    "bytes": 768000
+   },
+   "mem320": {
+    "file": "tick320.mem",
+    "sha256": "032917f1c116e8a34df74a83365ced0ea5d2739d07107a18ef175879bed94ed9",
+    "bytes": 5840896
+   },
+   "rgb320": {
+    "file": "tick320.rgb",
+    "sha256": "0e3436a5d21e371bb8b6bb24b6f671f0ef6e806fa79f3df182d4326235b151cf",
+    "bytes": 768000
+   },
+   "mem377": {
+    "file": "tick377.mem",
+    "sha256": "97100a499f4d10e29f997e2a766e3c02004cd9db6140bfdcaa554b43ebe6a35c",
+    "bytes": 5840896
+   },
+   "rgb377": {
+    "file": "tick377.rgb",
+    "sha256": "8fdeea21efe3b7db0bd97c3fd3393e84b6c16a81a5276d3a3ac3a0556d183c5f",
+    "bytes": 768000
+   },
+   "mem434": {
+    "file": "tick434.mem",
+    "sha256": "b3f0c0a4d4599f0eee00d29985e148307291a950468265ff4c0610875b59f19f",
+    "bytes": 5840896
+   },
+   "rgb434": {
+    "file": "tick434.rgb",
+    "sha256": "1d190239f24b71b1c21552e80f68a879561924ed5944cf280fb6e0c7f7e98e05",
+    "bytes": 768000
+   },
+   "mem491": {
+    "file": "tick491.mem",
+    "sha256": "dca625fed4e0d1342434096befade9b3c5d57b6b9fe2f2d5aa5a1a7898b68d40",
+    "bytes": 5840896
+   },
+   "rgb491": {
+    "file": "tick491.rgb",
+    "sha256": "096739182592f9607f9d6b9de6fc694d57c0afce94e76169b55f584a77da8c78",
+    "bytes": 768000
+   },
+   "mem548": {
+    "file": "tick548.mem",
+    "sha256": "9d0662a5f809d91f1793b54f7eff76aae909e3ccea9619f4deaf0458f9c6489d",
+    "bytes": 5840896
+   },
+   "rgb548": {
+    "file": "tick548.rgb",
+    "sha256": "d6cf9ce05a5e2d2ab44cdae6e5ac699a62bd1c2922de21c465ab5cdbe2e30fb4",
+    "bytes": 768000
+   },
+   "mem605": {
+    "file": "tick605.mem",
+    "sha256": "e7972fd94229c27d33edb4b0101ca949463929648a7b6cb84e86b9af1c92d1b7",
+    "bytes": 5840896
+   },
+   "rgb605": {
+    "file": "tick605.rgb",
+    "sha256": "856c96bc22c56a70e2eaf7e8a69dba7269b1af7163bedc9911fe22976d3da3bc",
+    "bytes": 768000
+   },
+   "mem662": {
+    "file": "tick662.mem",
+    "sha256": "9c3981335e8b4f03c651cd06a0e982b88f80f04c12e842bce660158224546441",
+    "bytes": 5840896
+   },
+   "rgb662": {
+    "file": "tick662.rgb",
+    "sha256": "0fedb8113e21be878b6dea959549ecabb1c1b3a125dfd91461eb54abd7accdbf",
+    "bytes": 768000
+   },
+   "mem699": {
+    "file": "tick699.mem",
+    "sha256": "6c65e6d1e898c22eca5c5cc63f32e6d098be54038afa2dcfa96ffa307f4d3d92",
+    "bytes": 5840896
+   },
+   "rgb699": {
+    "file": "tick699.rgb",
+    "sha256": "7ad619e3967c375c6e2e96603c8a854a0428a1a014c683ecc777cf2d4a7455eb",
+    "bytes": 768000
+   }
+  }
+ },
+ "recreate": "POKE=162ee9=5,162fa1=5,163059=5,163111=5,1631c9=5,163281=5 DUMPS=149,206,263,320,377,434,491,548,605,662,699 SHOTS=0 python3 tools/dosbox/capture_game.py hover_real docs/evidence/scenarios/level1/hover.script 700 (fresh DOSBox, about 5 minutes after the boot); python3 tools/dev/mk_real_manifest.py"
+}

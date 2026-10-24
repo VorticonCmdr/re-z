@@ -1,0 +1,34 @@
+{
+ "description": "Level 1 in real DOSBox, the oracle's win1 poke at the first loop head (162e80=1f0:2,162e82=c0:2: unit 0 on fort 2's cell): the fort sequence (168 loop heads), the results screen (end_150.rgb: 320x200 RGB, + DAC), Enter, level 2's first loop head (next.mem), and the HISC.DAT the game wrote (360 bytes).",
+ "artifacts": {
+  "dir": "local/captures/endgame/win1poke2",
+  "files": {
+   "head0": {
+    "file": "head0.mem",
+    "sha256": "a25c41c9b0378fe6c50eb79d56943a90dfefd6e6c350fbcdb55ca399741b08d0",
+    "bytes": 5840896
+   },
+   "end150": {
+    "file": "end_150.rgb",
+    "sha256": "cb0ecd83369cc6181643199bc841d86c46e79607604a74e568dadb9ebdc27782",
+    "bytes": 192000
+   },
+   "end150dac": {
+    "file": "end_150.dac",
+    "sha256": "6597717d00f5cdf103da5490f55f4488ec38b1c34dc0a09e48c5627cadd70567",
+    "bytes": 768
+   },
+   "next": {
+    "file": "next.mem",
+    "sha256": "f5c23a0fd393ce9075ac25f2f111aa30df4b4575c7e818451acbad5aa4e0a4c7",
+    "bytes": 5840896
+   },
+   "hisc": {
+    "file": "HISC.DAT",
+    "sha256": "fffef40c7cda800d8db65ac064ec65fa7e5934be0416e2e0c5ba4899b2fa22a7",
+    "bytes": 360
+   }
+  }
+ },
+ "recreate": "python3 tools/dosbox/capture_endgame.py win1poke2 162e80=1f0:2,162e82=c0:2 KBD_enter (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py"
+}

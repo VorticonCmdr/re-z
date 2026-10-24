@@ -3436,3 +3436,41 @@ instruction) and tools/dev/watchwrite.mjs name the writer.
   class (0x11d630, 0x11d730..0x11d73c, 0x13c96e).
 - SVGA level 5 (script: click at screen 200,150 after pass 1500, docs/evidence/video-long.md "Scenario repro"): the group move order divergence (unit 4 +0x4c / +0x4e / +0x50,
   0x185860, 0xd7b03 by 0x20 at loop head 9) does not reproduce on the current tree: all 140 loop heads' pictures and the memory equal the oracle's (fixture svga_l5).
+
+## Verify phase: the port and the oracle against real DOSBox runs (tools/dosbox/capture_game.py, capture_endgame.py, capture_dialog.py, capture_scenario.py; tests/unit/realmix.test.js)
+
+Evidence tags: [obs] real DOSBox 0.84 run (`config -set cpu core normal`, `cycles fixed 60000`, SVGA, Scenes Off, New Game); [oracle] tools/oracle/emu_m2.py (`tools/dev/orun.sh`) started from a REAL loop-head
+dump; [reg] tests/unit/realmix.test.js (artifacts in git-ignored local/captures, sha256 in docs/evidence/scenarios/real_*.json, recipes in the manifests). Dumps: 0x2ce000..0x860000 (no code object).
+
+- Loop-head stops are not passes. [obs] A pointer move delivered while paused at the loop head makes the head stop TWICE (the driver callback runs before the head's first instruction and
+  returns to it: the breakpoint hits again); press / release and key events do not. After a move the stop index of capture_scenario.py is one higher than the pass; the pass is
+  [0xf3f78] (index.json `pass_counter_f3f78`, new in capture_scenario.py; capture_game.py keys everything by it). The oracle's `L<k>` events count heads once (`tools/dev/events_script.py`
+  maps a capture's events.json to them, `shift_script.py` re-bases a script on a later start). Earlier comparisons of whole scenarios by stop index were off by those extra stops.
+- Real runs are deterministic outside timers, the Miles / mixer state and sound buffers for the first ~1000 passes: select_move old vs new run at passes 196 / 200 / 220 / 260 (81..113 raw
+  bytes; the mixer buffers 0x402038.. differ for a few passes after an order), win1 script runs 1 and 2 at pass 1000 (37 unclassified bytes, all timer words). Later two real runs of one script
+  diverge (win1: run 1 vs run 3 differ in game state at pass 3000: mood byte 0xd7968, units; run 1 also leaves the oracle / port between passes 3000 and 4000 while run 3 from its own pass-3000 dump stays equal to the oracle to 4000).
+  Candidate cause (not isolated): the sample channels follow the real audio clock (AIL status answers), which the oracle / port replace by their models. The real game does NOT win the port's win1 script
+  (4314-pass win): at pass 6000 the radar still shows the enemy fort red (shots in local/captures/game/win1_real).
+- The oracle equals the real game. [oracle] From a real dump at pass 196 of select_move + the same events (4 ticks per pass, the real [0xfe96d] is 4 for every pass but the first two: 241 and 130):
+  at passes 199 / 204 / 208 / 218 / 238 / 258 / 298 the differences are only the classes, Miles state 0x144ba0..0x144c64 (about 10 bytes: sample structures) and, rarely, the speech tick 0x10cbfe.
+  v3 mix run (F1..F5 at 101..112, select, radar scroll, move order, 680 passes of the walk to the enemy), passes 227 / 297 / 397 / 497 / 597 / 697 / 797 / 877: 4..18 unclassified bytes, all Miles state
+  or 0x11d730 (a looped-sample channel flag) / 0x10cbfe. win1 from the real pass-0 dump: 22..44 unclassified bytes (timers, Miles) at passes 100..1000, the 130-tick first pass fed by `--tickseq` (new option of
+  emu_m2.py: ticks for the n-th swap wait) makes no difference to the game state. SVGA frames: with `--svgaseed tick101,tick100` (the shown page and the previous pass's) the oracle's displayed
+  frame equals the real frame in all pixels and the DAC at 14 consecutive loop heads (`tools/dev/cmp_frames.py`; DOSBox scales the 6-bit DAC by round(v * 255 / 63)).
+- The port equals the real game. [reg] realmix.test.js: F1 / F1 / F3 / F5 / F2 / F4 (a unit, a building with its panel, a leader), the SVGA frames of 14 loop heads equal pixel for pixel; selection + radar scroll + move order + walk
+  (passes 196..877: memory outside the classes / Miles / timer words equal, frames equal at 4 heads); the hover script with the grenade squad (550 passes from pass 149: memory equal with the pointer-shape
+  words 0xf3d5d..0xf3dbc, frames equal at 10 heads including the object name label Jeep at 434 / 491 [needs the SVGA model: without it the loop-head renderer stops at the gate `objectName`
+  (playfield.js: the label is drawn at draw time into the model's page), a test must use `svga: 'seed'`]); the win1 script from the real pass-0 dump equal at passes 500 / 1000 / 2000 / 3000.
+  Pointer shapes: every pass' 0x60 bytes at 0xf3d5d are recorded by capture_game.py (index.json `pointer_block_f3d5d`) and equal the port's at the compared heads.
+- Level end. [obs] The poked win (WIN1 = `162e80=1f0:2,162e82=c0:2` at the first head; tools/dosbox/capture_endgame.py): the loop is left after 168 heads (port: the 169th pass returns 'levelend'), the results screen
+  ("YOU WON", BATTLE LASTED 0:00:00, UNITS LOST 000, UNITS KILLED 004, SCORE 065110, RANK WARLORD) is static (320x200, VGA mode), Enter writes `\hiscore\hisc.dat` and leads to level 2's first loop head
+  ([0xf3d63] = 2). [reg] the port's results picture equals the real one in all 320x200 colours (poll 1 and 2), level 2's first loop head equals the real one outside timer words, and the high-score image
+  0x14008b..0x1401f3 equals the real file except the time word +0x7e (the level clock keeps running at the results screen: the real run waited about 10 s, the port's host ticks are 0). The file differs from the
+  original in +4/+5 (score 0xfe56 = 65110, level 1's slot), +0x7e (time) and +0xf4 (rank 100: 1 -> 100). The poked defeat (LOSE1): the mission report picture equals (swap 2; swap 1 is the fade-in), R, level 1's first
+  head equals, hisc.dat unchanged.
+- Dialogs. [obs] capture_dialog.py: the in-game menu (M) and the pause sign (P, two animation frames, 4 frames each) from pass 100. [reg-dev tools/dev/dialogs_vs_real.mjs] the port's menu frames equal the real
+  frame in all pixels; the pause sign's two animation phases and their timing match, with 66 differing pixels at the top right (x 500..507, y 14..: an animated building light of the start page, the SVGA seed of a
+  session is the loop-head renderer's frame, not the displayed page [approx]). The Ctrl+Q quit box was not captured (the run hung: P toggled twice).
+- Tooling facts. [obs] REST `/input/sequence` with a `delay_ms` > 0 never finishes while the emulator is paused at a stop (409 "Replay already in progress" for the next one): send make and break as separate
+  delay-0 sequences with frames between them while the game runs. A pause / shot (`/debug/pause`) is a stop too: wait for `registers.eip == loop head`. capture_scenario.py now also takes key actions
+  (`["make", "KBD_f1"]`). The first level-1 loop head: [0xfe96d] = 130 (pass 0 takes 130 ticks, the level start's first frame) and the previous value 241.

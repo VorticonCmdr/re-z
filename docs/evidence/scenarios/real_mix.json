@@ -1,0 +1,182 @@
+{
+ "description": "Level 1 in real DOSBox (Scenes Off, New Game): idle to pass 100, F1 F1 F3 F5 F2 F4 (make at pass p, break at p + 1, p = 101..112), then the combat.json actions: select unit 0's squad, radar scroll, a move order at the enemy squad. Dumps tick<k>.mem (0x2ce000..0x860000), tick<k>.rgb (640x400 RGB, raw frame) at loop-head stops k. A pointer move makes the loop head stop twice, so the stop index differs from the pass after stop 196: the pass is [0xf3f78] (index.json pass_counter_f3f78): stops 230 / 300 / 400 / 500 / 600 / 700 / 800 / 880 = passes 227 / 297 / 397 / 497 / 597 / 697 / 797 / 877.",
+ "artifacts": {
+  "dir": "local/captures/scenarios/v3_mix",
+  "files": {
+   "rgb101": {
+    "file": "tick101.rgb",
+    "sha256": "0f699550cbf0579b38a79c9c2505d1a45693694dba19e67cba7346a18959fe54",
+    "bytes": 768000
+   },
+   "rgb102": {
+    "file": "tick102.rgb",
+    "sha256": "66ed1119dec65131f7c949a1eca8cc4d0d9fd294430d23b5bf7bc6348f653d6d",
+    "bytes": 768000
+   },
+   "rgb103": {
+    "file": "tick103.rgb",
+    "sha256": "a07c6522b3671f809760e7611dffb3384be76a7ec83e96d93823079c714f72f4",
+    "bytes": 768000
+   },
+   "rgb104": {
+    "file": "tick104.rgb",
+    "sha256": "ce0f57999167c1fafd8a879b74647d53ed10391940f759eb2c8f60feccb73e28",
+    "bytes": 768000
+   },
+   "rgb105": {
+    "file": "tick105.rgb",
+    "sha256": "31cc7364b2cac810fb091457eab36d074704fc7e105a597dc3a9b9e1d6477075",
+    "bytes": 768000
+   },
+   "rgb106": {
+    "file": "tick106.rgb",
+    "sha256": "7ea65c50292cde4cebe31872d23fc645534eb10422a90d6bd71a7944575e3335",
+    "bytes": 768000
+   },
+   "rgb107": {
+    "file": "tick107.rgb",
+    "sha256": "e56204c0cba342788a1c034feefcf9dfc8ce799646a1a8927fae8289bed25f6e",
+    "bytes": 768000
+   },
+   "rgb108": {
+    "file": "tick108.rgb",
+    "sha256": "492c62074d15db3b91c2e13e1c3be5ef5b62946cbaaad0813cbed5c06da14e3e",
+    "bytes": 768000
+   },
+   "rgb109": {
+    "file": "tick109.rgb",
+    "sha256": "d823ffa41cc5e29a718a61f7a44277e74767c37368ddd38d54c6995adfb36d50",
+    "bytes": 768000
+   },
+   "rgb110": {
+    "file": "tick110.rgb",
+    "sha256": "ca4a972e3f05fe87120d70442b7cdb987cba39c5f5ee4c704b66a7c4ac3a68a3",
+    "bytes": 768000
+   },
+   "rgb111": {
+    "file": "tick111.rgb",
+    "sha256": "ed60062b6e634638506d331f2e766df7c841870641893d2cc2e2daebb8266143",
+    "bytes": 768000
+   },
+   "rgb112": {
+    "file": "tick112.rgb",
+    "sha256": "ff3fe6391185ad3d48e0311f2fd0d47c52682e0fd5a832a6de8f19ac0d36cab6",
+    "bytes": 768000
+   },
+   "rgb113": {
+    "file": "tick113.rgb",
+    "sha256": "f2344f82e683e1f4105096307958cbe94f44bfbd664bc7208a42f21240db87aa",
+    "bytes": 768000
+   },
+   "rgb114": {
+    "file": "tick114.rgb",
+    "sha256": "22aa4098adc9219915ac702e45c4e0afe9793960239faac8e8c2f72829ba1c3b",
+    "bytes": 768000
+   },
+   "mem101": {
+    "file": "tick101.mem",
+    "sha256": "03761189dbf4a13f1cdb745b7b23ac2e3396f04ea6050103605806e56ea837d3",
+    "bytes": 5840896
+   },
+   "mem196": {
+    "file": "tick196.mem",
+    "sha256": "4ed7b043d724b5dcf73642e12d332fbd2faceef1c0f57b684e2c31ebbae79013",
+    "bytes": 5840896
+   },
+   "mem230": {
+    "file": "tick230.mem",
+    "sha256": "21b56895abd4872865e801c15360af1ef507259c0ad385f78fe3ea6de06f20b7",
+    "bytes": 5840896
+   },
+   "rgb230": {
+    "file": "tick230.rgb",
+    "sha256": "e53a533b5a9a19a37fe1d6f9b4ace57f494a39702fca8ccfe8ea0b088a833026",
+    "bytes": 768000
+   },
+   "mem300": {
+    "file": "tick300.mem",
+    "sha256": "c6a215cd79f7b401ce0cb84eaac2b7d04d2ee4b211eaa635bb667f1ff45d3f4e",
+    "bytes": 5840896
+   },
+   "rgb300": {
+    "file": "tick300.rgb",
+    "sha256": "034fcd40663f76c99bcec5f51792d088ddd0cf26893e3f25a6de347b0495f360",
+    "bytes": 768000
+   },
+   "mem400": {
+    "file": "tick400.mem",
+    "sha256": "0c22094a28e213165b5c6be819c96cf04b60bbe9f3c7d3a2b44448d94b69d27d",
+    "bytes": 5840896
+   },
+   "rgb400": {
+    "file": "tick400.rgb",
+    "sha256": "16894002bcf7c00f9e31f50f19e912bc0fec9d72b7935b5c63c37082af428c00",
+    "bytes": 768000
+   },
+   "mem500": {
+    "file": "tick500.mem",
+    "sha256": "9f8a23e3071125d3320f050071066bf7a999e4c686c185ab03743fad41cebdb8",
+    "bytes": 5840896
+   },
+   "rgb500": {
+    "file": "tick500.rgb",
+    "sha256": "5721f9540c75f54106c6a779020e9a0dd15833b365362d364cacf3a12ebaa5b2",
+    "bytes": 768000
+   },
+   "mem600": {
+    "file": "tick600.mem",
+    "sha256": "3e4772f45a2ab3293b3e6c2d0b01ffacc03e9736cba523b596a0d18806ef57a9",
+    "bytes": 5840896
+   },
+   "rgb600": {
+    "file": "tick600.rgb",
+    "sha256": "adcb149902becb3bc401f47f083b410147f7ce45359ffcdc71dc0a8a24bc36df",
+    "bytes": 768000
+   },
+   "mem700": {
+    "file": "tick700.mem",
+    "sha256": "8e5c984794f337b5aefc663246364d34a24b86bb2e3a061f9b6bcfce52d34aa2",
+    "bytes": 5840896
+   },
+   "rgb700": {
+    "file": "tick700.rgb",
+    "sha256": "19c0ff37a74eb7f1e37921b243cb24d0f2f1a7594a108e96775f38afdc63287e",
+    "bytes": 768000
+   },
+   "mem800": {
+    "file": "tick800.mem",
+    "sha256": "cc8602d29ac3b670b03c72a83d55fd2b5a156104f8b2e439a597063171ebe250",
+    "bytes": 5840896
+   },
+   "rgb800": {
+    "file": "tick800.rgb",
+    "sha256": "02cb64b8336e5487ba1d2a59d6e38dc2d0b774f9c455bbe018c5e6c8c684e609",
+    "bytes": 768000
+   },
+   "mem880": {
+    "file": "tick880.mem",
+    "sha256": "fa226f8a49cdd8affa71a460acbc15173d52c53fdc07095dc7209b01373ce471",
+    "bytes": 5840896
+   },
+   "rgb880": {
+    "file": "tick880.rgb",
+    "sha256": "09dc1f76fb69d2d477b5a46ab6a3e2189f8f0178064b04bd515ea7d211614f5c",
+    "bytes": 768000
+   }
+  }
+ },
+ "recreate": "python3 tools/dev/mk_v3.py spec.json; (fresh DOSBox via MCP bridge_start) python3 tools/dosbox/capture_scenario.py v3_mix spec.json (about 15 minutes); python3 tools/dev/mk_real_manifest.py. Two real runs differ only in timers, the Miles / mixer state and sound buffers (docs/re/NOTES.md \"Verify phase\").",
+ "passes": {
+  "101": 101,
+  "114": 114,
+  "196": 196,
+  "230": 227,
+  "300": 297,
+  "400": 397,
+  "500": 497,
+  "600": 597,
+  "700": 697,
+  "800": 797,
+  "880": 877
+ }
+}

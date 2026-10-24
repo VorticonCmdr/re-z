@@ -9,6 +9,7 @@ each delivery (pass, AX/BX/CX/DX) to verify that.
 Usage: capture_scenario.py NAME SCENARIO.json
 SCENARIO: {"actions": {"200": [["move", sx, sy], ["press"]], "201": [["release"]], ...},
            "dumps": [200, 201, ...], "segment": [230]}
+  keys: ["make", "KBD_f1"] / ["brk", "KBD_f1"] (DOSBox key names as zdos.key)
   sx, sy are 640x400 screen coordinates (driver = 4x in SVGA). Outputs under
   local/captures/scenarios/NAME/: tick<k>.mem (range 0x2ce000..0x860000 + low 0..0x10000 in
   low<k>.bin), seg_<k>/ (like capture_pass), events.json, index.json."""
@@ -55,8 +56,13 @@ def main():
     handler_bp = z.bp_add(handler_live)
     sites = call_sites()
     k = 0
+    passno, ticks70 = {}, {}
+    fe96d = {}  # [0xfe96d] at every loop head = the ticks the previous pass took (swap_wait's elapsed count), for the oracle's --tickseq
     while True:
         assert stop['registers']['eip'] == loop_live
+        fe96d[k] = z.mem(0xfe96d + d['obj3'], 1)[0]
+        passno[k] = int.from_bytes(z.mem(0xf3f78 + d['obj3'], 2), 'little')  # the game's pass counter: a loop-head stop that delivers an event is hit twice (the driver callback runs before the head's first instruction), so stop index k != pass
+        ticks70[k] = int.from_bytes(z.mem(0xf3f13 + d['obj3'], 2), 'little')
         if k in dumps:
             mem = z.mem(LO, HI - LO); low = z.mem(0, 0x10000)
             open(os.path.join(out, 'tick%d.mem' % k), 'wb').write(mem)
@@ -83,6 +89,8 @@ def main():
                 btn = act[1] if len(act) > 1 else 'left'
                 z.req('POST', '/input/sequence', {'events': [{'type': 'mouse_button', 'button': btn,
                                                              'pressed': act[0] == 'press', 'delay_ms': 0}]})
+            elif act[0] in ('make', 'brk'):  # keyboard: ["make", "KBD_f1"] / ["brk", "KBD_f1"], delivered like the mouse events
+                z.req('POST', '/input/sequence', {'events': [{'key': act[1], 'pressed': act[0] == 'make', 'delay_ms': 0}]})
             print('pass', k, 'action', act)
         # run the pass; service handler stops (and call-site stops when segmenting)
         while True:
@@ -120,6 +128,9 @@ def main():
             print('segmented pass', k, len(segs))
         k += 1
     json.dump(events, open(os.path.join(out, 'events.json'), 'w'), indent=1)
+    index['fe96d'] = fe96d
+    index['pass_counter_f3f78'] = passno
+    index['ticks_f3f13'] = ticks70
     json.dump(index, open(os.path.join(out, 'index.json'), 'w'), indent=1)
     z.req('DELETE', '/debug/breakpoints')
     z.req('POST', '/debug/continue')

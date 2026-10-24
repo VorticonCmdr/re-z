@@ -1,0 +1,24 @@
+{
+ "description": "Level 1 in real DOSBox, the oracle's lose1 poke at the first loop head (1635b0=1f0:2,1635b2=450:2,1634fd=0: unit 10 of team 1 on fort 1's cell, unit 9 inactive): the defeat after 168 loop heads, the mission report (end_150.rgb: 320x200 RGB), R (retry), level 1's first loop head again (next.mem). HISC.DAT stays unchanged.",
+ "artifacts": {
+  "dir": "local/captures/endgame/lose1poke",
+  "files": {
+   "head0": {
+    "file": "head0.mem",
+    "sha256": "0ef57b29101867a65ffc51d920baa50cd8c84ead6f376c7106b97612f5ad5a72",
+    "bytes": 5840896
+   },
+   "end150": {
+    "file": "end_150.rgb",
+    "sha256": "cc71c14f3b706bbe0235b8f15140786138c23cd079c81ba9ceca69692d0827b9",
+    "bytes": 192000
+   },
+   "next": {
+    "file": "next.mem",
+    "sha256": "081040f44f01e5385bb2576925f641d97a94708e7741c8a7cd733176be6b39e5",
+    "bytes": 5840896
+   }
+  }
+ },
+ "recreate": "python3 tools/dosbox/capture_endgame.py lose1poke 1635b0=1f0:2,1635b2=450:2,1634fd=0 KBD_r (fresh DOSBox, about 5 minutes); python3 tools/dev/mk_real_manifest.py"
+}
