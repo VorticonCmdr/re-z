@@ -838,7 +838,7 @@ function currentOrderTarget(g, ebp) {
 
 // FUN_0004d424: the order's end marker for print_conf_cursor 0x4d580: sprite [+0xa3] (word;
 // low byte 0xff: none) animated by the pointer counter 0x1d59ea, at the target - 4 / - scroll
-function orderEndMarker(g, ebp, eax, ebx) {
+export function orderEndMarker(g, ebp, eax, ebx) {
   const m = g.m;
   IMPL.get(0x438d0)(g); // set_team_colours
   // 0x4d42f: a type 0x24 unit whose order ends at an alive building of type 0 (FUN_00028cce) gets the repair marker 0xacb (0x4d49e)

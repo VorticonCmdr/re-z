@@ -138,7 +138,7 @@ export function leaveGroup(g, ebp) {
 // the team's unit count 0xfe934 - 1; a computer-player group frees its queue (FUN_00096779);
 // the speaker is forgotten; the group that targeted the unit ([0x1f2198], FUN_000760f9) gets
 // the "enemy destroyed" speech (FUN_0004602f, player's groups only) and the accuracy boost
-// (FUN_00075810); a selection list holding the group (FUN_0006dae1) is not translated; the
+// (FUN_00075810); a selection list holding the group (FUN_0006dae1, orders.js groupLeavesList) loses it [oracle: poke list-death-*]; the
 // selection is dropped (FUN_00069a31); group +9 bit 0 cleared, +0x28/+0x2a = the unit's
 // position; with [0x1d5bb4] (a death) the loss / kill counters and the score (FUN_00097028)
 function groupEmpty(g, ebp, ebx, dl) {

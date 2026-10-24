@@ -18,8 +18,10 @@ import { blast } from '../../src/game/subsys/blast.js';
 import { buildingDamage } from '../../src/game/subsys/blast.js';
 import { remarkEvent } from '../../src/game/subsys/timers.js';
 import { fireShell } from '../../src/game/subsys/engage.js';
-import { drawCursorType } from '../../src/game/subsys/hud.js';
-import { playfieldLeftClick } from '../../src/game/subsys/orders.js';
+import { drawCursorType, orderEndMarker } from '../../src/game/subsys/hud.js';
+import { playfieldLeftClick, issueCommand } from '../../src/game/subsys/orders.js';
+import { fn46a75 } from '../../src/game/territory.js';
+import { orderDone } from '../../src/game/subsys/walk.js';
 import { pokeFixture, pokeStart, pokeNow } from './pokefix.js';
 
 const D3 = 0x1fe000;
@@ -49,6 +51,10 @@ const CALLS = {
   remarkEvent: (g) => remarkEvent(g), // FUN_00042fbc
   fireShell: (g, a) => fireShell(g, S(a.ebp)), // FUN_00058255
   pointer: (g) => drawCursorType(g), // FUN_000192e2
+  issueCommand: (g) => issueCommand(g), // FUN_00046a75 (the player's path)
+  fn46a75: (g) => fn46a75(g), // FUN_00046a75 (the computer player's copy)
+  orderDone: (g, a) => orderDone(g, S(a.ebp)), // FUN_0007b3b5
+  endMarker: (g, a) => orderEndMarker(g, S(a.ebp), a.ax, a.bx), // FUN_0004d424
   click: (g) => playfieldLeftClick(g), // FUN_00067d9a
 };
 
@@ -120,6 +126,15 @@ test('poke negative controls of the gate scenarios: a missing poke or a changed 
     ['kind24-leave-cpu', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)],
     ['melee-hit', (pk) => pk.map(([a, h]) => (a === U1_HP ? [a, '40'] : [a, h]))], // another hit point count
     ['danger-notice-expiry', (pk) => pk.filter(([a]) => a !== 0x115ea6)], // the countdown not at 1
+    ['veh-aim-unit', (pk) => pk.filter(([a]) => a !== 0x162e54 + 0xb8 * 2 + 0x2c)], // the enemy unit not moved next to the jeep: the approach instead of the shot
+    ['veh-aim-group', (pk) => pk.map(([a, h]) => (a === 0x177fcc + 0x10 ? [a, '4826'] : [a, h]))], // another group offset (0x2648: not a group)
+    ['state3c-burst', (pk) => pk.filter(([a]) => a !== 0x162e54 + 0xb8 * 10 + 0x87)], // no burst running
+    ['state3c-order-end', (pk) => pk.map(([a, h]) => (a === 0x162e54 + 0xb8 * 10 + 0x28 ? [a, '84200000'] : [a, h]))], // a ground target: no order end
+    ['list-death-nearest', (pk) => pk.map(([a, h]) => (a === 0x18e804 ? [a, '010102'] : [a, h]))], // the list {1, 2}: the one left is selected, not the nearest
+    ['list-death-next', (pk) => pk.filter(([a]) => a !== 0xf3ce1)], // the dying unit is not the selection
+    ['boarded-group-order', (pk) => pk.filter(([a]) => a !== 0x1857a4 + 3 * 0x48 + 0x3a)], // the group has no order: the leader keeps its own
+    ['boarded-issue-team1', (pk) => pk.map(([a, h]) => (a === 0xf4048 ? [a, h.replace(/^../, (x) => (parseInt(x, 16) - 0xb8 * 10 & 0xff).toString(16).padStart(2, '0'))] : [a, h]))], // another unit (the player's gun): executed, not queued
+    ['endmark24-in', (pk) => pk.map(([a, h]) => (a === 0x162e54 + 0xb8 * 5 + 0x30 ? [a, '22'] : [a, h]))], // kind 0x22: only 0x24 takes the repair marker
     ['idle-states-a', (pk) => [...pk, [0xf3cdf, '0100']]],
     ['building-damage-t7', (pk) => [...pk, [0xf3cdf, '0100']]],
   ];

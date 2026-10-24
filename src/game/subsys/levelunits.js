@@ -20,7 +20,7 @@ import { stateAttack, stateRocketAim } from './attackwalk.js';
 import { stateFire49, stateFire4a, stateFire47, stateFlame41 } from './soldierfire.js';
 import { repairBayHandler } from './repairbay.js';
 import { stateEntering, stateInside, stateLeaving } from './takeover.js';
-import { stateTank38 } from './crewfire.js';
+import { stateTank38, stateBeam3c } from './crewfire.js';
 import { stateMelee } from './melee.js';
 
 function addState(st, f) {
@@ -70,6 +70,8 @@ addState(0x13, stateRocketAim);
 addState(0x49, stateFire49);
 addState(0x4a, stateFire4a);
 addState(0x38, stateTank38); // FUN_0001f590 (crewfire.js)
+addState(0x3c, stateBeam3c); // FUN_000258a8 (crewfire.js): type 0x26; entry 0x3f is the same routine
+addState(0x3f, stateBeam3c);
 addState(0x3d, stateEntering); // FUN_00063a2b (takeover.js)
 addState(0x3e, stateInside); // FUN_00063b25
 addState(0x40, stateLeaving); // FUN_00063a5d

@@ -8,8 +8,9 @@ import { cover } from '../cover.js';
 import { nearView, playSample } from './sound.js';
 import { vehicleUpdate, isLiveEnemy } from './vehicles.js';
 import { findEnemyUnit } from './targeting.js';
-import { aim, beyondRange, cpuHold } from './engage.js';
-import { createMissile, createShot } from './projectiles.js';
+import { aim, beyondRange, cpuHold, muzzle, muzzleOffset } from './engage.js';
+import { createMissile, createShot, createBeam } from './projectiles.js';
+import { orderAtOwnPlace } from './walk.js';
 import { createBullet } from './combat.js';
 import { directionTo } from './movement.js';
 
@@ -33,6 +34,42 @@ export function stateTank38(g, ebp) {
   m.w32(ebp + 0x42, w42);
   g.setb(0x11db64, 0);
   m.w8(ebp + 0x35, 0x38);
+}
+
+// FUN_000258a8: state 0x3c (the table entry 0x3f is the same routine) of the type 0x26 vehicle: the vehicle update in state 9, then the state is 0x3c
+// again; with +0x87 bit 1 set (a burst running) the turret facing +1 (& 7) gives the point muzzle + table 0x11deb8 [facing] (words x, y) and two beams
+// leave the muzzle (FUN_0005968b, size +0x76) for it, +0x8e counts the burst down (below zero: bit 1 cleared); then a target that is a building
+// record (+0x28 != 0x2084) whose +0x1a equals +0x1c ends the group's order (FUN_00057379 with EAX = [0xf3f84], +0x31 bit 4 cleared) [static: the
+// listing; the state is only stored for +0x30 = 0x26 (0x7ad5d, 0x7b349, 0x73526), a kind no level, object record or production creates:
+// docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b"; oracle: poke state3c-*]
+export function stateBeam3c(g, ebp) {
+  const m = g.m;
+  cover('state3c');
+  m.w8(ebp + 0x35, 9);
+  vehicleUpdate(g, ebp); // FUN_00057466
+  m.w8(ebp + 0x35, 0x3c);
+  if (m.u8(ebp + 0x87) & 2) {
+    cover('state3c:burst');
+    const edi = m.u32(ebp + 8);
+    m.w8(edi + 0x15, (m.u8(edi + 0x15) + 1) & 7);
+    const f = m.u8(edi + 0x15);
+    const p = muzzleOffset(g, ebp, edi, muzzle(g, ebp, edi)); // FUN_0005872b, FUN_000587ef
+    const cx = (m.u16(S(0x11deb8) + f * 4) + p.ax) & 0xffff;
+    const dx = (m.u16(S(0x11deba) + f * 4) + p.bx) & 0xffff;
+    const size = m.u8(ebp + 0x76);
+    createBeam(g, ebp, p.ax, p.bx, cx, dx, size); // FUN_0005968b (PUSHAD / POPAD around both calls)
+    createBeam(g, ebp, p.ax, p.bx, cx, dx, size);
+    if (m.u8(ebp + 0x8e) & 0x80) m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xfd);
+    else m.w8(ebp + 0x8e, (m.u8(ebp + 0x8e) - 1) & 0xff);
+  }
+  const rec = m.u32(ebp + 0x28);
+  if (rec === 0x2084) return;
+  if (rec < S(0x17c0d8)) { g.unsupported(0x2593b, 'state 0x3c with a target that is no building record'); return; }
+  if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) {
+    cover('state3c:orderEnd');
+    orderAtOwnPlace(g, ebp, g.d(0xf3f84)); // FUN_00057379
+    m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
+  }
 }
 
 // FUN_0001fd68 (AL = the direction offset): the nearest enemy unit in that direction (FUN_00077515) that is in range of the vehicle

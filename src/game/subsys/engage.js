@@ -895,8 +895,8 @@ function targetLost(g, ebp, full) {
 
 // FUN_00074a95 for the unit targets of a vehicle's turret (CX = 0xfb2e: the group at offset
 // DX, its nearest live member; CX = 0xef1f: the unit at offset DX). Returns null (CF) or
-// { cx, dx } = the aim point (target + (0xc, 8)); [0x1f2180] = the target unit. Position
-// targets are not translated.
+// { cx, dx } = the aim point (target + (0xc, 8)); [0x1f2180] = the target unit. Position targets: turretpos.js turretPosition (AX / BX = the
+// caller's registers, which the building-door probe at 0x74bfa uses) [oracle: poke gun-pos-*, veh-pos*, veh-aim-*, input attack15].
 export function turretTarget(g, ebp, cx, dx, ax, bx) {
   const m = g.m;
   g.setb(0x13ad0e, 0);
@@ -905,6 +905,7 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
   if (cx === 0xfb2e) {
     const grp = GROUPS + (dx & 0xffff);
     if (m.u8(grp + 0x13) === 0xff) {
+      cover('turretGroupGone');
       accuracyBoost(g, ebp); // FUN_00075810
       attackOver(g, ebp);
       return null;
@@ -939,13 +940,14 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
       return null;
     }
     if (!live) {
+      cover('turretUnitDead');
       accuracyBoost(g, ebp);
       targetLost(g, ebp, false);
       return null;
     }
   } else {
     // 0x74ab9: a map position (FUN_00074a95 returns the aim point or ends the order)
-    const r = turretPosition(g, ebp, cx, dx);
+    const r = turretPosition(g, ebp, cx, dx, ax, bx);
     if (r.r === 'lost') { targetLost(g, ebp, true); return null; } // 0x74db0
     if (r.r === 'stc') return null;
     return { cx: r.cx, dx: r.dx, esi: null };
@@ -986,6 +988,7 @@ export function turretTarget(g, ebp, cx, dx, ax, bx) {
       attackOver(g, ebp);
       return null;
     }
+    cover('turretApproach');
     approach(g, ebp, esi, m.u16(esi + 0x2c), m.u16(esi + 0x2e)); // FUN_00073457
     m.w8(ebp + 0x62, m.u8(ebp + 0x62) | 8);
     return null;

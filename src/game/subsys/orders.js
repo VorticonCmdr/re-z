@@ -381,21 +381,21 @@ export function randomUnusedBit(g, ebp, ebx0) {
 // FUN_00046a75: issue command [0xff210] for unit [0xf4048] (arguments 0xf3e0f..)
 export function issueCommand(g) {
   g.setb(0x1d5abb, 0);
-  if (g.b(0xff210) === 5) {
-    const ebp = g.d(0xf4048);
-    if (g.m.u8(ebp + 0x79) === 2) {
-      g.unsupported(0x46b88, 'command 5 for a boarded unit (FUN_00075882)');
+  // 0x46a7c: command 5 for a boarded unit (class +0x79 = 2: a gun) goes to 0x46b88: FUN_00075882 is NOP / RET, then 0x46b8d: the checks of
+  // [0x134e88] (the immediate command, 0x46a97) and of the multiplayer queue (0x46aab) are skipped [static; oracle: poke boarded-issue-*]
+  let boarded = false;
+  if (g.b(0xff210) === 5 && g.m.u8((g.d(0xf4048) + 0x79) >>> 0) === 2) { cover('boarded:issue'); boarded = true; }
+  if (!boarded) {
+    if (g.b(0x134e88) !== 0) { immediateCommand(g); return; }
+    if (g.b(0xfe91e) !== 0) {
+      g.unsupported(0x46ab1, 'multiplayer command queue');
       return;
     }
   }
-  if (g.b(0x134e88) !== 0) { immediateCommand(g); return; }
-  if (g.b(0xfe91e) !== 0) {
-    g.unsupported(0x46ab1, 'multiplayer command queue');
-    return;
-  }
   if (g.b(0xf3f39) !== 0) {
     if (g.b(0x1436c4) !== 0) { immediateCommand(g); return; }
-    if (s8(g.b(0xff210)) > -1 && (g.m.u8((g.d(0xf4048) + 0x31) >>> 0) & 3) === 1) {
+    // 0x46b9f..0x46bbe: a command byte above -1 (signed), no multiplayer, a team-1 unit
+    if (s8(g.b(0xff210)) > -1 && g.b(0xfe91e) === 0 && (g.m.u8((g.d(0xf4048) + 0x31) >>> 0) & 3) === 1) {
       // 0x46bcd: FUN_000965f4 for a team-1 unit (the computer player's command queue): the group's old entry goes, the command is queued
       // (src/game/territory.js, as the computer player's own orders FUN_00046a75); [0x1d5abb] stays 0
       const ebp = g.d(0xf4048);
@@ -473,11 +473,8 @@ function unitCommand(g, ebp, al) {
     groupsInSelection(g); // FUN_0006d55e
     g.setd(0xf3e0f, saved);
   }
-  // 0x46f8c: FUN_0007586c
-  if (m.u8(ebp + 0x79) === 2 && (al === 5 || al === 0xfb)) {
-    g.unsupported(0x7587c, 'command for a boarded unit (FUN_00075882)');
-    return;
-  }
+  // 0x46f8c: FUN_0007586c: for class 2 and AL = 5 / 0xfb it calls FUN_00075882 = NOP / RET: nothing changes (AX and the registers are as for other units)
+  if (m.u8(ebp + 0x79) === 2 && (al === 5 || al === 0xfb)) cover('boarded:command');
   m.w8(ebp + 0x5a, al);
   m.w8(ebp + 0x98, m.u8(ebp + 0x98) | 0x20);
   if (!(al === 8 || al === 9 || al === 0xb || al === 0xc)) {
@@ -975,11 +972,12 @@ function selectionListRemoveDH(g, esi, al) {
 
 // FUN_00075f1c (a group ended while its squad is in a selection list; ebp = its last unit, dl the unit
 // index, gi the group): the group leaves the list; if the dying unit is the selected one, the next squad's
-// leader (the one left, or the nearest of the list) is selected [static]
+// leader (the one left, or the nearest of the list) is selected [oracle: poke list-death-next / -nearest / -unselected]
 export function groupLeavesList(g, ebp, gi, dl) {
   const m = g.m;
   const esi = findSelectionList(g, gi);
   if (esi === null) return;
+  cover('listDeath');
   const dh = selectionListRemoveDH(g, esi, gi);
   if (((dl + 1) & 0xffff) !== g.w(0xf3ce1)) return;
   let leader;
@@ -1000,6 +998,7 @@ export function groupLeavesList(g, ebp, gi, dl) {
       g.setb(0x10d4c1, l);
     }
     leader = g.b(0x10d4c1);
+    cover('listDeathNearest');
   }
   if (leader === 0xff) return;
   g.setb(0x10d4c0, 1);

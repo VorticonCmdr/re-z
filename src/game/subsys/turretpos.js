@@ -147,7 +147,7 @@ function aimPoint26(g, ebp, ax, bx) {
 // The branch 0x74ab9 of FUN_00074a95 (CX / DX = the target position, FUN_00074a95 has set [0x13ad0e] = 0).
 // Returns { r: 'aim', cx, dx } (CLC: aim at CX / DX), { r: 'stc' } (STC, everything done) or { r: 'lost' } (JMP 0x74db0: the
 // caller's target-lost code, a gun or vehicle that cannot shoot there any more).
-export function turretPosition(g, ebp, cx, dx) {
+export function turretPosition(g, ebp, cx, dx, ax = 0, bx = 0) {
   const m = g.m;
   const t = m.u8(ebp + 0x30);
   if (t === 6 || t === 0x19 || t === 0x1e) recoilStart(g, ebp); // FUN_00057b13
@@ -189,9 +189,11 @@ export function turretPosition(g, ebp, cx, dx) {
       if (b && g.b(0xfe91e) === 0 && m.u8(m.u32(g.d(0xf4154) + 0x1e) + 8) === 1) path = 'c45';
     }
     if (path === null) {
-      // 0x74bfa: FUN_00028baf with the point left in [0xf3e93] / [0xf3e95]; the compare uses CL of the POPAD-restored ECX
-      const door = buildingDoorAt(g, g.w(0xf3e93), g.w(0xf3e95));
-      if (door) path = (cx & 0xff) === g.b(0xfe91d) ? 'c45' : 'ce4';
+      // 0x74bfa: FUN_00028baf takes the point from the caller's AX / BX (it stores them in [0xf3e93] / [0xf3e95] itself; the registers are
+      // the entry's: FUN_00057b13 and the probes before it are PUSHAD / POPAD or leave EAX / EBX alone) [static, oracle attack15: a jeep at a
+      // repair bay's door finds the door at ITS position, 0x7509f is not reached]; the compare uses CL of the POPAD-restored ECX
+      const door = buildingDoorAt(g, ax & 0xffff, bx & 0xffff);
+      if (door) { cover('turretPos:door'); path = (cx & 0xff) === g.b(0xfe91d) ? 'c45' : 'ce4'; }
       else {
         // 0x74c10: FUN_0007509f with AX / BX = the target, ECX / EDX = the unit's position
         g.setw(0xf3e93, cx);

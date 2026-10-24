@@ -198,3 +198,6 @@ export const door15h = hoverMap(new Scenario().withPatch((g) => { ownBays(g); hu
 // u13 as a kind 0x24 unit ordered onto the door of the own repair bay b3, kept selected while it walks there
 export const end24 = new Scenario().withPatch((g) => { ownBays(g); g.m.w16(0x17c0d8 + 0x1fe000 + 3 * 0x50 + 0x1c, 0); asKind(13, 0x24)(g); crewOf(13)(g); unitAt(13, 704, 1330)(g); lv9view(544, 1170)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickUnit(160, 13, { dx: 8, dy: 8 });
 export const repair15 = new Scenario().withPatch((g) => { ownBays(g); hurt(g); unitAt(13, 704, 1392)(g); lv9view(544, 1230)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickMap(260, 640, 1330);
+// 0x577de (the jeep's aim state, FUN_00074a95 at the record's target) found by the damaged jeep u13 ordered onto the door of a repair bay of ANOTHER team
+// (the bays start neutral, owner byte 4): the click takes the attack branch 0x68261; at 0x74bfa FUN_00028baf finds the door at the jeep's own position (AX / BX of the entry)
+export const attack15 = new Scenario().withPatch((g) => { hurt(g); unitAt(13, 704, 1392)(g); lv9view(544, 1230)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickMap(260, 640, 1330);
