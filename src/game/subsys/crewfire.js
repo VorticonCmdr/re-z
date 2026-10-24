@@ -98,7 +98,9 @@ function crewFire(g, ebp) {
 // FUN_0001f7c7 (CL = the port try 0..11, port = CL mod 4): returns true when a shot was fired through FUN_0001fb44 (the original's INC CH).
 // In the burst (the vehicle's own fire, [0x11de37]) the ports are not asked for targets: variants 3 and 0xf shoot from the vehicle's
 // position at the burst target ([0x11dd2e] / [0x11dd32]), others as the crew
-function crewShot(g, ebp, cl) {
+// `ebxHigh`: the high word of EBX at the shot (FUN_0005a611 stores the whole EBX in [0x1ee5a0]): after the crew's target search
+// the group pointer's, in the burst (FUN_0001f6b8 entered with EBX = MOVZX DX at 0x57720) 0
+function crewShot(g, ebp, cl, ebxHigh = (g.d(0xf3f84) & 0xffff0000) >>> 0) {
   const m = g.m;
   const p = PORT[cl & 3];
   if (!p) return false;
@@ -115,7 +117,7 @@ function crewShot(g, ebp, cl) {
     if (k === 0xf) { burstShot(g, ebp); return false; }
   }
   const esi = UNITS + ((0xb8 * g.b(byteAddr)) & 0xffff); // MUL byte: 16-bit
-  crewBullet(g, ebp, ax, bx, esi);
+  crewBullet(g, ebp, ax, bx, esi, ebxHigh);
   return true;
 }
 
@@ -153,7 +155,7 @@ function burstShot(g, ebp) {
 // per pass), the aim at the target (FUN_0007426e, +0x46 kept), the stat record's +6 / +5 = +0x63 / +0x27, then by variant 3 a missile
 // (sample 0x1d), 0xf a shot offset by the table 0x11dd0a [facing], others a bullet (variant 0x10: [0x138d9d] = 1, the point
 // 7 pixels up left); the facing is put back
-function crewBullet(g, ebp, ax, bx, esi) {
+function crewBullet(g, ebp, ax, bx, esi, ebxHigh) {
   const m = g.m;
   g.setb(0x11db69, m.u8(ebp + 0x39));
   if (nearView(g, ax, bx)) {
@@ -192,7 +194,7 @@ function crewBullet(g, ebp, ax, bx, esi) {
     if (k === 0x10) { g.setb(0x138d9d, 1); x = (x - 7) & 0xffff; y = (y - 7) & 0xffff; }
     g.setd(0x138d44, 0);
     // EBX keeps the high word the port search left in it (FUN_00077515 loads the group pointer [0xf3f84]): FUN_0005a611 stores the whole EBX in [0x1ee5a0]
-    createBullet(g, ebp, x, ((g.d(0xf3f84) & 0xffff0000) | y) >>> 0, cx, dx, dmg); // FUN_0005a611
+    createBullet(g, ebp, x, (ebxHigh | y) >>> 0, cx, dx, dmg); // FUN_0005a611
     g.setb(0x138d9d, 0);
     const rec = g.d(0x138d44);
     if (rec !== 0) m.w8(rec + 0xb, (m.u8(rec + 0xb) + 1) & 0xff);
@@ -234,7 +236,7 @@ export function tankBurst(g, ebp, ax, bx) {
       const x0 = g.d(0x11dd2e), y0 = g.d(0x11dd32);
       g.setd(0x11dd2e, (x0 + ((rand(g, 0x1f77a) & 0xf) - 8)) >>> 0);
       g.setd(0x11dd32, (y0 + ((rand(g, 0x1f78b) & 0xf) - 8)) >>> 0);
-      crewShot(g, ebp, 0);
+      crewShot(g, ebp, 0, 0);
       g.setd(0x11dd32, y0);
       g.setd(0x11dd2e, x0);
     }
