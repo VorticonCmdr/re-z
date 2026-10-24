@@ -839,11 +839,20 @@ function currentOrderTarget(g, ebp) {
 function orderEndMarker(g, ebp, eax, ebx) {
   const m = g.m;
   IMPL.get(0x438d0)(g); // set_team_colours
-  if (m.u8(ebp + 0x30) === 0x24) { g.unsupported(0x4d435, 'order end marker of unit type 0x24'); return; }
-  let kind = m.u16(ebp + 0xa3);
-  if ((kind & 0xff) === 0xff) return;
-  let kindW = kind;
-  if (kind === 0xac3) {
+  // 0x4d42f: a type 0x24 unit whose order ends at an alive building of type 0 (FUN_00028cce) gets the repair marker 0xacb (0x4d49e)
+  let kind = 0;
+  let kindW = 0;
+  let repairMarker = false;
+  if (m.u8(ebp + 0x30) === 0x24 && buildingAtUS(g, eax & 0xffff, ebx & 0xffff, false) !== null && m.u8(g.d(0xf4154) + 4) === 0) {
+    cover('hud:endMarker24');
+    repairMarker = true;
+    kindW = 0xacb;
+  } else {
+    kind = m.u16(ebp + 0xa3);
+    if ((kind & 0xff) === 0xff) return;
+    kindW = kind;
+  }
+  if (!repairMarker && kind === 0xac3) {
     // 0x4d46a: the marker 0xac3 looks at the objects under the target (every object, [0x11d6f0] = 1): none: the plain marker
     // 0xabb; else by the object's index (type record - 0xd5974) / 0x19 and its kind in table 0x10746f (a vehicle other than
     // type 0x22: by the index range) [oracle: level 1 games]

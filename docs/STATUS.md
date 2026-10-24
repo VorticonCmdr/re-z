@@ -198,9 +198,14 @@ Open, in priority order: (1) level 16 (2 bytes of unit 10, idle animation fields
 Level 1 can be played from the start to the win, the defeat and the next level in strict mode by scripted pointer input (tools/dev/strat.mjs, strategies in
 tools/dev/strategies.mjs: flags for grenades, boarding the two neutral tanks, attack clicks, staging south of the enemy fort, the fort gun, the fort gate), and the games equal the
 oracle outside the classified bytes: `tests/unit/level1play.test.js` (idle to the defeat at pass 5631, rush, allin, micro, three wins at 4313 / 4996 / 5199 with the results
-screen and level 2's first loop head, pointer shapes). Gates still open on level 1, in priority order: 0x794af with an EAX FUN_0007a395 did not set (a passenger with an empty path:
-seen in one scripted variant), pointer / click cases of the engineer / crane types 0x24 / 0x26 and a gun against a gun (0x19a7b), vehicle orders of other types than 0x20 / 0x22
-(0x68221: jeep; repair order 0x682e5), moves onto objects other than hulks, the blocked-target cursor for soldiers (0x73113). Level 2..20 idle stops: table above.
+screen and level 2's first loop head, pointer shapes). The input gates that were open on level 1 are closed (docs/re/NOTES.md "Level 1 input gates closed"): 0x794af
+(FUN_000773d5 hands a passenger AX = BX = 0: no leaked EAX; poke passenger-spot), the crew leaving a vehicle or gun (orders 0xd and 3, FUN_00063da5, FUN_0007ad8a, FUN_00076cca;
+input scenarios crewout / gunhover / gunhover2, poke order3-*), the pointer over the selected kind 0x20 (0x194c4: kind20 / kind20free / kind20obj), a gun against a gun (0x19a4b:
+gungun / gungunfar), the repair order 0x682e5 (repair15), the move onto an object that is not a hulk (0x7307c: objmove) and the blocked target 0x73113 (blockedobj), all equal to
+the oracle. Vehicle orders of kinds 6 / 0x18 / 0x19 / 0x1e / 0x22 (0x68221) were already covered by jeep9 / tank3 / medium14 / armour15. Left: the type 0x26 unit (a bare RET composite
+sprite routine: the original CRASHES when a type 0x26 unit with +0x79 = 1 is drawn [oracle: UC_ERR_INSN_INVALID], so the type cannot exist in a working game; its shell / aim code
+FUN_0007533e / FUN_0005968b is translated and equal to the oracle at the call, but never run over passes), the end marker of a type 0x24 unit whose order ends at an alive type-0
+building (0x4d43c, [static]), orders 8 / 9 / 0xb (bare RETs: a crash in the original, never issued). Level 2..20 idle stops: table above.
 Captures wanted (DOSBox, final verify phase): a real human win of level 1 (fort capture, results screen picture + DAC, \hiscore\hisc.dat as written), the pointer shapes of
 the grenade squad (cursor types 0..8 at the twelve targets), the production panel of a captured vehicle / robot factory with the item list (items 8 6 4 18 13 1 9 10 14 2 at
 (688, 912)), a tank boarded and ordered (the order cursor, the speech), the fort gun's kill (frames).
@@ -293,13 +298,11 @@ local/captures/oracle/input via tools/dev/input_fixture.mjs, scenarios tools/dev
 Remaining gates for level 1 in priority order: (1) the simulation's gates the input reaches (other agent): 0x45c97 danger mood countdown,
 0x57f0b / 0x57e4f / 0x577de vehicles (aim at record target FUN_00074a95, run over), 0x850e9 vehicle destroyed by a blast, the gun's turret
 0x74ab9 / 0x76af4 / 0x76888 once a soldier mans it, unit states 0x20 / 0x2c / 0x43 / 0x47 (0x61f71, 0x62281, 0x6175c, 0x7455d), 0x629dd, death of a
-type 0x24 unit 0x60a9d, explosion on a bridge 0x83192; (2) player input: the gun's own order 0xd / 3 / 7 handlers (FUN_0007b6a8 with FUN_00076cca, the crew
-leaving a manned gun: unitorders.js ORDER_HANDLERS), the pointer over the selected kind 0x20 (0x194c4: FUN_00063d3f, FUN_000609e3, FUN_00063f27,
-FUN_00028a00), 0x794af (AH of EAX at the call 0x79467 when the path is empty from the start: the leaked caller register of the state-2 handler;
-only the reached-waypoint case, EAX = 0, is known); the [static] translations above have no oracle scenario yet (kinds 0x26 / 0x20 need a sim
-state the other agent gates: 0x7ce4d type 0x26). Captures wanted: DOSBox: a gun manned by a soldier and the click on the selected gun (cursor type 5,
-order 0xd), a player vehicle of kind 0x26 and 0x20 selected with the pointer over buildings / objects, a squad dying inside a selection list
-(0x75f1c), a passenger of a vehicle whose path is empty (EAX at 0x79467).
+type 0x24 unit 0x60a9d, explosion on a bridge 0x83192 (several since closed by the late-level work above); (2) player input: closed, see the "Level 1 whole games" paragraph
+(crew leaving, 0x194c4, 0x794af, gun against gun); open only: the command 5 / 0xfb for a boarded unit (0x46b88, 0x7587c: FUN_00075882), a squad dying inside a selection list
+(0x75f1c). Captures wanted: DOSBox: a gun manned by a soldier (a player-placed gun) and the click on it (cursor type 5, order 0xd: the oracle has it only for the fort gun
+poked as manned, scenario gunhover), a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out), a squad dying inside a selection
+list (0x75f1c), a damaged vehicle ordered onto a repair bay's door (the marker 0xacb and the speech).
 
 ## Known limitations / approximations
 

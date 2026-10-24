@@ -3159,7 +3159,7 @@ named for; the test asserts them. Bases that are oracle loop heads (`oracle: tru
   low byte of the target x: the original's quirk), an alive building of the player's team (+0x6f bit 4), FUN_0007509f's aim point search (the target, one random neighbour of the 3 x 3 table 0x13aa84, the nine
   neighbours with the range one lower; none: the "go" speech FUN_000461d8 and the object box test; found: the shot record list 0x1cd2ac) with FUN_000755b8 (terrain class and range), then 0x74ce4
   (a moving vehicle stops: stat +0x17 bit 0, +0x62 bit 6, FUN_0007a326) or 0x74c45 (the order ends: a gun takes 0x74db0, a vehicle STC). [oracle: gun-pos-direct / -blocked / -range / -objbox / -boxrec / -edge1 / -edge2,
-  veh-pos, veh-pos-moving] The type 0x26 branch (FUN_0007533e) stays gated. Own-team group / unit targets (0x74d7f / 0x74fc2): FUN_000826f9 returns at once unless [0x6593e] is set [oracle: gun-own-group, gun-own-unit].
+  veh-pos, veh-pos-moving] The type 0x26 branch (0x74b38, FUN_0007533e) is translated since [oracle: fire26-*], see "Level 1 input gates closed". Own-team group / unit targets (0x74d7f / 0x74fc2): FUN_000826f9 returns at once unless [0x6593e] is set [oracle: gun-own-group, gun-own-unit].
   FUN_0007483c's shell lead returns its carry (STC at 0x74992 after the state checks) for the non-tank types too (0x74f08 was gated for it).
 - Unit states 0x47 (FUN_0007455d, kind 0x10 soldier fire: frame 1 is the shot FUN_00060307, frame 2 the continuation = state 5's 0x74480) and 0x41 (FUN_00074645, kind 0xf: the shot FUN_000603bb, the 0x746ee target check,
   an attack order 0xfb becomes 5) (soldierfire.js) [oracle: levels 13, 12 from the stop to the level end: l13-fire47, l12-flame41]. Found: FUN_00028938's weapon range for a soldier kind without a stat record ([+8] = -1)
@@ -3222,13 +3222,13 @@ same scripted INT 33h events, compared byte for byte (outside the classified byt
   at pass 2904: a bullet 2 pixels off, bisected with oracle restarts from its own loop heads].
   0x7306d the failed object search leaves EDI = 0xffe70ad0 in [0xf4134] (the main loop's EDI) [oracle].
   0x76038 the selected unit's group is gone (FUN_00069a31: deselect, [0xff370] = 0xff, speech 2).
-  0x794af the formation spot of a passenger (+0x31 bit 3): AX = (AH of FUN_0007a395's EAX << 8) | the group's +9 flags, BX = the low word of the group pointer [oracle: one hit,
-  EAX = 0]; an EAX that FUN_0007a395 did not set (a path empty from the start) stays gated.
+  0x794af the formation spot of a passenger (+0x31 bit 3): FUN_000773d5 returns CF with AX = BX = 0 (0x7750d: SUB AX,AX / SUB BX,BX / STC) and FUN_0007a04e walks there; the former
+  translation (AX = AH of a leaked EAX | the group flags, BX = the group pointer) was a fit to one oracle hit and is replaced [oracle: poke passenger-spot, 0 bytes].
 - The player's side the games needed (translated in parallel by the input work; at the merge main's pointer, click and order code was kept, and this branch's checks of it are the level 1 games above; this branch added the order path drawing for vehicles / the marker 0xac3 in hud.js; the notes below describe what the games exercise):
   FUN_000192e2's decision with a selection (0x1952b..0x19e6c) is translated block by block (hud.js pointerWithSelection, labels L<addr>): grenade squads (group +0x95 sum != 0),
   the object under the pointer FUN_00049557 with the barrel / rock types 0xd5a55 / 0xd5a6e, the fort entrance FUN_00069141 with [0x10cc47], enemy buildings FUN_00028baf, the
   own fort's gun-gone box test FUN_0001258c, objects with their kind in table 0x10746f (the board / enter pointers 0x19d3d / 0x19d6e), vehicles, guns, markers (flags). Types 0x24 / 0x26
-  and a gun against an enemy gun stay gated at their addresses. The object under the pointer shows its name (FUN_00019256, small font above it).
+  and a gun against an enemy gun were gated here; since translated (kind 0x24 [oracle], gun against gun [oracle: gungun / gungunfar], kind 0x26 [static]: see "Level 1 input gates closed"). The object under the pointer shows its name (FUN_00019256, small font above it).
   Clicks (orders.js): a flag (0x67f1f: markerNear, then the move order of 0x6827b with [0x11567c] = 1 and the cursor 0xac3), a building (0x730cf: the order goes to the entrance point
   FUN_00028e6e returns), the fort entrance classes 0x14 / 0x15 / 0x3c / 0x3d (FUN_00069141 gives the gate point corner + (0x50, 0x40), [0x1396e0] = the class), a hulk (object index 0x1f:
   the point + (8, 8), 8 more when the unit stands there already: boarding, 0x7307c), special terrain (0x68258: a marked box ends it, else FUN_000726b1 = an attack on what is under the
@@ -3251,9 +3251,7 @@ same scripted INT 33h events, compared byte for byte (outside the classified byt
   squads leave the fort at pass ~400, so between ~1500 and ~2500 the fort has only guns; our tank beats tank 11 alone, the tanks' shells take 6 hit points per hit from the gun, squads and
   tanks together beat the gun, and any unit on the gate cell then takes the fort. The computer player's tanks come in numbers from pass ~2500 (it takes the vehicle factory at (272, 400) and builds
   light tanks: 5 by pass 3000), so the window is short.
-- Open (gated at their addresses, docs/STATUS.md): 0x794af with an unknown EAX; pointer cases of types 0x24 / 0x26 and gun against gun (0x19a7b); vehicle orders of other types than
-  0x20 / 0x22 (0x68221: jeep, repair order 0x682e5); attack clicks of 0x24 / 0x26 units; moves onto objects other than hulks (index != 0x1f falls to 0x730cf); the blocked-target cursor 0x73113 for
-  soldiers; the hisc.dat write of the results screen is a file, not compared.
+- Open at that time (closed since: "Level 1 input gates closed" below): 0x794af, pointer cases of 0x24 / 0x26 and gun against gun, 0x68221 / 0x682e5, moves onto objects, 0x73113; the hisc.dat write of the results screen is a file, not compared.
 ## Level 1 player input: pointer decision tree, orders, lists, scrolling (src/game/subsys/hud.js, orders.js, attackclick.js, tail.js, probe.js; tests/unit/inputscen.test.js)
 
 Method: the fuzz tool (tools/dev/fuzz_input.mjs: random clicks, boxes, keys and radar clicks on level 1, non-strict, lists each gate once with the
@@ -3333,3 +3331,43 @@ delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events,
 - Route planner: after 0x4baa3 the first and the last FUN_0004bd84 are untested (ESI stays on a full pool / list); a failing region chain FUN_0004bd1d or target road point ends with CF.
 - Method: differential GEN fuzz (fuzz_input.mjs GEN=1 STRICT=1 EMITFILE; mixes all / ui; the view jumps are poke events) against the oracle at levels 2..13 (and 14..20 in
   the logs of the STATUS commit): 0 differing bytes outside the classes; non-strict GEN sessions on all levels list only simulation gates besides the ones closed here.
+
+## Level 1 input gates closed (src/game/subsys/crew.js, unitorders.js, turretpos.js, engage.js, projectiles.js, hud.js; tests/unit/gatescover.test.js, inputscen.test.js, poke.test.js)
+
+Evidence tags as elsewhere; every item has an oracle comparison unless it says [static]. New input scenarios (tools/dev/scen/gates.mjs, block.mjs; fixtures local/captures/oracle/input via tools/dev/input_fixture.mjs with EXPECT =
+the original addresses the oracle must execute) and poke scenarios (tests/unit/pokescen.js); tests/unit/gatescover.test.js asserts that the port's run of each scenario reaches the translated branches (cover marks).
+- 0x794af [oracle: poke passenger-spot]: FUN_000773d5 (the formation spot) begins with TEST [EBP + 0x31], 8 / JNZ 0x7750d, and 0x7750d is `SUB AX,AX; SUB BX,BX; STC; RET`: a unit in a vehicle slot gets AX = BX = 0, the target of the
+  FUN_0007a04e call at 0x794be is (0, 0) (the unit starts a walk to the map corner). The earlier "leaked EAX" theory (AH of FUN_0007a395's EAX, group flags, group pointer) is wrong; walk.js walkEnded now calls startMove with the spot.
+  The first test version (leaked EAX) differed from the oracle in the unit's facing +0x39 / +0x40 after 1 pass.
+- The pointer over the selected kind 0x20 (hud.js, 0x194c4) [oracle: kind20 (bridge cells: the select pointer), kind20free (cursor 5), kind20obj (an object under the unit: the "no" pointer)]: FUN_00063d3f (crew.js cannotLeave) = CF when
+  the 2 x 2 plane-1 cells under the unit carry a flag of table 0x10ceae (FUN_000609e3) or none of the eight directions from the facing +0x39 on has free cells (FUN_00063f27, table 0x1391d4) with no object box over the 32 x 32 square
+  at the unit (FUN_00028a00 with EBP = -1: the square goes to 0x11f0b0.., the hit's type index to 0x115770); CF: select pointer 0x19c83; else FUN_000291d1 at the unit position: found: 0x19c0c, else the cursor 5 (0x19cdb).
+- Order 0xd (FUN_0007b6a8, unitorders.js orderLeave; the click on the selected unit under the cursor 5, orders.js selfOrder) [oracle: crewout, gunhover, gunhover2]: +0x98 bit 5 and +0xb1 bit 0 cleared, the order word 0xabb
+  (FUN_00069da3), group +0x3a = 0, +0x5a = 0. A vehicle (+0x79 != 2): FUN_00063da5 picks the first free direction (crew.js stepOut), FUN_00063df6 turns the vehicle into its remains object again (FUN_00060c5b with [0x13c941] = 1: no debris,
+  damage.js wreckUnit returns the ESI the original leaves: the new object or the dummy record 0x1a4208), the unit becomes its crew soldier (+0x30 = +0x8a, +0x79 = +0x9d = +0x8b, +4 = 2 * the stat record's +0x27), the object's side +0x21 = 5 * facing,
+  and every group member gets state 0x40 (stateLeaving, takeover.js) facing the other way around the object (+0x3c = 5, 11, 17 ...); the handler returns state 0x40 (CF without a free side: the state is kept). A gun (+0x79 = 2): FUN_0007ad8a
+  (gunCrewBack) with FUN_00076cca: the group's saved template [group + 4] goes back to [group + 0]; a group without one (a gun that started the level manned: +4 = 0) takes the first suitable of 32 templates (FUN_00076d7b: used, class record
+  +1 = 0; a last unused template gives CF) and +0x8a = 4 / +0x8b = 0 (crew.js findTemplate); the gun unit becomes the gun object again (FUN_00060c5b), +0x2e + 10, +0x30 = +0x8a, then FUN_000775fd (soldier stands) and +0x99 = the object's
+  index, state 1; no new object record would divide by zero (0x7b714, gated). Level 1's guns start with +0x4 = 0, so the template path is the one the fort guns take [oracle: gunhover]; gunhover2 patches a saved template.
+  The gun pointer is the select pointer on class-0x10 ground (the fort floor), so the scenarios move the gun to open ground (a synthetic state) and set its gunner flag (+0x31 bit 4).
+- Order 3 (FUN_0007b1e1, unitorders.js orderGoToUnit; no ported click issues it) [oracle: poke order3-walk, order3-there]: walk to the position of the unit whose index is +0x50 (FUN_000612c6 first; FUN_0007a04e CF = nothing to do: FUN_0007b3b5), else
+  the order is pending (+0x5a negated), state 2. Orders 6, 7, 0xa, 0xe (FUN_0007ab5e, FUN_0007b3b2, FUN_0007ab5a, FUN_0007ab5c) are POP EBX / RET [oracle: order7-noop, orderE-noop]; orders 8, 9 and 0xb (0x7ab58, 0x7ab59, 0x7a6cb) are bare
+  RETs without the POP EBX of the order step: the return would go to the pushed state byte as an address (a crash), nothing issues them: stay gated.
+- A gun against a gun (hud.js 0x19a4b..0x19adf) [oracle: gungun (in range of the selected gun: the attack pointer), gungunfar (beyond: the gun branch 0x19c38)].
+- The repair order 0x682e5 [oracle: repair15]: a damaged vehicle (record +8 != +0xa) clicked on the door of an own repair bay: FUN_00073008 with the order word 0xacb. A type 0x24 unit clicked on a repair bay that is not wrecked ends the click: its release() path calls orderTail with the map cursor, and orderTail's
+  FUN_00028cce test compares the team byte with CL = ((+0x62 & 3) << 4) + 0x14 for a type-0 building, which never matches [oracle: scenario end24 first version: no order].
+- The move order onto an object that is not a hulk (0x7307c: type index != 0x1f falls to 0x730cf) [oracle: objmove] and the blocked target 0x73113 [oracle: blockedobj]: the stop needs the cursor 2 (an object of pointer class 2, table 0x10746f: the
+  type-10 objects) on ground that is plain for the pointer (table 0x1071d1 = 0) but blocked in the unit's table (class 0x13 at the map edge): any other blocked target gives the "no" pointer and the click ends at 0x6827b.
+  The scenario moves object 9 to the top-left corner (synthetic); the order cursor is then written through EBP = the unit pointer's high word + its 16-bit offset, as the port does.
+- Type 0x26 [oracle at the call: poke fire26-object, fire26-offset, fire26-none, fire26-building; [static] over passes]: the position branch 0x74b38 of FUN_00074a95 (target +0x28 = 0x2084: FUN_0007533e looks for a point next to the
+  target where an object of the seven near types is (FUN_000754da), one random offset of table 0x13aacc with the range test FUN_00060098, then the 25 offsets in order; found: shoot there, none: the order ends with [0x13ad0e] = 2; else the
+  target is a building record: none at the point: over, undamaged (+0x1a <= +0x1c): over with 2, damaged: shoot unless in state +0x6f bit 4 with the building's type byte != 1), and the shell: FUN_00058362 is NOT called for the type, FUN_0005968b
+  (projectiles.js createBeam) makes a record of kind 0x42 (speed 0x10, angle - 0x40 in 1/256 turns). The type's composite sprite routine 0x7ce4d is a bare RET: a type 0x26 unit (+0x79 = 1) that is drawn pops the ECX pushed at
+  0x7c8df as the return address; the oracle ends with UC_ERR_INSN_INVALID at pc 0x10b (scenario fire26-flight, not kept). So the original cannot run such a unit in view: the stop at 0x7ce4d is the original's crash, and the click / aim / fire code
+  of the type 0x26 (orders.js click26, hud.js 0x19659) is translated but can only be checked at the call level.
+- The order end marker of a type 0x24 unit (hud.js orderEndMarker, 0x4d42f): a path ending at an alive type-0 building (a repair bay) gets the marker 0xacb [static: no scenario puts the path end inside the building]; otherwise the unit's own marker
+  word, as for other kinds [oracle: end24, the 0x24 branch taken and left at 0x4d43e].
+- Scratch-pad / shared-state note: local/captures/oracle/poke/meta.json is rewritten by every mkpoke run (read at its start, written at its end), so parallel runs lose entries: `node tools/dev/mkpoke.mjs --rehash` rebuilds the sha256 list from the
+  files present; POKE_NOCHECK=1 skips the checks for tools/dev/poke_cmp.mjs (which now also knows the fireShell call).
+- Captures wanted (DOSBox, final phase): a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out: frames, speech), a soldier-manned gun (placed by the player) and the click on it, a damaged vehicle on a
+  repair bay's door (marker 0xacb, speech), a type 0x24 unit with a path ending at a bay (the end marker), whether a type 0x26 unit can be produced at all (the original would crash when it is drawn).

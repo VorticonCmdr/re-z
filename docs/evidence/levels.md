@@ -265,6 +265,10 @@ missing order are detected (first scenario). Dev: `node tools/dev/poke_run.mjs N
 | l17-takeover | level 17 pass 3922 | 3000 | three takeovers, state 0x47 |
 | tank-crew, tank-dies | level 17 pass 3922 + a soldier moved next to vehicle 28 at pass 400 | 600 | the crew's fire of the type-0x20 vehicle (FUN_0001f5c1), its death with the crew (FUN_00060c14) |
 | random-remark-a, -b | level 1 start | 40 | FUN_00042fbc called with two RNG words, the overlay animation (FUN_00042cb7) |
+| order3-walk, order3-there | level 1 start | 160 / 40 | order 3 (FUN_0007b1e1) of squad 0's leader: walk to unit 5 / to itself (FUN_0007a04e CF, FUN_0007b3b5) |
+| order7-noop, orderE-noop | level 1 start | 30 | the POP EBX / RET order handlers 7 and 0xe |
+| passenger-spot | level 1 start | 60 | a member in a vehicle slot ends its walk with an empty path (0x794af: FUN_000773d5 gives AX = BX = 0) |
+| fire26-object, -offset, -none, -building | level 1 pass 4290 | 0 (the call) | FUN_00058255 called for the jeep made a type 0x26 (target 0x2084, an object near the ground target / beside it / none, or a damaged building): 0x74b38, FUN_0007533e, FUN_0005968b |
 
 Found by these comparisons: the weapon range of a soldier kind without a stat record reads the byte at linear 4 (the vector table: DOSBox 0xf4); FUN_00063c30 clears the WORD +0x36 of the members (not +0x8a); the message bar's text
 pointer of FUN_00012564 is a relocated immediate; FUN_0004bd84's carry is ignored by the route planner for its first and last waypoint.

@@ -21,6 +21,17 @@ function unitAt(u, x, y) {
 // the selected gun with the pointer over it (a gun with a gunner shows the cursor 5), the click on it (order 0xd) later: gunmanned
 // patches the gun's gunner flag (+0x31 bit 4) at the start, a synthetic state
 const manned = (u) => (g) => { const e = 0x162e54 + 0x1fe000 + u * 0xb8; g.m.w8(e + 0x31, g.m.u8(e + 0x31) | 0x10); };
+// a gun against a gun (0x19a4b..0x19adf): the selected own gun u9 with the pointer over an enemy gun (u19 moved next to it, a synthetic state):
+// within the range of the own gun the attack pointer (range squared + the unit's CL), beyond it the "fire at a point" / "no" decision of the gun
+const hoverUnit = (sc, p, u, dx = 4, dy = 4) => sc.dyn(p, (s) => {
+  const e = 0x162e54 + 0x1fe000 + u * 0xb8;
+  const sub = new Scenario();
+  sub.b = sc.b;
+  sub.move(p, s.g.m.u16(e + 0x2c) - s.g.w(0xf3f60) + dx, s.g.m.u16(e + 0x2e) - s.g.w(0xf3f64) + dy);
+  return sub.ev;
+});
+export const gungun = hoverUnit(new Scenario().withPatch((g) => { manned(9)(g); unitAt(19, 530, 990)(g); }).clickUnit(60, 9, { dx: 4, dy: 4 }), 160, 19);
+export const gungunfar = hoverUnit(new Scenario().withPatch((g) => { manned(9)(g); unitAt(19, 600, 1150)(g); }).clickUnit(60, 9, { dx: 4, dy: 4 }), 160, 19);
 export const gunhover = new Scenario().withPatch((g) => { manned(9)(g); unitAt(9, 400, 1056)(g); }).clickUnit(60, 9, { dx: 4, dy: 4 }).move(100, 300, 120).clickUnit(160, 9, { dx: 4, dy: 4 }).move(200, 300, 120);
 // the same for a gun taken over by soldiers: its group keeps the template it had before in +4 (a synthetic copy of +0 here), which
 // FUN_00076cca puts back
@@ -183,4 +194,7 @@ export const door15 = hoverMap(new Scenario().withPatch(ownBays).clickUnit(60, 1
 export const door15h = hoverMap(new Scenario().withPatch((g) => { ownBays(g); hurt(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }), 120, doorPts, 3);
 // 0x682e5: the damaged jeep u13 (moved next to the repair bay b14's door) is ordered onto the door: the move order with the order word
 // 0xacb (FUN_00073008, repair), then a plain order away from it
+// the order end marker of a type 0x24 unit (0x4d435: the order ends at an alive building of type 0, FUN_00028cce: the repair marker 0xacb): the jeep
+// u13 as a kind 0x24 unit ordered onto the door of the own repair bay b3, kept selected while it walks there
+export const end24 = new Scenario().withPatch((g) => { ownBays(g); g.m.w16(0x17c0d8 + 0x1fe000 + 3 * 0x50 + 0x1c, 0); asKind(13, 0x24)(g); crewOf(13)(g); unitAt(13, 704, 1330)(g); lv9view(544, 1170)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickUnit(160, 13, { dx: 8, dy: 8 });
 export const repair15 = new Scenario().withPatch((g) => { ownBays(g); hurt(g); unitAt(13, 704, 1392)(g); lv9view(544, 1230)(g); }).clickUnit(60, 13, { dx: 8, dy: 8 }).clickMap(120, 704, 1424).clickMap(260, 640, 1330);
