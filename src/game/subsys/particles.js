@@ -7,6 +7,7 @@
 import { S, D_CODE } from '../memory.js';
 import { rand } from '../core.js';
 import { register } from '../pass.js';
+import { cover } from '../cover.js';
 import { callCode, CODE_CALLBACKS, randEax, s16, s8, mapCell } from './fxcommon.js';
 import { putPixel } from './control.js';
 import { Draw, fxPixel } from './draw.js';
@@ -574,6 +575,8 @@ export function doPixelFx(g) {
   g.setd(0x1398dc, 0);
   let ebp = S(0x149714);
   let ecx = g.d(0xf41ac);
+  g.pAx = null; // AX / BX before the first particle: what the video call and the caller left (not modelled)
+  g.pBx = null;
   if (ecx === 0) g.unsupported(0x6c1fe, 'LOOP with ECX = 0 in do_pixel_fx');
   for (; ecx > 0; ecx--, ebp += 0x2c) {
     if (m.u16(ebp) === FREE) continue;
@@ -581,12 +584,15 @@ export function doPixelFx(g) {
     const life = (m.u16(ebp + 0x12) - 1) & 0xffff;
     m.w16(ebp + 0x12, life);
     let state = life & 0x8000 ? 'expire' : 'move';
-    g.particleAx = null; // AX / BX at the life expiry 0x6c20c: the previous iteration's (not modelled)
-    g.particleBx = null;
+    // AX / BX at the life expiry 0x6c20c are the previous iteration's exit registers (g.pAx / g.pBx, null = not known); a
+    // landing expiry passes the registers of the step
+    g.particleAx = g.pAx;
+    g.particleBx = g.pBx;
+    if (state === 'expire' && g.pAx !== null) cover('particleLifeExpiry');
     for (;;) {
       if (state === 'move') {
         state = particleStep(g, ebp);
-        if (state === 'next') break;
+        if (state === 'next') { g.pAx = g.exitAx; g.pBx = g.exitBx; break; }
       }
       // 0x6c615: expiry
       if (m.u8(ebp + 0x1b) & 4) {
@@ -597,11 +603,31 @@ export function doPixelFx(g) {
       const cb = m.u32(ebp + 0x14);
       callCode(g, cb, { ebp, ax: g.particleAx, bx: g.particleBx }, 0x6c631);
       if (!CODE_CALLBACKS.has((cb - D_CODE) >>> 0)) break; // gated expiry (non-strict): leave the particle
+      // the callback's exit registers: the default 0x6c05a (MOV word [EBP],0xfc18; RET) and 0x6b734 (every register inside PUSHAD /
+      // POPAD) keep them; the others are not modelled
+      if (!REGS_KEPT.has((cb - D_CODE) >>> 0)) { g.particleAx = null; g.particleBx = null; }
+      g.pAx = g.particleAx;
+      g.pBx = g.particleBx;
       if (m.s16(ebp + 4) < 0) break;
       if (m.u16(ebp) === FREE) break;
       state = 'move';
     }
   }
+}
+
+// expiry routines that leave AX / BX as they found them (static addresses)
+const REGS_KEPT = new Set([0x6c05a, 0x6b734]);
+
+// BX after the pixel driver call [ptr] with BX = rb: FUN_0003d5d9 ends with EBX = BX + [0x13134d] (the screen window offset), the 2x2
+// dot FUN_0003d646 with BX + 1 + that, the shaded dot FUN_000801c0 restores it; the VGA drivers are not modelled (null)
+function driverBx(g, ptr, rb) {
+  if (g.b(0xff352) === 0 || rb === null) return null;
+  const t = (g.d(ptr) - D_CODE) >>> 0;
+  const d = g.d(0x13134d);
+  if (t === 0x3d5d9) return (rb + d) & 0xffff;
+  if (t === 0x3d646) return (rb + 1 + d) & 0xffff;
+  if (t === 0x801c0) return rb;
+  return null;
 }
 
 // [[0xf4158] + 0xc00ea] (DOS-memory copy): set = the sprite calls are skipped
@@ -687,14 +713,19 @@ function particleStep(g, ebp) {
   project(g);
   let ax = s16(g.w(0x1398c0) + m.u16(ebp + 6) - g.w(0xf3f60));
   let bx = s16(g.w(0x1398c2) + m.u16(ebp + 8) - g.w(0xf3f64));
+  let rb = bx & 0xffff; // the register BX as the loop leaves it (null: a draw call left it unknown)
   const k = m.u8(ebp + 0x18);
   if (!(k & 4)) {
     if (ax > g.sw(0xf40fc) && bx > g.sw(0xf4100)) {
       if (k & 2 || k & 0x80) {
         if (ax < s16(g.w(0xf4104) - 1) && bx < s16(g.w(0xf4108) - 1)) {
           pixelDriver(g, k & 2 ? 0xf4328 : 0xf4384, k & 2 ? 0x6c2e2 : 0x6c316, ax, bx, m.u8(ebp + 0xf));
+          rb = driverBx(g, k & 2 ? 0xf4328 : 0xf4384, rb);
         }
-      } else if (ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) pixelDriver(g, 0xf4324, 0x6c2ae, ax, bx, m.u8(ebp + 0xf));
+      } else if (ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) {
+        pixelDriver(g, 0xf4324, 0x6c2ae, ax, bx, m.u8(ebp + 0xf));
+        rb = driverBx(g, 0xf4324, rb);
+      }
     }
   } else if (m.u16(ebp + 0x1c) === 0xfa) {
     if (ax > g.sw(0xf40fc) && bx > g.sw(0xf4100) && ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) {
@@ -706,6 +737,7 @@ function particleStep(g, ebp) {
         const d = new Draw(g);
         d.sprite(0xf42ec, ax, bx, cx);
         d.done();
+        rb = null; // CALL [0xf42ec] leaves BX as the sprite code had it
       }
       m.w8(ebp + 0x19, (m.u8(ebp + 0x19) + 1) & 3);
     }
@@ -731,9 +763,14 @@ function particleStep(g, ebp) {
       ax = s16(ax - 0x10e);
       if (ax < g.sw(0xf4104)) {
         bx = s16(bx + 0xc8);
+        rb = bx & 0xffff;
         if (bx > g.sw(0xf4100)) {
           bx = s16(bx - 0x10e);
-          if (bx < g.sw(0xf4108)) particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
+          rb = bx & 0xffff;
+          if (bx < g.sw(0xf4108)) {
+            particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
+            rb = null; // the colour slot call and the sprite call leave BX as their code had it
+          }
         }
       }
     }
@@ -745,17 +782,22 @@ function particleStep(g, ebp) {
   let v = (g.w(0x1398c0) + m.u16(ebp + 6)) & 0xffff;
   if (out(v) || g.sw(0xf3d17) <= s16(v)) {
     m.w16(ebp, FREE);
+    g.exitAx = v; // 0x6c649: AX = the x sum just compared
+    g.exitBx = rb;
     return 'next';
   }
   v = (g.w(0x1398c2) + m.u16(ebp + 8)) & 0xffff;
   if (out(v) || g.sw(0xf3d19) <= s16(v)) {
     m.w16(ebp, FREE);
+    g.exitAx = v; // AX = the y sum
+    g.exitBx = rb;
     return 'next';
   }
   const z = m.s16(ebp + 4) + s8(m.u8(ebp + 0xc));
   m.w16(ebp + 4, z & 0xffff);
-  g.particleAx = s8(m.u8(ebp + 0xc)) & 0xffff; // AX at a landing expiry: CBW of +0xc (0x6c595)
-  g.particleBx = bx & 0xffff; // BX there: the screen y of the particle (0x6c24e; the draw calls are taken to keep it)
+  const cbw = s8(m.u8(ebp + 0xc)) & 0xffff; // AX at a landing expiry: CBW of +0xc (0x6c595)
+  g.particleAx = cbw;
+  g.particleBx = rb; // BX there: the screen y of the particle (0x6c24e) as the draw calls left it
   if (z > 0) {
     m.w16(ebp + 4, 0);
     if (!(m.u8(ebp + 0x18) & 1)) return 'expire';
@@ -764,6 +806,7 @@ function particleStep(g, ebp) {
     if (bounce === 0) return 'expire';
   }
   // 0x6c5b3: drag
+  let axr = cbw; // AX: CBW of +0xc; AL is replaced by the new +0xb in the drag block and by +0x11 in the colour fade
   const e = (m.u8(ebp + 0xe) - 1) & 0xff;
   m.w8(ebp + 0xe, e);
   if (e & 0x80) {
@@ -773,6 +816,7 @@ function particleStep(g, ebp) {
     if (!(k2 & 0x10)) m.w8(ebp + 0xa, toward0(m.u8(ebp + 0xa)));
     if (!(k2 & 0x20)) m.w8(ebp + 0xb, toward0(m.u8(ebp + 0xb)));
     if (!(k2 & 0x40)) m.w8(ebp + 0xc, (m.u8(ebp + 0xc) + 1) & 0xff);
+    axr = (axr & 0xff00) | m.u8(ebp + 0xb);
   }
   // 0x6c5f7: colour fade
   const c = (m.u8(ebp + 0x10) - 1) & 0xff;
@@ -781,7 +825,10 @@ function particleStep(g, ebp) {
     m.w8(ebp + 0x10, m.u8(ebp + 0x11));
     const f = (m.u8(ebp + 0xf) - 1) & 0xff;
     m.w8(ebp + 0xf, f === 0x3f ? 0x40 : f);
+    axr = (axr & 0xff00) | m.u8(ebp + 0x11);
   }
+  g.exitAx = axr;
+  g.exitBx = rb;
   return 'next';
 }
 

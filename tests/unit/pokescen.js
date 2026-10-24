@@ -9,6 +9,17 @@ const UNIT = (i) => 0x162e54 + 0xb8 * i;
 // move a unit to (x, y) (map position, its 128-pixel sector byte +0x38)
 const moveUnit = (unit, x, y) => [[UNIT(unit) + 0x2c, le16(x)], [UNIT(unit) + 0x2e, le16(y)], [UNIT(unit) + 0x38, ((x >> 7) + ((y >> 7) << 4)).toString(16).padStart(2, '0')]];
 const le16 = (v) => [v & 0xff, v >> 8].map((b) => b.toString(16).padStart(2, '0')).join('');
+// a particle record (pool 0x149714, 0x2c bytes; tools/dev/scan_particles.mjs) of level 1 pass 4290's slot 1 (a pixel particle, expiry 0x6c05a) with its world
+// offset (+6 / +8), life (+0x12) and expiry routine (+0x14, static address) replaced
+const PARTICLE = '05000f00cdffc1005f0400000104048f667f1f005ab027000000070000000000000000000000000000000000';
+const particle = (slot, { x, y, life, cb }) => {
+  const b = (PARTICLE.match(/../g)).map((h) => parseInt(h, 16));
+  b[6] = x & 0xff; b[7] = x >> 8; b[8] = y & 0xff; b[9] = y >> 8;
+  b[0x12] = life & 0xff; b[0x13] = life >> 8;
+  const live = cb + 0x20f000;
+  for (let i = 0; i < 4; i++) b[0x14 + i] = (live >>> (8 * i)) & 0xff;
+  return [0x149714 + slot * 0x2c, b.map((v) => v.toString(16).padStart(2, '0')).join('')];
+};
 // the attack-ground order of a gun (order 2, FUN_0007b2a3 / FUN_0007b361 run by the order step): the target in the order words +0x50 / +0x52
 const gunAim = (unit, x, y) => [[UNIT(unit) + 0x50, le16(x)], [UNIT(unit) + 0x52, le16(y)], [UNIT(unit) + 0x5a, '02']];
 // the state that order 2 leaves a vehicle in (the vehicle order itself is gated): stat record +0xe / +0x10 = the target, +0x14 = 5,
@@ -79,6 +90,10 @@ export const SCENARIOS = [
   { name: 'idle-state-16-stay', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '04'], ...moveUnit(4, 0x170, 0x3d0)], cover: [], what: 'the same with a member of unit 4\'s group within 0x30 pixels of the jeep: it stays parked (FUN_00057150 CF)' },
   { name: 'idle-state-16-robot-stay', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '0a'], [UNIT(5) + 0x70, '09'], ...moveUnit(10, 0x170, 0x3d0)], cover: [], what: 'the jeep parked next to the vehicle unit 10 (+0x6e = 10, timer +0x70 = 9) which is within 0x30 pixels: it stays and the timer counts down (FUN_000570f1)' },
   { name: 'idle-state-16-robot-leave', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '0a'], [UNIT(5) + 0x70, '09']], cover: [], what: 'the same with the vehicle far away: the jeep leaves the spot (FUN_00057224)' },
+  // the expiry of a particle by its life (0x6c20c -> 0x6c615) gets the previous iteration's AX / BX (src/game/subsys/particles.js pAx / pBx): slot 4 is a
+  // pixel particle drawn near the screen's top left, slot 5 a fort debris piece (expiry 0x6b734) and slot 6 a barrel piece (0x6b87f) whose life ran out
+  { name: 'particle-life-near', start: 'l1_4290', passes: 30, pokes: [[0xf3f60, '0000'], [0xf3f64, '0000'], particle(4, { x: 0x40, y: 0x20, life: 0x30, cb: 0x6c05a }), particle(5, { x: 0x100, y: 0x120, life: 0, cb: 0x6b734 }), particle(6, { x: 0x140, y: 0x120, life: 0, cb: 0x6b87f })], cover: ['particleLifeExpiry'], what: 'the view scrolled to the map corner: the particle before is drawn (AX = its CBW / drag / fade byte, BX = its screen y), so the life expiry of the fort debris piece finds the view near (the explosion sample, [0x107dc8]) and the barrel piece after it too (the callback keeps AX / BX)' },
+  { name: 'particle-life-far', start: 'l1_4290', passes: 30, pokes: [particle(4, { x: 0x40, y: 0x20, life: 0x30, cb: 0x6c05a }), particle(5, { x: 0x100, y: 0x120, life: 0, cb: 0x6b734 }), particle(6, { x: 0x140, y: 0x120, life: 0, cb: 0x6b87f })], cover: ['particleLifeExpiry'], what: 'the same with the view where the game left it (208, 924): AX of the particle before is far outside the view, no sample' },
   { name: 'l13-fire47', start: 'l13_4600', passes: 1430, pokes: [], cover: ['state47'], what: 'level 13 from pass 4600 to the level end: the kind 0x10 soldiers fire in state 0x47 (FUN_0007455d; the weapon range of a soldier without a stat record reads linear 4)' },
   { name: 'l12-flame41', start: 'l12_4999', passes: 976, pokes: [], cover: ['state41', 'damageBlastFlag'], what: 'level 12 from pass 4999 to the level end: the kind 0xf soldiers burn in state 0x41 (FUN_00074645) and the blast flag damage of FUN_00085344 (0x8536d)' },
   { name: 'l14-unit24dies', start: 'l14_5090', passes: 1400, pokes: [], cover: ['unit24dies', 'state47'], what: 'level 14 from pass 5090: a type 0x24 unit dies (FUN_00060a52, 0x60a9d: the object it works on is released)' },

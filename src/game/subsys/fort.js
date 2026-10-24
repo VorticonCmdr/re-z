@@ -5,7 +5,7 @@ import { S } from '../memory.js';
 import { rand, randAlt } from '../core.js';
 import { register } from '../pass.js';
 import { CODE_CALLBACKS, randEax, spriteRoom, s16 } from './fxcommon.js';
-import { playSample, stopChannel, nearView } from './sound.js';
+import { playSample, stopChannel, nearView, nearViewRegs } from './sound.js';
 import { spawnStationary } from './critters.js';
 import { spawnParticles, spawnDebris } from './particles.js';
 import { blast } from './blast.js';
@@ -119,8 +119,7 @@ function fortFx(g, edi, ax) {
 // particles.js): with AX outside the view's x range CF is certain; otherwise gated.
 CODE_CALLBACKS.set(0x6b734, (g, { ebp, ax, bx }) => {
   const m = g.m;
-  if (ax === null || ax === undefined) { g.unsupported(0x6b734, 'fort debris expiry by its life: AX/BX of the particle loop unknown'); return; }
-  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0) { // 0x6b739: FUN_00082d00 CLC; the sample 1 once per pass
+  if (nearViewRegs(g, ax, bx, 0x6b734) && g.b(0x107dc8) === 0) { // 0x6b739: FUN_00082d00 CLC; the sample 1 once per pass
     g.setb(0x134471, 0xff);
     if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 1));
     g.setb(0x107dc8, 1);

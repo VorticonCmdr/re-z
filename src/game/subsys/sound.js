@@ -97,6 +97,21 @@ export function panToScreenX(g, al) {
   setChannelPan(g, al & 3, dx);
 }
 
+// FUN_00082d00 for the registers of the particle loop (src/game/subsys/particles.js g.pAx / g.pBx: null = not known): the x
+// test needs AX, the y test BX; an unknown register that decides stops (site)
+export function nearViewRegs(g, ax, bx, site) {
+  if (ax === null || ax === undefined) { g.unsupported(site, 'FUN_00082d00 with the AX of the particle loop unknown'); return false; }
+  const x = ((ax - g.w(0xf3f60)) << 16) >> 16;
+  if (x < -0x30) return false;
+  if (x > (((g.w(0xf4104) + 0x20) << 16) >> 16)) return false;
+  g.setw(0x13c96e, x & 0xffff);
+  if (bx === null || bx === undefined) { g.unsupported(site, 'FUN_00082d00 with AX in the view and the BX of the particle loop unknown (a draw call left it)'); return false; }
+  const y = ((bx - g.w(0xf3f64)) << 16) >> 16;
+  if (y < -0x30) return false;
+  if (y > (((g.w(0xf4108) + 0x20) << 16) >> 16)) return false;
+  return true;
+}
+
 // FUN_00082d00: is the map pixel (ax, bx) near the view? CF clear = yes. Writes the screen x
 // to 0x13c96e as soon as x passes (also when y then fails).
 export function nearView(g, ax, bx) {

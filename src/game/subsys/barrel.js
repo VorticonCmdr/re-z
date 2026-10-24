@@ -7,7 +7,7 @@ import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
 import { spawnParticles, spawnSparks, spawnDebris } from './particles.js';
 import { explosion } from './blast.js';
-import { playSample, nearView } from './sound.js';
+import { playSample, nearView, nearViewRegs } from './sound.js';
 
 const w16 = (v) => v & 0xffff;
 const s16 = (v) => (v << 16) >> 16;
@@ -76,8 +76,7 @@ CODE_CALLBACKS.set(0x6b833, (g, { ebp }) => {
 // freed, else it turns into a smoke puff (sprite 0x1d9) with sparks and debris around it
 CODE_CALLBACKS.set(0x6b87f, (g, { ebp, ax, bx }) => {
   const m = g.m;
-  if (ax === null || ax === undefined) { g.unsupported(0x6b87f, 'barrel piece expiring by its life: AX/BX of the particle loop unknown'); return; }
-  if (nearView(g, ax, bx) && g.b(0x107dc8) === 0) { // 0x6b886: FUN_00082d00 CLC; the sample 0x1e once per pass
+  if (nearViewRegs(g, ax, bx, 0x6b87f) && g.b(0x107dc8) === 0) { // 0x6b886: FUN_00082d00 CLC; the sample 0x1e once per pass
     g.setb(0x134471, 0xff);
     if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x1e));
     g.setb(0x107dc8, 1);
