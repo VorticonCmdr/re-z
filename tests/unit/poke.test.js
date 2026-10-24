@@ -107,7 +107,8 @@ test('poke negative control: the crew of vehicle 28 does not fire without the so
 test('poke negative controls of the gate scenarios: a missing poke or a changed RNG word is detected', async () => {
   const U1_HP = 0x162e54 + 0xb8 * 1 + 0x3a;
   const cases = [
-    ['particle-life-near', (pk) => pk.slice(2)], // the view not scrolled to the corner: the sample is not played
+    ['particle-life-near', (pk) => pk.map(([a, h]) => (a === 0x149714 + 5 * 0x2c ? [a, h.slice(0, 0x24) + '0500' + h.slice(0x28)] : [a, h]))], // the fort debris piece lives on: no expiry
+    ['particle-life-sprite', (pk) => pk.map(([a, h]) => (a === 0x149714 + 161 * 0x2c ? [a, h.slice(0, 0x24) + '0500' + h.slice(0x28)] : [a, h]))],
     ['join-walk-end', (pk) => [...pk, [0xf3cdf, '0100']]], // the walk end's random draw
     ['kind24-leave', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)], // the record not taken: the worker stays
     ['kind24-leave-cpu', (pk) => pk.filter(([a]) => a !== 0xff4be + 0xf)],

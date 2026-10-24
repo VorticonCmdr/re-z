@@ -106,10 +106,13 @@ export function nearViewRegs(g, ax, bx, site) {
   if (x > (((g.w(0xf4104) + 0x20) << 16) >> 16)) return false;
   g.setw(0x13c96e, x & 0xffff);
   if (bx === null || bx === undefined) { g.unsupported(site, 'FUN_00082d00 with AX in the view and the BX of the particle loop unknown (a draw call left it)'); return false; }
-  const y = ((bx - g.w(0xf3f64)) << 16) >> 16;
-  if (y < -0x30) return false;
-  if (y > (((g.w(0xf4108) + 0x20) << 16) >> 16)) return false;
-  return true;
+  // BX may be a list of candidates (the sprite blitter's two possible results): the answer must be the same for all
+  const answers = new Set((Array.isArray(bx) ? bx : [bx]).map((b) => {
+    const y = ((b - g.w(0xf3f64)) << 16) >> 16;
+    return y >= -0x30 && y <= (((g.w(0xf4108) + 0x20) << 16) >> 16);
+  }));
+  if (answers.size > 1) { g.unsupported(site, 'FUN_00082d00: the candidates of BX after a sprite call give different answers'); return false; }
+  return answers.has(true);
 }
 
 // FUN_00082d00: is the map pixel (ax, bx) near the view? CF clear = yes. Writes the screen x

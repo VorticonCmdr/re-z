@@ -618,11 +618,46 @@ export function doPixelFx(g) {
 // expiry routines that leave AX / BX as they found them (static addresses)
 const REGS_KEPT = new Set([0x6c05a, 0x6b734]);
 
+// FUN_0003cf5a (SVGA sprite blitter): does it reach a row helper? Its clipping before the first one (0x3cf84..0x3d049): the sprite number below
+// the count [0x19cd66], the position (x, y) inside the window [0xf40fc.. 0xf4104] x [0xf4100.. 0xf4108] with the height h (header byte 0) and width
+// 8 * byte 1 left over after the top / bottom cuts [static]
+function spriteDrawn(g, ax, bx, cx) {
+  const m = g.m;
+  const x = s16(ax), y = s16(bx);
+  if ((cx & 0xffff) >= g.w(0x19cd66)) return false;
+  const esi = g.d(0x19cd68 + (cx & 0xffff) * 4);
+  let h = m.u8(esi);
+  const w = m.u8(esi + 1) * 8;
+  if (y >= (g.d(0xf4108) | 0)) return false;
+  if (y + h <= 0) return false;
+  if (x >= (g.d(0xf4104) | 0)) return false;
+  if (x + w <= 0) return false;
+  let top = y;
+  if (y - (g.d(0xf4100) | 0) < 0) {
+    h -= (g.d(0xf4100) | 0) - y;
+    if (h <= 0) return false;
+    top = g.d(0xf4100) | 0;
+  }
+  if (top + h > (g.d(0xf4108) | 0)) {
+    h = (g.d(0xf4108) | 0) - top;
+    if (h <= 0) return false;
+  }
+  return true;
+}
+
+// BX after the sprite blitter FUN_0003cf5a (SVGA) given (ax, bx, cx): it ends with EBX = the remap table pointer 0xd0008 (the row helpers 0x3c693 ... load
+// it) when a row was drawn, else with the BX it was given (the POP at 0x3cf6d undoes MOVSX EBX,BX) [oracle: particle-life-sprite: 0xe008 after a drawn
+// sprite]; the silhouette flag [0xff324] = 1 draws through other helpers: not modelled (candidates)
+function afterSprite(g, rb, ax, bx, cx) {
+  if (g.b(0xff352) === 0 || rb === null) return null;
+  if (g.b(0xff324) === 1) return [rb, S(0xd0008) & 0xffff];
+  return spriteDrawn(g, ax, bx, cx) ? S(0xd0008) & 0xffff : rb;
+}
+
 // BX after the pixel driver call [ptr] with BX = rb: FUN_0003d5d9 ends with EBX = BX + [0x13134d] (the screen window offset), the 2x2
-// dot FUN_0003d646 with BX + 1 + that, the shaded dot FUN_000801c0 restores it; the VGA drivers are taken to keep it [oracle: the landing
-// expiry of fort debris near the view, poke l19-late / l20-late]
+// dot FUN_0003d646 with BX + 1 + that, the shaded dot FUN_000801c0 restores it [static]; the VGA drivers are not modelled (null)
 function driverBx(g, ptr, rb) {
-  if (g.b(0xff352) === 0 || rb === null) return rb;
+  if (g.b(0xff352) === 0 || rb === null) return null;
   const t = (g.d(ptr) - D_CODE) >>> 0;
   const d = g.d(0x13134d);
   if (t === 0x3d5d9) return (rb + d) & 0xffff;
@@ -675,8 +710,9 @@ function pixelDriver(g, ptr, site, ax, bx, dl) {
 // at (AX, BX): rotated/zoomed (zoom -(+4) >> 3, angle +0x1e += +0x20 at detail > 2) for +0x18
 // bit 3 at detail [0xff36d] > 1, else plain; frame +0x19 advances (wrapping after +0x1a,
 // signed) unless +0x10 is set
-function particleSprite(g, ebp, ax, bx) {
+function particleSprite(g, ebp, ax, bx) { // returns 'sprite' / 'roto' when that draw call ran, else 'none'
   const m = g.m;
+  let how = 'none';
   const d = new Draw(g);
   d.colour(m.u8(ebp + 0x1b) & 3);
   const cx = (m.u8(ebp + 0x19) + m.u16(ebp + 0x1c)) & 0xffff;
@@ -693,16 +729,18 @@ function particleSprite(g, ebp, ax, bx) {
       const d2 = new Draw(g);
       d2.rotozoom(ax, bx, cx);
       d2.done();
+      how = 'roto';
     }
     g.setd(0xf4130, 0);
   } else {
-    if (!drawSkipped(g)) d.sprite(0xf42ec, ax, bx, cx);
+    if (!drawSkipped(g)) { d.sprite(0xf42ec, ax, bx, cx); how = 'sprite'; }
     d.done();
   }
-  if (m.u8(ebp + 0x10) !== 0) return;
+  if (m.u8(ebp + 0x10) !== 0) return how;
   const f = (m.u8(ebp + 0x19) + 1) & 0xff;
   m.w8(ebp + 0x19, f);
   if (!(s8(m.u8(ebp + 0x1a)) >= s8(f))) m.w8(ebp + 0x19, 0);
+  return how;
 }
 
 // 0x6c212..0x6c60f: draw decision and motion of one particle; returns 'next' or 'expire'
@@ -738,7 +776,7 @@ function particleStep(g, ebp) {
         const d = new Draw(g);
         d.sprite(0xf42ec, ax, bx, cx);
         d.done();
-        // CALL [0xf42ec]: the sprite code keeps BX [oracle: as above]
+        rb = afterSprite(g, rb, ax, bx, cx);
       }
       m.w8(ebp + 0x19, (m.u8(ebp + 0x19) + 1) & 3);
     }
@@ -769,8 +807,11 @@ function particleStep(g, ebp) {
           bx = s16(bx - 0x10e);
           rb = bx & 0xffff;
           if (bx < g.sw(0xf4108)) {
-            particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
-            rb = (bx + 0x46) & 0xffff; // 0x6c3eb ADD BX,0x46; the colour slot call and the sprite call keep it [oracle: as above]
+            rb = (bx + 0x46) & 0xffff; // 0x6c3eb ADD BX,0x46
+            const spr = (m.u8(ebp + 0x19) + m.u16(ebp + 0x1c)) & 0xffff; // the frame is advanced after the draw
+            const how = particleSprite(g, ebp, s16(ax + 0x46), s16(bx + 0x46));
+            if (how === 'sprite') rb = afterSprite(g, rb, s16(ax + 0x46), s16(bx + 0x46), spr);
+            else if (how === 'roto') rb = null; // CALL [0xf4308] (0x466a8): EBX not modelled
           }
         }
       }
