@@ -59,6 +59,26 @@ export const SCENARIOS = [
   { name: 'danger-notice-expiry', start: 'l13_4600', passes: 20, pokes: [[0xd7968, '08'], [0x10cc4c, '00'], [0x115ea6, '01000000'], ...moveUnit(23, 0x47c, 0x5fc)], cover: ['dangerNoticeExpiry'], what: 'mood 8 (a team-1 unit, moved next to its fort) with its countdown at 1 and the attack notice not yet given: the notice and the expiry in one pass (0x45b3a, 0x45c97: AL = the notice\'s [0xd6a5c] + 0xa)' },
   { name: 'melee-hit', start: 'l1_4290', passes: 60, pokes: [[UNIT(4) + 0x35, '03'], [UNIT(4) + 0x3c, '00'], [UNIT(4) + 0x32, '02'], ...moveUnit(1, 0x174, 0x455), [UNIT(1) + 0x3a, '12']], cover: ['melee'], what: 'soldier 4 (team 0) in state 3 with an enemy soldier (unit 1, 0x12 hit points, moved 12 pixels in front of it): the blow (FUN_00060835 0x60835: the victim turns, loses hit points, crossing a 16 boundary its +0 / +7), then the hit goes on or ends' },
   { name: 'melee-kill', start: 'l1_4290', passes: 60, pokes: [[UNIT(4) + 0x35, '03'], [UNIT(4) + 0x3c, '00'], [UNIT(4) + 0x32, '02'], ...moveUnit(1, 0x174, 0x455), [UNIT(1) + 0x3a, '01']], cover: ['meleeKill'], what: 'the same with the enemy at 1 hit point: it dies (FUN_00060a52 with the attacker as EBP), the attacker stands (FUN_000775fd)' },
+  // idle / animation unit states that no compared game reaches: group members (level 1 pass 4290: units 6, 8, 14, 18, 37, soldiers in state 1 of
+  // idle groups) are put into the state with the fields its handler reads (frame +0x32, counters +0x3c / +0x7d, repeat count +0x7b, +0x7f, +0x36)
+  { name: 'idle-states-a', start: 'l1_4290', passes: 160, pokes: [
+    [UNIT(6) + 0x35, '1e'], [UNIT(6) + 0x32, '00'], [UNIT(6) + 0x7d, '03'], [UNIT(6) + 0x7b, '02'],
+    [UNIT(8) + 0x35, '24'], [UNIT(8) + 0x32, '00'], [UNIT(8) + 0x7b, '02'],
+    [UNIT(14) + 0x35, '27'], [UNIT(14) + 0x32, '00'], [UNIT(14) + 0x7d, '06'],
+    [UNIT(18) + 0x35, '28'], [UNIT(18) + 0x32, '00'],
+    [UNIT(37) + 0x35, '2c'], [UNIT(37) + 0x32, '00'], [UNIT(37) + 0x7f, 'ff'], [UNIT(37) + 0x7d, '00']], cover: [],
+    what: 'group members in the idle animation states 0x1e (frames to 5 with the repeat count), 0x24 (frames to facing * 2.5 + 5, the group regroups), 0x27 (falling), 0x28 (frames to 6, then state 0x26), 0x2c with +0x7f = 0xff (FUN_000616fc, FUN_00062080, FUN_00062142, FUN_00062177, FUN_00062281)' },
+  { name: 'idle-states-b', start: 'l1_4290', passes: 160, pokes: [
+    [UNIT(6) + 0x35, '30'], [UNIT(6) + 0x32, '00'],
+    [UNIT(8) + 0x35, '10'], [UNIT(8) + 0x32, '00'], [UNIT(8) + 0x3c, '01'],
+    [UNIT(14) + 0x35, '06'], [UNIT(14) + 0x32, '02'], [UNIT(14) + 0x3c, '01'], [UNIT(14) + 0x36, '00'],
+    [UNIT(18) + 0x35, '2c'], [UNIT(18) + 0x32, '01'], [UNIT(18) + 0x7f, '00'], [UNIT(18) + 0x7d, '03'],
+    [UNIT(37) + 0x35, '12'], [UNIT(37) + 0x32, '00'], [UNIT(37) + 0x3c, '01']], cover: [],
+    what: 'group members in the states 0x30 (two frames), 0x10 / 0x11 (four frames of four passes, two passes per frame for five rounds), 6 (the object [+0x36] taken at frame 3), 0x2c with the frame 1 wait, 0x12 (FUN_00062b0a, FUN_00063120, FUN_00063146, FUN_000630d8, FUN_00062281, FUN_000573ac)' },
+  { name: 'idle-state-16', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '04']], cover: [], what: 'the jeep (unit 5) in state 0x16 parked (+0x6f bit 0) next to unit 4: it leaves the spot or stays (FUN_000608f0, FUN_000570f1)' },
+  { name: 'idle-state-16-stay', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '04'], ...moveUnit(4, 0x170, 0x3d0)], cover: [], what: 'the same with a member of unit 4\'s group within 0x30 pixels of the jeep: it stays parked (FUN_00057150 CF)' },
+  { name: 'idle-state-16-robot-stay', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '0a'], [UNIT(5) + 0x70, '09'], ...moveUnit(10, 0x170, 0x3d0)], cover: [], what: 'the jeep parked next to the vehicle unit 10 (+0x6e = 10, timer +0x70 = 9) which is within 0x30 pixels: it stays and the timer counts down (FUN_000570f1)' },
+  { name: 'idle-state-16-robot-leave', start: 'l1_4290', passes: 40, pokes: [[UNIT(5) + 0x35, '16'], [UNIT(5) + 0x6f, '89'], [UNIT(5) + 0x6e, '0a'], [UNIT(5) + 0x70, '09']], cover: [], what: 'the same with the vehicle far away: the jeep leaves the spot (FUN_00057224)' },
   { name: 'l13-fire47', start: 'l13_4600', passes: 1430, pokes: [], cover: ['state47'], what: 'level 13 from pass 4600 to the level end: the kind 0x10 soldiers fire in state 0x47 (FUN_0007455d; the weapon range of a soldier without a stat record reads linear 4)' },
   { name: 'l12-flame41', start: 'l12_4999', passes: 976, pokes: [], cover: ['state41', 'damageBlastFlag'], what: 'level 12 from pass 4999 to the level end: the kind 0xf soldiers burn in state 0x41 (FUN_00074645) and the blast flag damage of FUN_00085344 (0x8536d)' },
   { name: 'l14-unit24dies', start: 'l14_5090', passes: 1400, pokes: [], cover: ['unit24dies', 'state47'], what: 'level 14 from pass 5090: a type 0x24 unit dies (FUN_00060a52, 0x60a9d: the object it works on is released)' },

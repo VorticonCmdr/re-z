@@ -437,7 +437,7 @@ export function parkedCheck(g, ebp) {
       m.w8(ebp + 0x70, m.u8(ebp + 0x70) - 1);
       if (m.u8(ebp + 0x70) !== 0) stay = near(m.u16(esi + 0x2c), m.u16(ebp + 0x2c)) && near(m.u16(esi + 0x2e), m.u16(ebp + 0x2e));
     }
-  } else { // FUN_00057150: CF = a member within reach = leave
+  } else { // FUN_00057150: CF = a member within reach = stay (the caller leaves on JNC) [oracle: idle-state-16]
     const grp = S(0x1857b7) + ((0x48 * m.u8(esi + 0x5d)) & 0xffff);
     let found = false;
     for (let i = 0; i < 0x15; i++) {
@@ -448,7 +448,7 @@ export function parkedCheck(g, ebp) {
       if (!near(m.u16(u + 0x2c), m.u16(ebp + 0x2c))) continue;
       if (near(m.u16(u + 0x2e), m.u16(ebp + 0x2e), true)) { found = true; break; }
     }
-    stay = !found;
+    stay = found;
   }
   if (stay) return false;
   releaseSpot(g, ebp);
