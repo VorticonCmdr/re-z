@@ -124,7 +124,7 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 4 | desert | exact | 5740 (poke l4-late from 2690) | 5749: the level ends |
 | 5 | volcanic | exact | 4195 (poke l5-late from 2515) | 4201: the level ends |
 | 6 | volcanic | exact | 6169 (poke l6-late from 5159) | 6176: the level ends |
-| 7 | volcanic | exact | 3280 (l7-late: port only; the oracle's sample channel table differs from the port's at the end, speech.js doRepeatedSounds) | 5364: the level ends |
+| 7 | volcanic | exact | 5360 (poke l7-late-ail from 3280, the oracle replaying the port's sample handle answers) | 5364: the level ends |
 | 8 | volcanic | exact | 5597 (poke l8-late from 3947) | 5601: the level ends |
 | 9 | arctic | exact | 6346 (poke l9-late from 4340; the bridge explosion 0x83192 is translated) | 6347: the level ends |
 | 10 | arctic | exact | 7090 (poke l10-late from 4400: state 0x43) | 7100: the level ends |
@@ -133,9 +133,9 @@ and the next level's start equal the oracle from levels 1, 4, 12, 19, 20 (tests/
 | 13 | jungle | exact | 6030 (poke l13-fire47 from 4600) | 6036: the level ends |
 | 14 | jungle | exact | 6490 (poke l14-unit24dies from 5090) | 9000+: no stop (the level does not end idle) |
 | 15 | jungle | exact | 6598 (poke l15-unit24dies from 3598) | 9000+: no stop |
-| 16 | jungle | exact | 2841 (l16-late: 2 bytes of unit 10 +0x7f / +0x86 differ at the end, open) | 5789: the level ends (state 0x29 translated) |
+| 16 | jungle | exact | 5781 (poke l16-late from 2841) | 5789: the level ends (state 0x29 translated) |
 | 17 | city | exact | 6922 (poke l17-takeover from 3922) | 7757: the level ends |
-| 18 | city | exact | 4683 (l18-late: 6 bytes at 0x1eb0e8 / 0x1eb0f8 differ after 2500 passes, open) | 9000+: no stop |
+| 18 | city | exact | 7183 (poke l18-late from 4683) | 9000+: no stop |
 | 19 | city | exact | 6297 (poke l19-late from 2377) | 6307: the level ends |
 | 20 | city | exact | 5262 (poke l20-late from 2202) | 5269: the level ends |
 
@@ -188,8 +188,8 @@ Closed (oracle-equal in tests/unit/poke.test.js): the turret position targets 0x
 death of type 0x24 units 0x60a9d and of crewed vehicles, the object takeover 0x791a0 with states 0x3d / 0x3e / 0x40 and the walk end 0x794d0, vehicle 0x20 state 0x38 and its crew fire, the bridge explosion 0x83192, the route planner carry 0x4bac1, the particle landing
 BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt. [static only: the other idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16, the 0x794af EAX
 (= the sector word of FUN_00078d78), the tank burst FUN_0001f6b8, the selected unit's release 0x77f47.]
-Open, in priority order: (1) level 16 (2 bytes of unit 10, idle animation fields +0x7f / +0x86 after 2940 passes from 2841) and level 18 (6 bytes at 0x1eb0e8 / 0x1eb0f8 after 2500 passes) differ from the oracle: first divergent pass not bisected;
-(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0;
+Closed since (docs/re/NOTES.md "Late-level divergences"): level 16 (FUN_00062935 takes AL left by the water test), level 18 and SVGA 18 / VGA 20 effects (missile trail angle EBP + 0x18 = 0x18134c), level 7 late (oracle stub, not a port bug; fixture with --ail-returns), SVGA level 6 mark row, SVGA level 5 click scenario (no longer reproduces); tests poke.test.js, lateframes.test.js, videoscenarios svga_l5.
+Open, in priority order: (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0;
 (5) 0x577de (vehicle aims at its record target), 0x629dd, 0x45c97 after the attack notice; (6) states 3 (FUN_00060835), 0x3c / 0x3f, 0x48; (7) FUN_00077f57 (type 0x24 leaves its record). Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
 (frames and the speech), level 16 / 18 after 2900 / 7100 passes.
 

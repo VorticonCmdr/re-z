@@ -101,3 +101,38 @@ test('poke negative control: the crew of vehicle 28 does not fire without the so
   const s = await run(noAt);
   assert.ok(classify(s.g.m.u8a, pokeFixture('tank-crew.emu.bin')).rest.length > 0, 'no moved soldier');
 });
+
+// ---- divergences bisected from the long runs (docs/re/NOTES.md "Late-level divergences") ----
+const UNIT = (i) => 0x162e54 + 0xb8 * i;
+
+// level 16, pass 5236 (2394 passes after 2841): FUN_00062935 stores the terrain byte FUN_000622c6 left in AL as the facing, not the
+// direction it was called with (4 passed, 7 stored). The old port left unit 10's +0x7f / +0x86 at 4 / 6 to the end of the run (oracle 7 / 5).
+test('poke l16-late: the buggy facing (+0x7f = 4, +0x86 = 6 for unit 10, pass 2394) is detected at the end', async () => {
+  const sc = SCENARIOS.find((x) => x.name === 'l16-late');
+  const s = await run({ ...sc, at: [[2395, [[UNIT(10) + 0x7f, '04'], [UNIT(10) + 0x86, '06']]]] });
+  const rest = classify(s.g.m.u8a, pokeFixture('l16-late.emu.bin')).rest;
+  assert.deepEqual(rest.map((a) => a.toString(16)), [(UNIT(10) + 0x7f + 0x1fe000).toString(16), (UNIT(10) + 0x86 + 0x1fe000).toString(16)]);
+});
+
+// level 18, pass 4693: the missile trails' angle 0xff - [EBP + 0x18] (EBP one entry past the bullet table, 0x18134c) turned the rotated
+// sprites by one step; without the angle bit the spans table of the rotozoom at the next loop head differs from the oracle's.
+test('poke l18-trails: trail sprites drawn without their angle differ from the oracle (spans table)', async () => {
+  const sc = SCENARIOS.find((x) => x.name === 'l18-trails');
+  const bits = [];
+  for (let k = 0; k < 10; k++) bits.push([0x16e424 + 10 * k + 7, '00']);
+  const s = await run({ ...sc, at: [[10, bits]] });
+  assert.ok(classify(s.g.m.u8a, pokeFixture('l18-trails.emu.bin')).rest.length > 0);
+});
+
+// level 7: the oracle with the port's sample handle answers (--ail-returns) agrees on every byte of the channel table, the pan and speech
+// state over the whole late run (no speechStub byte differs); the stubbed oracle's run differs in exactly those bytes.
+test('poke l7-late-ail: the sample channel / pan / speech bytes equal the oracle (no stub bytes), and the stubbed oracle is not', async () => {
+  const sc = SCENARIOS.find((x) => x.name === 'l7-late-ail');
+  const s = await run(sc);
+  assert.equal(classify(s.g.m.u8a, pokeFixture('l7-late-ail.emu.bin')).counts.speechStub, 0);
+  // control: the oracle's run of the same level part with its stubbed Miles (l7-late.emu.bin, from the oracle's own loop head) leaves
+  // the channel bytes busy: the port differs from it in the stub class, and only there
+  const stub = classify(s.g.m.u8a, pokeFixture('l7-late.emu.bin'));
+  assert.ok(stub.counts.speechStub > 0, 'the stubbed oracle disagrees in the sample channel bytes');
+  assert.deepEqual(stub.rest.slice(0, 8).map((a) => a.toString(16)), []);
+});

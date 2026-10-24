@@ -116,12 +116,12 @@ export function doMissileTrails(g) {
     if (ax > -8 && bx > -8 && ax < g.sw(0xf4104) && bx < g.sw(0xf4108)) {
       // 0x594e1: sprite 0x65a + frame, angle 0, zoom 1, through the rotozoom [0xf4308]; with
       // +7 bit 0 (0x594c6) the angle 0xff - [EBP + 0x18] of the main loop's EBP, which do_bullets
-      // leaves at the end of its table (0x180ab4: EBP + 0x18 = 0x180acc) unless destroy_forts
-      // ran FUN_0001a37a ([0xfe932])
+      // leaves one entry past its table (0x17fd54 + 200 * 0x1c = 0x181334, where the stationary
+      // effects table starts: EBP + 0x18 = 0x18134c); FUN_0001a37a (destroy_forts) keeps EBP
+      // [static; oracle: level 18 pass 4693, EBP = 0x37f334 live at 0x594cc]
       let angle = 0;
       if (m.u8(esi + 7) & 1) {
-        if (g.b(0xfe932) !== 0) g.unsupported(0x594cc, 'missile trail angle: EBP after destroy_forts FUN_0001a37a');
-        angle = (0xff - g.b(0x180acc)) >>> 0;
+        angle = (0xff - g.b(0x18134c)) >>> 0;
       }
       g.setd(0xf4130, angle);
       g.setw(0xd052c, 1);

@@ -6,10 +6,10 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { STATE_HANDLERS } from './robots.js';
 import { vehicleGuard, vehicleUpdate } from './vehicles.js';
-import { idleBlocked, feetOnWater, stateGather } from './idle.js';
+import { idleBlocked, feetOnWater, feetTerrain, stateGather } from './idle.js';
 import { stopUnit } from './orders.js';
 import { findEnemyUnit } from './targeting.js';
-import { directionTo, regroup, parkedCheck } from './movement.js';
+import { regroup, parkedCheck } from './movement.js';
 import { freeParticle } from './particles.js';
 import { ducksTileset1 } from './random.js';
 import { stateKind24 } from './kind24.js';
@@ -420,9 +420,7 @@ addState(0x1f, (g, ebp) => {
     if (r.dh !== 0xff) {
       if (r.dl === null) { g.unsupported(0x61eda, 'DL of an early exit of FUN_00077515 compared (unknown)'); return; }
       if (!(r.dl > m.u8(ebp + 4))) {
-        const esi = S(0x162e54) + ((0xb8 * r.dh) & 0xffff);
-        const dir = directionTo(m.u16(ebp + 0x2c), m.u16(ebp + 0x2e), m.u16(esi + 0x2c), m.u16(esi + 0x2e));
-        turnToEnemy62935(g, ebp, dir);
+        turnToEnemy62935(g, ebp);
         return;
       }
     }
@@ -442,13 +440,15 @@ addState(0x1f, (g, ebp) => {
 });
 
 // FUN_00062935: turn towards direction AL (state 0x2a to [0x139556 + AL], then 0x29), unless the
-// unit stands on water or is a gun / vehicle (+0x79 = 2 / 1)
-function turnToEnemy62935(g, ebp, eax) {
+// unit stands on water or is a gun / vehicle (+0x79 = 2 / 1). The passed direction is not used:
+// FUN_000622c6 (the water test, run first) leaves the terrain byte & 0x7f in AL, and 0x62949 takes
+// AND EAX,7 of that [static; oracle: level 16 pass 2394, direction 4 passed, terrain 7 stored]
+function turnToEnemy62935(g, ebp) {
   const m = g.m;
   if (feetOnWater(g, ebp)) return;
   const k = m.u8(ebp + 0x79);
   if (k === 2 || k === 1) return;
-  const al = eax & 7;
+  const al = feetTerrain(g, ebp) & 7;
   m.w8(ebp + 0x7f, al);
   m.w8(ebp + 0x86, g.b(0x139556 + al));
   m.w8(ebp + 0x7c, 0);

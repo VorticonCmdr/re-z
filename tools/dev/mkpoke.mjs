@@ -71,10 +71,22 @@ for (const sc of SCENARIOS) {
       oracleRun(tmp, sc.passes, out, sc.at ? ['--script', oracleScript(sc.at)] : []);
     } else fs.copyFileSync(`${stage1}.emu.bin`, `${out}.emu.bin`);
     for (const x of ['emu.bin', 'emu.json', 'log']) fs.rmSync(`${stage1}.${x}`, { force: true });
-  } else oracleRun(tmp, sc.passes, out, sc.at ? ['--script', oracleScript(sc.at)] : []);
+  } else {
+    const extra = sc.at ? ['--script', oracleScript(sc.at)] : [];
+    if (sc.ail) {
+      // the answers of the sample handle allocator / status query the port's Miles model gives the game during the run (tools/dev/ail_script.mjs);
+      // the oracle replays them instead of its stub's constants (the sound card's clock is environment): needed when the run plays samples
+      // through the channel table (the stub leaves the channels busy). The base must be the port's own loop head (real sample handles).
+      const ailFile = `${out}.ail.json`;
+      const r = spawnSync('node', [path.join(ROOT, 'tools/dev/ail_script.mjs'), '0', String(sc.passes), ailFile, tmp], { stdio: 'inherit' });
+      if (r.status !== 0) throw new Error(`ail_script failed for ${sc.name}`);
+      extra.push('--ail-returns', ailFile);
+    }
+    oracleRun(tmp, sc.passes, out, extra);
+  }
   fs.rmSync(tmp);
   meta.files[`${sc.name}.emu.bin`] = sha(fs.readFileSync(`${out}.emu.bin`));
-  for (const x of ['emu.json', 'log']) fs.rmSync(`${out}.${x}`, { force: true });
+  for (const x of ['emu.json', 'log', 'ail.json']) fs.rmSync(`${out}.${x}`, { force: true });
   console.log(sc.name, meta.files[`${sc.name}.emu.bin`]);
   fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
 }
