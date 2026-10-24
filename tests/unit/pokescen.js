@@ -53,6 +53,8 @@ export const BASES = {
   l4_2690: { level: 4, pass: 2690, oracle: true },
   l5_2515: { level: 5, pass: 2515, oracle: true },
   l7_3280: { level: 7, pass: 3280, oracle: true },
+  // the port's own loop head (real sample handles: an oracle dump has the stub's zeroed handle structure, which the port's pan call cannot read)
+  l7p_3280: { level: 7, pass: 3280 },
   l6_5159: { level: 6, pass: 5159, oracle: true },
   l8_3947: { level: 8, pass: 3947, oracle: true },
   l10_4400: { level: 10, pass: 4400, oracle: true },
@@ -171,5 +173,9 @@ export const SCENARIOS = [
   { name: 'l9-late', start: 'l9_4340', passes: 2006, pokes: [], cover: [], what: 'level 9 from pass 4340 (its former stop: the explosion on a bridge) to its level end (6347)' },
   { name: 'l2-late', start: 'l2_4258', passes: 570, pokes: [], cover: [], what: 'level 2 from pass 4258 to its level end (4833)' },
   { name: 'l5-late', start: 'l5_2515', passes: 1680, pokes: [], cover: [], what: 'level 5 from pass 2515 to its level end (4201)' },
+  { name: 'l16-late', start: 'l16_2841', passes: 2940, pokes: [], cover: [], what: 'level 16 from pass 2841 to 5781: the idle look-around state 0x1f turns to an enemy (FUN_00062935 takes AL left by the water test: the terrain byte, pass 2394)' },
+  { name: 'l18-late', start: 'l18_4683', passes: 2500, pokes: [], cover: [], what: 'level 18 from pass 4683 for 2500 passes: missile trail angle 0xff - [EBP + 0x18] with EBP past the bullet table (pass 4693)' },
+  { name: 'l18-trails', start: 'l18_4683', passes: 11, pokes: [], cover: [], what: 'level 18 from pass 4683 for 11 passes: the missile trails of the first rotated sprites (angle 0xff - [0x18134c], pass 4693), spans table of the rotozoom compared at the loop head after it' },
+  { name: 'l7-late-ail', start: 'l7p_3280', passes: 2080, ail: true, pokes: [], cover: [], what: 'level 7 from pass 3280 (the port\'s loop head) to its level end (5364), the oracle replaying the port\'s sample handle answers (--ail-returns): channel table, pan and speech bytes equal' },
   { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
 ];

@@ -122,3 +122,8 @@ dialogs: menu (level 1, 31 pictures), pause (level 1, 13 pictures), quit (level 
 switches: svga_to_vga (level 1, 13 pictures), vga_to_svga (level 1, 13 pictures), vga_menu_cancel (level 1, 9 pictures)
 
 scenarios: svga_l2 (level 2), vga_l2 (level 2), vga_l5 (level 5), svga_l2_fort (level 2)
+
+
+## Late parts after the divergences were closed (tests/unit/lateframes.test.js)
+
+Per-pass picture + DAC hashes equal the oracle's for SVGA level 6 to 6116 (was 5837), SVGA level 18 to 5400 (was 4684), VGA level 20 to 5209 (was 3346): the effects were the missile trail angle (EBP + 0x18 = 0x18134c, docs/re/NOTES.md "Late-level divergences"); the level 6 mark row follows the same fix. Oracle runs: emu_m2.py --framehash from the port's start states (SVGA 6 and 18 with --ail-returns), fixtures local/captures/oracle/frames_late (tools/dev/mklate.py). The SVGA level 5 input scenario (svga_l5) equals the oracle at all 140 heads.

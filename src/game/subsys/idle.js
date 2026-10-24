@@ -12,12 +12,16 @@ import { startMove } from './movement.js';
 
 // FUN_000622c6: CF when the plane-1 cell under the unit's feet (+5, +0xb) is water or bridge
 // (classes 9, 0x26, 0x27, 0x2a)
-export function feetOnWater(g, ebp) {
+// The terrain byte under the unit's feet that FUN_000622c6 leaves in AL (& 0x7f).
+export function feetTerrain(g, ebp) {
   const m = g.m;
   const ax = (m.u16(ebp + 0x2c) + 5) & 0xffff;
   const bx = (m.u16(ebp + 0x2e) + 0xb) & 0xffff;
   const esi = S(0xf6910) + (ax >>> 4) + (bx & 0xfff0) * 8; // FUN_0005f36d
-  const al = m.u8(esi + 0x4000) & 0x7f;
+  return m.u8(esi + 0x4000) & 0x7f;
+}
+export function feetOnWater(g, ebp) {
+  const al = feetTerrain(g, ebp);
   return al === 0x9 || al === 0x26 || al === 0x27 || al === 0x2a;
 }
 

@@ -48,7 +48,7 @@ async function run(name, script) {
   return { w, s, bad, heads: hashes.size };
 }
 
-for (const name of ['svga_l2', 'vga_l2', 'vga_l5', 'svga_l2_fort']) {
+for (const name of ['svga_l2', 'vga_l2', 'vga_l5', 'svga_l5', 'svga_l2_fort']) {
   test(`scenario ${name}: input with a selection (move order, drag box, radar scroll / the pointer over the own fort area) equals the oracle at every loop head and in memory`, async () => {
     const { w, s, bad, heads } = await run(name);
     assert.equal(heads, w.until, 'every loop head compared');
@@ -65,6 +65,17 @@ test('scenario negative controls: without the drag box and without the move orde
   assert.ok(noBox.bad.length > 0, 'a scenario without the drag box differs');
   const noOrder = await run('vga_l2', w.script.replace(/L[678]:mouse[^;]*;?/g, ''));
   assert.ok(noOrder.bad.length > 0, 'a scenario without the move order differs');
+});
+
+// svga_l5: the move order of the click at screen (200, 150) (docs/STATUS.md listed it as open: unit 4's walk words +0x4c / +0x4e / +0x50 and
+// the group byte 0x185860 were 0x20 off at loop head 9; the memory and every picture equal the oracle's now): without the order the
+// hashes differ, and moving the click by one pixel's driver step (4 units) changes the order target.
+test('scenario negative controls (SVGA level 5): without the move order, and with the click 8 pixels to the right, the pictures differ', async () => {
+  const w = fixtureMeta().scenarios.svga_l5;
+  const noOrder = await run('svga_l5', w.script.replace(/L[678]:mouse[^;]*;?/g, ''));
+  assert.ok(noOrder.bad.length > 0, 'a scenario without the move order differs');
+  const moved = await run('svga_l5', w.script.replace(/L([678]):mouse:(\d),(\d),800,600/g, 'L$1:mouse:$2,$3,832,600'));
+  assert.ok(moved.bad.length > 0, 'a click 8 pixels to the right differs');
 });
 
 test('scenario negative control (SVGA): without the drag box (its dotted rectangle was missing from the SVGA frames before this comparison) the frames differ from its press on', async () => {

@@ -2747,7 +2747,7 @@ from passes 706 / 148 / 419 / 322 / 356 / 329 to 0x79a7b blocked robots or later
   terrain stop, rotozoom draw (sprites 0x14e1 / 0x1531 / 0x656 + frame), launch flash FUN_000599ec
   (sprite 0x161 + rand & 3, one RNG call unless +0x21 bit 1) [oracle: level 17 / 20]; second
   sample volume FUN_00022b87. do_missile_trails draws sprite 0x65a + frame through the rotozoom
-  with angle 0 / zoom 1, or (+7 bit 0) 0xff - [0x180acc] (the EBP left by do_bullets) [static].
+  with angle 0 / zoom 1, or (+7 bit 0) 0xff - [0x18134c] (EBP + 0x18, the EBP left by do_bullets one entry past its table 0x17fd54 + 200 * 0x1c = 0x181334; was 0x180acc) [static, oracle: level 18 pass 4693].
 - State 0x42 FUN_000758d0 (grenade at the order point, 0xd80 branch of FUN_00062b4d) and state
   0x44 FUN_00061818 (soldier going down: sample 0x67, death at frame 0xe / jungle 0x11)
   [oracle: levels 2 / 14 / 19 plus pokes of the frame counter 9 / 10 on level 14 pass 577].
@@ -3412,3 +3412,27 @@ the original addresses the oracle must execute) and poke scenarios (tests/unit/p
 - Not closed: 0x577de (a vehicle in the aim state with a stat-record target: FUN_00074a95, then 0x577fb). A damaged jeep (level 15) ordered onto a NON-own repair bay's door takes the attack branch 0x68261 and reaches it. Calling
   turretTarget there and going on at 0x577fb gave 17 differing bytes against the oracle after 400 passes (one search more in the port: the shot list 0x1cceac, [0xf4138] / [0xf413c]); not bisected, so the gate stays and the scenario was dropped.
   The click itself (0x68261 -> soldierAttack -> orderTail) is not oracle-checked either.
+
+## Late-level divergences bisected (tests/unit/poke.test.js l16-late, l18-late, l18-trails, l7-late-ail; videoscenarios svga_l5)
+
+Method [oracle]: the oracle continues a loop-head dump with `emu_m2.py --headsnaps N1,N2,..` (loop-head memory after N passes), tools/dev/level_bisect.mjs
+runs the port from the same dump and prints the first head that differs outside the classes (IGNORE=11d630-11d631,11d730-11d73c,13c96e-13c970,136354-136358 for the
+stub bytes), a second oracle run from the last equal head with one snapshot per pass gives the pass; then `--watch ADDR` (registers at every hit of an
+instruction) and tools/dev/watchwrite.mjs name the writer.
+
+- Level 16, 2 bytes of unit 10 (+0x7f / +0x86): first differing pass 5236 (2394 passes after 2841). FUN_00062935 (turn towards an enemy, called from state 0x1f
+  at 0x61f01 with AL = the direction, 4) first CALLs FUN_000622c6 (water test), which leaves AL = terrain byte & 0x7f (cell plane-1 byte under the feet, here 0x87);
+  0x62949 `AND EAX,7` takes that, not the direction: +0x7f = 7, +0x86 = [0x139556 + 7] = 5 (the port stored 4 / 6). The direction is never used. [static, oracle]
+  Fixed: idle.js feetTerrain, levelunits.js turnToEnemy62935. Only 0x62935 reads EAX after FUN_000622c6 (the other 20 callers load fresh values) [static].
+- Level 18, the 6 bytes at 0x1eb0e8 / 0x1eb0f8 (and the SVGA pixels of pass 4694): the spans table of the rotozoom 0x1eaca8 (8 bytes per row, left / right x), first
+  differing pass 4693. The rotated sprites 0x65e / 0x660 / 0x65c drawn by do_missile_trails get angle 0xff - [EBP + 0x18]; EBP is what do_bullets leaves (0x181334:
+  the table is 200 entries, the port had used 0x180ab4 = 125 entries, [0x180acc]), the oracle's EBP at 0x594cc was 0x37f334 = static 0x181334 and [0x18134c] (the first
+  stationary effect's +0x18 field, set earlier in the pass) was 1 (angle 0xfe, sin -13 instead of -6 for the corners). FUN_0001a37a keeps EBP, so the removed `unsupported`
+  check for [0xfe932] was not needed. [oracle]
+- Level 7 late: not a port bug. The oracle's Miles stubs (AIL_allocate_sample_handle returns the constant 0x84c100, status 0) leave the channel table busy and the HSAMPLE
+  structure at 0x84c100 zeroed; a port started from an oracle dump reads that structure (AIL_set_sample_pan, buildVolume: dig = [handle] = 0, then [0x68]) and throws the
+  DataView range error (a real read of address 0x68 would fault). Started from the port's own loop head (level_run.mjs 7 3281 1 3280, real handles) with the oracle replaying
+  the port's answers (`--ail-returns`, tools/dev/ail_script.mjs; mkpoke scenario field `ail`), the 2080 passes to the level end (5364) equal the oracle with 0 bytes in the stub
+  class (0x11d630, 0x11d730..0x11d73c, 0x13c96e).
+- SVGA level 5 (script: click at screen 200,150 after pass 1500, docs/evidence/video-long.md "Scenario repro"): the group move order divergence (unit 4 +0x4c / +0x4e / +0x50,
+  0x185860, 0xd7b03 by 0x20 at loop head 9) does not reproduce on the current tree: all 140 loop heads' pictures and the memory equal the oracle's (fixture svga_l5).
