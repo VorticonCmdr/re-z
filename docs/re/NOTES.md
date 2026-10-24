@@ -3474,3 +3474,5 @@ dump; [reg] tests/unit/realmix.test.js (artifacts in git-ignored local/captures,
 - Tooling facts. [obs] REST `/input/sequence` with a `delay_ms` > 0 never finishes while the emulator is paused at a stop (409 "Replay already in progress" for the next one): send make and break as separate
   delay-0 sequences with frames between them while the game runs. A pause / shot (`/debug/pause`) is a stop too: wait for `registers.eip == loop head`. capture_scenario.py now also takes key actions
   (`["make", "KBD_f1"]`). The first level-1 loop head: [0xfe96d] = 130 (pass 0 takes 130 ticks, the level start's first frame) and the previous value 241.
+- The first computer-player planning pass. [obs] `capture_pass.py p289 289` (idle level 1; start loop head [0xf3f78] = 0x121, [0x14382c] = 0, [0xfe91b] = 0xff), 132 segments. [reg] tests/unit/fullpass.test.js `p289`:
+  runPass from the real loop head reproduces the next real loop head (0 differing bytes outside the standard exclusions). Rebuild: `python3 tools/dosbox/capture_pass.py p289 289` (fresh DOSBox, about 12 minutes).

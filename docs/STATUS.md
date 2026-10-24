@@ -12,7 +12,7 @@ the walk to the enemy (880 stops), the hover script with the grenade squad (poin
 sequence 168 heads, results screen picture + DAC, hisc.dat, level 2's first loop head) and the poked defeat (mission report, R, level 1 again), the in-game menu frame. No port or oracle bug was found by
 these comparisons; two harness findings: loop-head stops are not passes (a pointer move stops the head twice: use [0xf3f78]) and frames with draw-time labels need the SVGA model (`svga: 'seed'`).
 Open from the real runs: (1) two real runs of one script diverge after ~1000..3000 passes (sound-clock dependent, not isolated) so the scripted wins of tools/dev/strat.mjs cannot be replayed in real DOSBox
-(the real game did not win win1); (2) the pause sign differs in 66 pixels at an animated building light (the SVGA seed of a mid-level session is the loop-head renderer's frame); (3) the Ctrl+Q quit box,
+(the real game did not win win1); (2) the pause sign differs in 66 pixels at an animated building light (the SVGA seed of a mid-level session is the loop-head renderer's frame); (3) closed: the first computer-player planning pass p289 (real capture, whole-pass test equal); not captured: the Ctrl+Q quit box,
 VGA-mode dialogs, a repair facility / factory completion / building destruction / bridge shell / levels 16, 18 late / a crewed type-0x20 vehicle's burst, the boarded tank order cursor and the fort gun kill
 frames were not captured (not reachable with the level 1 scripts in the time available; the real runs need other levels or exact timing).
 

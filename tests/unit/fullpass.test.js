@@ -66,7 +66,7 @@ async function wholePass(name, passNo, perturb, opts = {}) {
 
 const show = (d) => d.runs.slice(0, 10).map(([a, n]) => `${(a - 0x1fe000).toString(16)}+${n}`).join(' ');
 
-for (const [name, passNo] of [['p000'], ['p001'], ['p200'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
+for (const [name, passNo] of [['p000'], ['p001'], ['p200'], ['p289'], ['p400'], ['../scenarios/select_move/seg_230', 230]]) {
   test(`whole pass ${name}: runPass reproduces the next loop head`, async () => {
     const { r, d } = await wholePass(name, passNo);
     assert.equal(r, 'continue');
