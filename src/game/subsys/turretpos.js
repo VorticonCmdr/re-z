@@ -5,7 +5,7 @@
 import { S } from '../memory.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { boxRecordPlain, objectBox, terrainClass } from './ordercheck.js';
-import { buildingDoorAt, boxRecordAt, outOfRange } from './probe.js';
+import { buildingDoorAt, boxRecordAt, outOfRange, objectNear } from './probe.js';
 import { buildingAt } from './unitsprites.js';
 import { goSpeech } from './attackorder.js';
 import { dropChains } from './movement.js';
@@ -84,6 +84,66 @@ export function aimPointSearch(g, ebp, ax, bx) {
   return false;
 }
 
+// FUN_00060098 (EBP = the unit, CX / DX = a map point): CF = the point is 32 cells (squared, in 16-pixel cells, 8-bit squares) or more away
+function farCell(g, ebp, cx, dx) {
+  const m = g.m;
+  const sar4 = (v) => (((v << 16) >> 16) >> 4) & 0xffff;
+  const sq = (v) => { const a = (v << 24) >> 24; return (a * a) & 0xffff; };
+  const bx = (sq(sar4((m.u16(ebp + 0x2c) - cx) & 0xffff)) + sq(sar4((m.u16(ebp + 0x2e) - dx) & 0xffff))) & 0xffff;
+  return ((bx << 16) >> 16) >= 0x400;
+}
+
+// FUN_000754c6: CF = no object near (AX, BX), as FUN_000754da gives (the callers read it inverted)
+const noObjectNear = (g, ax, bx) => objectNear(g, ax & 0xffff, bx & 0xffff) === null;
+
+// FUN_0007533e (EBP = a type 0x26 unit, AX / BX = the target): the point where an object is near, searched around the target: the target
+// itself, one random offset of the 25 of table 0x13aacc (the unit stat record's +5 is lowered by 5 around the range check FUN_00060098,
+// which does not read it), then the 25 offsets in order. The result point stays in [0xf4140] / [0xf4144]. CF (true) = found / the unit
+// carries +0x67 bit 5; false = none (the offsets ran out or one is too far)
+function aimPoint26(g, ebp, ax, bx) {
+  const m = g.m;
+  ax &= 0xffff;
+  bx &= 0xffff;
+  g.setd(0xf4138, ax);
+  g.setd(0xf413c, bx);
+  g.setd(0xf4140, ax);
+  g.setd(0xf4144, bx);
+  if (m.u8(ebp + 0x67) & 0x20) return true;
+  if (!noObjectNear(g, ax, bx)) { cover('aimPoint26:target'); return true; }
+  const esi0 = randRange(g, 0, 0x18) & 0x1f;
+  let ex = g.d(0x13aacc + esi0 * 8), ey = g.d(0x13aad0 + esi0 * 8);
+  let skipCheck = ex === 0 && ey === 0;
+  if (!skipCheck && farCell(g, ebp, ex & 0xffff, ey & 0xffff)) skipCheck = false;
+  else skipCheck = true;
+  if (skipCheck) {
+    // 0x753c5: the random offset on the target
+    const px = (ex + g.d(0xf4138)) >>> 0, py = (ey + g.d(0xf413c)) >>> 0;
+    g.setd(0xf4140, px);
+    g.setd(0xf4144, py);
+    const sx = g.d(0xf4138), sy = g.d(0xf413c);
+    const none = noObjectNear(g, px, py);
+    g.setd(0xf413c, sy);
+    g.setd(0xf4138, sx);
+    if (!none) { cover('aimPoint26:random'); return true; }
+  }
+  // 0x753fb: the offsets in order
+  for (let cl = 0x19, esi = 0x13aacc; cl > 0; cl--, esi += 8) {
+    ex = g.d(esi);
+    ey = g.d(esi + 4);
+    const px = (ex + g.d(0xf4138)) >>> 0, py = (ey + g.d(0xf413c)) >>> 0;
+    g.setd(0xf4140, px);
+    g.setd(0xf4144, py);
+    if (g.d(esi) === 0 && g.d(esi + 4) === 0) {
+      if (!noObjectNear(g, px, py)) { cover('aimPoint26:search'); return true; }
+      continue;
+    }
+    if (farCell(g, ebp, px & 0xffff, py & 0xffff)) { cover('aimPoint26:far'); return false; } // 0x75467: CLC
+    if (!noObjectNear(g, px, py)) { cover('aimPoint26:search'); return true; }
+  }
+  cover('aimPoint26:none');
+  return false;
+}
+
 // The branch 0x74ab9 of FUN_00074a95 (CX / DX = the target position, FUN_00074a95 has set [0x13ad0e] = 0).
 // Returns { r: 'aim', cx, dx } (CLC: aim at CX / DX), { r: 'stc' } (STC, everything done) or { r: 'lost' } (JMP 0x74db0: the
 // caller's target-lost code, a gun or vehicle that cannot shoot there any more).
@@ -101,8 +161,27 @@ export function turretPosition(g, ebp, cx, dx) {
   } else if (boxRecordAt(g, cx, dx) !== null) { // FUN_0002acb0
     path = 'cb4';
   } else if (t === 0x26) {
-    g.unsupported(0x74b38, 'position target of a type 0x26 unit (FUN_0007533e)');
-    return { r: 'stc' };
+    // 0x74b38: type 0x26: the target +0x28 = 0x2084 (an object near the point): FUN_0007533e looks for a point near it from which an
+    // object can be reached: found (CF) the point can be shot at (0x74ce4, CX / DX = the point), else the order is over (0x74cc0,
+    // [0x13ad13] = 2); a building record: none at the point: the order is over, undamaged (+0x1a <= +0x1c, signed): [0x13ad0e] = 2
+    // and over, damaged: shoot at it unless the unit is in state +0x6f bit 4 and the building's type byte +8 is not 1 (0xff, over)
+    if (m.u32(ebp + 0x28) === 0x2084) {
+      g.setw(0xf3e93, cx);
+      g.setw(0xf3e95, dx);
+      const r = aimPoint26(g, ebp, cx, dx);
+      cx = g.d(0xf4140) & 0xffff;
+      dx = g.d(0xf4144) & 0xffff;
+      path = r ? 'ce4' : 'cc0';
+    } else if (buildingAt(g, cx, dx, false) === null) { // FUN_00028e6e
+      path = 'c45';
+    } else {
+      const rec = g.d(0xf4154);
+      g.setb(0xf3e93, m.u8(m.u32(rec + 0x1e) + 8));
+      if (m.s16(rec + 0x1a) <= m.s16(rec + 0x1c)) path = 'cc0';
+      else if (!(m.u8(ebp + 0x6f) & 0x10)) path = 'ce4';
+      else path = g.b(0xf3e93) !== 1 ? 'ccc' : 'ce4';
+    }
+    cover('turretPos26:' + path);
   } else {
     path = null;
     if (m.u8(ebp + 0x6f) & 0x10) {
@@ -131,7 +210,7 @@ export function turretPosition(g, ebp, cx, dx) {
     }
   }
   cover('turretPos:' + path + (cx !== undefined ? '' : ''));
-  if (path === 'cb4') { g.setb(0x13ad0e, 1); path = 'c45'; } else if (path === 'ccc') { g.setb(0x13ad0e, 0xff); path = 'c45'; }
+  if (path === 'cb4') { g.setb(0x13ad0e, 1); path = 'c45'; } else if (path === 'ccc') { g.setb(0x13ad0e, 0xff); path = 'c45'; } else if (path === 'cc0') { g.setb(0x13ad0e, 2); path = 'c45'; }
   if (path === 'c45') {
     m.w8(ebp + 0x31, m.u8(ebp + 0x31) & 0xef);
     m.w8(ebp + 0x62, m.u8(ebp + 0x62) & 0xf7);

@@ -4,6 +4,7 @@
 // addresses in comments; untranslated branches stop with g.unsupported.
 import { membersUndo } from './takeover.js';
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { rand } from '../core.js';
 import { randRange } from './fxcommon.js';
 import { stopUnit } from './orders.js';
@@ -436,9 +437,11 @@ function orderGoToUnit(g, ebp) {
   const ax = m.u16(target + 0x2c), bx = m.u16(target + 0x2e);
   leaveSlot(g, ebp);
   if (startMove(g, ebp, ax, bx)) {
+    cover('order3:there');
     orderDone(g, ebp);
     return undefined;
   }
+  cover('order3:walk');
   m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff);
   return 2;
 }

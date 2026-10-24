@@ -6,6 +6,7 @@ import { orderTarget } from './cpuorders.js';
 import { attackOrderStays, groupOrderStays } from './ordercheck.js';
 import { isLiveEnemy } from './vehicles.js';
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { rand } from '../core.js';
 import { findEnemyObject, findEnemyUnit } from './targeting.js';
 import { parkVehicle, advancePath, followPath, startMove, regroup, clearMode89, leaveSlot, formationSpot, newWaypoint, dropChains, dropSecondary } from './movement.js';
@@ -1299,16 +1300,7 @@ export function walkEnded(g, ebp) {
       m.w8(ebx + 9, old | 1);
       const spot = formationSpot(g, ebp);
       m.w8(g.d(0xf3f84) + 9, old);
-      if (spot.cf) {
-        // FUN_000773d5 returned CF (the unit sits in a vehicle slot, +0x31 bit 3) with AX / BX untouched: AH from the
-        // EAX FUN_0007a395 left (0 or 0xff after a reached last waypoint), AL = the group's flags (+9) before the OR,
-        // BX = the low word of the group record pointer (EBX); then FUN_0007a04e walks there
-        // FUN_0007a395 without a path leaves the caller's EAX (AL cleared): at 0x79467 that is what FUN_00078d78 (the step's sector update, 0x7908a /
-        // 0x73b8f) left in AX, ((x >> 7) + ((y >> 7) << 4)) & 0xffff [static]
-        const eaxIn = adv.eax === null || adv.eax === undefined ? (((m.u16(ebp + 0x2c) >> 7) + ((m.u16(ebp + 0x2e) >> 7) << 4)) & 0xffff) : adv.eax;
-        startMove(g, ebp, (((eaxIn & 0xff00) | old) & 0xffff), g.d(0xf3f84) & 0xffff);
-        return;
-      }
+      cover(spot.cf ? 'walk:passengerSpot' : 'walk:spot');
       startMove(g, ebp, spot.ax, spot.bx);
       return;
     }

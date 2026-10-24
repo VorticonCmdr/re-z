@@ -126,6 +126,31 @@ export function createMissile(g, ebp, ax, bx, cx, dx, esi) {
   return rec;
 }
 
+// FUN_0005968b (EBP = the shooter, type 0x26): as createShot (no launch sample, the target scatters, FUN_00082d00 for its side effect)
+// with the record kind +0x21 = 0x42, +0x2a = 0, speed +0x17 = 0x10 and the angle in 1/256 turns minus 0x40 (a quarter turn) in +0x18.
+// Returns the record or null (CF).
+export function createBeam(g, ebp, ax, bx, cx, dx, esi) {
+  const m = g.m;
+  ax &= 0xffff; bx &= 0xffff; cx &= 0xffff; dx &= 0xffff;
+  if (ax === cx && bx === dx) return null;
+  if (esi === 0) return null;
+  scatterTarget(g, ebp, cx, dx); // FUN_000597bf
+  g.setd(0xf40c0, m.u32(ebp + 0x10));
+  nearView(g, ax, bx); // FUN_00082d00 (CF unused)
+  const rec = initRecord(g, ebp, ax, bx, cx, dx, esi);
+  if (rec === null) return null;
+  m.w8(rec + 0x21, 0x42);
+  m.w8(rec + 0x2a, 0);
+  m.w8(rec + 0x17, 0x10);
+  const a = angleTo(ax, bx, cx, dx);
+  m.w8(rec + 0x18, (Math.floor(((a << 8) >>> 0) / 0x168) - 0x40) & 0xff);
+  m.w16(rec + 0xc, 0);
+  m.w32(rec + 0x10, 0);
+  m.w16(rec + 0x26, 0);
+  m.w8(rec + 0x1f, (m.u8(S(0x10714b) + (m.u8(g.d(0xf40c0)) & 0x7f)) + 1) & 0xff);
+  return rec;
+}
+
 // FUN_00059729 (EBP = the shooter): as createMissile without the launch sample: the shooter's
 // target scatters (FUN_000597bf), FUN_00082d00 runs for its side effect (the screen x
 // 0x13c96e), record kind +0x21 = 2, +0x2a = 1. Used by FUN_000603bb (state 0x14 / 0x49 shots of

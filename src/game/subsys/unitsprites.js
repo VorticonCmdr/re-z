@@ -589,7 +589,10 @@ class UnitSprites {
       case 0x19: return this.compA(edi, 0x13bbe0, 0x14b9, 0, 0x13bb9f, 0x14d1, false);
       case 0x20: return this.comp20(edi);
       case 0x24: return this.comp24(edi);
-      case 0x26: this.g.unsupported(0x7ce4d, 'type 0x26: RET without POP ECX'); return undefined;
+      case 0x26: // 0x7ce4d is a bare RET: the return address popped is the ECX pushed at 0x7c8df, the original jumps there and crashes
+        // [oracle: a type 0x26 unit with +0x79 = 1 in view ends the Unicorn run with UC_ERR_INSN_INVALID at pc 0x10b]: a unit of
+        // this type is never drawn in a game that works, so the stop is the original's own crash, not a missing translation
+        this.g.unsupported(0x7ce4d, 'type 0x26 composite sprite: RET without POP ECX (the original crashes)'); return undefined;
       default: return this.compA(edi, 0x13bbd0, 0x1e8, 0xc, 0x13bb8f, 0x201, true);
     }
   }

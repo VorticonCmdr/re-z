@@ -17,6 +17,7 @@ import { S } from '../../src/game/memory.js';
 import { blast } from '../../src/game/subsys/blast.js';
 import { buildingDamage } from '../../src/game/subsys/blast.js';
 import { remarkEvent } from '../../src/game/subsys/timers.js';
+import { fireShell } from '../../src/game/subsys/engage.js';
 import { pokeFixture, pokeStart, pokeNow } from './pokefix.js';
 
 const D3 = 0x1fe000;
@@ -44,6 +45,7 @@ const CALLS = {
   blast: (g, a) => blast(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_00085003
   buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_0003f7cb
   remarkEvent: (g) => remarkEvent(g), // FUN_00042fbc
+  fireShell: (g, a) => fireShell(g, S(a.ebp)), // FUN_00058255
 };
 
 let exe;

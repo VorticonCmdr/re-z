@@ -13,6 +13,7 @@ import { SCENARIOS } from '../../tests/unit/pokescen.js';
 import { pokeFixture, pokeStart, pokeNow } from '../../tests/unit/pokefix.js';
 import { blast, buildingDamage } from '../../src/game/subsys/blast.js';
 import { remarkEvent } from '../../src/game/subsys/timers.js';
+import { fireShell } from '../../src/game/subsys/engage.js';
 
 const D3 = 0x1fe000, LO = 0x21f000;
 const CLASSES = { ...INGAME_CLASSES, speechStub: [[0x11d630 + D3, 0x11d631 + D3], [0x11d730 + D3, 0x11d73c + D3], [0x13c96e + D3, 0x13c970 + D3]], scratchEsi: [[0x136354 + D3, 0x136358 + D3]] };
@@ -23,7 +24,7 @@ mem.set(LO, pokeStart(pokeFixture(`base_${sc.start}.bin`), sc.pokes));
 const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
 if (sc.call) {
   const a = sc.call.args;
-  ({ blast: () => blast(s.g, a.ax, a.bx, a.dl, S(a.ebp)), buildingDamage: () => buildingDamage(s.g, a.ax, a.bx, a.dl, S(a.ebp)), remarkEvent: () => remarkEvent(s.g) })[sc.call.fn]();
+  ({ blast: () => blast(s.g, a.ax, a.bx, a.dl, S(a.ebp)), buildingDamage: () => buildingDamage(s.g, a.ax, a.bx, a.dl, S(a.ebp)), remarkEvent: () => remarkEvent(s.g), fireShell: () => fireShell(s.g, S(a.ebp)) })[sc.call.fn]();
 }
 for (let p = 0; p < sc.passes; p++) {
   for (const [pass, pk] of sc.at || []) if (pass === p) pokeNow(mem, pk);

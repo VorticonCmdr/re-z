@@ -16,7 +16,7 @@ import { selectedUnit, randomUnusedBit, stopUnit } from './orders.js';
 import { losUnitUnit } from './targeting.js';
 import { orderTarget, attack } from './cpuorders.js';
 import { speechRequest } from './speech.js';
-import { createProjectile, createMissile } from './projectiles.js';
+import { createProjectile, createMissile, createBeam } from './projectiles.js';
 import { orderDone, orderAtOwnPlace } from './walk.js';
 import { stateIdle } from './states.js';
 import { turretPosition } from './turretpos.js';
@@ -1206,7 +1206,7 @@ export function turretAttack(g, ebp) {
 // target reacts (FUN_0005849f); spread DI = (0x80 - accuracy) >> 2 (FUN_00063764); engine pan
 // near the view; the bullet (range +0x71 = stat +5, +0x63 = stat +6, damage +0x76 via
 // [0xff302]); +0x98 bit 0. Returns true (CLC) when it fired.
-function fireShell(g, ebp) {
+export function fireShell(g, ebp) {
   const m = g.m;
   g.setb(0x138afc, 0);
   const t = m.u8(ebp + 0x30);
@@ -1292,7 +1292,11 @@ function fireGeneric(g, ebp) {
   }
   let cx = r.cx, dx = r.dx;
   if (t !== 0x26) [cx, dx] = aimSpread(g, ebp, p.ax, p.bx, cx, dx, ((0x80 - a) & 0xffff) >> 2);
-  if (t === 0x26) { g.unsupported(0x582f0, 'type 0x26 fires (FUN_0005968b)'); return false; }
+  if (t === 0x26) { // 0x582f0: FUN_00058362 (the shell sample) is not called for the type 0x26
+    const rec26 = createBeam(g, ebp, p.ax, p.bx, cx, dx, g.b(0xff302)); // FUN_0005968b
+    if (rec26 !== null) m.w8(rec26 + 0x1f, (m.u8(rec26 + 0x1f) + 1) & 0xff);
+    return true;
+  }
   shellSample(g, ebp);
   const rec = createProjectile(g, ebp, p.ax, p.bx, cx, dx, g.b(0xff302));
   if (rec !== null) m.w8(rec + 0x1f, (m.u8(rec + 0x1f) + 1) & 0xff);
