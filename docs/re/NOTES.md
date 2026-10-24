@@ -3291,8 +3291,8 @@ delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events,
   grenades cannot attack ground), 5 (command 5 on the group's leader), 6 (copy +0x28); vehicle class 0xf and 0x26 gated. [static]
 - A group that ends while its squad is in a selection list (0x75f1c..0x76029 FUN_00075f1c): it leaves the list; when it held the selection the next squad's
   leader (the one left, or the nearest of the list by squared distance, [0x10d4c1] / [0x10d4c2]) is selected through FUN_00069200 with [0x10d4c0] = 1 and its
-  group becomes the list's first; then the selected dead unit is deselected (FUN_00069a31 with EBX = the group record). [static; a death in a list needs combat
-  past the danger mood countdown gate 0x45c97 (sim side), so no oracle scenario reaches it: capture wanted]
+  group becomes the list's first; then the selected dead unit is deselected (FUN_00069a31 with EBX = the group record). [oracle: poke list-death-next / -nearest / -unselected,
+  "Static-only items under the oracle" below]
 - Right-button drag scroll (tail.js: 0x69740 start, 0x695e8 continue, 0x6982d end) [oracle: rdrag]: the right press inside the playfield warps the pointer to
   (0xa0, 0x64) screen units through INT 33h function 4 and remembers the view start; while the button is down the cursor's offset from that centre (shifted left
   by the scroll speed setting 0x140f1d: 1 -> x2, else x4) moves the view start (clamped to the map, & ~3 unless 0xf3d3f), the view follows in steps of at least
@@ -3337,7 +3337,7 @@ delivered at the same loop heads to the port and to emu_m2.py `@14741#N` events,
 Every item below has a poke scenario [oracle] (docs/evidence/levels.md "Poke scenarios": 0 bytes outside the classes; negative controls in tests/unit/poke.test.js "negative controls of the gate scenarios").
 
 - **0x577de** [oracle veh-aim-record]: a vehicle with +0x62 bit 3 but no attack order (+0x31 bit 4 and +0x67 bit 7 clear), on a pass with [0xfe91b] != 0: [0xff302] = +0x76 and FUN_00074a95 looks the record's
-  target (+0xe / +0x10) up (engage.js turretTarget); its result and registers are dropped, the turret turn 0x577fb follows. Only ground-point record targets: a unit / group word (0xef1f / 0xfb2e) stays gated, see "Not closed: 0x577de" below.
+  target (+0xe / +0x10) up (engage.js turretTarget); its result and registers are dropped, the turret turn 0x577fb follows. Ground points, unit / group words (0xef1f / 0xfb2e) and the door of a repair bay are all closed since: "0x577de closed" below.
 - **0x629dd** [oracle join-walk-end]: the join walk's end (+0x36 = 0xfffe, 0x7955b, FUN_000629ac) draws +0x7d with FUN_0006f2ec BX = 0x28, CX = the walk step's CX: `MOV CX,[0xf3dbb]` at
   0x79044 / 0x73b49 (the position after the step), 0 after FUN_000793b9 (its LOOP leaves ECX = 0: a leader), unknown for a member with +0x67 bit 3 (that step loads no CX): gated
   (g.walkCx; FUN_0005f36d / FUN_00078d78 / FUN_0007a255 and the walk end code keep CX [static]).
@@ -3355,8 +3355,7 @@ Every item below has a poke scenario [oracle] (docs/evidence/levels.md "Poke sce
   (standing: +0x40 = facing + 4 & 7, +0x41 = (rand & 2) - 1), loses the attacker's +0 byte >> 3 hit points (+0x3a; below 0: FUN_00060a52 with EDI = the victim, EBP = the attacker); crossing a 16 boundary its +0 / +7 lose 5
   (at least 1); then the frame / counter restart while an enemy stays within 2, else the attacker stands. FUN_00060a52 reads EBP for the job object (+0x87 bit 4, +0x36), the type 0x24 object (+0x28 / +0x6f / +0x87) and a gun's
   record (damage.js unitDies(g, edi, ebp)); a victim with a stat record would run FUN_00057224 on the attacker inside FUN_000611fc: gated. States 0xb..0xe are FUN_00069ae2 = RET.
-  States 0x3f / 0x48 / 0x4b: tools/dev/state_writers.py finds no store of these numbers into +0x35 (the immediates are listed, the register stores take 0x20..0x45 from the +0x85 immediates, the type tables
-  0x35..0x3c and the unit's own old state; no `[reg + 0x162e89]` / `[reg + 0x16db09]` (unit table base + 0x35) form occurs in the listing either): 0x3f runs FUN_000258a8 which writes 0x3c over it; they stay gated [static scan, not a proof]. State 0x3c (+0x30 = 0x26 vehicles, FUN_000258a8) belongs to the type 0x26 work.
+  States 0x3c / 0x3f / 0x48 / 0x4b: see "States 0x3c / 0x3f / 0x48 / 0x4b" below (0x3c / 0x3f translated, 0x48 / 0x4b never stored).
 - **Idle / animation states** [oracle idle-states-a / -b, idle-state-16*]: 0x1e 0x24 0x27 0x28 0x2c (both branches) 0x30 0x10 0x11 0x12 6 are equal to the oracle with the fields the handlers read poked into group members
   (a leader or a unit without a group stands at once: FUN_0006149e). State 0x16 (FUN_000608f0, a parked vehicle) found a bug: FUN_00057150 returns CF when a member of the partner's group is within 0x30 pixels
   and the caller leaves on JNC: the vehicle **stays** with a member in reach (the port had it inverted).
@@ -3403,15 +3402,76 @@ the original addresses the oracle must execute) and poke scenarios (tests/unit/p
   (projectiles.js createBeam) makes a record of kind 0x42 (speed 0x10, angle - 0x40 in 1/256 turns). The type's composite sprite routine 0x7ce4d is a bare RET: a type 0x26 unit (+0x79 = 1) that is drawn pops the ECX pushed at
   0x7c8df as the return address; the oracle ends with UC_ERR_INSN_INVALID at pc 0x10b (scenario fire26-flight, not kept). So the original cannot run such a unit in view: the stop at 0x7ce4d is the original's crash, and the click / aim / fire code
   of the type 0x26 (orders.js click26, hud.js 0x19659) is checked at the call level only [oracle: poke ptr26-damaged / -undamaged / -object / -ground call FUN_000192e2 with a type 0x26 unit selected, click26-building / -object / -ground call FUN_00067d9a with the cursor type poked; 0 differing bytes, coverage marks ptr26:* / click26:*; the click scenarios pass EBP = the unit pointer: the partial-EBP write of 0x73113 takes its high word from it].
-- The order end marker of a type 0x24 unit (hud.js orderEndMarker, 0x4d42f): a path ending at an alive type-0 building (a repair bay) gets the marker 0xacb [static: no scenario puts the path end inside the building]; otherwise the unit's own marker
-  word, as for other kinds [oracle: end24, the 0x24 branch taken and left at 0x4d43e].
+- The order end marker of a type 0x24 unit (hud.js orderEndMarker, 0x4d42f): a path ending at an alive type-0 building (a repair bay) gets the marker 0xacb; otherwise the unit's own marker
+  word, as for other kinds [oracle: end24, the 0x24 branch left at 0x4d43e; the branch taken at 0x4d43c: poke endmark24-*, "Static-only items under the oracle" below].
 - Scratch-pad / shared-state note: local/captures/oracle/poke/meta.json is rewritten by every mkpoke run (read at its start, written at its end), so parallel runs lose entries: `node tools/dev/mkpoke.mjs --rehash` rebuilds the sha256 list from the
   files present; POKE_NOCHECK=1 skips the checks for tools/dev/poke_cmp.mjs (which now also knows the fireShell call).
 - Captures wanted (DOSBox, final phase): a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out: frames, speech), a soldier-manned gun (placed by the player) and the click on it, a damaged vehicle on a
   repair bay's door (marker 0xacb, speech), a type 0x24 unit with a path ending at a bay (the end marker), whether a type 0x26 unit can be produced at all (the original would crash when it is drawn).
-- Not closed: 0x577de (a vehicle in the aim state with a stat-record target: FUN_00074a95, then 0x577fb). A damaged jeep (level 15) ordered onto a NON-own repair bay's door takes the attack branch 0x68261 and reaches it. Calling
-  turretTarget there and going on at 0x577fb gave 17 differing bytes against the oracle after 400 passes (one search more in the port: the shot list 0x1cceac, [0xf4138] / [0xf413c]); not bisected, so the gate stays and the scenario was dropped.
-  The click itself (0x68261 -> soldierAttack -> orderTail) is not oracle-checked either.
+- 0x577de: closed, see "0x577de closed" below (the earlier "Not closed" entry is obsolete).
+
+## 0x577de closed (poke veh-aim-*, input attack15; src/game/subsys/turretpos.js, engage.js, vehicles.js)
+
+The earlier translation of 0x577de for unit / group record targets differed from the oracle by 17 bytes after 400 passes (the shot list 0x1cceac, [0xf4138] / [0xf413c]: one search more in the port),
+found with a damaged jeep (level 15) attack-clicking a NON-own repair bay's door. Reproduced as the input scenario `attack15` (tools/dev/scen/gates.mjs: the repair15 scenario without the bays given to
+the player, so the click takes the attack branch 0x68261; fixture local/captures/oracle/input/attack15.emu.bin, the oracle executes 0x68261 and 0x577de).
+
+- Bisect [oracle]: oracle runs of 130 / 150 / 170 / 200 / 300 / 400 passes against the port at the same pass count (emu_m2 --blocks gives the executed blocks): at 200 passes only the shot list buffer differed:
+  the port had 2 records where the oracle had 1 (the list pointer [0x1cd2ac] 8 bytes further), at 300 passes 1 against 0. The oracle's executed blocks at 200 passes: FUN_00074a95 69 calls, 0x74ce4 69, but
+  the search FUN_0007509f (0x74c10) only 3 times; the port searched in all 69 calls.
+- Cause [static, oracle]: the position branch of FUN_00074a95 (0x74ab9) tests for a building door at 0x74bfa with `PUSHAD; CALL FUN_00028baf; POPAD`, and FUN_00028baf starts with `MOV [0xf3e93],AX;
+  MOV [0xf3e95],BX`: it takes the point from the CALLER'S AX / BX, which FUN_00074a95 has not changed since its entry (FUN_00057b13 touches only EDI; the probes before are PUSHAD / POPAD or PUSH / POP of EAX / EBX).
+  At 0x577de AX / BX = the unit's own position (+0x2c / +0x2e), CX / DX = the record's target. So a vehicle (not a computer-player leader) standing at its own bay's door finds that door at ITS position; the port
+  had probed the target. A door found: `CMP CL,[0xfe91d]` (CL = the low byte of the restored ECX, the target's x) equal: 0x74c45 (done), else 0x74ce4 (shoot); no door: 0x74c10, FUN_0007509f with the target.
+  turretPosition now takes the entry AX / BX (the callers of FUN_00074a95 all pass them to turretTarget already). The ground-point case (veh-aim-record) stays equal.
+- The unit / group record targets of 0x577de (+0xe = 0xef1f / 0xfb2e) were translated before and were not the cause; they are oracle-checked now: poke veh-aim-unit (an enemy unit moved next to the jeep: the shot),
+  -unit-far (beyond the range: the approach 0x73457), -group / -group-far (group 136), -own-unit (0x74fc2), -own-group (0x74d7f), -gone-group (+0x13 = 0xff, 0x74d85), -dead-unit (+0x31 bit 2 clear), all 150
+  passes, 0 bytes outside the classes; cover marks turretApproach / turretGroupGone / turretUnitDead / turretOwnUnit / turretOwnGroup / vehAimRecord / turretPos:door. The gate in vehicles.js is gone.
+
+## States 0x3c / 0x3f / 0x48 / 0x4b (src/game/subsys/crewfire.js stateBeam3c, levelunits.js; tools/dev/state_writers.py; poke state3c-*)
+
+Where the state byte [unit + 0x35] is written [static; exhaustive over the listing: a scan of every `0x35]` operand finds only the form `[reg + 0x35]`; word / dword stores covering the byte were checked too]:
+- immediates: the list printed by tools/dev/state_writers.py. 0x3f, 0x48 and 0x4b are in none of them (0x3c: 0x73526 and 0x258b1);
+- register stores: 0x4b336 (the spare path unit, AL = 2 / 9), 0x57fc7 (0x17 / 0x2e), 0x61547 (the byte +0x85, which only immediates set: 0x1a..0x2d, 0x43..0x45; no register store into +0x85 exists), 0x736be / 0x73706
+  (XCHG / restore of the state saved at 0x736a9 itself), 0x7ad63 and 0x7b355 (by the unit kind: 6 -> 9, 0x19 -> 0x36, 0x1e -> 0x37, 0x18 -> 0x35, 0x20 -> 0x38, 0x22 -> 0x3a, 0x24 -> 0x3b, 0x26 -> 0x3c, else 0x35 /
+  0x36), 0x7b807 (BL from the order table: FUN_0007b839 -> 0x7ab60); the stores at 0x2c99d, 0x33973, 0x34063, 0x34a5c are the colour / picture tables of another record (EDI records with 0x30..0x3b fields), not units;
+- word / dword stores over +0x35: `word [EBP + 0x34]` = 0 (0x2587f, 0x3f361, 0x3f693) or 0x44 (0x412b3, 0x415b3, 0x4207d: state 0 / 0x44); the dword stores at +0x34 (0x63e7e writes the group record's +0x34 = the
+  object pointer; 0x2c5a4, 0xab66e, ... are other tables) are not units.
+So **0x3f and 0x48 are never stored** and **0x4b is not a state**: the table at static 0x1391f4 has 0x4b entries (states 0 .. 0x4a); the dword at index 0x4b is the first entry of the table after it (0x139320, the
+movement steppers: FUN_00079e06 for 0x4b, 0x79e7b, 0x79ef0), so a state byte above 0x4a would jump into the steppers. 0x3f only appears as a state a vehicle is restored to (0x736e8) and has the same handler as 0x3c.
+
+State 0x3c (and the table entry 0x3f) = FUN_000258a8, stored (0x73526, 0x7ad5d, 0x7b349) only for `+0x30 == 0x26`. Such a unit does not occur in the campaign [static + a scan of the 20 levels' start states
+(tools-less node script over tests/unit/levels.js levelSetupFromCapture)]: the start units' kinds are a subset of {0, 4, 5, 6, 0x15, 0x16, 0x17, 0x19, 0x1e, 0x22, 0x24} (level 20 has one 0x24; 0x20 and 0x26 none), and no level
+has an object record of type 0x24, 0x25 or 0x26 (the types present: 0x0 5 8 9 0xa 0xb 0xc 0x11 0x12 0x13 0x15..0x18 0x1a 0x1c 0x1d 0x1f 0x21 0x23 0x27..0x2b 0x2e 0x2f 0x30..0x39 0x3c 0x3d 0x4b); the boarding path (enterObject)
+needs the object type's pointer class 0x10746f[type] != 0 (type 0x26: 0). The original also cannot draw such a unit (the composite sprite routine 0x7ce4d is a bare RET, "Level 1 input gates closed", type 0x26).
+Translated anyway (crewfire.js stateBeam3c, registered for 0x3c and 0x3f): state 9, FUN_00057466 (vehicleUpdate), state 0x3c again; with +0x87 bit 1: the turret facing +1 & 7 (stat record +0x15), the point = muzzle
+(FUN_0005872b / 0x587ef) + the word pair 0x11deb8 [facing] (x) / 0x11deba (y), two beams FUN_0005968b (createBeam, size +0x76), +0x8e counts down (below 0x80: DEC, else bit 1 cleared); then a building-record target
+(+0x28 != 0x2084) with +0x1a == +0x1c ends the group's order (FUN_00057379 with EAX = [0xf3f84], +0x31 bit 4 cleared) [oracle: poke state3c-idle (40 passes), state3c-burst / -order-end / -damaged (3 passes: the beams
+are in flight; 0 bytes outside the classes), negative controls in poke.test.js]. Not translated: the beams' impact (kind 0x42 projectiles: 0x589f9 -> FUN_00082e0c with [0x13c942] = 0xff -> 0x83227 / FUN_00083508,
+FUN_0007e1e0, FUN_00082cb4: the beam adds its damage to a building's +0x1c up to +0x1a, a repair) stays gated (projectiles.js impact, blast.js explosion), as does the draw of such a unit. State 0x48 (FUN_00063f98: +0x32 + 1,
+at 9 FUN_0007979d = becomeVehicle with the dispatcher's ESI as the object record, which is not known) is never stored and stays gated.
+
+## Static-only items under the oracle (poke endmark24-*, boarded-*, list-death-*; src/game/subsys/hud.js, orders.js, walk.js, territory.js)
+
+- Type 0x24 end marker inside a type-0 building (hud.js orderEndMarker, 0x4d42f..0x4d49e) [oracle: call scenarios of FUN_0004d424 on the jeep (unit 5) made kind 0x24 with +0xa3 = 0xabb and building 3 made type 0
+  (a repair bay, alive, footprint 5 x (4 - 2) cells at (688, 912)): endmark24-in (the path end (704, 928) inside: the marker word is 0xacb + the animation step, the oracle's [0x13527c] = 0xacc), -out (outside: 0xabc),
+  -wrecked (+0x1c = 0: FUN_00028e6e skips it), -type8 (not a repair bay: FUN_00028cce gives CLC), endmark22-in (a kind 0x22 unit with the same end point: no repair marker); 0 bytes outside the classes, mark
+  hud:endMarker24]. The branch can only be told apart from the unit's own marker word when +0xa3 is not already 0xacb, and the repair orders store 0xacb there: so end24 (a repair order) never showed it. An
+  input scenario was tried first: a kind 0x24 unit's ground click is mostly the "no" pointer or deselects (click24 -> release -> orderTail), and the path end of a repair order lies at the door, below the footprint
+  (a type 0 box drops its last 2 rows, FUN_00028e6e), so only a call-level scenario reaches the branch. Whether a real path of a kind 0x24 unit can end inside an alive repair bay stays [static].
+- Command 5 / 0xfb for a boarded unit (class +0x79 = 2) (orders.js issueCommand 0x46b88, unitCommand 0x46f8e, walk.js orderDone 0x7b470, territory.js fn46a75): FUN_00075882 is `NOP; RET` and FUN_0007586c (for class 2 and
+  AL = 5 / 0xfb it CALLs it, else RETs) therefore changes nothing but the flags; the translations had only gated it. The one real difference is at 0x46a91: a class 2 unit with command 5 jumps to 0x46b88 -> 0x46b8d,
+  which SKIPS the [0x134e88] test (the immediate branch 0x46bd3) and the multiplayer gate 0x46aab; 0x46ba8 tests [0xfe91e] again before the team-1 queue. [oracle: poke boarded-issue (the player's gun u9, FUN_00046a75
+  called with [0xff210] = 5, [0xf4048] = u9, the point word 0xd80, (470, 1080)), -134 ([0x134e88] = 1: the command executes the normal way, [0x1d5abb] = 1, not the immediate branch), -team1 (the enemy gun u19:
+  queued, FUN_000965f4), boarded-issue-cpu / -cpu-134 (the computer player's copy, territory.js fn46a75), boarded-group-order (FUN_0007b3b5 on the gun whose own order 5 aims at a dead unit while its group's order 5
+  on an enemy group stays: the leader takes the group's order at 0x7b467); call-level, 0 passes, 0 bytes outside the classes; marks boarded:issue / :command / :groupOrder / :cpuIssue]. What the original does with
+  such a unit one pass later: the order step reaches 0x7ae23 (order 5 for a gun: JMP 0x646f2, the fatal error screen) and the port keeps that gate. No click gives a gun command 5 (its attack click on an enemy gun in range
+  is command 2, found by an input scenario that was not kept) and the box select never lists guns or kind 0x24 units (orders.js skips them), so the command only comes from the computer player's queue; in the original
+  it ends in the fatal error screen.
+- A squad dying inside a selection list (orders.js groupLeavesList, 0x75f1c..0x76029, called from board.js groupEmpty 0x75e2c) [oracle: the enemy soldier unit 1 (state 3, frame 3) kills the player's soldier unit 4 (alone
+  in group 1, 2 hit points) 12 pixels north of it, selection list 0 poked: list-death-next ({1, 2} and unit 4 selected: the list dissolves, DH = 2 -> group 2's leader is selected, FUN_00069200, FUN_0006d967),
+  list-death-nearest ({1, 2, 4}: the nearest leader by squared distance, the jeep unit 5), list-death-unselected (the dying unit is not the selection: the group only leaves the list); 3 passes, 0 bytes outside the
+  classes; marks listDeath / listDeathNearest]. No combat was needed: the melee-kill scenario with the roles swapped.
 
 ## Late-level divergences bisected (tests/unit/poke.test.js l16-late, l18-late, l18-trails, l7-late-ail; videoscenarios svga_l5)
 

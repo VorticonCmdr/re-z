@@ -1,5 +1,6 @@
 # Current status
 
+_Last updated: 2026-10-24 (0x577de closed for unit / group / door targets; state 0x3c translated; oracle coverage of the boarded-command, selection-list-death and 0x24 end-marker items; docs/re/NOTES.md "Static-only items under the oracle")._
 _Last updated: 2026-10-22 (level 1 whole games: a scripted player wins and loses level 1 in strict play, equal to the oracle; docs/re/NOTES.md "Level 1 whole games")._
 _Last updated: 2026-10-21 (graphics: every pass of every level's strict run equals the oracle's video in SVGA and VGA; VGA dialogs, Game Control's mode switch, stepped loading screen)._
 _Last updated: 2026-10-21 (economy: production, repair, destroyed buildings, barrels); earlier 2026-10-19 (in-game UI: menu with Game / Sound Control, saved games, F-keys, panel and bottom-bar buttons, radar tooltip and rings, production panel, selection kinds, drawn dialog boxes; earlier: the front end on the screen, leaving a level)._
@@ -188,13 +189,13 @@ Closed (oracle-equal in tests/unit/poke.test.js): the turret position targets 0x
 death of type 0x24 units 0x60a9d and of crewed vehicles, the object takeover 0x791a0 with states 0x3d / 0x3e / 0x40 and the walk end 0x794d0, vehicle 0x20 state 0x38 and its crew fire, the bridge explosion 0x83192, the route planner carry 0x4bac1, the particle landing
 BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt.
 Closed since (docs/re/NOTES.md "Gates in unit states and callbacks closed against the oracle"; poke scenarios veh-aim-record, join-walk-end, danger-notice-expiry, particle-life-*, melee-hit / -kill,
-idle-states-a / -b, idle-state-16*, tank-burst, building-damage-t5 / t6 / t7, kind24-*): 0x577de for ground-point record targets (unit / group words stay gated: another agent's jeep-on-a-bay case differed), 0x629dd (the join walk's end:
+idle-states-a / -b, idle-state-16*, tank-burst, building-damage-t5 / t6 / t7, kind24-*): 0x577de for every record target (ground point, unit / group words, the repair-bay door of a non-own bay: the differing search was FUN_00028baf at 0x74bfa taking the entry AX / BX, the unit's position, not the target; poke veh-aim-*, input attack15), 0x629dd (the join walk's end:
 the walk step's CX), 0x45c97 after the attack notice, the particle life expiry callbacks 0x6b734 / 0x6b87f (the previous iteration's AX / BX), unit state 3 (FUN_00060835, melee) and the RET states 0xb..0xe, the idle
 animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16 (a real bug found: the parked-vehicle check FUN_00057150 was inverted), the tank burst FUN_0001f6b8 (the high word of EBX), building types 5 / 6 / 7
 (type 3's table entry is 0xffffffff: the original crashes), unit kind 0x24 leaving its record FUN_00077f57 (team 0 and the computer player's command queue FUN_000965f4), the selected worker's release 0x77f47.
 Closed since (docs/re/NOTES.md "Late-level divergences"): level 16 (FUN_00062935 takes AL left by the water test), level 18 and SVGA 18 / VGA 20 effects (missile trail angle EBP + 0x18 = 0x18134c), level 7 late (oracle stub, not a port bug; fixture with --ail-returns), SVGA level 6 mark row, SVGA level 5 click scenario (no longer reproduces); tests poke.test.js, lateframes.test.js, videoscenarios svga_l5.
 Open, in priority order: (1)-(2) closed (see the line above); (3) closed (particle life expiry); (4) kind 0x26: closed (its shell / aim / pointer / click equal the oracle at the call, 0x7ce4d is the original's crash: docs/re/NOTES.md "Level 1 input gates closed");
-(5) 0x577de for unit / group record targets (a first translation differed from the oracle by one search after a jeep's attack click on a non-own repair bay, docs/re/NOTES.md); (6) states 0x3c / 0x3f, 0x48 (no store of 0x3f / 0x48 / 0x4b into the state byte found by tools/dev/state_writers.py; 0x3c is type 0x26's FUN_000258a8); remaining register leaks: a join walk of a member with +0x67 bit 3, a melee kill of a unit with a stat record, the computer player's command queue full at a worker's leave, the particle loop's BX after a rotozoom call. Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
+(5) 0x577de: closed (the jeep-on-a-bay divergence was the door probe's registers, docs/re/NOTES.md "0x577de closed"); (6) states 0x3c / 0x3f / 0x48 / 0x4b: 0x3c / 0x3f translated (type 0x26 only: no level, object record or production makes such a unit; the beam's impact 0x589f9 / 0x83227 stays gated), 0x48 and 0x4b are never stored [static, exhaustive scan: docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b"]; remaining register leaks: a join walk of a member with +0x67 bit 3, a melee kill of a unit with a stat record, the computer player's command queue full at a worker's leave, the particle loop's BX after a rotozoom call. Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
 (frames and the speech), level 16 / 18 after 2900 / 7100 passes.
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
@@ -300,13 +301,15 @@ local/captures/oracle/input via tools/dev/input_fixture.mjs, scenarios tools/dev
 - 0x73041 beyond the marker order: nothing is gated there (flag1 / flag2 equal the oracle); 0x73113 (blocked target) is covered by scenario `blockedobj` [oracle] (`blocked` in block.mjs never reached it: the "no" pointer ends such a click).
 
 Remaining gates for level 1 in priority order: (1) the simulation's gates the input reaches (other agent): 0x45c97 danger mood countdown,
-0x57f0b / 0x57e4f / 0x577de vehicles (aim at record target FUN_00074a95, run over), 0x850e9 vehicle destroyed by a blast, the gun's turret
+0x57f0b / 0x57e4f vehicles (run over; 0x577de closed), 0x850e9 vehicle destroyed by a blast, the gun's turret
 0x74ab9 / 0x76af4 / 0x76888 once a soldier mans it, unit states 0x20 / 0x2c / 0x43 / 0x47 (0x61f71, 0x62281, 0x6175c, 0x7455d), 0x629dd, death of a
 type 0x24 unit 0x60a9d, explosion on a bridge 0x83192 (several since closed by the late-level work above); (2) player input: closed, see the "Level 1 whole games" paragraph
-(crew leaving, 0x194c4, 0x794af, gun against gun); open only: the command 5 / 0xfb for a boarded unit (0x46b88, 0x7587c: FUN_00075882), a squad dying inside a selection list
-(0x75f1c). Captures wanted: DOSBox: a gun manned by a soldier (a player-placed gun) and the click on it (cursor type 5, order 0xd: the oracle has it only for the fort gun
-poked as manned, scenario gunhover), a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out), a squad dying inside a selection
-list (0x75f1c), a damaged vehicle ordered onto a repair bay's door (the marker 0xacb and the speech).
+(crew leaving, 0x194c4, 0x794af, gun against gun); the three static-only items are now oracle-checked (docs/re/NOTES.md "Static-only items under the oracle"): the command 5 / 0xfb for a boarded
+unit (0x46b88, 0x7587c: FUN_00075882 is NOP / RET; poke boarded-*), a squad dying inside a selection list (0x75f1c; poke list-death-*), the type 0x24 end marker inside a type-0 building (0x4d43c;
+poke endmark24-*). Captures wanted: DOSBox: a gun manned by a soldier (a player-placed gun) and the click on it (cursor type 5, order 0xd: the oracle has it only for the fort gun
+poked as manned, scenario gunhover), a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out), a damaged vehicle ordered onto a repair bay's
+door (the marker 0xacb and the speech). Unit states 0x3c / 0x3f / 0x48 / 0x4b: docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b": 0x3c / 0x3f are the type 0x26 routine (translated; a kind no level creates),
+0x48 and 0x4b are never stored (0x4b is not a state).
 
 ## Known limitations / approximations
 
