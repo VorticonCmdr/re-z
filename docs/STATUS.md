@@ -186,11 +186,11 @@ and speech (levels 4, 9, 17).
 Every level 1..20 now reaches its level end in strict mode (levels 14, 15, 18 do not end idle: 9000 passes without a stop); the generic `raid` strategy (tools/dev/strategies.mjs) ran 3000..6000 strict passes on levels 2, 5, 7, 11, 12, 13, 15, 17, 19, 20 without a stop.
 Closed (oracle-equal in tests/unit/poke.test.js): the turret position targets 0x74ab9 (guns and vehicles ordered at ground, FUN_0007509f), own-team turret targets, the shell lead carry, unit states 0x41 / 0x47 / 0x43 / 0x29 / 0x20, the blast flag damage 0x8536d,
 death of type 0x24 units 0x60a9d and of crewed vehicles, the object takeover 0x791a0 with states 0x3d / 0x3e / 0x40 and the walk end 0x794d0, vehicle 0x20 state 0x38 and its crew fire, the bridge explosion 0x83192, the route planner carry 0x4bac1, the particle landing
-BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt. [static only: the other idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16, the 0x794af EAX
-(= the sector word of FUN_00078d78), the tank burst FUN_0001f6b8, the selected unit's release 0x77f47.]
+BX (barrel pieces, fort debris), the random event 0x42fab, the vehicle destroyed by a blast 0x850e9, a soldier killed by a blast, level 1 buildings of types 8 / 4 destroyed and rebuilt. [static only: the other idle animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16,
+the tank burst FUN_0001f6b8, the selected unit's release 0x77f47.]
 Open, in priority order: (1) level 16 (2 bytes of unit 10, idle animation fields +0x7f / +0x86 after 2940 passes from 2841) and level 18 (6 bytes at 0x1eb0e8 / 0x1eb0f8 after 2500 passes) differ from the oracle: first divergent pass not bisected;
-(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: 0x7ce4d, FUN_0007533e / 0x582f0;
-(5) 0x577de (vehicle aims at its record target), 0x629dd, 0x45c97 after the attack notice; (6) states 3 (FUN_00060835), 0x3c / 0x3f, 0x48; (7) FUN_00077f57 (type 0x24 leaves its record). Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
+(2) level 7 late: the oracle's sample channel table (speech.js doRepeatedSounds, AIL pan) differs from the port's; (3) particle life expiry callbacks (0x6b734 / 0x6b87f by life: the previous iteration's AX / BX); (4) kind 0x26: closed (its shell / aim / pointer / click equal the oracle at the call, 0x7ce4d is the original's crash: docs/re/NOTES.md "Level 1 input gates closed");
+(5) 0x577de (vehicle aims at its record target; a first translation differed from the oracle by one search after a jeep's attack click on a non-own repair bay, docs/re/NOTES.md), 0x629dd, 0x45c97 after the attack notice; (6) states 3 (FUN_00060835), 0x3c / 0x3f, 0x48; (7) FUN_00077f57 (type 0x24 leaves its record). Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
 (frames and the speech), level 16 / 18 after 2900 / 7100 passes.
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
@@ -204,7 +204,7 @@ input scenarios crewout / gunhover / gunhover2, poke order3-*), the pointer over
 gungun / gungunfar), the repair order 0x682e5 (repair15), the move onto an object that is not a hulk (0x7307c: objmove) and the blocked target 0x73113 (blockedobj), all equal to
 the oracle. Vehicle orders of kinds 6 / 0x18 / 0x19 / 0x1e / 0x22 (0x68221) were already covered by jeep9 / tank3 / medium14 / armour15. Left: the type 0x26 unit (a bare RET composite
 sprite routine: the original CRASHES when a type 0x26 unit with +0x79 = 1 is drawn [oracle: UC_ERR_INSN_INVALID], so the type cannot exist in a working game; its shell / aim code
-FUN_0007533e / FUN_0005968b is translated and equal to the oracle at the call, but never run over passes), the end marker of a type 0x24 unit whose order ends at an alive type-0
+FUN_0007533e / FUN_0005968b and its pointer / click code are translated and equal to the oracle at the call (poke fire26-*, ptr26-*, click26-*), but never run over passes), the end marker of a type 0x24 unit whose order ends at an alive type-0
 building (0x4d43c, [static]), orders 8 / 9 / 0xb (bare RETs: a crash in the original, never issued). Level 2..20 idle stops: table above.
 Captures wanted (DOSBox, final verify phase): a real human win of level 1 (fort capture, results screen picture + DAC, \hiscore\hisc.dat as written), the pointer shapes of
 the grenade squad (cursor types 0..8 at the twelve targets), the production panel of a captured vehicle / robot factory with the item list (items 8 6 4 18 13 1 9 10 14 2 at
@@ -286,14 +286,14 @@ local/captures/oracle/input via tools/dev/input_fixture.mjs, scenarios tools/dev
 - 0x68113 fort camera banner [oracle banner]; ground-attack lists with class 0xf / 0xd (0x6d681, 0x6d6c1, 0x6d739; [oracle gatkf, gatkk]; the
   box / building probe 0x6d71f [static]); terrain class table of class 0xf / kind 0x26 units (FUN_00019e97 was duplicated with a gate);
 - pointers: gun over a class 0x2b box record (0x1983d, level 9) [oracle boxptr2], vehicle over its own building door (0x197af) [oracle door15 /
-  door15h], kind 0x24 [oracle kind24, repair24, box24: pointer, repair order 0x68537, box order 0x684ea, FUN_000731f2], kinds 0x26 and 0x20 [static];
-- clicks / orders of kinds 0x24 [oracle] and 0x26 [static] (orders.js click24 / click26, also as attack clicks), cursor type 5 over the selected gun
-  (0x19cdb, 0x67f3a: [static], needs a manned gun, its order 0xd stays gated in unitorders.js);
+  door15h], kind 0x24 [oracle kind24, repair24, box24: pointer, repair order 0x68537, box order 0x684ea, FUN_000731f2], kind 0x20 [oracle: kind20 / kind20free / kind20obj / crewout], kind 0x26 [oracle at the call: poke ptr26-* / click26-* / fire26-*];
+- clicks / orders of kinds 0x24 [oracle] and 0x26 [oracle at the call: click26-building / -object / -ground] (orders.js click24 / click26, also as attack clicks), cursor type 5 over the
+  selected gun (0x19cdb, 0x67f3a, order 0xd: [oracle: gunhover, gunhover2; the fort gun poked as manned and moved off the fort floor]);
 - route planner failure 0x4bac1 (a full waypoint pool: CF, the results of the first and the last FUN_0004bd84 are not tested) [static];
 - vehicle sessions of other levels (select, pointer sweep, two move orders) equal the oracle: level 9 jeep, level 3 kind 0x1e, level 14 kind 0x19, level 15
   kind 0x22 (jeep9, tank3, medium14, armour15); differential GEN fuzz sessions (tools/dev/fuzz_input.mjs GEN=1 STRICT=1 EMITFILE, the view moves
   delivered to the oracle as poke events, tests/unit/scen.js poke) on levels 2..13 (all mix, 600 passes) equal the oracle.
-- 0x73041 beyond the marker order: nothing is gated there (flag1 / flag2 equal the oracle); 0x73113 (blocked target) is covered by scenario `blocked`.
+- 0x73041 beyond the marker order: nothing is gated there (flag1 / flag2 equal the oracle); 0x73113 (blocked target) is covered by scenario `blockedobj` [oracle] (`blocked` in block.mjs never reached it: the "no" pointer ends such a click).
 
 Remaining gates for level 1 in priority order: (1) the simulation's gates the input reaches (other agent): 0x45c97 danger mood countdown,
 0x57f0b / 0x57e4f / 0x577de vehicles (aim at record target FUN_00074a95, run over), 0x850e9 vehicle destroyed by a blast, the gun's turret

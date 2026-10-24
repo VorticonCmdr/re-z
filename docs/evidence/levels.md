@@ -269,6 +269,8 @@ missing order are detected (first scenario). Dev: `node tools/dev/poke_run.mjs N
 | order7-noop, orderE-noop | level 1 start | 30 | the POP EBX / RET order handlers 7 and 0xe |
 | passenger-spot | level 1 start | 60 | a member in a vehicle slot ends its walk with an empty path (0x794af: FUN_000773d5 gives AX = BX = 0) |
 | fire26-object, -offset, -none, -building | level 1 pass 4290 | 0 (the call) | FUN_00058255 called for the jeep made a type 0x26 (target 0x2084, an object near the ground target / beside it / none, or a damaged building): 0x74b38, FUN_0007533e, FUN_0005968b |
+| ptr26-damaged, -undamaged, -object, -ground | level 1 pass 4290 (view and pointer poked) | 0 (the call) | FUN_000192e2 called with the jeep made a selected type 0x26: the pointer over an own damaged / undamaged building (the power station made the player's), an object, plain ground (0x19659) |
+| click26-building, -object, -ground | level 1 pass 4290 | 0 (the call) | FUN_00067d9a (the left click) for the same: the building as the target, the object target 0x2084, the move order |
 
 Found by these comparisons: the weapon range of a soldier kind without a stat record reads the byte at linear 4 (the vector table: DOSBox 0xf4); FUN_00063c30 clears the WORD +0x36 of the members (not +0x8a); the message bar's text
 pointer of FUN_00012564 is a relocated immediate; FUN_0004bd84's carry is ignored by the route planner for its first and last waypoint.

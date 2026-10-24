@@ -1397,9 +1397,10 @@ export function click26(g, ebp, cl0) {
     g.setb(0x1078be, 4);
     const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
     g.setb(0x1078be, 0);
-    if (near === null) { orderTail(g, cl0, ax, bx); return; } // 0x6833b: 0x6827b
+    if (near === null) { cover('click26:ground'); orderTail(g, cl0, ax, bx); return; } // 0x6833b: 0x6827b
     g.setd(0x1eed58, near);
     m.w32(ebp + 0x28, 0x2084);
+    cover('click26:object');
     attack();
     return;
   }
@@ -1412,6 +1413,7 @@ export function click26(g, ebp, cl0) {
   if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) !== g.b(0xfe91d)) { moveOn(); return; }
   if (m.s16(rec + 0x1a) <= m.s16(rec + 0x1c)) { moveOn(); return; }
   m.w32(ebp + 0x28, rec);
+  cover('click26:building');
   const te = S(0xd6120) + ((0x4a * m.u8(rec + 4)) & 0xffff);
   px = (((m.u8(te + 0x30) << 3) - 8) + m.u16(rec)) & 0xffff;
   py = (((m.u8(te + 0x31) << 3) - 8) + m.u16(rec + 2)) & 0xffff;

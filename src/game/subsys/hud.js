@@ -246,15 +246,17 @@ function pointerWithSelection(g) {
           if (buildingAtUS(g, ax, bx, false) !== null) { // FUN_00028e6e
             const rec = g.d(0xf4154);
             if ((m.u8(m.u32(rec + 0x1e) + 8) & 3) === g.b(0xfe91d)) {
-              if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) return noPointer(g);
+              if (m.u16(rec + 0x1a) === m.u16(rec + 0x1c)) { cover('ptr26:undamaged'); return noPointer(g); }
+              cover('ptr26:damaged');
               return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5); // 0x19e3c
             }
           }
           g.setb(0x1078be, 4);
           const near = objectNear(g, g.w(0xf3e93), g.w(0xf3e95)); // FUN_000754da
           g.setb(0x1078be, 0);
-          if (near !== null) return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5);
-          if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) return noPointer(g);
+          if (near !== null) { cover('ptr26:object'); return shapeWithPreview(g, 4, 0x2c, 0xfffb, 0xfff5); }
+          if (targetBlocked(g, g.w(0xf3e93), g.w(0xf3e95))) { cover('ptr26:blocked'); return noPointer(g); }
+          cover('ptr26:ground');
           pc = 0x19d9f;
         }
         break;
