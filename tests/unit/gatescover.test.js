@@ -19,6 +19,8 @@ const CASES = [
   { ref: `${G}#gunhover2`, level: 1, passes: 260, keys: ['crew:gunLeaves'] },
   // the click on the door of an own repair bay with a damaged vehicle: the repair order (0x682e5, order word 0xacb)
   { ref: `${G}#repair15`, level: 15, passes: 400, keys: ['click:repair'] },
+  // the damaged jeep ordered onto the door of another team's repair bay: the attack order, then 0x577de finds the door at the jeep's position (FUN_00028baf with the entry AX / BX)
+  { ref: `${G}#attack15`, level: 15, passes: 400, keys: ['vehAimRecord', 'turretPos:door'] },
   // the move order onto an object that is not a hulk (0x7307c falls through to 0x730cf) and the blocked-target stop 0x73113
   { ref: 'tools/dev/scen/block.mjs#objmove', level: 1, passes: 260, keys: ['move:object'] },
   { ref: 'tools/dev/scen/block.mjs#blockedobj', level: 1, passes: 260, keys: ['move:object', 'move:blocked'] },
