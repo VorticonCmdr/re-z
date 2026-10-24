@@ -1,6 +1,7 @@
 // Main-loop pointer and selection HUD subsystems: state effects (static addresses in
 // comments); drawing state through Draw (src/game/subsys/draw.js).
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { register, IMPL } from '../pass.js';
 import { polyline, line as polyLine } from './polyline.js';
 import { Draw, s16, digits69d5a, text44211 } from './draw.js';
@@ -13,6 +14,7 @@ import { buildingDoorAt, fortEntranceAt, fortRectBlocks, boxRecordAt, outOfRange
 import { objectBox as attackableObjectAt, terrainClass, targetUnit, boxRecordPlainAt } from './ordercheck.js';
 import { planRoute } from './route.js';
 import { nearestMember } from './engage.js';
+import { cannotLeave } from './crew.js';
 
 // ---- selection / pointer HUD ----------------------------------------------------------
 // The paths below run only with a selection, a pointed unit/object, a drag box, a held
@@ -154,7 +156,12 @@ export function drawCursorType(g) {
           return;
         }
         if (m.u8(sel + 0x30) === 0x20) {
-          g.unsupported(0x194c4, 'pointer over the selected unit in state 0x20');
+          // 0x194c4: a kind 0x20 vehicle: the crew can step out (FUN_00063d3f) and no object lies at the vehicle's position
+          // (FUN_000291d1): the cursor 5 (0x19cdb); an object there: the "no" pointer; the crew cannot: the select pointer
+          if (cannotLeave(g, sel)) { cover('hud:crewPointer:select'); selectCursor(g); return; }
+          if (objectAt(g, m.u16(sel + 0x2c), m.u16(sel + 0x2e)) !== null) { cover('hud:crewPointer:no'); noPointer(g); return; }
+          cover('hud:crewPointer:5');
+          shapeWithPreview(g, 5, 0xa, 0xfff9, 0xffff); // 0x19cdb
           return;
         }
         if (m.u8(sel + 0x79) !== 2 || (m.u8(m.u32(sel + 0x10) + 0x81) & 0x7f) === 0x10 ||

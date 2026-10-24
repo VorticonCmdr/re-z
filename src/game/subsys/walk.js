@@ -1336,7 +1336,7 @@ export function walkStep(g, ebp) {
 }
 
 // FUN_000775fd: the walk back is over: soldiers stand (state 1); a pending order resumes
-function walkBackDone(g, ebp) {
+export function walkBackDone(g, ebp) {
   const m = g.m;
   m.w8(ebp + 0x87, m.u8(ebp + 0x87) & 0xf7);
   const ebx = g.d(0xf3f84);

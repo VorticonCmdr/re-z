@@ -7,7 +7,8 @@ import { S } from '../memory.js';
 import { rand } from '../core.js';
 import { randRange } from './fxcommon.js';
 import { stopUnit } from './orders.js';
-import { leaveSlot, followPath, newWaypoint, directionTo } from './movement.js';
+import { leaveSlot, followPath, newWaypoint, directionTo, startMove } from './movement.js';
+import { stepOut, gunCrewBack } from './crew.js';
 import { groupSum78d2a } from './control.js';
 import { buildingAt } from './unitsprites.js';
 import { setGroupOrderWord } from '../spawn.js';
@@ -17,7 +18,7 @@ import { orderAttack } from './attackorder.js';
 
 // 0x7ad19: driving state of a vehicle by type (+0x30); others 0x35
 const VEHICLE_STATE = new Map([[6, 9], [0x19, 0x36], [0x1e, 0x37], [0x20, 0x38], [0x22, 0x3a], [0x24, 0x3b], [0x26, 0x3c]]);
-import { boarding, orderDone } from './walk.js';
+import { boarding, orderDone, walkBackDone } from './walk.js';
 
 const UNIT0 = 0x162e54;
 const s8 = (v) => (v << 24) >> 24;
@@ -425,12 +426,72 @@ function orderGunRelease(g, ebp) {
   return m.u8(ebp + 0x35);
 }
 
+// Order handler 3 (FUN_0007b1e1): walk to the position of the unit whose index is the order word +0x50 (the unit lets go of its vehicle
+// slot first, FUN_000612c6); already there / cannot walk (CF): the order is complete (FUN_0007b3b5, the state is kept), else the order
+// is pending (+0x5a negated) and the walking state 2 runs on
+function orderGoToUnit(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xdf);
+  const target = S(UNIT0) + ((0xb8 * m.u16(ebp + 0x50)) & 0xffff);
+  const ax = m.u16(target + 0x2c), bx = m.u16(target + 0x2e);
+  leaveSlot(g, ebp);
+  if (startMove(g, ebp, ax, bx)) {
+    orderDone(g, ebp);
+    return undefined;
+  }
+  m.w8(ebp + 0x5a, (-m.u8(ebp + 0x5a)) & 0xff);
+  return 2;
+}
+
+// Order handler 0xd (FUN_0007b6a8, the click on the selected unit: its crew leaves): the group's move order is over (+0x3a = 0, order
+// word 0xabb); a soldier-class unit that is a vehicle steps out (FUN_00063da5, state 0x40 for the whole group; CF = no free side: the
+// state is kept); a gun (+0x79 = 2) gives the gun object back and its crew soldier stands (FUN_0007ad8a, FUN_000775fd), +0x99 = the
+// object's index, state 1. No object record: the original divides by zero
+function orderLeave(g, ebp) {
+  const m = g.m;
+  m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xdf);
+  const grp = g.d(0xf3f84);
+  m.w8(ebp + 0xb1, m.u8(ebp + 0xb1) & 0xfe);
+  setGroupOrderWord(g, ebp); // FUN_00069da3
+  m.w8(grp + 0x3a, 0);
+  m.w8(ebp + 0x5a, 0);
+  if (m.u8(ebp + 0x79) !== 2) {
+    if (stepOut(g, ebp)) return undefined;
+    return 0x40;
+  }
+  g.setd(0x139390, 0);
+  gunCrewBack(g, ebp);
+  walkBackDone(g, ebp);
+  const obj = g.d(0x139390);
+  if (obj === 0) {
+    g.unsupported(0x7b714, 'order 0xd of a gun without a new object record (DIV AL by zero)');
+    return undefined;
+  }
+  m.w8(ebp + 0x99, Math.floor(((obj - S(0x1b188c)) & 0xffff) / 0x28) & 0xff);
+  return 1;
+}
+
+// Handlers that only POP EBX / RET (orders 6, 7, 0xa, 0xe: FUN_0007ab5e, FUN_0007b3b2, FUN_0007ab5a, FUN_0007ab5c): nothing happens
+const orderNone = () => undefined;
+// Orders 8, 9 and 0xb end in a bare RET (0x7ab58, 0x7ab59, 0x7a6cb) without the POP EBX the order step pushed: the return goes to the
+// pushed state byte as an address (a crash); no order step sets them
+const orderCrash = (addr) => (g) => { g.unsupported(addr, 'order handler RET without POP EBX'); return undefined; };
+
 const ORDER_HANDLERS = new Map([
   [1, orderMove],
   [2, orderAim],
+  [3, orderGoToUnit],
   [4, orderGunRelease],
   [5, (g, ebp) => orderAttack(g, ebp, orderMove)], // FUN_0007ae1d (attackorder.js)
+  [6, orderNone],
+  [7, orderNone],
+  [8, orderCrash(0x7ab58)],
+  [9, orderCrash(0x7ab59)],
+  [0xa, orderNone],
+  [0xb, orderCrash(0x7a6cb)],
   [0xc, orderCritter],
+  [0xd, orderLeave],
+  [0xe, orderNone],
 ]);
 
 // ---- unit states started by selections and orders --------------------------------------

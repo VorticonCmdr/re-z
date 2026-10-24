@@ -18,7 +18,7 @@ import { isLiveEnemy } from './vehicles.js';
 import { engage } from './engage.js';
 import { objectBox, boxRecordPlain, terrainClass } from './ordercheck.js';
 import { enemyClick, soldierAttack, vehicleClick } from './attackclick.js';
-import { boxRecordAt, buildingDoorAt } from './probe.js';
+import { boxRecordAt, buildingDoorAt, objectNear } from './probe.js';
 import { groupSum78d2a } from './control.js';
 import { markerNear } from './walk.js';
 const m0 = (g, a) => g.m.u8(a);
@@ -1578,7 +1578,7 @@ function moveOrder(g) {
 // last examined record pointer is left in 0xf4134 (EDI) and the end of the table in 0xf40c0
 // store = false: the caller keeps its registers (FUN_0006d4df: PUSHAD / POPAD around the call) and stores nothing, so the
 // registers a failed search leaves do not matter [static]
-function objectAt(g, ax, bx, callerEdi = null, store = true) {
+export function objectAt(g, ax, bx, callerEdi = null, store = true) {
   const m = g.m;
   let esi = S(0x1b188c);
   let edi = null; // the caller's EDI until a record passes the first two tests

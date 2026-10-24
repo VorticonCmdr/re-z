@@ -32,7 +32,7 @@ function reservedByOther(g, ebp) {
 
 // FUN_00063f27 (ESI = the map cell, plane 0; BL = the direction): CF = one of the 2 x 2 plane-1 cells (the 2 x 3 for odd BL) is
 // blocked (table 0x106391)
-function cellsBlocked(g, esi, bl) {
+export function cellsBlocked(g, esi, bl) {
   const m = g.m;
   const p = esi + 0x4000;
   const blocked = (o) => m.u8(S(0x106391) + (m.u8(p + o) & 0x7f)) !== 0;
