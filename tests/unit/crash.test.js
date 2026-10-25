@@ -33,6 +33,9 @@ function classify(mem, o) {
   return rest;
 }
 
+import { buildingDamage } from '../../src/game/subsys/blast.js';
+import { S } from '../../src/game/memory.js';
+const CALLS = { buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)) };
 let exe;
 // runs the scenario in the port until the first crash; returns { session, memAtFault }
 async function run(sc, mutate) {
@@ -45,6 +48,9 @@ async function run(sc, mutate) {
   s.g.onCrashFault = () => { atFault = mem.u8a.slice(); };
   let r = 'continue';
   let pass = 0;
+  if (sc.call) { // a call scenario: the original function is called with the registers of the scenario (the oracle: tools/dev/mkpoke.mjs stage 1)
+    try { CALLS[sc.call.fn](s.g, sc.call.args); } catch (e) { return s.crashed(e) === 'crash' ? { s, r: 'crash', atFault, pass } : null; }
+  }
   for (; pass < sc.passes && r !== 'crash'; pass++) {
     s.addTicks(4);
     r = s.pass();
@@ -72,6 +78,15 @@ for (const sc of CRASH_SCENARIOS) {
     assert.equal(r, 'crash', 'the port did not crash');
     const c = s.crash;
     const o = crashFixture(sc.name);
+    if (sc.wildAt !== undefined) { // a call to a wild address: the oracle faults there (its exception class is a model guess, not compared), the port reports the wild call
+      assert.equal(c.kind, 'wild');
+      assert.equal(c.landing, sc.wildAt);
+      assert.equal(hex(o.eip), sc.wildAt, 'the oracle faults at the same address');
+      const rest = classify(atFault, pokeFixture(`${sc.name}.fault.bin`));
+      assert.deepEqual(rest.slice(0, 16).map((a) => a.toString(16)), [], `${rest.length} unclassified bytes differ at the fault`);
+      for (const rg of REGS) if (c.regs[rg] !== null) assert.equal(c.regs[rg] >>> 0, hex(o.regs[rg]), `register ${rg}`);
+      return;
+    }
     assert.equal(c.kind, o.kind, 'the kind of crash');
     if (o.kind === 'wild') { // a jump into low memory: the landing address and the registers there (what runs from there is not claimed)
       assert.equal(c.landing, hex(o.landing), 'the landing address');
@@ -87,7 +102,8 @@ for (const sc of CRASH_SCENARIOS) {
     assert.deepEqual(rest.slice(0, 16).map((a) => a.toString(16)), [], `${rest.length} unclassified bytes differ at the fault`);
     // the registers: tracked ones equal the oracle's at the fault (a null one is not tracked)
     const want = o.fault_regs || o.regs;
-    for (const rg of REGS) if (c.regs[rg] !== null) assert.equal(c.regs[rg] >>> 0, hex(want[rg]), `register ${rg}`);
+    for (const rg of REGS) if (c.faultRegs[rg] !== null) assert.equal(c.faultRegs[rg] >>> 0, hex(want[rg]), `register ${rg} at the fault`);
+    if (o.kind === 'exception') assert.equal(c.regs.esp, hex(o.regdump.esp), 'the ESP the handler dumps (the extender\'s exception stack)');
     if (o.kind === 'exception') assert.equal(c.eip, hex(o.eip), 'the faulting EIP');
     assert.equal(hex(o.eip_word), o.kind === 'exception' ? hex(o.eip) : s.g.d(0x6592c) >>> 0, 'the EIP word [0x6592c]');
     // the screen: char and attribute of every cell, except the untracked registers' digits

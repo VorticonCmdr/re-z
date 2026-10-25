@@ -21,8 +21,9 @@ export const SCREEN_COLS = 80;
 export const SCREEN_ROWS = 50;
 
 // the stack pointer DOS/4GW's exception frame leaves in the handlers' ESP dump (they save ESP at the handler's entry, on the extender's stack, not the faulting one).
-// Environment: [obs] where given by a real run (docs/re/NOTES.md "Crashes of the original"); 0 = unknown
-export const EXCEPTION_ESP = { value: 0 };
+// Environment: [obs] DOSBox 0.84 + DOS/4GW, a #GP delivered to the game's handler 0x64866: the register dump shows ESP = 0x3DC (docs/re/NOTES.md "Crashes of the original"); DPMI hosts
+// deliver exceptions on one fixed locked stack [static: the DPMI 0.9 contract], so the value is used for every exception (0 = unknown, shown as '?')
+export const EXCEPTION_ESP = { value: 0x3dc };
 
 export class GameCrash extends Error {
   constructor(info) {
@@ -185,6 +186,7 @@ export function crash(g, spec) {
   if (g.onCrashFault) g.onCrashFault(); // tests: the memory as the fault left it, before the handler writes
   if (spec.wild) return wildJump(g, spec);
   const regs = { ...spec.regs };
+  const faultRegs = { ...spec.regs };
   let code;
   if (spec.entry !== undefined) {
     code = ENTRY_CODE.get(spec.entry);
@@ -208,6 +210,7 @@ export function crash(g, spec) {
     where: spec.where ?? null,
     eip: spec.entry !== undefined ? g.d(0x6592c) : spec.eip >>> 0,
     regs,
+    faultRegs,
     cells: sc.cells,
     lines,
     text: lines.join('\n').replace(/\n+$/, ''),
@@ -238,4 +241,24 @@ function wildJump(g, spec) {
     text: lines.join('\n'),
     message: `wild jump to ${landing === null ? 'an unknown address' : '0x' + landing.toString(16)} (${spec.where ?? ''})`,
   });
+}
+
+const NO_REGS = { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null };
+// The x86 divide error (#DE, DOS/4GW exception 0, handler 0x647a0, "Error - divide overflow", code 9) at the DIV / IDIV instruction at static address `addr`: raised by a zero
+// divisor or a quotient that does not fit the destination register. The faulting EIP is the instruction itself [oracle: poke crash-gund, the DIV AL at 0x7b714]. The registers
+// are not tracked (null) unless the caller passes them.
+export function divideError(g, addr, where, regs = NO_REGS) {
+  return crash(g, { vector: 0, eip: S(addr), where: `${where}: #DE at 0x${addr.toString(16)}`, regs });
+}
+
+// A DIV / IDIV that cannot raise #DE: the proof is in the message (value ranges from the writers of the operands, docs/re/NOTES.md "Crashes of the original", the DIV table).
+// If the impossible happens anyway the port's own model is wrong: an internal error, not a game outcome.
+export class ImpossibleDivide extends Error {
+  constructor(addr, proof) {
+    super(`internal error: the DIV at 0x${addr.toString(16)} cannot raise #DE (${proof})`);
+    this.where = addr;
+  }
+}
+export function unreachableDivide(addr, proof) {
+  throw new ImpossibleDivide(addr, proof);
 }

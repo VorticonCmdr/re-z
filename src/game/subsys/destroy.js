@@ -107,7 +107,14 @@ export function buildingDestroyed(g, ebp) {
   else if (type !== 5 && type !== 6) {
     // types 5 / 6: the RET 0x3fd4e [oracle: building-damage-t5 / t6]; type 3: the table entry 0x402d1 + 12 is
     // 0xffffffff, the original calls it (a crash): no level has a building of type 3 [static]
-    g.unsupported(0x3eafa, `destroy routine of building type ${type} (table 0x402d1 entry 0xffffffff: the original crashes)`);
+    // type 3: CALL dword [ECX * 4 + 0x402d1] (0x3eafa) with the entry 0xffffffff: a call to the wild address 0xffffffff [oracle: poke crash-bld3: the call faults at
+    // 0xffffffff, EBP = the building record, ECX = 3; ESI / EAX / EBX / EDI are what FUN_0003f786 left (it advances ESI along the pattern), EDX / ESP depend on the caller (not tracked)].
+    // [obs] What the real CPU does there is not determined: DOSBox reads unmapped memory as 0xff and the extender's exception processing depends on the registers (DOS/4GW +
+    // DOSBox 0.84: with the registers of a main-loop head (EAX = EBX = EDX = ESI = 0) a #GP reaches the game's handler (screen "Error - General protection fault", addr
+    // 0x00700107, EAX 0x382CBE89, ESP 0x3DC); with the oracle's registers at this CALL the run never returns from DOS/4GW's own fatal handler (a spin on a serial port status
+    // bit: the program hangs)), so the outcome is reported as the wild call
+    return g.crash({ wild: { landing: 0xffffffff, why: 'Destroying a building of type 3: its destroy routine table entry (0x402d1 + 12) is 0xffffffff and FUN_0003ea87 calls it (CALL at 0x3eafa).' },
+      where: 'building type 3 destroyed (CALL 0xffffffff at 0x3eafa)', regs: { eax: null, ebx: null, ecx: type, edx: null, esi: null, edi: null, ebp, esp: null } });
   }
   smokeColumns(g, ebp, rec);
   m.w32(ebp + 0x4b, 0xffffffff);

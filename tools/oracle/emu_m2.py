@@ -99,7 +99,7 @@ ap.add_argument('--framehash', action='store_true', help='with --entry 14741 and
 ap.add_argument('--exc', action='store_true', help='crash model: a CPU exception of the original (UcError) is delivered the way DOS/4GW delivers it to the handlers the game installs at 0x651fa '
                 '(DPMI 32-bit frame; #DE 0x647a0, #UD 0x6473d, #PF 0x64803, #GP 0x64866), and the run stops at the fatal error screen wait for a key 0x64c5f (CALL FUN_0006eac6; also reached by the game own error JMPs, e.g. 0x646f2); '
                 'OUT.emu.json gets a "crash" entry: the registers at the fault, the text screen (80 x 50 cells) and the error code byte [0xff330]')
-ap.add_argument('--exc-esp', type=lambda x: int(x, 0), default=0x8e0000, help='with --exc: the exception stack pointer of the DPMI frame (environment: the extender locked stack; the handler only reads [ESP + 0xc])')
+ap.add_argument('--exc-esp', type=lambda x: int(x, 0), default=0x3dc, help='with --exc: the exception stack pointer of the DPMI frame (environment, [obs]: ESP = 0x3DC in the register dump of a real DOS/4GW exception; the handler only reads [ESP + 0xc])')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000

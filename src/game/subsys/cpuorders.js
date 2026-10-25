@@ -173,7 +173,7 @@ export function fn9abe7(g) {
       const u = unitAt(m.u8(esi + 0x11));
       const r = cpuRecord(g, u);
       m.w8(w(r + 0x11), 8);
-      cpuGroup(r); // FUN_0009a6b9 (result unused; divide overflow for -1 as in the original)
+      cpuGroup(g, r); // FUN_0009a6b9 (result unused; divide overflow for -1 as in the original)
       order(g, u, 1, u16(g.w(0xf3d1b) + 0x50), u16(g.w(0xf3d1d) + 0xc8), 0);
     }
     const ebp = m.u32(ebx);

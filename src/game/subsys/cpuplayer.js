@@ -21,9 +21,9 @@ const u16 = (v) => v & 0xffff;
 const mark = (g, a) => { g.m.w32(S(0x67193), S(a)); if (g.markHook) g.markHook(a); };
 
 // FUN_0009a6b9: group record of CPU record `rec` (DIV BL / MUL BL on AX)
-export function cpuGroup(rec) {
+export function cpuGroup(g, rec) {
   const q = Math.floor(((rec - CPUGRP) & 0xffff) / 0x16);
-  if (q > 0xff) throw new Error('DIV overflow at 0x9a6c1');
+  if (q > 0xff) return g.divideError(0x9a6c1, 'FUN_0009a6b9: CPU record index');
   return GROUPS + q * 0x48;
 }
 
@@ -68,7 +68,7 @@ function fn975e2(g) {
 // then [0x1fb12f] = 1
 export function fn97625(g, esi) {
   const m = g.m;
-  const grp = cpuGroup(esi);
+  const grp = cpuGroup(g, esi);
   const hit = () => { g.setb(0x1fb12f, 1); return true; };
   if (m.u8(grp + 0x3a) === 1) {
     const ax = u16(m.u16(grp + 0x2c) - 0x50);
@@ -125,7 +125,7 @@ function radarTerritories(g) {
   for (let n = 0x23, ebp = S(0x17c0d8); n > 0; n--, ebp += 0x1e) {
     const off = ebp - S(0x17c0d8);
     if (off !== 0 && (off & 0xffff) % 0x50 !== 0) continue; // DIV DL: AH = remainder
-    if (off !== 0 && Math.floor((off & 0xffff) / 0x50) > 0xff) throw new Error('DIV overflow at 0x99f76');
+    if (off !== 0 && Math.floor((off & 0xffff) / 0x50) > 0xff) return g.divideError(0x99f76, 'FUN_00099f59: building index');
     if (m.s16(ebp) < 0) continue;
     if (m.u8(ebp + 4) !== 8) continue;
     if (m.u8(m.u32(ebp + 0x1e) + 8) !== 1) continue;

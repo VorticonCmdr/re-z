@@ -64,9 +64,14 @@ for (const sc of [...SCENARIOS, ...CRASH_SCENARIOS]) {
     // stage 1: the original function called with registers on the base (--entry FUNC --regs .. --retaddr 60000); its end state is the start of stage 2
     const stage1 = `${out}.call`;
     const r1 = spawnSync(PY, [path.join(ROOT, 'tools/oracle/emu_m2.py'), '--image', IMAGE, '--start-mem', tmp, '--lo', '21f000', '--entry', sc.call.entry, '--regs', sc.call.regs,
-      '--retaddr', '60000', '--ingame', '--swapticks', '4', '--tickins', '2000000', '--out', stage1], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
+      '--retaddr', '60000', '--ingame', '--swapticks', '4', '--tickins', '2000000', '--out', stage1, ...(sc.crash ? ['--exc'] : [])], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
     if (r1.status !== 0) throw new Error(`oracle call failed for ${sc.name}`);
-    if (sc.passes > 0) {
+    if (sc.crash) { // the call itself dies: the stage's outputs are the fixtures (emu.json -> crash.json, fault.bin); the other files go
+      for (const x of ['emu.json', 'fault.bin']) fs.renameSync(`${stage1}.${x}`, `${out}.${x === 'emu.json' ? 'emu.json' : x}`);
+      fs.rmSync(`${stage1}.emu.bin`, { force: true });
+      fs.rmSync(`${stage1}.log`, { force: true });
+      fs.writeFileSync(`${out}.emu.bin`, ''); // removed again below
+    } else if (sc.passes > 0) {
       fs.copyFileSync(`${stage1}.emu.bin`, tmp);
       oracleRun(tmp, sc.passes, out, sc.at ? ['--script', oracleScript(sc.at)] : []);
     } else fs.copyFileSync(`${stage1}.emu.bin`, `${out}.emu.bin`);

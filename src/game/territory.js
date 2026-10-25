@@ -188,7 +188,7 @@ export function groupLeader(g, rec) {
   const m = g.m;
   const ax = (rec - CPUGRP) & 0xffff;
   const q = Math.floor(ax / 0x16);
-  if (q > 0xff) throw new Error('DIV overflow at 0x9a689');
+  if (q > 0xff) return g.divideError(0x9a689, 'FUN_0009a681: CPU record index');
   const ebx = GROUPS + q * 0x48;
   const leader = m.u8(ebx + 0x13);
   if (leader === 0xff) return null;
@@ -447,7 +447,7 @@ export function fn99bd5(g) {
   g.setd(0x143838, eax); g.setd(0x14383c, eax); g.setd(0x143840, eax);
   const ebx = (0x64 - g.b(0x17e609)) & 0xff;
   eax = Math.floor((eax * ebx) / 100);
-  if (eax > 0xffffffff) throw new Error('DIV overflow at 0x99cb2');
+  if (eax > 0xffffffff) return g.divideError(0x99cb2, 'attack budget (FUN_00099c..): DIV ECX');
   eax = (eax + g.d(0x143378)) >>> 0;
   eax = (eax - g.d(0x14384c)) >>> 0;
   if (eax & 0x80000000) eax = 0;
@@ -554,7 +554,9 @@ class Acc {
   scaled(k) {
     if (this.s === 0) return 0;
     const q = Math.floor((this.s * k) / this.n);
-    if (!(q <= 0xffffffff)) throw new Error('DIV overflow in strength average');
+    // never #DE (the DIVs at 0x96a0a, 0x96b69, 0x9700d, 0x97149, 0x97282, EDX:EAX = s * k by n): every add() also counts (n >= 1 when s != 0) and every term is at most
+    // 0xffff * 0xff = 16711425 (the weight byte times a u16), so s / n <= 16711425 and s * k / n <= 16711425 * 255 < 2^32 (and s <= 10 terms: no wrap of the sum)
+    if (this.n === 0 || !(q <= 0xffffffff)) return this.g.unreachableDivide(0x96a0a, 'strength average: n >= 1 and the quotient < 2^32');
     return q;
   }
 }
@@ -683,7 +685,7 @@ function fn96d9c(g, esi) {
     const diff = (m.u32(edi + 4) - OBJTYPES) >>> 0;
     const ax = diff & 0xffff;
     const q = Math.floor(ax / 0x19);
-    if (q > 0xff) throw new Error('DIV overflow at 0x96e48');
+    if (q > 0xff) return g.divideError(0x96e48, 'FUN_00096d9c: object type index');
     let eax = (diff & 0xffff0000) | ((ax % 0x19) << 8) | q;
     eax = objectValue(g, eax, edi) & 0xffff;
     m.w32(esi + 0x19, m.u32(esi + 0x19) + randomize(g, eax));
