@@ -35,7 +35,11 @@ function classify(mem, o) {
 
 import { buildingDamage } from '../../src/game/subsys/blast.js';
 import { S } from '../../src/game/memory.js';
-const CALLS = { buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)) };
+import { rangeMap } from '../../src/game/subsys/fxcommon.js';
+import { secondsLeft42188 } from '../../src/game/subsys/draw.js';
+import { selectionBar } from '../../src/game/subsys/panel.js';
+const CALLS = { buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)), rangeMap: (g, a) => rangeMap(g, a.eax, a.bx, a.cx),
+  secondsLeft: (g, a) => secondsLeft42188(g, S(a.ebp)), selectionBar: (g, a) => selectionBar(g, a.ebx, a.ecx, a.edx) };
 let exe;
 // runs the scenario in the port until the first crash; returns { session, memAtFault }
 async function run(sc, mutate) {

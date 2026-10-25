@@ -690,7 +690,7 @@ export class Playfield {
     const rate = this.productionRate(a);
     if (rate === 0) return { kind: 'stars' };
     const v = m.s32(a + 0x22);
-    if (v < 0) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return null; }
+    if (v < 0) return g.divideError(0x4219d, 'negative production counter (CDQ makes the DIV overflow)');
     return { kind: 'time', secs: Math.floor(Math.floor(v / rate) / 17) };
   }
 
@@ -698,10 +698,10 @@ export class Playfield {
     const g = this.g;
     const m = this.m;
     const pct = Math.floor((100 * m.u16(a + 0x1c)) / m.u16(a + 0x1a)); // MUL/DIV word
-    if (pct > 0xffff) g.unsupported(0x41c8a, 'rate DIV overflow');
+    if (pct > 0xffff) return g.divideError(0x41c8a, 'production rate: quotient above 16 bits');
     const cl = g.b(0x133001 + (m.u8(m.u32(a + 0x1e) + 8) & 3));
     const q = Math.floor(((pct & 0xff) * cl) / 100); // MUL CL (AL only); DIV BL
-    if (q > 0xff) g.unsupported(0x41ca1, 'rate DIV overflow');
+    if (q > 0xff) return g.divideError(0x41ca1, 'production rate: DIV BL');
     return q;
   }
 
@@ -709,7 +709,7 @@ export class Playfield {
   clockText(fb, ax, bx, secs) {
     let mins = Math.floor(secs / 60);
     let s = secs % 60;
-    if (mins > 0xff) this.g.unsupported(0x421b5, 'clock DIV overflow');
+    if (mins > 0xff) return this.g.divideError(0x421b5, 'clock minutes above 8 bits');
     if (mins >= 10) { mins = 9; s = 59; }
     this.text(fb, ax, bx, `${mins % 10}:${String(s % 100).padStart(2, '0')}`);
   }

@@ -407,7 +407,7 @@ addState(6, (g, ebp) => {
   const ax = (m.u32(esi + 4) - S(0xd5974)) & 0xffff;
   m.w16(esi, 0xffff);
   const q = Math.floor(ax / 0x19);
-  if (q > 0xff) throw new Error('ZED.EXE 0x63113: DIV overflow');
+  if (q > 0xff) return g.divideError(0x63113, 'object type index (DIV BL 0x19)');
   m.w8(ebp + 0x30, q);
 });
 

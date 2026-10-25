@@ -249,7 +249,7 @@ function leaderBoards(g, ebp) {
   const esi = S(0x1b188c) + ((0x28 * m.u8(ebp + 0x36)) & 0xffff);
   const ax = (m.u32(esi + 4) - S(0xd5974)) & 0xffff;
   const q0 = Math.floor(ax / 0x19);
-  if (q0 > 0xff) throw new Error('ZED.EXE 0x63b89: DIV overflow');
+  if (q0 > 0xff) return g.divideError(0x63b89, 'object type index (DIV BL 0x19)');
   const word = ((ax % 0x19) << 8) | q0;
   g.setw(0xf3e93, word);
   if (m.u16(esi) === 0xffff) return;
@@ -261,7 +261,7 @@ function leaderBoards(g, ebp) {
   m.w8(ebp + 0x8a, m.u8(ebp + 0x30));
   const ax2 = (m.u32(esi + 4) - S(0xd5974)) & 0xffff;
   const q = Math.floor(ax2 / 0x19);
-  if (q > 0xff) throw new Error('ZED.EXE 0x63be4: DIV overflow');
+  if (q > 0xff) return g.divideError(0x63be4, 'object type index (DIV BL 0x19)');
   m.w8(ebp + 0x30, q);
   const face = Math.floor(m.u8(esi + 0x21) / 5) & 0xff; // DIV BL (5)
   becomeVehicle(g, ebp, esi); // FUN_0007979d

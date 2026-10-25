@@ -282,7 +282,7 @@ function positionTarget(g, ebp) {
     return;
   }
   if (k === 0x10 || k === 0) { gunnerFire(g, ebp); return; }
-  if (k === 2) { g.unsupported(0x73864, 'attack order of a gun (JMP 0x646f2: fatal error screen)'); return; }
+  if (k === 2) { return g.crash({ entry: 0x646f2, where: 'attack walk of a gun (JMP 0x646f2 at 0x73864)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: ebp, esp: null } }); } // [static] the registers are not tracked
   // 0x73869: the other kinds (rocket soldiers, vehicles) stand and fire
   dropChains(g, ebp);
   m.w8(ebp + 0x35, 0x13);

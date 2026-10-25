@@ -556,7 +556,7 @@ function project(g) {
   if (d === 0) d = 1;
   const div = (n) => {
     const q = Math.trunc(n / d);
-    if (q > 0x7fffffff || q < -0x80000000) g.unsupported(0x6c87d, 'IDIV overflow');
+    if (q > 0x7fffffff || q < -0x80000000) return g.divideError(0x6c87d, 'rotozoom: IDIV EBX');
     return q;
   };
   g.setw(0x1398c0, (div((a << 8) | 0) + 0xa0) & 0xffff);

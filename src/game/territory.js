@@ -625,8 +625,9 @@ export function randRange(g, bx, cx) {
   if (ax === 0) ax = 1;
   if (bx >= cx) [bx, cx] = [cx, bx];
   cx = u16(cx - bx + 1);
+  if (cx === 0) return g.divideError(0x6f313, 'FUN_0006f2f1: random number in a range of 0 (DIV CX)');
   const d = u16(Math.floor(0xffff / cx) + 1);
-  if (d === 0) throw new Error('DIV by zero at 0x6f322');
+  if (d === 0) return g.divideError(0x6f322, 'FUN_0006f2f1: range of one value (DIV CX)');
   return u16(Math.floor(ax / d) + bx);
 }
 

@@ -103,16 +103,18 @@ export function fn96509(g) {
   g.setd(0x14384c, 0);
   g.setd(0x143830, 0);
   const k = BigInt((g.b(0x17e609) - 0x32) | 0);
-  const idiv = (v) => { // IMUL EBX; IDIV ECX(100)
+  const idiv = (v, site) => { // IMUL EBX; IDIV ECX(100)
     const q = (k * BigInt(v | 0)) / 100n;
-    if (q > 0x7fffffffn || q < -0x80000000n) throw new Error('ZED.EXE 0x96596: IDIV overflow');
+    // never #DE (the IDIVs at 0x96596 / 0x965b2): |k| <= 205 (a byte minus 0x32) and v is a difference of sums of at most 64 u16 territory values (|v| <= 4194240),
+    // so |q| <= 205 * 4194240 / 100 < 2^31
+    if (q > 0x7fffffffn || q < -0x80000000n) return g.unreachableDivide(site, '|k| <= 205, |v| <= 64 * 0xffff');
     return Number(q) >>> 0;
   };
   if (ebx >= edx) {
     ebx = (ebx - edx) >>> 0;
-    g.setd(0x14384c, ebx + idiv(ebx));
+    g.setd(0x14384c, ebx + idiv(ebx, 0x96596));
   } else {
-    g.setd(0x143830, idiv(ebx) + ebx);
+    g.setd(0x143830, idiv(ebx, 0x965b2) + ebx);
   }
 }
 
@@ -235,10 +237,10 @@ function defenceNeed(g, eax) {
   let ebx = (g.d(0x143844) + g.d(0x14383c)) >>> 0;
   if (ebx === 0) ebx = 1;
   let q = ((edx0 << 32n) | BigInt(a)) / BigInt(ebx);
-  if (q > 0xffffffffn) throw new Error('ZED.EXE 0x97f67: DIV overflow');
+  if (q > 0xffffffffn) return g.divideError(0x97f67, 'defence share: percentage quotient above 32 bits');
   const edx = (100 - Number(q)) >>> 0;
   q = (BigInt(g.m.u32(eax + 0x19)) * BigInt(edx)) / 100n;
-  if (q > 0xffffffffn) throw new Error('ZED.EXE 0x97f7b: DIV overflow');
+  if (q > 0xffffffffn) return g.divideError(0x97f7b, 'defence share: value quotient above 32 bits');
   return Number(q);
 }
 

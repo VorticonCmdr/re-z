@@ -298,18 +298,18 @@ function radarClick(g) {
   if (ebx < (eax | 0) || ebx > ((eax + g.d(0x12a974)) | 0)) { out(); return; }
   ebx = (ebx - eax) >>> 0;
   // MUL word / DIV word: AX only, the upper half of EAX (EBX's) is kept
-  const muldiv = (v, mul, div) => {
+  const muldiv = (v, mul, div, site) => {
     const p = (v & 0xffff) * mul;
     const q = Math.floor(p / div);
-    if (div === 0 || q > 0xffff) g.unsupported(0x67423, 'radar DIV overflow');
+    if (div === 0 || q > 0xffff) return g.divideError(site, 'radar click: DIV word');
     return ((v & 0xffff0000) | (q & 0xffff)) >>> 0;
   };
-  const esi = muldiv(ebx, g.w(0xf3d19), g.d(0x12a974) & 0xffff);
+  const esi = muldiv(ebx, g.w(0xf3d19), g.d(0x12a974) & 0xffff, 0x6742a);
   eax = ((g.d(0x1396d4) - g.d(0x12a970)) >>> 0) >>> 1;
   ebx = (g.w(0xf3cdb) - g.d(0x1396d8)) | 0;
   if (ebx < (eax | 0) || ebx > ((eax + g.d(0x12a970)) | 0)) { out(); return; }
   ebx = (ebx - eax) >>> 0;
-  eax = muldiv(ebx, g.w(0xf3d17), g.d(0x12a970) & 0xffff);
+  eax = muldiv(ebx, g.w(0xf3d17), g.d(0x12a970) & 0xffff, 0x6746c);
   eax = (eax - 0x70) >>> 0;
   ebx = (esi + 0x20) >>> 0;
   if (g.b(0xff352) !== 0) {

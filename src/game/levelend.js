@@ -436,9 +436,9 @@ function delta8a22a(g, eax, ebx, ecx) {
 }
 const imul100 = (v) => BigInt(v | 0) * 100n;
 function idiv(g, num, den, site) {
-  if (den === 0) { g.unsupported(site, 'IDIV by zero'); return 0; }
+  if (den === 0) return g.divideError(site, 'score: IDIV by zero');
   const q = num / BigInt(den);
-  if (q > 0x7fffffffn || q < -0x80000000n) { g.unsupported(site, 'IDIV overflow'); return 0; }
+  if (q > 0x7fffffffn || q < -0x80000000n) return g.divideError(site, 'score: IDIV overflow');
   return Number(q);
 }
 

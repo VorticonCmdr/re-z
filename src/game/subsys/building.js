@@ -259,9 +259,9 @@ function statusSign(g, ebp, eax, ebx) {
 // production time -> 0x13d78f minutes, 0x13d793 seconds: EAX / rate (with CDQ first on the
 // running item's path), then CDQ, DIV 0x11, DIV 0x3c
 function timeOf(g, eax, rate, cdq, site) {
-  if (cdq && (eax & 0x80000000)) { g.unsupported(site, 'production counter negative: CDQ makes the DIV overflow'); return false; }
+  if (cdq && (eax & 0x80000000)) return g.divideError(site, 'production counter negative: CDQ makes the DIV overflow');
   let q = Math.floor(eax / rate);
-  if (q & 0x80000000) { g.unsupported(site, 'time quotient >= 2^31: CDQ makes the DIV overflow'); return false; }
+  if (q & 0x80000000) return g.divideError(site + 8, 'time quotient >= 2^31: CDQ makes the DIV overflow');
   q = Math.floor(q / 0x11);
   g.setd(0x13d78f, Math.floor(q / 0x3c));
   g.setd(0x13d793, q % 0x3c);
@@ -287,7 +287,7 @@ function itemTime(g, ebp, eax, ebx) {
   } else {
     const v = Math.imul(itemValue(g, itemRecord(g, g.b(0x11ed7f))), 0xdd) >>> 0;
     const div = g.d(0xf3d81);
-    if (div === 0) { g.unsupported(0x26e8b, 'DIV by zero ([0xf3d81])'); return; }
+    if (div === 0) return g.divideError(0x26e8b, 'DIV by [0xf3d81] = 0');
     left = Math.floor(v / div);
     rate = productionRate(g, ebp, 0x26ea0);
   }
@@ -558,14 +558,14 @@ function progressBar(g, ebp, eax, ebx) {
   sprite(g, eax + 0x35, ebx + 0x15, 0x1266);
   if (m.u8(ebp + 0x4b) !== 0xff) return;
   const num = Math.imul(m.u32(ebp + 0x22), 0x25) >>> 0;
-  if (num & 0x80000000) { g.unsupported(0x26a8d, 'progress counter negative: CDQ makes the DIV overflow'); return; }
+  if (num & 0x80000000) return g.divideError(0x26a8d, 'progress counter negative: CDQ makes the DIV overflow');
   const v = Math.imul(itemValue(g, itemRecord(g, m.u8(ebp + 7))), 0xdd) >>> 0;
   const div = g.d(0xf3d81);
-  if (div === 0) { g.unsupported(0x26a83, 'DIV by zero ([0xf3d81])'); return; }
+  if (div === 0) return g.divideError(0x26a83, 'DIV by zero ([0xf3d81])');
   const d = Math.floor(v / div);
-  if (d === 0) { g.unsupported(0x26a8d, 'DIV by zero (item time 0)'); return; }
+  if (d === 0) return g.divideError(0x26a8d, 'DIV by zero (item time 0)');
   const q = Math.floor(num / d);
-  if (q > 0xffffffff) { g.unsupported(0x26a8d, 'DIV overflow'); return; }
+  if (q > 0xffffffff) return g.divideError(0x26a8d, 'progress quotient above 32 bits');
   const ecx = (q + ebx + 0x15) | 0;
   if (ecx >= (g.d(0xf4108) | 0) || ecx <= 0) return;
   const saved = g.d(0xf4108);

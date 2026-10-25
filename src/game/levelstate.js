@@ -334,7 +334,7 @@ export function fn4e4ac(g) {
   const div = g.d(0xf3d81);
   const prod = 0xddn * BigInt(g.d(0x17e72c));
   if (div === 0 || prod / BigInt(div) > 0xffffffffn) {
-    g.unsupported(0x4e6a9, 'divide error');
+    return g.divideError(0x4e6a9, 'level start: credits * 0xdd / [0xf3d81] (DIV dword)');
     return;
   }
   g.setd(0x17e72c, Number(prod / BigInt(div)));
@@ -644,7 +644,7 @@ export function fn43d3a(g) {
       const off = (g.d(0xf4174) - S(0x162e54)) >>> 0;
       // DIV DL with DL = 0xb8: AX / 0xb8
       const q = Math.floor((off & 0xffff) / 0xb8);
-      if (q > 0xff) { g.unsupported(0x43d6c, 'divide overflow'); return; }
+      if (q > 0xff) return g.divideError(0x43d6c, 'DIV DL');
       g.setw(0xf3ce1, q + 1);
       g.setw(0xf3deb, q + 1);
     }
@@ -732,9 +732,9 @@ function range(g, eaxRand, bx, cx) {
   bx = w16(bx); cx = w16(cx);
   if (!(bx < cx)) [bx, cx] = [cx, bx];
   cx = w16(cx - bx + 1);
-  if (cx === 0) { g.unsupported(0x6f313, 'divide by zero'); return 0; }
+  if (cx === 0) return g.divideError(0x6f313, 'FUN_0006f2f1: random number in a range of 0 (DIV CX)');
   cx = w16(Math.floor(0xffff / cx) + 1);
-  if (cx === 0) { g.unsupported(0x6f322, 'divide by zero'); return 0; }
+  if (cx === 0) return g.divideError(0x6f322, 'FUN_0006f2f1: range of one value (DIV CX)');
   const ax = w16(Math.floor((eaxRand & 0xffff) / cx) + bx);
   return ((eaxRand & 0xffff0000) | ax) >>> 0;
 }

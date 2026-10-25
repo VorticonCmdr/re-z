@@ -125,7 +125,7 @@ function removeObjects(g, rec, x0, y0, x1, y1) {
   for (let n = 0, edi = S(0x1b188c); n < 0xc8; n++, edi += 0x28) {
     if (s16(m.u16(edi)) < 0) continue;
     const q = Math.floor(((m.u32(edi + 4) - S(0xd5974)) & 0xffff) / 0x19);
-    if (q > 0xff) throw new Error('ZED.EXE 0x49472: DIV overflow');
+    if (q > 0xff) return g.divideError(0x49472, 'object type index (DIV BL 0x19)');
     if (!(q === 8 || q === 0x19 || q === 0x1a || (q >= 0x1d && q <= 0x24))) continue;
     if (m.u16(edi) < s32(g.d(0xf4138)) || m.u16(edi) > s32(g.d(0xf4140))) continue;
     if (m.u16(edi + 2) < s32(g.d(0xf413c)) || m.u16(edi + 2) > s32(g.d(0xf4144))) continue;
@@ -245,7 +245,7 @@ export function bridgeDamage(g, edi, dl, ebp) {
   g.setd(0x115676, ebp);
   const off = (edi - S(0xfa910)) & 0xffff;
   const row = Math.floor(off / 0x80);
-  if (row > 0xff) throw new Error('ZED.EXE 0x2aa56: DIV overflow');
+  if (row > 0xff) return g.divideError(0x2aa56, 'bridge cell row (DIV BL 0x80)');
   const px = ((off % 0x80) << 4) & 0xffff, py = (row << 4) & 0xffff;
   const rec = boxRecord(g, px, py);
   if (rec === null) return false;

@@ -529,8 +529,8 @@ export function fn9b0ba(g) {
     for (let b = 0; b < 4; b++) if (b !== team) dx = (dx + m.u16(t + 0xa + b * 2)) & 0xffff;
     if (dx !== 0) continue;
     if (m.u8(ebp + 0x79) === 2) {
-      g.unsupported(0x9b1bf, 'JMP 0x646f2: the original\'s fatal error screen (register dump, code 0xf, exit via 0x5130d) for a CPU leader in a vehicle (+0x79 = 2)');
-      return;
+      // a CPU leader that is a gun / vehicle (+0x79 = 2): JMP 0x646f2, "Gunner trying to wander off !" [static; the registers are not tracked]
+      return g.crash({ entry: 0x646f2, where: 'CPU leader with +0x79 = 2 (JMP 0x646f2 at 0x9b1bf)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: ebp, esp: null } });
     }
     fn9b988(g, ebp, m.u32(esi + 0xc), 0);
   }

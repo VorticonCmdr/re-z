@@ -464,7 +464,7 @@ function rockSparks(g, edi) {
 // / ([0x1330c4] * 16)) + [0x1330b4] - 0x5c)
 function sparkAt(g) {
   const bx = (g.b(0x1330c4) << 4) & 0xffff;
-  if (bx === 0) g.unsupported(0x446ae, 'divide by 0 in FUN_0004469c');
+  if (bx === 0) return g.divideError(0x446ae, 'FUN_0004469c: DIV BX');
   const ebx = Math.floor(0xffff / bx);
   const q = Math.floor((rand(g, 0x446b8) & 0xffff) / ebx);
   const x = ((rand(g, 0x446c9) & 0xf) + g.d(0x1330b0) - 0xa0) | 0;
@@ -536,7 +536,7 @@ function objectDestroyed(g, ax, bx, ebp) {
   g.setw(0x13c94e, m.u16(esi + 2));
   const div = (type - S(0xd5974)) >>> 0;
   const q = Math.floor((div & 0xffff) / 0x19);
-  if (div > 0xffff || q > 0xff) g.unsupported(0x83b87, 'DIV BL overflow (object type index)');
+  if (div > 0xffff || q > 0xff) return g.divideError(0x83b87, 'object type index (DIV BL 0x19)');
   if (m.u8(type + 0x12) & 4) {
     const cl = m.u8(type + 0x12);
     g.setw(0xf3e97, tw);
@@ -575,7 +575,7 @@ function objectDestroyed(g, ax, bx, ebp) {
   } else if (q === 0x1f) {
     // FUN_00083c05: the units manning it (state 0x3e or +0x87 bit 5, +0xaf = the object's index) die
     const idx = Math.floor(((esi - S(0x1b188c)) & 0xffff) / 0x28);
-    if (idx > 0xff) g.unsupported(0x83c1b, 'DIV BL overflow (object index)');
+    if (idx > 0xff) return g.divideError(0x83c19, 'object index (DIV BL 0x28)');
     for (let n = 0, u = S(0x162e54); n < 0xf0; n++, u += 0xb8) {
       if (m.u8(u + 0x35) !== 0x3e && !(m.u8(u + 0x87) & 0x20)) continue;
       if (m.u8(u + 0xaf) !== (idx & 0xff)) continue;
@@ -641,11 +641,11 @@ export function buildingDamage(g, ax, bx, dl, ebp) {
     if (m.u16(b + 0x1c) !== 0) {
       if (m.u8(b + 0x4f) === 0xff) {
         const max = m.u16(b + 0x1a);
-        if (max === 0) g.unsupported(0x3f827, 'building with max health 0 (DIV by 0)');
+        if (max === 0) return g.divideError(0x3f827, 'FUN_0003f7cb: building with max health 0');
         const pct = Math.floor((m.u16(b + 0x1c) * 0x64) / max) >>> 0;
         g.setd(0xf4138, pct);
         const q = Math.floor((pct & 0xffff) / 10);
-        if (pct > 0xffff || q > 0xff) g.unsupported(0x3f830, 'DIV BL overflow in FUN_0003f7cb');
+        if (pct > 0xffff || q > 0xff) return g.divideError(0x3f830, 'FUN_0003f7cb: health percentage (DIV BL 10)');
         m.w8(b + 0x4f, m.u8(S(0x10cde6) + ((10 - q) & 0xff)));
       }
       let h = m.u16(b + 0x1c) - (dl & 0xff);

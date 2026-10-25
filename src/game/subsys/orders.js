@@ -598,7 +598,7 @@ function adaptCommand(g) {
         }
       }
     }
-  } else if (dl !== 2) { g.unsupported(0x6d76e, `command 0x${dl.toString(16)} in FUN_0006d5fc (the original divides by zero)`); return true; }
+  } else if (dl !== 2) return g.divideError(0x6d772, `command 0x${dl.toString(16)} in FUN_0006d5fc: XOR EAX, EAX / XOR EDX, EDX / DIV EAX (0x6d76e)`);
   const c = g.b(esi + cl);
   const saved = [g.b(0xff210), g.w(0xf3e0f), g.w(0xf3e11), g.w(0xf3e13)];
   const restore = () => { g.setb(0xff210, saved[0]); g.setw(0xf3e0f, saved[1]); g.setw(0xf3e11, saved[2]); g.setw(0xf3e13, saved[3]); };
@@ -1056,7 +1056,7 @@ function groupMask(g) {
   for (let i = 0, esi = S(0x1eed5c); i < g.b(0x1ef16f); i++, esi += 4) {
     const off = (m.u32(esi) - S(0x1857a4)) & 0xffff; // DIV BL divides AX
     const q = Math.floor(off / 0x48);
-    if (q > 0xff) { g.unsupported(0x68d56, 'DIV BL overflow'); return; }
+    if (q > 0xff) return g.divideError(0x68d56, 'selection group mask: group index (DIV BL 0x48)');
     for (let k = 0; k < 8; k++) g.setd(0x1ef146 + 4 * k, 0);
     g.setb(0x1ef146 + (q >> 3), 1 << (q & 7));
     for (let k = 0; k < 8; k++) g.setd(0x1ef11e + 4 * k, g.d(0x1ef11e + 4 * k) | g.d(0x1ef146 + 4 * k));

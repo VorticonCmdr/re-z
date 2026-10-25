@@ -33,7 +33,7 @@ const unitAt = (dh) => UNITS + ((0xb8 * (dh & 0xff)) & 0xffff);
 const groupOf = (g, ebp) => GROUPS + ((0x48 * g.m.u8(ebp + 0x5d)) & 0xffff);
 const indexOf = (ebp) => {
   const q = Math.floor(((ebp - UNITS) >>> 0) / 0xb8);
-  if (q > 0xff) throw new Error('ZED.EXE: DIV BL overflow (unit index)');
+  if (q > 0xff) throw new Error('internal: unit index above 0xff (a unit pointer outside the unit table: the original has no DIV address here)');
   return q;
 };
 // 32-bit square of a 16-bit difference (IMUL AX; DX:AX joined)
@@ -1096,12 +1096,12 @@ function shellLead(g, ebp, esi, ax, bx, cx, dx) {
   let div = g.b(0xff302);
   if (div === 0) { g.setb(0xff302, 8); div = 8; }
   const q = Math.floor((m.u8((g.d(0xf4028) + d) >>> 0) << 4) / div);
-  if (q > 0xff) g.unsupported(0x748f3, 'DIV overflow in the shell lead');
+  if (q > 0xff) return g.divideError(0x748f3, 'shell lead (DIV byte [0xff302])');
   g.setb(0x115e64, 1);
   let n = q & 0x3f;
   let edi = m.u32(esi + 0x20);
   const f = m.u8(esi + 0x39);
-  if (f > 7) g.unsupported(0x7491b, 'shell lead: facing beyond the jump table');
+  if (f > 7) return g.crash({ wild: { landing: g.d(0x13aa44 + f * 4), why: `Shell lead: JMP [EBX * 4 + 0x13aa44] (0x7491b) with the facing ${f} beyond the 8-entry table.` }, where: 'shell lead, facing beyond the jump table (0x7491b)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } });
   const DX = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]][f & 7];
   for (;;) {
     const w = m.u16(edi);
@@ -1149,10 +1149,10 @@ export function leadTarget(g, ebp, esi, ax, bx, cx, dx) {
   let div = g.b(0xff302);
   if (div === 0) { g.setb(0xff302, 8); div = 8; }
   const q = Math.floor((m.u8((g.d(0xf4028) + d) >>> 0) << 4) / div);
-  if (q > 0xff) g.unsupported(0x74a3e, 'DIV overflow in the turret lead');
+  if (q > 0xff) return g.divideError(0x74a3e, 'turret lead (DIV byte [0xff302])');
   const a = (((q & 0xff) * g.b(0xf3e93)) & 0xffff) >>> 3;
   const DX = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]][m.u8(esi + 0x39) & 7];
-  if ((m.u8(esi + 0x39) & 0xf8) !== 0) g.unsupported(0x74a54, 'turret lead: facing beyond the jump table');
+  if ((m.u8(esi + 0x39) & 0xf8) !== 0) { const f = m.u8(esi + 0x39); return g.crash({ wild: { landing: g.d(0x13aa64 + f * 4), why: `Turret lead: the jump table at 0x74a54 with the facing ${f} beyond its 8 entries.` }, where: 'turret lead, facing beyond the jump table (0x74a54)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } }); }
   return [(cx + DX[0] * a) & 0xffff, (dx + DX[1] * a) & 0xffff];
 }
 

@@ -984,7 +984,7 @@ function face(g) {
   esi = (esi + (svga(g) ? 0x180 : 0x60)) >>> 0;
   const edi = (g.d(0x129f10) + (svga(g) ? 0xfc2 : 0x3f1)) >>> 0;
   const st = g.d(0x129d94);
-  if (st > 4) g.unsupported(0x2ce01, `face jump table index ${st}`);
+  if (st > 4) return g.crash({ wild: { landing: g.m.u32(S(0x2ce0a) + st * 4), why: `The face picture's jump table (CALL [EAX * 4 + 0x2ce0a] at 0x2ce01) with the index ${st} beyond its 5 entries.` }, where: 'status panel face, index beyond the jump table (0x2ce01)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } });
   const target = g.m.u32(S(0x2ce0a) + st * 4) - (S(0x10000) - 0x10000);
   if (target === 0x2ce09) return; // RET
   if (target === 0x2cfc4) return faceTalk(g, esi, edi);
@@ -1219,7 +1219,7 @@ function copyPanel(g) {
 // FUN_0002f9a1 (EBX, ECX, EDX = [0xf3d6d], [0xf3d6f], [0xf3d71]): the selection's bar,
 // image 0x41 as background, then per column image 0x3e up to EBX/EDX of the length, 0x3f up
 // to ECX/EDX, else 0x40 (length 0x4a columns x 10 rows, low-res 0x25 x 5)
-function selectionBar(g, ebx, ecx, edx) {
+export function selectionBar(g, ebx, ecx, edx) {
   const s = svga(g);
   const len = s ? 0x4a : 0x25;
   const rows = s ? 10 : 5;
@@ -1228,13 +1228,13 @@ function selectionBar(g, ebx, ecx, edx) {
   const base = g.d(0x129f20);
   const img = (i) => (base + m.u32((base + i * 8 + 4) >>> 0)) >>> 0;
   m.copy((g.d(0x129f10) + (s ? 0x4e00 : 0x1380)) >>> 0, img(0x41), (s ? 336 : 84) * 4);
-  const div = (v) => {
-    if (edx === 0) g.unsupported(s ? 0x2fcae : 0x2fa35, 'divide by zero (bar maximum 0)');
-    return Math.floor((v * len) / edx); // MUL EDX (64-bit), DIV ESI
+  const div = (v, site) => {
+    if (edx === 0 || Math.floor((v * len) / edx) > 0xffffffff) return g.divideError(site, 'selection bar: maximum 0 or quotient above 32 bits'); // MUL EDX (64-bit), DIV ESI
+    return Math.floor((v * len) / edx);
   };
-  let l8 = ebx !== 0 ? div(ebx) : 1;
+  let l8 = ebx !== 0 ? div(ebx, s ? 0x2fcae : 0x2fa35) : 1;
   if (l8 === 0) l8 = 1;
-  const lc = ecx !== 0 ? div(ecx) : -1;
+  const lc = ecx !== 0 ? div(ecx, s ? 0x2fcce : 0x2fa55) : -1;
   const srcA = img(0x3e), srcB = img(0x3f), srcC = img(0x40);
   const edi = (g.d(0x129f10) + (s ? 0x4ecc : 0x13b6)) >>> 0;
   for (let c = 0; c < len; c++) {

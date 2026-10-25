@@ -276,7 +276,7 @@ registerHotspot(0x51279, (g) => g.setb(0x1d5ba5, 1)); // gamma: hover
 registerHotspot(0x51281, (g) => { // gamma: the bar step under the pointer (12 pixels each, 4 levels)
   const ax = (g.w(0xf3cdb) - g.d(0x1d5ba7) - 0x23) & 0xffff;
   const q = Math.floor(ax / 0xc); // DIV BL
-  if (q > 0xff) { g.unsupported(0x51296, 'gamma bar: divide overflow (#DE)'); return; }
+  if (q > 0xff) return g.divideError(0x51296, 'gamma bar: DIV BL');
   g.setd(0x115eaa, q & 3);
   sys.gammaTable(g, q & 3); // FUN_00024856
   screen.fn24921(g, S(0x1b3af0), S(0x1b37f0), 0x100);
@@ -676,7 +676,7 @@ registerHotspot(0x8f7c7, (g) => { // the scroll bar: the list position from the 
 registerHotspot(0x8f74e, (g) => { // a row of the list: choose it
   const ax = (g.w(0xf3cdd) + g.d(0x140f76) - 0x6a) & 0xffff;
   const q = Math.floor(ax / 0xd);
-  if (q > 0xff) { g.unsupported(0x8f769, 'dialog row: divide overflow (#DE)'); return; }
+  if (q > 0xff) return g.divideError(0x8f769, 'dialog row: DIV BL');
   const al = ((q + g.b(0x140edf)) & 0xff) & 0x3f;
   if (g.b(0x1156a0) === 0) {
     if (al <= 9 && g.b(0x140eca + al) === 0xff) return;

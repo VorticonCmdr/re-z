@@ -1020,7 +1020,7 @@ export function showResource(g) {
   // (no drawing left in its character loop: the string and the VGA register state remain) [static]
   let edi = S(0x1a4208);
   const q = (BigInt(g.d(0x17e72c)) * BigInt(g.d(0xf3d81))) / 0xddn;
-  if (q > 0xffffffffn) { g.unsupported(0x1b241, 'show_resource: DIV overflow'); return; }
+  if (q > 0xffffffffn) return g.divideError(0x1b241, 'show_resource: credits * scale / 0xdd above 32 bits');
   digits69d5a(g, Number(q), 8);
   g.m.copy(edi, S(0xff397), 8);
   edi += 8;
@@ -1030,7 +1030,7 @@ export function showResource(g) {
   const ebx = (g.d(0x14385c) - g.d(0x17e72c)) | 0; // SUB EBX, [..]; JLE (signed; both are small)
   if (ebx > 0) {
     const q1 = Math.floor(g.d(0x17e72c) / ebx);
-    if (q1 >= 0x80000000) { g.unsupported(0x1b27d, 'show_resource: CDQ makes the DIV overflow'); return; }
+    if (q1 >= 0x80000000) return g.divideError(0x1b282, 'show_resource: CDQ makes the DIV overflow');
     digits69d5a(g, Math.floor(q1 / 0x11), 5);
     g.m.copy(edi, S(0xff397), 5);
     edi += 5;

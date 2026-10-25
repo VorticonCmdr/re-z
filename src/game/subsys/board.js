@@ -31,7 +31,7 @@ export function enterObject(g, ebp, esi) {
   // the word [0xf3e93]
   const ax = (m.u32(esi + 4) - S(0xd5974)) & 0xffff;
   const q = Math.floor(ax / 0x19);
-  if (q > 0xff) throw new Error('ZED.EXE 0x795ed: DIV overflow');
+  if (q > 0xff) return g.divideError(0x795ed, 'object type index (DIV BL 0x19)');
   const word = ((ax % 0x19) << 8) | q;
   g.setw(0xf3e93, word);
   if (m.u16(esi) === 0xffff || g.b(0x10746f + q) === 0) { m.w8(ebp + 0x5b, 0); return; }
@@ -292,7 +292,7 @@ function newLeader(g, ebp, ebx, dl) {
 function forgetTarget(g, ebp) {
   const m = g.m;
   const idx = Math.floor(((ebp - UNITS) & 0xffff) / 0xb8);
-  if (idx > 0xff) throw new Error('ZED.EXE 0x76102: DIV overflow');
+  if (idx > 0xff) return g.divideError(0x76102, 'unit index (DIV BL 0xb8)');
   g.setd(0x1f2198, 0xffffffff);
   for (let n = 0, esi = GROUPS; n < 0xf0; n++, esi += 0x48) {
     if (m.u8(esi + 0x3b) !== idx) continue;
@@ -371,7 +371,7 @@ export function splitGroup(g, eax, cl) {
     m.w8(ebp + 0x5d, al);
     if (g.b(0x1f219c) !== 0xff) {
       const idx = Math.floor(((ebp - UNITS) & 0xffff) / 0xb8);
-      if (idx > 0xff) throw new Error('ZED.EXE 0x75c38: DIV overflow');
+      if (idx > 0xff) return g.divideError(0x75c38, 'unit index (DIV BL 0xb8)');
       const esi = joinGroup(g, idx, g.b(0x1f219c)); // FUN_00076588
       m.w8(esi + 0x3f, 4);
     } else {
@@ -403,7 +403,7 @@ export function splitMember(g, eax, ebp) {
   m.w8(ebp + 0x5d, al);
   if (g.b(0x1f219c) !== 0xff) {
     const idx = Math.floor(((ebp - UNITS) & 0xffff) / 0xb8);
-    if (idx > 0xff) throw new Error('ZED.EXE 0x75cd7: DIV overflow');
+    if (idx > 0xff) return g.divideError(0x75cd7, 'unit index (DIV BL 0xb8)');
     const esi = joinGroup(g, idx, g.b(0x1f219c)); // FUN_00076588
     m.w8(esi + 0x3f, 4);
     return g.d(0x1f2194);

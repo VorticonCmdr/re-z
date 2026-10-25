@@ -1002,7 +1002,7 @@ export function objectAtGroupTarget(g, ebp, dh) {
 function typeIndex(g, p) {
   const ax = (p - S(0xd5974)) & 0xffff;
   const q = Math.floor(ax / 0x19);
-  if (q > 0xff) g.unsupported(0x639dd, 'DIV overflow');
+  if (q > 0xff) return g.divideError(0x639dd, 'object type index (DIV BL 0x19)');
   return q & 0xff;
 }
 

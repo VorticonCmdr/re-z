@@ -84,9 +84,9 @@ export function createProjectile(g, ebp, ax, bx, cx, dx, esi) {
   let tbl = m.u32((S(0x138d58) + i * 4) >>> 0);
   const bl = m.u8(tbl);
   tbl = (tbl + 1) >>> 0;
-  if (bl === 0) g.unsupported(0x59996, 'arc table divisor 0');
+  if (bl === 0) return g.divideError(0x59996, 'arc table divisor 0');
   const q = Math.floor(m.u16(rec + 4) / bl);
-  if (q > 0xffff) g.unsupported(0x59996, 'arc DIV overflow');
+  if (q > 0xffff) return g.divideError(0x59996, 'arc DIV overflow');
   m.w16(rec + 0xc, q);
   m.w16(rec + 0xe, q);
   m.w32(rec + 0x10, tbl);

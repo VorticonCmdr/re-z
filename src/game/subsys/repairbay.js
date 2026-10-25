@@ -81,7 +81,7 @@ function enterBay(g, ebp) {
   if (q < 1) q = 1;
   // FUN_000416f5 (EBP = the building)
   const div = g.d(0xf3d81);
-  if (div === 0) { g.unsupported(0x41705, 'DIV by zero (production time divisor [0xf3d81])'); return; }
+  if (div === 0) return g.divideError(0x416ff, 'repair bay: DIV by [0xf3d81] = 0');
   m.w32(b + 0x22, Math.floor(Math.imul(q + 1, 0x370) / div) >>> 0);
   m.w16(b + 0xa, 0);
   // FUN_00077f20: the selected unit is dropped from the selection (FUN_00067945)

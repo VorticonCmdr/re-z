@@ -248,7 +248,7 @@ function shareItems(g, ebp, type) {
   const grp = S(0x1857a4) + ((0x48 * m.u8(ebp + 0x5d)) & 0xffff);
   const ax = type === S(0xd5a6e) ? 0x14 : 0xa;
   const div = m.u8(grp + 0x12);
-  if (div === 0) throw new Error('ZED.EXE 0x781bc: DIV by zero (group size 0)');
+  if (div === 0) return g.divideError(0x781bc, 'fort capture: group size 0 (DIV byte [ESI + 0x12])');
   const dl = Math.floor(ax / div);
   let dh = ax % div;
   for (let i = 0; i < 0x15; i++) {

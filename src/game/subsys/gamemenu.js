@@ -400,7 +400,7 @@ registerHotspot(0x8f10e, (g) => {
 function sliderStep(g, where) {
   const eax = (((g.w(0xf3cdb) - 0x79) & 0xffff) - g.d(0x140f72)) >>> 0;
   const q = Math.floor((eax & 0xffff) / 0xd); // DIV BL; then MOV AH,0
-  if (q > 0xff) { g.unsupported(where, 'slider: divide overflow (#DE)'); return null; }
+  if (q > 0xff) return g.divideError(where, 'slider: DIV BL');
   const v = q > 3 ? 3 : q;
   return { v, eax: ((eax & 0xffff0000) | v) >>> 0 };
 }
@@ -590,7 +590,7 @@ registerHotspot(0x8f1cc, (g) => { // effects volume up
 function volumeStep(g, where) {
   const ax = (((g.w(0xf3cdb) - 0x77) & 0xffff) - g.d(0x140f72)) & 0xffff;
   const q = Math.floor(ax / 3);
-  if (q > 0xff) { g.unsupported(where, 'volume slider: divide overflow (#DE)'); return null; }
+  if (q > 0xff) return g.divideError(where, 'volume slider: DIV BL');
   return q;
 }
 registerHotspot(0x8f21e, (g) => {

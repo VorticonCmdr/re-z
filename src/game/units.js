@@ -15,10 +15,11 @@ export const TERRAIN_HANDLERS = new Map([[0x78390, flagCell], [0x780d9, pickupCe
 const UNIT_END = 0x16dad4; // static address of the spare record after the 240 units
 
 // signed 8-bit IDIV of AX (sign-extended AL, CBW) by `div`: returns [quotient, remainder]
-function idiv8(al, div) {
+function idiv8(g, al, div) {
   const ax = (al << 24) >> 24;
   const q = Math.trunc(ax / div);
-  if (q < -128 || q > 127) throw new Error('IDIV overflow (#DE in the original)');
+  // never #DE (the IDIVs at 0x77e7b / 0x77e81): the divisor is the constant 10 and the dividend a sign-extended byte, |q| <= 12
+  if (q < -128 || q > 127) return g.unreachableDivide(0x77e7b, '|AL| / 10 <= 12');
   return [q & 0xff, (ax - q * div) & 0xff];
 }
 
@@ -82,8 +83,8 @@ export function calcMapPosAndSpeed(g, ebp) {
     const dh = (m.u8(ebp + 0x6f) & 0x20) ? 1 : 0;
     if (dl | dh) al = 0xa;
   }
-  const [q1] = idiv8(al, 10);
-  const [q2] = idiv8(bl, 10);
+  const [q1] = idiv8(g, al, 10);
+  const [q2] = idiv8(g, bl, 10);
   al = (q2 + q1) & 0xff;
   if (m.u8(ebp + 0x5c) !== 0 && m.u8(g.d(0xf3f84) + 0x3d) !== 0) al = (al + 3) & 0xff;
   al = (al + m.u8(ebp + 0x89)) & 0xff;

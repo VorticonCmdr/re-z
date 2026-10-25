@@ -20,10 +20,10 @@ export function rangeMap(g, eax, bx, cx) {
   cx &= 0xffff;
   if (!(bx < cx)) [bx, cx] = [cx, bx];
   cx = (cx - bx + 1) & 0xffff;
-  if (cx === 0) g.unsupported(0x6f313, 'divide error in FUN_0006f2f1 (full 16-bit range)');
+  if (cx === 0) return g.divideError(0x6f313, 'FUN_0006f2f1: random number in a range of 0 (DIV CX)');
   const q1 = Math.floor(0xffff / cx); // DX:AX = 0:0xffff
   const c2 = (q1 + 1) & 0xffff;
-  if (c2 === 0) g.unsupported(0x6f322, 'divide error in FUN_0006f2f1 (range of one value)');
+  if (c2 === 0) return g.divideError(0x6f322, 'FUN_0006f2f1: range of one value (DIV CX)');
   const q = Math.floor((eax & 0xffff) / c2);
   return ((eax & 0xffff0000) | ((q + bx) & 0xffff)) >>> 0;
 }

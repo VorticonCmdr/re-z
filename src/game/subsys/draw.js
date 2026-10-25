@@ -776,9 +776,9 @@ function regionShare(g, al) {
     bl = (bl + 1) & 0xff;
     if (al === m.u8(esi + 8)) bh = (bh + 1) & 0xff;
   }
-  if (bl === 0) { g.unsupported(0x41d94, 'DIV BL by zero'); return 0; }
+  if (bl === 0) return g.divideError(0x41d94, 'DIV BL by zero');
   const q = Math.floor((100 * bh) / bl);
-  if (q > 0xff) { g.unsupported(0x41d94, 'DIV BL overflow'); return 0; }
+  if (q > 0xff) return g.divideError(0x41d94, 'DIV BL');
   return ((q >> 2) + 1) & 0xff;
 }
 
@@ -808,12 +808,12 @@ function repairRate(g) {
 export function productionRate(g, ebp, site) {
   const m = g.m;
   const div = m.u16(ebp + 0x1a);
-  if (div === 0) { g.unsupported(site, 'DIV by zero'); return 0; }
+  if (div === 0) return g.divideError(0x41c8a, 'production rate: DIV by zero (hit points +0x1a)');
   const pct = Math.floor((100 * m.u16(ebp + 0x1c)) / div);
-  if (pct > 0xffff) { g.unsupported(site, 'DIV overflow'); return 0; }
+  if (pct > 0xffff) return g.divideError(0x41c8a, 'production rate: quotient above 16 bits');
   const cl = g.b(0x133001 + (m.u8(m.u32(ebp + 0x1e) + 8) & 3));
   const q = Math.floor(((pct & 0xff) * cl) / 100);
-  if (q > 0xff) { g.unsupported(site, 'DIV BL overflow'); return 0; }
+  if (q > 0xff) return g.divideError(0x41ca1, 'production rate: DIV BL');
   return q;
 }
 
@@ -823,7 +823,7 @@ function clockText(g, d, ebp, ax, bx, ecx) {
   const m = g.m;
   const v = ecx & 0xffff;
   const q = Math.floor(v / 60);
-  if (q > 0xff) { g.unsupported(0x421b5, 'DIV BL overflow'); return; }
+  if (q > 0xff) return g.divideError(0x421b5, 'clock minutes above 8 bits');
   g.setd(0x13d78f, q);
   g.setd(0x13d793, v % 60);
   ax = (ax + m.u16(ebp) - g.w(0xf3f60)) & 0xffff;
@@ -850,7 +850,7 @@ function productionClock(g, d, ebp, ax, bx) {
   if (rate !== 0) {
     // FUN_00042188
     const v = m.u32(ebp + 0x22);
-    if (v & 0x80000000) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return; }
+    if (v & 0x80000000) return g.divideError(0x4219d, 'negative production counter (CDQ makes the DIV overflow)');
     if (g.drawn) (g.drawn.clock22 || (g.drawn.clock22 = {}))[ebp] = v; // for the host's renderer
     const secs = Math.floor(Math.floor(v / rate) / 0x11);
     clockText(g, d, ebp, ax, bx, secs);
@@ -993,7 +993,7 @@ function gunsInRegion(g, al, esi) {
     if (m.s16(edi) < 0) continue;
     const ax = (m.u32(edi + 4) - S(0xd5974)) & 0xffff; // DIV BL divides AX
     const q = Math.floor(ax / 0x19);
-    if (q > 0xff) { g.unsupported(0x49403, 'DIV BL overflow'); return 0; }
+    if (q > 0xff) return g.divideError(0x49403, 'object type index (DIV BL 0x19)');
     if (q !== 5 && q !== 0x15 && q !== 0x16 && q !== 0x17) continue;
     if (regionAt(g, m.u16(edi), m.u16(edi + 2)) === g.d(0x10cd5e)) g.setd(0x10cd62, g.d(0x10cd62) + 1);
   }
@@ -1227,7 +1227,7 @@ export function productionTime(g, ebp) {
   let eax = al === 0xff ? 0x11111111 : itemValue(g, itemRecord(g, al));
   eax = Math.imul(eax, 0xdd) >>> 0;
   const div = g.d(0xf3d81);
-  if (div === 0) { g.unsupported(0x41741, 'DIV by zero (production time divisor [0xf3d81])'); return; }
+  if (div === 0) return g.divideError(0x41741, 'production time: DIV by [0xf3d81] = 0');
   eax = Math.floor(eax / div);
   m.w32(ebp + 0x26, eax);
   let d = (eax - m.u32(ebp + 0x2a)) | 0;
@@ -1330,9 +1330,9 @@ function cpuPick(g, ebp, off, list, sort, site = sort ? 0x9c881 : 0x9c83c) {
   if (sort) sortCandidates(g, ecx & 0xff);
   ecx &= 0xff;
   const ebx = (g.d(0xd6a60) + g.d(0xd6a64)) >>> 0;
-  if (ebx === 0) { g.unsupported(site, 'DIV by zero (no strength on the map)'); return 0xff; }
+  if (ebx === 0) return g.divideError(site, 'computer player pick: no strength on the map');
   let eax = Math.floor((g.d(0xd6a64) * ecx) / ebx); // MUL ECX (64-bit) / EBX
-  if (eax > 0xffffffff) { g.unsupported(site, 'DIV overflow'); return 0xff; }
+  if (eax > 0xffffffff) return g.divideError(site, 'computer player pick: quotient above 32 bits');
   eax = (eax + (eax >>> 2)) >>> 0;
   if (eax >= ecx) eax = (ecx - 1) >>> 0;
   return m.u8((eax + S(0x1fb390)) >>> 0);
@@ -1345,11 +1345,11 @@ function fn97f41(g, region) {
   const a = Math.imul(g.d(0x143844), 0x64) | 0;
   let ebx = (g.d(0x143844) + g.d(0x14383c)) >>> 0;
   if (ebx === 0) ebx = 1;
-  if (a < 0) { g.unsupported(0x97f67, 'DIV overflow (negative [0x143844] * 100)'); return 0; }
+  if (a < 0) return g.divideError(0x97f67, 'negative [0x143844] * 100 (CDQ makes the DIV overflow)');
   const pct = Math.floor(a / ebx);
   const edx = (0x64 - pct) >>> 0;
   const prod = BigInt(g.m.u32(region + 0x19)) * BigInt(edx);
-  if ((prod >> 32n) >= 0x64n) { g.unsupported(0x97f7b, 'DIV overflow'); return 0; }
+  if ((prod >> 32n) >= 0x64n) return g.divideError(0x97f7b, 'territory share quotient above 32 bits');
   return Number(prod / 100n);
 }
 
@@ -1700,11 +1700,11 @@ function building403fe(g, d, ebp) {
 
 // FUN_00042188: the seconds left of the building's counter +0x22 at its rate (EDX): 0 at rate 0;
 // a negative counter makes the CDQ / DIV overflow
-function secondsLeft42188(g, ebp) {
+export function secondsLeft42188(g, ebp) {
   const rate = productionRate(g, ebp, 0x41c8a);
   if (rate === 0) return 0;
   const v = g.m.s32(ebp + 0x22);
-  if (v < 0) { g.unsupported(0x4219d, 'negative production counter (DIV overflow)'); return 0; }
+  if (v < 0) return g.divideError(0x4219d, 'negative production counter (CDQ makes the DIV overflow)');
   return Math.floor(Math.floor(v / rate) / 0x11);
 }
 
@@ -2519,8 +2519,8 @@ function objectBurning(g, esi, edi, spr) {
 export function listAppend(g, ax, bx, cx, dx) {
   const m = g.m;
   if ((cx & 0xffff) > 0x1c2a) {
-    g.unsupported(0x7b89a, `sprite ${cx & 0xffff} out of range (fatal error 0x64675)`);
-    return false;
+    // JMP 0x64675: the fatal error "Sprite number out of range!" (code 0xd, also sets [0x658cb] = 1) [static; the registers are not tracked]
+    return g.crash({ entry: 0x64675, where: `sprite ${cx & 0xffff} out of range (JMP 0x64675 at 0x7b89a)`, regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } });
   }
   const edi = g.d(0xf4010);
   if ((edi | 0) >= S(0xf55f8)) return true;

@@ -440,8 +440,8 @@ export function gatherArrived(g, ebp) {
   m.w8(ebp + 0x7d, 2);
   m.w8(ebp + 0x35, 0x19);
   if (m.u32(ebp + 0x24) === 0x87654321) {
-    g.unsupported(0x7952f, 'gathering unit without a ring partner: JMP 0x646b7 (fatal register dump)');
-    return;
+    // JMP 0x646b7: the fatal error "Status panel value out of range!" entry (code 0xe) [static; the registers are not tracked]
+    return g.crash({ entry: 0x646b7, where: 'gathering unit without a ring partner (JMP 0x646b7 at 0x7952f)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: ebp, esp: null } });
   }
   m.w8(ebp + 0x5b, 0);
   m.w8(ebp + 0x7b, m.u8(ebp + 0x7b) & 0xf7);

@@ -517,7 +517,7 @@ registerHotspot(0x8f6a7, (g) => { // scroll bar: (y - 0x5b - [0x140f76]) / 4, at
 registerHotspot(0x8f35b, (g) => { // a slot: chosen, its name to edit
   const ax = (((g.w(0xf3cdd) - 0x52) & 0xffff) - g.d(0x140f76)) & 0xffff;
   const q = Math.floor(ax / 0xd);
-  if (q > 0xff) { g.unsupported(0x8f36d, 'save list: divide overflow (#DE)'); return; }
+  if (q > 0xff) return g.divideError(0x8f36d, 'save list: DIV BL');
   const al = (q + g.b(0x140edf)) & 0xff;
   g.setb(0x140ede, al);
   const i = al & 0xf;
@@ -767,7 +767,7 @@ registerHotspot(0x8f6dc, (g) => {
   const row = () => {
     const ax = ((g.w(0xf3cdd) - g.d(0x140f76)) & 0xffff) - 0x52 & 0xffff; // SUB EAX,[..]; SUB AX,0x52
     const q = Math.floor(ax / 0xd);
-    if (q > 0xff) { g.unsupported(0x8f6f7, 'load list: divide overflow (#DE)'); return null; }
+    if (q > 0xff) return g.divideError(0x8f6f7, 'load list: DIV BL');
     return (q + g.b(0x140edf)) & 0x3f;
   };
   if (g.b(0x1c544c) !== 0) {

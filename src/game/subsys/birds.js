@@ -384,7 +384,7 @@ function bird(g, st, esi) {
   const step = (v) => {
     const p = sp * v; // IMUL r8
     const q = Math.trunc(p / 0x22); // IDIV BL, AL = quotient
-    if (q > 127 || q < -128) g.unsupported(0x88245, 'IDIV overflow');
+    if (q > 127 || q < -128) return g.divideError(0x88245, 'bird step: IDIV BL');
     return (q + v) & 0xffff;
   };
   m.w16(esi, (m.u16(esi) + step(vx)) & 0xffff);
