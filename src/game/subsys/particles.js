@@ -34,7 +34,7 @@ export function videoCall(g, ptrStatic, site) {
 // FUN_0006c651: first free particle (live) or null
 export function freeParticle(g) {
   let n = g.d(0x1c5414);
-  if (n === 0) g.unsupported(0x6c667, 'LOOP with ECX = 0 in FUN_0006c651');
+  if (n === 0) g.loopWrap(0x6c667, 'LOOP with ECX = 0 in FUN_0006c651');
   let edi = S(0x149714);
   for (; n > 0; n--, edi += 0x2c) if (g.m.u16(edi) === FREE) return edi;
   return null;
@@ -577,7 +577,7 @@ export function doPixelFx(g) {
   let ecx = g.d(0xf41ac);
   g.pAx = null; // AX / BX before the first particle: what the video call and the caller left (not modelled)
   g.pBx = null;
-  if (ecx === 0) g.unsupported(0x6c1fe, 'LOOP with ECX = 0 in do_pixel_fx');
+  if (ecx === 0) g.loopWrap(0x6c1fe, 'LOOP with ECX = 0 in do_pixel_fx');
   for (; ecx > 0; ecx--, ebp += 0x2c) {
     if (m.u16(ebp) === FREE) continue;
     g.setd(0x1398dc, g.d(0x1398dc) + 1);

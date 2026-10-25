@@ -1,7 +1,7 @@
 // Game context: original-layout memory plus environment hooks. DOM- and clock-free.
 import { S } from './memory.js';
 import { rngStep } from './rng.js';
-import { crash, divideError, unreachableDivide } from './crash.js';
+import { crash, divideError, unreachableDivide, loopWrap } from './crash.js';
 
 export class UnsupportedPath extends Error {
   constructor(where, detail) {
@@ -30,6 +30,8 @@ export class Game {
   crash(spec) { return crash(this, spec); }
   // #DE at the DIV / IDIV at static address `addr` (never returns)
   divideError(addr, where, regs) { return divideError(this, addr, where, regs); }
+  // a LOOP with ECX = 0 over memory (2^32 iterations): undefined outcome
+  loopWrap(addr, where) { return loopWrap(this, addr, where); }
   // a DIV that provably cannot fault (an internal error if it does)
   unreachableDivide(addr, proof) { return unreachableDivide(addr, proof); }
   // static-address accessors (globals); record pointers in memory are live addresses

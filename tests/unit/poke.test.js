@@ -69,6 +69,13 @@ async function run(sc, mutate) {
   const s = new Session(mem, { strict: true, fs: await nodeSyncFS() });
   coverageReset();
   if (sc.call) CALLS[sc.call.fn](s.g, sc.call.args);
+  if (sc.beamStop) { // stop at the return of FUN_00083508 of the first beam impact (the oracle: --stop 8322d#1)
+    s.g.beamProbe = () => { throw new Error('BEAM-STOP'); };
+    try {
+      for (let p = 0; p < sc.passes; p++) { s.addTicks(4); s.pass(); }
+    } catch (e) { if (e.message !== 'BEAM-STOP') throw e; return s; }
+    throw new Error('no beam impact');
+  }
   for (let p = 0; p < sc.passes; p++) {
     for (const [pass, pk] of sc.at || []) if (pass === p) pokeNow(mem, pk);
     s.addTicks(4);

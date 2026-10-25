@@ -289,7 +289,7 @@ function roadLine(g) {
   g.setw(0xf3e95, bx);
   g.setw(0xf3e97, cx);
   const n = g.w(0xf3e9f);
-  if (n === 0) { g.unsupported(0x6c8fb, 'road line of length 0 (LOOP with ECX = 0)'); return false; }
+  if (n === 0) { g.loopWrap(0x6c8fb, 'road line of length 0 (LOOP with ECX = 0)'); return false; }
   for (let c = n; c > 0; c--) {
     lineStep6c(g);
     const cell = S(0xfa910) + (((g.w(0xf3e89) << 7) + g.w(0xf3e87)) & 0xffff);

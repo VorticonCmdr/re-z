@@ -220,7 +220,7 @@ fatal-error screen as text; the simulation stops (the original waits for a key a
 to the game's handler): gun order 5 "Gunner trying to wander off !" (0x7ae23), the #DE at 0x7b714, every DIV / IDIV site (`g.divideError`; 85 sites, table in NOTES; three proven impossible), the other fatal-error entries ([static]). Wild jumps (type 0x26 drawn, orders 8 / 9 / 0xb,
 building type 3's table entry 0xffffffff, jump tables past their end) are reported as the jump with its landing address and tracked registers; what runs from there is not determined (one real DOSBox run: a #GP screen with one register set, a hang in DOS/4GW with another).
 The type 0x26 beam impact (0x589f9, 0x83227, FUN_00083508, FUN_00082cb4, the spray particle) is translated and equal to the oracle at call level (poke beam-*); the beam's flight makes the original loop 2^32 times (closed form in projectiles.js). State 0x48 / > 0x4a: undefined (ESI is a leftover).
-Remaining gates of this family: the `LOOP with ECX = 0` scans of memory (outcome depends on the extender's segment limits) and the environment fatal exits (missing files, VESA, sound handles).
+Remaining gates of this family: the environment fatal exits (missing files, VESA, sound handles); the `LOOP with ECX = 0` scans of memory are typed `undefined`.
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
 

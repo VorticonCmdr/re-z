@@ -212,12 +212,15 @@ export const DOSBOX_GROUP_PROBE = Uint8Array.of(
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 );
 
+import { DOSBOX_LOW } from './doslow.js';
+
 // g.env.lowMemory provider over the known bytes; anything else is unknown environment
 export function dosboxLowMemory() {
   const u8 = (addr) => {
     if (addr >= 0 && addr < DOSBOX_IVT_LOW.length) return DOSBOX_IVT_LOW[addr];
     const k = (addr - 0x15) / 0x16;
     if (Number.isInteger(k) && k >= 0 && k < DOSBOX_GROUP_PROBE.length) return DOSBOX_GROUP_PROBE[k];
+    if (addr >= 0 && addr < DOSBOX_LOW.length) return DOSBOX_LOW[addr];
     throw new Error(`low memory 0x${addr.toString(16)} not modelled`);
   };
   return {

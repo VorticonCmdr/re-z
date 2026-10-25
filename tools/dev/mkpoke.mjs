@@ -19,7 +19,7 @@ const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const want = process.argv.slice(2);
 if (want[0] === '--rehash') { // meta.json again from the files present (after parallel runs)
-  for (const f of fs.readdirSync(DIR)) if (f.endsWith('.emu.bin') || (f.startsWith('base_') && f.endsWith('.bin'))) meta.files[f] = sha(fs.readFileSync(path.join(DIR, f)));
+  for (const f of fs.readdirSync(DIR)) if (f.endsWith('.emu.bin') || f.endsWith('.fault.bin') || (f.startsWith('base_') && f.endsWith('.bin'))) meta.files[f] = sha(fs.readFileSync(path.join(DIR, f)));
   fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
   process.exit(0);
 }
@@ -28,7 +28,7 @@ if (!PY || !IMAGE) throw new Error('set ORACLE_PY and ORACLE_IMAGE');
 
 const oracleRun = (start, passes, out, extra = [], opts = {}) => {
   const r = spawnSync(PY, [path.join(ROOT, 'tools/oracle/emu_m2.py'), '--image', IMAGE, '--start-mem', start, '--lo', '21f000', '--entry', '14741', '--ingame', '--swapticks', '4',
-    '--tickins', '2000000', '--stop', `14741#${passes + 1}`, '--out', out, ...(opts.exc ? ['--exc'] : []), ...extra], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
+    '--tickins', '2000000', '--stop', opts.stopAt || `14741#${passes + 1}`, '--out', out, ...(opts.exc ? ['--exc'] : []), ...extra], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
   if (r.status !== 0) throw new Error(`oracle failed for ${out}`);
 };
 const levelStart = (level) => {
@@ -87,7 +87,7 @@ for (const sc of [...SCENARIOS, ...CRASH_SCENARIOS]) {
       if (r.status !== 0) throw new Error(`ail_script failed for ${sc.name}`);
       extra.push('--ail-returns', ailFile);
     }
-    oracleRun(tmp, sc.passes, out, extra, { exc: !!sc.crash });
+    oracleRun(tmp, sc.passes, out, extra, { exc: !!sc.crash, stopAt: sc.stopAt });
   }
   fs.rmSync(tmp);
   // a crash scenario (the original dies: UcError / the fatal error screen): NAME.crash.json = the oracle's emu.json (the registers at the fault, the handler's text screen),

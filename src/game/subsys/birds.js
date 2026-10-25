@@ -82,7 +82,7 @@ export function spawnBird(g, r) {
 function feathers(g, ax, bx) {
   const m = g.m;
   let n = g.d(0x1c5414);
-  if (n === 0) g.unsupported(0x6c667, 'LOOP with ECX = 0 in FUN_0006c651');
+  if (n === 0) g.loopWrap(0x6c667, 'LOOP with ECX = 0 in FUN_0006c651');
   let ebp = S(0x149714);
   for (; n > 0; n--, ebp += 0x2c) if (m.u16(ebp) === 0xfc18) break;
   m.w16(ebp + 6, (ax - 0x9a) & 0xffff);

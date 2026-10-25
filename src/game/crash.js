@@ -138,7 +138,7 @@ function hex8(g, edi, value) {
 }
 
 // FUN_00064a94 .. 0x64c5f: the fatal-error screen for the registers saved at 0x671a0.. and the code byte. Returns the screen.
-export function fatalScreen(g, code, regs = {}) {
+export function fatalScreen(g, code, regs = {}, eipUnknown = false) {
   const m = g.m;
   const sc = new TextScreen(g);
   sc.frame(); // FUN_00064fe7
@@ -151,8 +151,8 @@ export function fatalScreen(g, code, regs = {}) {
   sc.box(0xa, 0xf, 0x3c, 0x14, 0xc0);
   sc.text(g.d(0x14107c + 4 * (((code & 0xff) - 1) & 0xff)), 0x18, 0x11, 0xc0);
   const eip = g.d(0x6592c);
-  hex8(g, S(0x652a9) + 7, eip); // 0x64b7e: EDI = ESI + 7 (the first number)
-  hex8(g, S(0x652a9) + 0x15, (eip - m.u32(S(0x64b94))) >>> 0); // 0x64b8b: ESI + 0x15; SUB EAX, 0x1001f (relocated: the code object's entry)
+  hex8(g, S(0x652a9) + 7, eipUnknown ? null : eip); // 0x64b7e: EDI = ESI + 7 (the first number)
+  hex8(g, S(0x652a9) + 0x15, eipUnknown ? null : (eip - m.u32(S(0x64b94))) >>> 0); // 0x64b8b: ESI + 0x15; SUB EAX, 0x1001f (relocated: the code object's entry)
   sc.text(S(0x652a9), 0x1a, 0x13, 0xc0);
   // FUN_00064c6c: the register dump into the templates
   const dump = [[0x65701, 0x671a0], [0x6570e, 0x671a4], [0x6571b, 0x671a8], [0x65728, 0x671ac], [0x65735, 0x671b0], [0x65742, 0x671b4], [0x6574f, 0x671b8], [0x6575c, 0x671bc]];
@@ -178,6 +178,7 @@ export function screenLines(cells) {
 // Enter the original's fatal-error path. spec:
 //   entry            = the game's own fatal-error entry (0x646f2 "Gunner trying to wander off !", 0x646b7, 0x64675, ...: ENTRY_CODE); regs = the registers at the jump (ESP is the
 //                      live one; a register the port does not track is null: the leftover of earlier code, shown as '?' on the screen)
+//                      eipWord: null = the entry's caller stored the EIP word [0x6592c] from its own stack (e.g. 0x7b88a: [ESP + 4]) and the port does not know it: shown as '?'
 //   vector           = 6 / 0 / 0xe / 0xd: the CPU exception; eip = the faulting EIP (live address), regs = the registers at the fault (not displayed except through the
 //                      handler's own: the dump holds the registers as the handler is entered, ESP is the extender's exception stack: EXCEPTION_ESP)
 // The memory effects of the handler before the screen are written as the original does: the register dump 0x671a0.., [0x6592c] = EIP (exceptions), [0xff330] = the code
@@ -188,11 +189,15 @@ export function crash(g, spec) {
   if (spec.undefined) return undefinedBehaviour(g, spec);
   const regs = { ...spec.regs };
   const faultRegs = { ...spec.regs };
+  // [0x6592c] holds the value FUN_00065254 stored at the program start (the last exception handler set, 0x64866) until a routine of the game writes its own marker [obs: tick0.mem of the
+  // DOSBox run]; the port's boot does not write it (its start states are compared byte for byte with older oracle fixtures), so it is supplied here
+  if (g.d(0x6592c) === 0) g.setd(0x6592c, S(0x64866));
   let code;
   if (spec.entry !== undefined) {
     code = ENTRY_CODE.get(spec.entry);
     if (code === undefined) throw new Error(`no fatal error entry at 0x${spec.entry.toString(16)}`);
     if (spec.entry === 0x64675) g.setb(0x658cb, 1);
+    if (typeof spec.eipWord === 'number') g.setd(0x6592c, spec.eipWord); // the caller stored its own marker first (e.g. 0x7a539: [0x6592c] = 0x7a510)
   } else {
     code = VECTOR_CODE.get(spec.vector);
     if (code === undefined) throw new Error(`no handler for exception ${spec.vector}`);
@@ -201,7 +206,7 @@ export function crash(g, spec) {
   }
   REGS.forEach((r, i) => g.setd(0x671a0 + 4 * i, regs[r] ?? 0));
   g.setb(0xff330, code);
-  const sc = fatalScreen(g, code, regs);
+  const sc = fatalScreen(g, code, regs, spec.eipWord === null);
   g.setb(0xff330, 0); // 0x64c64
   const lines = screenLines(sc.cells);
   throw new GameCrash({
@@ -270,4 +275,11 @@ function undefinedBehaviour(g, spec) {
   const lines = [`The original game derails here: ${spec.where ?? ''}`, spec.undefined.why, 'Its behaviour from here depends on a register left over from earlier code: not determined.'].filter(Boolean);
   throw new GameCrash({ kind: 'undefined', vector: null, code: null, where: spec.where ?? null, eip: null, regs: {}, faultRegs: {}, cells: null, lines, text: lines.join('\n'),
     message: `undefined behaviour (${spec.where ?? ''})` });
+}
+
+// LOOP with ECX = 0 (the loop counter wrapped: 2^32 iterations) in a loop that scans or writes memory: the original spins for minutes and then reads or writes past its data
+// until the extender's segment limit or an unmapped page ends it with a #GP / #PF whose address depends on the extender's limits [oracle: the spin shows at the loop's LOOP
+// instruction; the end is not determined: DOSBox was only allowed for the building-type-3 experiment]. Typed as undefined behaviour.
+export function loopWrap(g, addr, where) {
+  return crash(g, { undefined: { why: `A LOOP at 0x${addr.toString(16)} with ECX = 0 runs 2^32 times over memory (${where}).` }, where: `LOOP with ECX = 0 at 0x${addr.toString(16)}` });
 }

@@ -104,8 +104,8 @@ export function playShwing(g) {
     const parts = m.u16(anim) & 0x7f;
     g.setw(0xf3e93, parts);
     const src = (anim + ((((step * parts) & 0xffff) * 0xa) & 0xffff) + 0xc) >>> 0;
-    if (s16(parts) >= 0x28) g.unsupported(0x3ec19, 'shwing with >= 0x28 parts (JMP 0x646b7)');
-    if (parts === 0) g.unsupported(0x3ec22, 'shwing with 0 parts (LOOP with ECX = 0)');
+    if (s16(parts) >= 0x28) return g.crash({ entry: 0x646b7, where: 'shwing with >= 0x28 parts (JMP 0x646b7 at 0x3ec19)', regs: { eax: null, ebx: null, ecx: parts, edx: null, esi: null, edi: null, ebp: null, esp: null } }); // [static]
+    if (parts === 0) g.loopWrap(0x3ec22, 'shwing with 0 parts (LOOP with ECX = 0)');
     m.copy(S(0x1ebba8), src, parts * 10);
     let edi = S(0x1ebba8);
     for (let k = parts; k > 0; k--, edi += 0xa) {

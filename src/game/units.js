@@ -224,7 +224,8 @@ function kind24(g, ebp, al) {
 // FUN_0007a4c6 (with EBX != 0, the only form reached from FUN_00077c48)
 function setSpeedTable(g, ebp, al) {
   const m = g.m;
-  if (al > 0xc) throw new Error('ZED.EXE 0x7a4d3: deliberate divide by zero (speed index > 12)');
+  // 0x7a4cb: AL > 12 (signed) is a deliberate DIV BX with BX = 0 (#DE at 0x7a4d3); never: the only caller (0x77ea9) clamps AL to 0..0xc (0x77ea3 .. 0x77ea7)
+  if (al > 0xc) return g.unreachableDivide(0x7a4d3, 'the only caller clamps the speed index to 0..0xc'); // proof [static: xref of FUN_0007a4c6]
   if (m.u8(ebp + 0x88) === al) return;
   m.w8(ebp + 0x88, al);
   const p = g.d(0x107e5c + al * 4);
@@ -247,7 +248,10 @@ function stepAnimFrame(g, ebp) {
       return v & 0xff;
     }
   }
-  g.unsupported(0x7a539, 'animation script interpreter FUN_00064597');
+  // 0x7a539: [0x6592c] = 0x7a510, ECX = [EBP + 0xb2], JMP 0x64597: the fatal error "Robot speed PTR wrong again" (code 0x14): the unit's animation pointers are not a valid chain
+  // (a corrupted saved game; [static], the registers beyond EBP / ECX are not tracked)
+  return g.crash({ entry: 0x64597, eipWord: S(0x7a510), where: 'unit animation pointer check (JMP 0x64597 at 0x7a549)',
+    regs: { eax: null, ebx: null, ecx: m.u32(ebp + 0xb2), edx: null, esi: null, edi: null, ebp, esp: null } });
   return 0;
 }
 

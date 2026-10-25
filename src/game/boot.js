@@ -263,12 +263,6 @@ export function cMain(g) {
   // then the setjmp of FUN_00011795; FUN_00065254 returns to C main.
   if (g.b(0x6593e) !== 0) g.unsupported(0x651fa, 'exception handlers already installed');
   setjmpCrashHandler(g);
-  // FUN_000651ee's data for the fatal error handlers (src/game/crash.js) [obs: DOSBox dump tick0.mem]: the SS and ESP they switch to (0x65934 = 0x168, 0x65930 = the main entry ESP), the
-  // code object's copy of DS (0x6564c) and the EIP word FUN_00065254 stores when it returns to the C main (0x6592c = the last handler set, 0x64866)
-  g.setd(0x65930, bootEnv(g).mainEsp);
-  g.setw(0x65934, DS_SEL);
-  g.setw(0x6564c, DS_SEL);
-  g.setd(0x6592c, CODE(0x64866));
   // FUN_0001171a: home directory
   g.setd(0x1deb5c, 0);
   getcwd(g, S(0x1dea9c));

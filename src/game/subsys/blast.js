@@ -220,7 +220,9 @@ function beamImpact(g, ax, bx, ebp) {
   const m = g.m;
   ax &= 0xffff; // FUN_00083508's AX / BX (the callers' words; the sub-routines use the words)
   bx &= 0xffff;
-  if (fn83508(g, ax, bx, ebp)) return;
+  const ended = fn83508(g, ax, bx, ebp);
+  if (g.beamProbe) g.beamProbe(ended); // tests: stop here (the oracle's `--stop 8322d#1`)
+  if (ended) return;
   const hit = buildingAt(g, ax, bx, false); // FUN_00028e6e (writes [0xf3e93] / [0xf3e95] and, on a hit, [0xf4154])
   if (hit) {
     cover('beamBuilding');
@@ -262,7 +264,13 @@ function fn83508(g, ax, bx, ebp) {
   m.w16(edi + 2, bx);
   m.w8(edi + 4, 0);
   m.w8(edi + 5, 0);
-  if (ebp === 0xffffffff) { m.w8(edi + 6, 0xff); m.w8(edi + 7, 0xff); } else { m.w8(edi + 6, m.u8(ebp + 0x1e) & 3); m.w8(edi + 7, m.u8(ebp + 0x20)); }
+  // EBP is the caller's BX word in a real beam impact: a pointer into the real-mode vector table (the environment's low memory)
+  const rd8 = (a) => {
+    if (a >= 0x1000) return m.u8(a);
+    const lm = g.env.lowMemory;
+    try { return lm.u8(a); } catch (e) { return g.unsupported(0x8353a, `FUN_00083508 reads linear 0x${a.toString(16)} (real-mode memory not modelled)`); }
+  };
+  if (ebp === 0xffffffff) { m.w8(edi + 6, 0xff); m.w8(edi + 7, 0xff); } else { m.w8(edi + 6, rd8(ebp + 0x1e) & 3); m.w8(edi + 7, rd8(ebp + 0x20)); }
   g.setw(0xf3d47, w16(ax - 0xa0 + 8));
   g.setw(0xf3d49, w16(bx - 0x5c + 8));
   g.setw(0xf3ebf, 0x799);
@@ -517,7 +525,7 @@ function rockDestroyed(g, p, eax, edi1) {
 // 0x1333fa, rand & 7; plane-1 class 0x16 | the tile's bit 7)
 function rubble(g, edi, ecx) {
   const m = g.m;
-  if ((ecx & 0xffffffff) === 0) g.unsupported(0x44723, 'LOOP with ECX = 0 in FUN_000446fa');
+  if ((ecx & 0xffffffff) === 0) g.loopWrap(0x44723, 'LOOP with ECX = 0 in FUN_000446fa');
   for (let n = ecx; n > 0; n--, edi += 0x80) {
     const w = m.u16(S(0x1333fa) + (rand(g, 0x446ff) & 7) * 2);
     m.w8(edi, w & 0xff);

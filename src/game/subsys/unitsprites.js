@@ -245,7 +245,7 @@ class UnitSprites {
     g.setd(0xf4010, edi);
     if (sx8(this.ub(0x32)) < 2) return;
     let ecx = this.uw(0x7f); // the high word of ECX is the do_robots loop counter's: 0
-    if (ecx === 0) { g.unsupported(0x7bad7, 'LOOP with ECX = 0'); return; }
+    if (ecx === 0) { g.loopWrap(0x7bad7, 'LOOP with ECX = 0'); return; }
     const ax = (g.w(0x13be21) - 2) & 0xffff;
     let bx = (g.w(0x13be23) + 8) & 0xffff;
     const dx = ((-this.ub(0x73)) & 0xff) << 8;

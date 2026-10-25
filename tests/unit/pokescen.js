@@ -67,6 +67,9 @@ const BEAM_SCENARIOS = [
   { name: 'beam-object', ...beamCall(0x2d0, 0x440, 0, obj28(0x2d0, 0x440), 0x280, 0x500), cover: ['beamObject'], what: 'no building at the point (the explosion itself, at (0x280, 0x500), spares the object), an object of the near types: its record is freed and a smoke puff (FUN_0007e1e0) starts' },
   { name: 'beam-none', ...beamCall(0x2a0, 0x3a0, 20), cover: ['beamRecord'], what: 'nothing at the point: only the explosion record of FUN_00083508 and the spray particle' },
   { name: 'beam-none-call', ...beamCall(0x2a0, 0x3a0, 20), passes: 0, cover: ['beamRecord'], what: 'the same, the state right after the call (no passes)' },
+  // the first impact of a real beam (a type 0x26 unit's two beams, level 1 pass 4290): the oracle stops right after FUN_00083508 returned (0x8322d, first time): the POPAD's stack words give
+  // FUN_00083508 AX = BX = the beam record's low word and EBP = the BX argument as a pointer into the vector table (the port's memory there: env.lowMemory)
+  { name: 'beam-flight-impact', start: 'l1_4290', passes: 40, stopAt: '8322d#1', beamStop: true, pokes: [...k26(10), [UNIT(10) + 0x28, '84200000'], [UNIT(10) + 0x87, '02'], [UNIT(10) + 0x8e, '02']], cover: ['beamRecord'], what: 'a real beam impact up to the return of FUN_00083508 (the first 0x8322d)' },
   { name: 'beam-splash', ...beamCall(0x2a0, 0x3a0, 20, [[0x16f3c4, '9c029c030000000001' + '00']]), cover: [], what: 'a splash record (flag 1) at the point ends FUN_00083508 at once' },
 ];
 export const BASES = {

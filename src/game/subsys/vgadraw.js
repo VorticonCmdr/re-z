@@ -186,7 +186,7 @@ function silhouette(g, eax, ebx, ecx) {
   g.setb(0xd6872, mask);
   edi = (edi + rowOfs(g, bx)) >>> 0;
   g.setb(0x138db2, ch);
-  if (edi >= 0xb0000) { g.unsupported(0x5b450, 'silhouette past the video window (FUN_00064675)'); return; }
+  if (edi >= 0xb0000) return g.crash({ entry: 0x64675, where: 'silhouette past the video window (CALL 0x5b4cc -> 0x64675 at 0x5b450)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: edi >>> 0, ebp: null, esp: null } }); // [static]
   const v = vgaOf(g);
   const n = rows & 0xff;
   do {

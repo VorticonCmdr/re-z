@@ -209,7 +209,7 @@ export function text(d, ax, bx, esi, base = 0x214) {
 // FUN_00069c7e: CX decimal digits of EDX (unsigned) into 0xff397, NUL terminated
 export function digits69c7e(g, edx, cx) {
   cx &= 0xffff;
-  if (cx === 0) g.unsupported(0x69ca7, 'LOOP with ECX = 0');
+  if (cx === 0) g.loopWrap(0x69ca7, 'LOOP with ECX = 0');
   let edi = S(0xff397) + cx;
   g.m.w8(edi--, 0);
   let v = edx >>> 0;
@@ -222,7 +222,7 @@ export function digits69c7e(g, edx, cx) {
 // FUN_00069cfe: CX digits of DX (16-bit DIV) into 0xff397
 export function digits69cfe(g, dx, cx) {
   cx &= 0xffff;
-  if (cx === 0) g.unsupported(0x69d23, 'LOOP with ECX = 0');
+  if (cx === 0) g.loopWrap(0x69d23, 'LOOP with ECX = 0');
   let edi = S(0xff397) + cx;
   g.m.w8(edi--, 0);
   let v = dx & 0xffff;
@@ -244,7 +244,7 @@ export function digits69d5a(g, edx, cx) {
     g.setb(0x1ef16e, 1);
   }
   g.m.w8(edi--, 0);
-  if (cx === 0) g.unsupported(0x69d93, 'LOOP with ECX = 0');
+  if (cx === 0) g.loopWrap(0x69d93, 'LOOP with ECX = 0');
   for (let n = cx; n > 0; n--) {
     g.m.w8(edi--, 0x30 + (v % 10));
     v = Math.floor(v / 10);
@@ -2520,7 +2520,7 @@ export function listAppend(g, ax, bx, cx, dx) {
   const m = g.m;
   if ((cx & 0xffff) > 0x1c2a) {
     // JMP 0x64675: the fatal error "Sprite number out of range!" (code 0xd, also sets [0x658cb] = 1) [static; the registers are not tracked]
-    return g.crash({ entry: 0x64675, where: `sprite ${cx & 0xffff} out of range (JMP 0x64675 at 0x7b89a)`, regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } });
+    return g.crash({ entry: 0x64675, eipWord: null, where: `sprite ${cx & 0xffff} out of range (CALL 0x64675 at 0x7b89a, [0x6592c] = the caller's return address)`, regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null } });
   }
   const edi = g.d(0xf4010);
   if ((edi | 0) >= S(0xf55f8)) return true;

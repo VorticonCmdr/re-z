@@ -868,7 +868,7 @@ function fn5a9cd(g, eax, ebx, ecx) {
   g.setw(0x138dac, g.w(0xf4108));
   g.setw(0x138dae, g.w(0xf40fc));
   g.setw(0x138db0, g.w(0xf4100));
-  if (cx >= 0x1c2a) { g.unsupported(0x5aa1a, 'sprite >= 0x1c2a (FUN_00064675)'); return; }
+  if (cx >= 0x1c2a) return g.crash({ entry: 0x64675, where: `sprite ${cx} out of range (CALL 0x64675 at 0x5aa1a)`, regs: { eax: null, ebx: null, ecx: cx, edx: null, esi: null, edi: null, ebp: null, esp: null } }); // [static]
   if (g.b(0xff324) !== 0) { jumpTo(g, 0x5b2a6, eax, ebx, cx); return; } // JNZ 0x5b2a6 (the silhouette, vgadraw.js)
   loadSprite(g, cx);
   ax = (ax + g.w(0xf3d41)) & 0xffff;
