@@ -16,6 +16,7 @@ import { Game } from '../game/core.js';
 import { S } from '../game/memory.js';
 import '../game/subsys/index.js';
 import { drive } from '../game/flow.js';
+import { GameCrash } from '../game/crash.js';
 import { runPass, runModalFrame, ticksPerFrame } from '../game/pass.js';
 import { installDigDriver } from '../game/ail.js';
 import { bootAudio } from '../game/boot-input.js';
@@ -50,6 +51,7 @@ export class Session {
     this.pendingTicks = 0;
     this.mouse = []; // pending driver events, in order: { mouse: {ax, bx, cx, dx} } | { key: scan }
     this.exit = null; // set when the level was left (see restart())
+    this.crash = null; // set when the original game itself dies here (src/game/crash.js GameCrash: the fatal error screen), pass() returns 'crash'
     this.audioCalls = [];
     this.passes = 0;
     this.prev = undefined; // see pass()
@@ -209,11 +211,17 @@ export class Session {
   // for frames), 'exit' (the level was left: this.exit; restart() starts a new one) or
   // 'levelend' (the game ended the level: levelEndFrames() continues).
   pass() {
+    if (this.crash) throw new Error('the game crashed (as the original does): ' + this.crash.message);
     if (this.exit) throw new Error('the level was left: restart() first');
     if (this.levelEnd) throw new Error('the level ended: levelEndFrames() first');
     if (this.g.modal) {
       this.rendered = false;
-      const r = runModalFrame(this.g);
+      let r;
+      try {
+        r = runModalFrame(this.g);
+      } catch (e) {
+        return this.crashed(e);
+      }
       this.dialogFrames = (this.dialogFrames || 0) + 1;
       return this.result(r);
     }
@@ -229,11 +237,20 @@ export class Session {
     let r;
     try {
       r = runPass(this.g);
+    } catch (e) {
+      return this.crashed(e);
     } finally {
       this.inPass = false;
     }
     this.passes++;
     return this.result(r);
+  }
+
+  // the original dies here: the outcome is the fatal error screen (GameCrash.cells / lines / text), the simulation stops
+  crashed(e) {
+    if (!(e instanceof GameCrash)) throw e;
+    this.crash = e;
+    return 'crash';
   }
 
   result(r) {

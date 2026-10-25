@@ -1,6 +1,7 @@
 // Game context: original-layout memory plus environment hooks. DOM- and clock-free.
 import { S } from './memory.js';
 import { rngStep } from './rng.js';
+import { crash } from './crash.js';
 
 export class UnsupportedPath extends Error {
   constructor(where, detail) {
@@ -25,6 +26,8 @@ export class Game {
     if (this.strict) throw e;
     this.recoveries.push(e.message);
   }
+  // The original itself dies here (a CPU exception or its own fatal error JMP): the typed crash outcome (src/game/crash.js), never returns.
+  crash(spec) { return crash(this, spec); }
   // static-address accessors (globals); record pointers in memory are live addresses
   b(a) { return this.m.u8(S(a)); }
   sb(a) { return this.m.s8(S(a)); }

@@ -96,6 +96,10 @@ ap.add_argument('--shots', default='', help='N1,N2,... with --entry 14741: OUT.s
                 '1 VGA 320x200) + the displayed picture + DAC of the active mode (--svga and --vga together: a level that switches mode)')
 ap.add_argument('--framehash', action='store_true', help='with --entry 14741 and --svga or --vga: write OUT.framehash.txt, one line "N sha1" '
                 'per main-loop head (the displayed picture + DAC after N passes): compares every pass of a long run cheaply')
+ap.add_argument('--exc', action='store_true', help='crash model: a CPU exception of the original (UcError) is delivered the way DOS/4GW delivers it to the handlers the game installs at 0x651fa '
+                '(DPMI 32-bit frame; #DE 0x647a0, #UD 0x6473d, #PF 0x64803, #GP 0x64866), and the run stops at the fatal error screen wait for a key 0x64c5f (CALL FUN_0006eac6; also reached by the game own error JMPs, e.g. 0x646f2); '
+                'OUT.emu.json gets a "crash" entry: the registers at the fault, the text screen (80 x 50 cells) and the error code byte [0xff330]')
+ap.add_argument('--exc-esp', type=lambda x: int(x, 0), default=0x8e0000, help='with --exc: the exception stack pointer of the DPMI frame (environment: the extender locked stack; the handler only reads [ESP + 0xc])')
 args = ap.parse_args()
 
 D1, D3 = 0x20F000, 0x1FE000
@@ -513,7 +517,7 @@ def int33():
         mouse['handler'] = R(UC_X86_REG_EDX); mouse['mask'] = R(UC_X86_REG_ECX) & 0xffff
         L('mouse handler %x mask %x' % (stat(mouse['handler']), mouse['mask'])); return
     if ax == 0x0024: W16(UC_X86_REG_EBX, 0x0626); W16(UC_X86_REG_ECX, 0x0400); return  # version 6.26, PS/2 [model]
-    if ax in (0x0001, 0x0002, 0x0007, 0x0008, 0x000a, 0x000f, 0x0013, 0x001a, 0x001d, 0x0021, 0x0010): return
+    if ax in (0x0001, 0x0002, 0x0007, 0x0008, 0x000a, 0x000f, 0x0013, 0x001a, 0x001d, 0x0021, 0x0010, 0x001f, 0x0020): return
     if ax == 0x000b: W16(UC_X86_REG_ECX, 0); W16(UC_X86_REG_EDX, 0); return
     raise Exception('int33 ax=%x at %x stack %s' % (ax, stat(caller()), stackstr()))
 
@@ -538,6 +542,7 @@ def int10():
     if ah == 0x12 and (R(UC_X86_REG_EBX) & 0xff) == 0x10: W16(UC_X86_REG_EBX, 0x0003); return
     if (eax & 0xffff) == 0x1130: W16(UC_X86_REG_ECX, 0x10); W(UC_X86_REG_EDX, (R(UC_X86_REG_EDX) & ~0xff) | 0x18); return
     if ah in (0x01, 0x02, 0x05, 0x10, 0x0b, 0x11): return
+    if args.exc and ah == 0x12: return  # fatal error screen: alternate select (screen refresh off / on), no effect modelled
     raise Exception('int10 ax=%x at %x stack %s' % (eax & 0xffff, stat(caller()), stackstr()))
 
 def hook_intr(uc, intno, ud):
@@ -548,6 +553,7 @@ def hook_intr(uc, intno, ud):
     eax = R(UC_X86_REG_EAX)
     if intno == 0x16:
         if (eax >> 8) & 0xff == 0x02: W(UC_X86_REG_EAX, eax & ~0xff); return  # shift flags: none
+        if args.exc and (eax >> 8) & 0xff in (0x01, 0x11): mu.reg_write(UC_X86_REG_EFLAGS, mu.reg_read(UC_X86_REG_EFLAGS) | 0x40); return  # fatal error screen: key status, no key (ZF)
     if intno == 0x2f and (eax & 0xffff) == 0x1600: return
     raise Exception('INT %x eax=%x at %x stack %s' % (intno, eax, stat(caller()), stackstr()))
 
@@ -1052,14 +1058,50 @@ mu.hook_add(UC_HOOK_CODE, hook_loophead, None, live(0x14741), live(0x14741))
 pc = start
 executed = 0
 last_tick_ins = 0
+crashinfo = {}
+EXC_HANDLERS = {0: 0x647a0, 6: 0x6473d, 0xe: 0x64803, 0xd: 0x64866}
+def hook_crash_wait(uc, addr, size, ud):
+    if 'text' in crashinfo: return
+    base = struct.unpack('<I', bytes(mu.mem_read(live(0x67197), 4)))[0]
+    crashinfo['text_base'] = hex(base)
+    crashinfo['text'] = bytes(mu.mem_read(base, 8000)).hex()
+    crashinfo['code'] = mu.mem_read(live(0xff330), 1)[0]
+    crashinfo['eip_word'] = hex(struct.unpack('<I', bytes(mu.mem_read(live(0x6592c), 4)))[0])
+    crashinfo['regdump'] = {n: hex(struct.unpack('<I', bytes(mu.mem_read(live(a), 4)))[0]) for n, a in (('eax', 0x671a0), ('ebx', 0x671a4), ('ecx', 0x671a8), ('edx', 0x671ac), ('esi', 0x671b0), ('edi', 0x671b4), ('ebp', 0x671b8), ('esp', 0x671bc))}
+    mu.emu_stop()
+def fault_snapshot(kind, regs):
+    open(args.out + '.fault.bin', 'wb').write(bytes(mu.mem_read(LO, NA)))
+    crashinfo['kind'] = kind
+    if regs: crashinfo['fault_regs'] = regs
+def hook_fatal_entry(uc, addr, size, ud):  # the game's own error JMP (0x646f2: the handler entry without an exception)
+    if 'vector' in crashinfo or 'kind' in crashinfo: return
+    fault_snapshot('fatal', {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))})
+if args.exc:
+    mu.hook_add(UC_HOOK_CODE, hook_crash_wait, None, live(0x64c5f), live(0x64c5f))
+    for fe in (0x64597, 0x645e1, 0x6462b, 0x64675, 0x646b7, 0x646f2): mu.hook_add(UC_HOOK_CODE, hook_fatal_entry, None, live(fe), live(fe))
 while True:
     try:
         mu.emu_start(pc, stop, count=args.tickins)
     except UcError as e:
-        L('UcError', e, 'pc', hex(stat(mu.reg_read(UC_X86_REG_EIP)))); break
+        eip = mu.reg_read(UC_X86_REG_EIP)
+        L('UcError', e, 'pc', hex(stat(eip)))
+        if not args.exc or 'vector' in crashinfo: break
+        vec = {UC_ERR_INSN_INVALID: 6, UC_ERR_EXCEPTION: 0}.get(e.errno, 0xd if e.errno in (UC_ERR_FETCH_PROT, UC_ERR_READ_PROT, UC_ERR_WRITE_PROT) else 0xe)
+        crashinfo.update({'vector': vec, 'error': str(e), 'pc': hex(stat(eip)), 'eip': hex(eip),
+                          'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))},
+                          'flags': hex(mu.reg_read(UC_X86_REG_EFLAGS)), 'stack': stackstr(16)})
+        fault_snapshot('exception', None)
+        if vec not in EXC_HANDLERS: break
+        # DPMI 32-bit exception frame (return EIP, return CS, error code, EIP, CS, EFLAGS, ESP, SS) on the extender stack
+        fesp = mu.reg_read(UC_X86_REG_ESP)
+        frame = struct.pack('<8I', 0, 0, 0, eip, 0x160, mu.reg_read(UC_X86_REG_EFLAGS) & 0xffffffff, fesp, 0x168)
+        mu.mem_write(args.exc_esp, frame)
+        mu.reg_write(UC_X86_REG_ESP, args.exc_esp)
+        pc = live(EXC_HANDLERS[vec]); continue
     except Exception as e:
         L('STOP', e); break
     pc = mu.reg_read(UC_X86_REG_EIP)
+    if 'text' in crashinfo: L('fatal error screen reached, code', crashinfo['code']); break
     if lh_pending[0]:
         if pc != live(0x14741): raise Exception('loop-head stop at %x' % stat(pc))
         loophead_events(); lh_skip[0] = True
@@ -1083,7 +1125,7 @@ if vga:
 out = bytes(mu.mem_read(LO, NA))
 open(args.out + '.emu.bin', 'wb').write(out)
 if attr is not None: np.save(args.out + '.attr.npy', attr)
-json.dump({'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP), ('eflags', UC_X86_REG_EFLAGS))},
+json.dump({'crash': crashinfo, 'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP), ('eflags', UC_X86_REG_EFLAGS))},
            'opens': opens, 'dpmi': dpmi_log, 'ticks': ticks[0], 'stdout': [s.decode('latin1') for s in stdout],
            'code_writes': [[hex(a), n, w] for (a, n), w in code_writes.items()],
            'ports': {f'{k[0]}:{k[1]:x}': v for k, v in ports.items()},

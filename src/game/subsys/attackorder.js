@@ -24,9 +24,22 @@ const w16 = (v) => v & 0xffff;
 // 0x7af68: the vehicle's driving state by type (0x22 shares 0x38 with 0x20 here)
 const VEHICLE_STATE = new Map([[0x18, 0x35], [0x19, 0x36], [0x1e, 0x37], [0x20, 0x38], [0x22, 0x38], [0x24, 0x3b], [0x26, 0x3c]]);
 
-export function orderAttack(g, ebp, orderMove) {
+// The registers at the original's JMP 0x646f2 [oracle: tools/dev/crash scenarios crash-gun5 / -b]: reached through the order step's jump table (FUN_0007a5c4, 0x7a637) from the
+// unit update loop (FUN_0005f92f, ECX = the loop counter 0xf0 - unit index; FUN_0007a6aa / 0x63cbd / 0x7a659 are PUSHAD ... POPAD), EBX = 2 * the order (BL, negated when
+// negative; the order is +0x5a), ESP = the stack top [0xf4034] - 0x18; EAX, EDX, ESI and EDI are leftovers of the unit's earlier update steps and of the previous unit (not tracked)
+export function orderStepRegs(g, ebp, order) {
+  let bl = (order * 2) & 0xff;
+  if (bl & 0x80) bl = (-bl) & 0xff;
+  return { eax: null, ebx: bl, ecx: 0xf0 - (ebp - S(0x162e54)) / 0xb8, edx: null, esi: null, edi: null, ebp, esp: g.d(0xf4034) - 0x18 };
+}
+const UNKNOWN_REGS = (ebp) => ({ eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp, esp: null });
+
+// via = 'dispatch' (the order step's jump table) or 'group' (0x7b467: the leader takes the group's order, regs not tracked)
+export function orderAttack(g, ebp, orderMove, via = 'group') {
   const m = g.m;
-  if (m.u8(ebp + 0x79) === 2) { g.unsupported(0x7ae23, 'attack order of a gun (JMP 0x646f2: fatal error screen)'); return; }
+  if (m.u8(ebp + 0x79) === 2) { // 0x7ae1d: a gun has no attack order: JMP 0x646f2, the fatal error "Gunner trying to wander off !" (code 0xf)
+    return g.crash({ entry: 0x646f2, where: '0x7ae23', regs: via === 'dispatch' ? orderStepRegs(g, ebp, m.s8(ebp + 0x5a)) : UNKNOWN_REGS(ebp) });
+  }
   m.w8(ebp + 0x98, m.u8(ebp + 0x98) & 0xdf);
   leaveSlot(g, ebp); // FUN_000612c6
   const grp = g.d(0xf3f84);

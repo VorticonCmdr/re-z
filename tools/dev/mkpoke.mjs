@@ -9,7 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { DATA_ROOT, ROOT } from '../../tests/unit/fixtures.js';
-import { SCENARIOS, BASES } from '../../tests/unit/pokescen.js';
+import { SCENARIOS, CRASH_SCENARIOS, BASES } from '../../tests/unit/pokescen.js';
 import { pokeStart, oracleScript } from '../../tests/unit/pokefix.js';
 
 const DIR = path.join(DATA_ROOT, 'local/captures/oracle/poke');
@@ -26,9 +26,9 @@ if (want[0] === '--rehash') { // meta.json again from the files present (after p
 const PY = process.env.ORACLE_PY, IMAGE = process.env.ORACLE_IMAGE;
 if (!PY || !IMAGE) throw new Error('set ORACLE_PY and ORACLE_IMAGE');
 
-const oracleRun = (start, passes, out, extra = []) => {
+const oracleRun = (start, passes, out, extra = [], opts = {}) => {
   const r = spawnSync(PY, [path.join(ROOT, 'tools/oracle/emu_m2.py'), '--image', IMAGE, '--start-mem', start, '--lo', '21f000', '--entry', '14741', '--ingame', '--swapticks', '4',
-    '--tickins', '2000000', '--stop', `14741#${passes + 1}`, '--out', out, ...extra], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
+    '--tickins', '2000000', '--stop', `14741#${passes + 1}`, '--out', out, ...(opts.exc ? ['--exc'] : []), ...extra], { stdio: 'inherit', env: { ...process.env, Z_DATA_ROOT: DATA_ROOT } });
   if (r.status !== 0) throw new Error(`oracle failed for ${out}`);
 };
 const levelStart = (level) => {
@@ -54,7 +54,7 @@ for (const [name, b] of Object.entries(BASES)) {
   }
   meta.files[`base_${name}.bin`] = sha(fs.readFileSync(f));
 }
-for (const sc of SCENARIOS) {
+for (const sc of [...SCENARIOS, ...CRASH_SCENARIOS]) {
   if (want.length && !want.includes(sc.name)) continue;
   const start = pokeStart(fs.readFileSync(path.join(DIR, `base_${sc.start}.bin`)), sc.pokes);
   const tmp = path.join(os.tmpdir(), `poke_${process.pid}_${sc.name}.bin`);
@@ -82,12 +82,22 @@ for (const sc of SCENARIOS) {
       if (r.status !== 0) throw new Error(`ail_script failed for ${sc.name}`);
       extra.push('--ail-returns', ailFile);
     }
-    oracleRun(tmp, sc.passes, out, extra);
+    oracleRun(tmp, sc.passes, out, extra, { exc: !!sc.crash });
   }
   fs.rmSync(tmp);
-  meta.files[`${sc.name}.emu.bin`] = sha(fs.readFileSync(`${out}.emu.bin`));
-  for (const x of ['emu.json', 'log', 'ail.json']) fs.rmSync(`${out}.${x}`, { force: true });
-  console.log(sc.name, meta.files[`${sc.name}.emu.bin`]);
+  // a crash scenario (the original dies: UcError / the fatal error screen): NAME.crash.json = the oracle's emu.json (the registers at the fault, the handler's text screen),
+  // NAME.fault.bin = the memory at the fault (before the handler ran); the post-handler dump is not kept
+  if (sc.crash) {
+    fs.renameSync(`${out}.emu.json`, `${out}.crash.json`);
+    fs.rmSync(`${out}.emu.bin`, { force: true });
+    meta.files[`${sc.name}.fault.bin`] = sha(fs.readFileSync(`${out}.fault.bin`));
+    fs.rmSync(`${out}.log`, { force: true });
+    console.log(sc.name, meta.files[`${sc.name}.fault.bin`]);
+  } else {
+    meta.files[`${sc.name}.emu.bin`] = sha(fs.readFileSync(`${out}.emu.bin`));
+    for (const x of ['emu.json', 'log', 'ail.json']) fs.rmSync(`${out}.${x}`, { force: true });
+    console.log(sc.name, meta.files[`${sc.name}.emu.bin`]);
+  }
   fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
 }
 fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));

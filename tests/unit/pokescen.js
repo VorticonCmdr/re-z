@@ -232,3 +232,14 @@ export const SCENARIOS = [
   { name: 'l7-late-ail', start: 'l7p_3280', passes: 2080, ail: true, pokes: [], cover: [], what: 'level 7 from pass 3280 (the port\'s loop head) to its level end (5364), the oracle replaying the port\'s sample handle answers (--ail-returns): channel table, pan and speech bytes equal' },
   { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
 ];
+
+// Scenarios in which the ORIGINAL crashes (a CPU exception, or its own fatal error JMP to FUN_00064a94): the oracle runs with --exc (tools/oracle/emu_m2.py: the exception is delivered
+// to the handlers the game installs at 0x651fa) up to the fatal error screen's key wait 0x64ad8; the fixture NAME.crash.json holds the registers at the fault, the error code byte,
+// the register dump the handler stores (0x671a0..) and the 80 x 50 text screen. Run by tests/unit/crash.test.js (not by poke.test.js: there is no loop head to compare).
+// the words the crash handlers use that the port's boot does not write [obs: the DOSBox dump local/captures/l1s_runA/tick0.mem]: the stack pointer / SS the handlers switch to (0x65930 =
+// the main entry ESP 0x4015cc, 0x65934 = 0x168), DS (0x6564c) and the last-EIP word 0x6592c (CODE(0x64866): the exception handler set last, the value FUN_00065254 stores at the start)
+const CRASH_ENV = [[0x65930, 'cc154000'], [0x65934, '6801'], [0x6564c, '6801'], [0x6592c, '66382700']];
+export const CRASH_SCENARIOS = [
+  { name: 'crash-gun5-b', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(19) + 0x5a, '05'], [UNIT(19) + 0x50, '1fef'], [UNIT(19) + 0x52, le16(4 * 0xb8)]], what: 'the same for the enemy gun (unit 19) with a unit target' },
+  { name: 'crash-gun5', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(9) + 0x5a, '05'], [UNIT(9) + 0x50, '1fef'], [UNIT(9) + 0x52, le16(12 * 0xb8)]], what: 'a gun with order 5 (FUN_0007ae1d, +0x79 = 2: JMP 0x646f2, "Gunner trying to wander off !")' },
+];

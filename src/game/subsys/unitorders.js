@@ -485,7 +485,7 @@ const ORDER_HANDLERS = new Map([
   [2, orderAim],
   [3, orderGoToUnit],
   [4, orderGunRelease],
-  [5, (g, ebp) => orderAttack(g, ebp, orderMove)], // FUN_0007ae1d (attackorder.js)
+  [5, (g, ebp) => orderAttack(g, ebp, orderMove, 'dispatch')], // FUN_0007ae1d (attackorder.js)
   [6, orderNone],
   [7, orderNone],
   [8, orderCrash(0x7ab58)],
