@@ -95,7 +95,9 @@ export function appendUnitSprites(g, ebp) {
 
 // CALL 0x7c8df (PUSH ECX; 0x7c8e0): the composite sprites of unit EBP from list entry EDI - 4
 export function compositeSprites(g, ebp, edi) {
-  return new UnitSprites(g, ebp).composite(edi);
+  const u = new UnitSprites(g, ebp);
+  u.preview = true; // not from the unit update: a type 0x26 wild RET lands at the caller's ECX (not tracked)
+  return u.composite(edi);
 }
 
 // Water idle starters used by FUN_0005fa8e; true = started (CF clear)
@@ -589,10 +591,13 @@ class UnitSprites {
       case 0x19: return this.compA(edi, 0x13bbe0, 0x14b9, 0, 0x13bb9f, 0x14d1, false);
       case 0x20: return this.comp20(edi);
       case 0x24: return this.comp24(edi);
-      case 0x26: // 0x7ce4d is a bare RET: the return address popped is the ECX pushed at 0x7c8df, the original jumps there and crashes
-        // [oracle: a type 0x26 unit with +0x79 = 1 in view ends the Unicorn run with UC_ERR_INSN_INVALID at pc 0x10b]: a unit of
-        // this type is never drawn in a game that works, so the stop is the original's own crash, not a missing translation
-        this.g.unsupported(0x7ce4d, 'type 0x26 composite sprite: RET without POP ECX (the original crashes)'); return undefined;
+      case 0x26: { // 0x7ce4d is a bare RET (no POP ECX): it pops the ECX the unit update FUN_0005f92f saved (PUSH ECX at its entry: the unit loop's counter
+        // 0xf0 - unit index) and returns to that number as an address: a jump into the real-mode vector table. [oracle: poke crash-draw26 (the jeep made kind 0x26): the
+        // landing is 0xeb for unit 5 and the registers there are the leftovers of the sprite code (only EBP and ESP are tracked: ESP = [0xf4034] - 0xc)]
+        const idx = (this.ebp - S(0x162e54)) / 0xb8;
+        return this.g.crash({ wild: { landing: this.preview ? null : 0xf0 - idx, why: 'The composite sprite routine of unit type 0x26 (0x7ce4d) is a bare RET without POP ECX: the return goes to the unit loop counter.' },
+          where: 'drawing a type 0x26 unit (RET at 0x7ce4d)', regs: { eax: null, ebx: null, ecx: null, edx: null, esi: null, edi: null, ebp: this.ebp, esp: this.preview ? null : this.g.d(0xf4034) - 0xc } });
+      }
       default: return this.compA(edi, 0x13bbd0, 0x1e8, 0xc, 0x13bb8f, 0x201, true);
     }
   }

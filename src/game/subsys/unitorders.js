@@ -15,7 +15,7 @@ import { buildingAt } from './unitsprites.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { planRoute } from './route.js';
 import { takeGroupOrder } from './states.js';
-import { orderAttack } from './attackorder.js';
+import { orderAttack, orderStepRegs } from './attackorder.js';
 
 // 0x7ad19: driving state of a vehicle by type (+0x30); others 0x35
 const VEHICLE_STATE = new Map([[6, 9], [0x19, 0x36], [0x1e, 0x37], [0x20, 0x38], [0x22, 0x3a], [0x24, 0x3b], [0x26, 0x3c]]);
@@ -54,8 +54,10 @@ function dropChains(g, ebp) {
 // step (0x5fa5f) and the handlers POP EBX before returning, except the paths that load BL
 // themselves (move start: 2 / the vehicle state; order 0xc of a group: the new +0x35).
 // undefined = the state loaded before the step.
+let stepState = 0; // the state byte the caller loaded into BL (0x5fa5f) and the order step pushed (0x7a627): what a bare RET returns to
 export function orderStep(g, ebp) {
   const m = g.m;
+  stepState = m.u8(ebp + 0x35);
   for (;;) {
     if (m.s8(ebp + 0x5a) > 0) break;
     if (g.b(0x1f21bd) === 0) return;
@@ -467,8 +469,10 @@ function orderLeave(g, ebp) {
   walkBackDone(g, ebp);
   const obj = g.d(0x139390);
   if (obj === 0) {
-    g.unsupported(0x7b714, 'order 0xd of a gun without a new object record (DIV AL by zero)');
-    return undefined;
+    // 0x7b712: XOR EAX, EAX; DIV AL: #DE at 0x7b714 [oracle: poke crash-gund: a gun on class-0x10 ground (the fort floor): FUN_0007ad8a returns at once (crew.js gunCrewBack), no
+    // object record]. EAX = 0, EBX = the group record (0x7b6af), ECX = the unit loop counter, ESP = [0xf4034] - 0x18, EBP; EDX / ESI / EDI are leftovers (not tracked)
+    return g.crash({ vector: 0, eip: S(0x7b714), where: 'order 0xd of a gun without a new object record (DIV AL by zero, 0x7b714)',
+      regs: { ...orderStepRegs(g, ebp, 0xd), eax: 0, ebx: grp } });
   }
   m.w8(ebp + 0x99, Math.floor(((obj - S(0x1b188c)) & 0xffff) / 0x28) & 0xff);
   return 1;
@@ -476,9 +480,12 @@ function orderLeave(g, ebp) {
 
 // Handlers that only POP EBX / RET (orders 6, 7, 0xa, 0xe: FUN_0007ab5e, FUN_0007b3b2, FUN_0007ab5a, FUN_0007ab5c): nothing happens
 const orderNone = () => undefined;
-// Orders 8, 9 and 0xb end in a bare RET (0x7ab58, 0x7ab59, 0x7a6cb) without the POP EBX the order step pushed: the return goes to the
-// pushed state byte as an address (a crash); no order step sets them
-const orderCrash = (addr) => (g) => { g.unsupported(addr, 'order handler RET without POP EBX'); return undefined; };
+// Orders 8, 9 and 0xb end in a bare RET (0x7ab58, 0x7ab59, 0x7a6cb) without the POP EBX the order step pushed (0x7a627): the return goes to the pushed state byte as an
+// address, a jump into the real-mode vector table [oracle: poke crash-order8 / -9 / -b, landing = the state byte]; no code gives a unit these orders [static: the stores
+// into +0x5a are the orders 0..5, 0xc, 0xd, 0xfb and the saved games' bytes]. The registers: EBX = 2 * the order, ECX = the unit loop counter, ESP = [0xf4034] - 0x14 (the
+// RET popped the pushed EBX), EBP; the others are leftovers (not tracked).
+const orderCrash = (addr) => (g, ebp) => g.crash({ wild: { landing: stepState, why: `Unit order ${g.m.u8(ebp + 0x5a)} has a handler that is a bare RET (0x${addr.toString(16)}): the return goes to the pushed state byte.` },
+  where: `unit order ${g.m.u8(ebp + 0x5a)}, RET at 0x${addr.toString(16)}`, regs: { ...orderStepRegs(g, ebp, g.m.s8(ebp + 0x5a)), esp: g.d(0xf4034) - 0x14 } });
 
 const ORDER_HANDLERS = new Map([
   [1, orderMove],

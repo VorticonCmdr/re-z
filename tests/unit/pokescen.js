@@ -238,8 +238,13 @@ export const SCENARIOS = [
 // the register dump the handler stores (0x671a0..) and the 80 x 50 text screen. Run by tests/unit/crash.test.js (not by poke.test.js: there is no loop head to compare).
 // the words the crash handlers use that the port's boot does not write [obs: the DOSBox dump local/captures/l1s_runA/tick0.mem]: the stack pointer / SS the handlers switch to (0x65930 =
 // the main entry ESP 0x4015cc, 0x65934 = 0x168), DS (0x6564c) and the last-EIP word 0x6592c (CODE(0x64866): the exception handler set last, the value FUN_00065254 stores at the start)
-const CRASH_ENV = [[0x65930, 'cc154000'], [0x65934, '6801'], [0x6564c, '6801'], [0x6592c, '66382700']];
+export const CRASH_ENV = [[0x65930, 'cc154000'], [0x65934, '6801'], [0x6564c, '6801'], [0x6592c, '66382700']];
 export const CRASH_SCENARIOS = [
   { name: 'crash-gun5-b', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(19) + 0x5a, '05'], [UNIT(19) + 0x50, '1fef'], [UNIT(19) + 0x52, le16(4 * 0xb8)]], what: 'the same for the enemy gun (unit 19) with a unit target' },
+  { name: 'crash-order8', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(4) + 0x5a, '08']], what: 'unit order 8 (0x7ab58: a bare RET, no POP EBX): the return goes to the pushed state byte' },
+  { name: 'crash-order9', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(4) + 0x5a, '09']], what: 'unit order 9 (0x7ab59)' },
+  { name: 'crash-orderb', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(4) + 0x5a, '0b']], what: 'unit order 0xb (0x7a6cb)' },
+  { name: 'crash-draw26', start: 'l1_4290', passes: 3, crash: true, pokes: [...CRASH_ENV, [UNIT(5) + 0x30, '26']], what: 'a type 0x26 unit with +0x79 = 1 in view is drawn: the composite routine 0x7ce4d is a bare RET (returns to the saved loop counter ECX)' },
+  { name: 'crash-gund', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(9) + 0x5a, '0d']], what: 'order 0xd of a gun standing on class-0x10 ground (the fort floor): FUN_0007ad8a creates no object record, [0x139390] stays 0 and XOR EAX,EAX / DIV AL (0x7b714) divides by zero (#DE)' },
   { name: 'crash-gun5', start: 'l1_4290', passes: 5, crash: true, pokes: [...CRASH_ENV, [UNIT(9) + 0x5a, '05'], [UNIT(9) + 0x50, '1fef'], [UNIT(9) + 0x52, le16(12 * 0xb8)]], what: 'a gun with order 5 (FUN_0007ae1d, +0x79 = 2: JMP 0x646f2, "Gunner trying to wander off !")' },
 ];

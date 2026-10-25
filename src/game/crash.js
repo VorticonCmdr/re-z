@@ -183,6 +183,7 @@ export function screenLines(cells) {
 // (cleared at 0x64c64 after the screen), the hex digits into the templates. Throws GameCrash (never returns).
 export function crash(g, spec) {
   if (g.onCrashFault) g.onCrashFault(); // tests: the memory as the fault left it, before the handler writes
+  if (spec.wild) return wildJump(g, spec);
   const regs = { ...spec.regs };
   let code;
   if (spec.entry !== undefined) {
@@ -211,5 +212,30 @@ export function crash(g, spec) {
     lines,
     text: lines.join('\n').replace(/\n+$/, ''),
     message: `${lines[17].trim() || 'fatal error'} (${spec.entry !== undefined ? 'JMP 0x' + spec.entry.toString(16) : 'exception ' + spec.vector}${spec.where ? ', ' + spec.where : ''})`,
+  });
+}
+
+// A jump into code that is not code: spec.wild = { landing } is the linear address the CPU continues at (a RET that pops a counter or a state byte, a CALL through a table
+// entry 0xffffffff), spec.regs the registers there (null = not tracked). What the original does from there is not determined by the evidence: a landing in the real-mode vector
+// table / BIOS data (< 0x1000) runs whatever bytes DOSBox keeps there as instructions, and the oracle (Unicorn) differs from the CPU of DOSBox on exactly such bytes (a LOCK
+// prefix on an instruction that cannot take it is #UD in Unicorn and ignored by DOSBox; unmapped addresses and invalid selectors give #PF / #GP differently), so the outcome is
+// reported as the wild jump itself: no fatal error screen, the simulation stops. (A landing that provably raises one exception has its own spec, see `vector`.)
+function wildJump(g, spec) {
+  const landing = spec.wild.landing === null ? null : spec.wild.landing >>> 0;
+  const at = landing === null ? 'an unknown address' : `the linear address 0x${landing.toString(16)}`;
+  const lines = [`The original game crashes: ${spec.where ?? 'a wild jump'} to ${at}`,
+    spec.wild.why ?? '', 'Its code there is not game code; the real outcome (a CPU exception and the fatal error screen, or a derailed run) is not determined.'].filter(Boolean);
+  throw new GameCrash({
+    kind: 'wild',
+    vector: null,
+    code: null,
+    where: spec.where ?? null,
+    eip: landing,
+    landing,
+    regs: { ...spec.regs },
+    cells: null,
+    lines,
+    text: lines.join('\n'),
+    message: `wild jump to ${landing === null ? 'an unknown address' : '0x' + landing.toString(16)} (${spec.where ?? ''})`,
   });
 }

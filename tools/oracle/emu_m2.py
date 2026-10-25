@@ -546,6 +546,8 @@ def int10():
     raise Exception('int10 ax=%x at %x stack %s' % (eax & 0xffff, stat(caller()), stackstr()))
 
 def hook_intr(uc, intno, ud):
+    if args.exc and intno in (0, 6, 0xd, 0xe):  # a CPU exception: delivered to the game's handler by the run loop
+        pending_exc[0] = intno; mu.emu_stop(); return
     if intno == 0x21: return int21()
     if intno == 0x31: return int31()
     if intno == 0x33: return int33()
@@ -557,6 +559,7 @@ def hook_intr(uc, intno, ud):
     if intno == 0x2f and (eax & 0xffff) == 0x1600: return
     raise Exception('INT %x eax=%x at %x stack %s' % (intno, eax, stat(caller()), stackstr()))
 
+pending_exc = [None]
 ports = collections.Counter()
 want_tick = [False]
 port60 = [0]
@@ -1076,9 +1079,28 @@ def fault_snapshot(kind, regs):
 def hook_fatal_entry(uc, addr, size, ud):  # the game's own error JMP (0x646f2: the handler entry without an exception)
     if 'vector' in crashinfo or 'kind' in crashinfo: return
     fault_snapshot('fatal', {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))})
+def hook_low(uc, addr, size, ud):  # a jump into low memory (the real-mode vector table / BIOS data): the code is whatever DOSBox keeps there, the run stops at the landing
+    if 'kind' in crashinfo: return
+    fault_snapshot('wild', {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))})
+    crashinfo['landing'] = hex(addr)
+    mu.emu_stop()
 if args.exc:
     mu.hook_add(UC_HOOK_CODE, hook_crash_wait, None, live(0x64c5f), live(0x64c5f))
+    mu.hook_add(UC_HOOK_CODE, hook_low, None, 0, 0xfff)
     for fe in (0x64597, 0x645e1, 0x6462b, 0x64675, 0x646b7, 0x646f2): mu.hook_add(UC_HOOK_CODE, hook_fatal_entry, None, live(fe), live(fe))
+def deliver_exc(vec, err):
+    # a CPU exception of the original: the registers at the fault, the memory at the fault, and the DPMI 32-bit exception frame (return EIP, return CS, error code, EIP, CS,
+    # EFLAGS, ESP, SS) on the extender stack; returns the handler's address (None: no handler for this vector)
+    eip = mu.reg_read(UC_X86_REG_EIP)
+    crashinfo.update({'vector': vec, 'error': err, 'pc': hex(stat(eip)), 'eip': hex(eip),
+                      'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))},
+                      'flags': hex(mu.reg_read(UC_X86_REG_EFLAGS)), 'stack': stackstr(16)})
+    fault_snapshot('exception', None)
+    if vec not in EXC_HANDLERS: return None
+    fesp = mu.reg_read(UC_X86_REG_ESP)
+    mu.mem_write(args.exc_esp, struct.pack('<8I', 0, 0, 0, eip, 0x160, mu.reg_read(UC_X86_REG_EFLAGS) & 0xffffffff, fesp, 0x168))
+    mu.reg_write(UC_X86_REG_ESP, args.exc_esp)
+    return live(EXC_HANDLERS[vec])
 while True:
     try:
         mu.emu_start(pc, stop, count=args.tickins)
@@ -1087,21 +1109,21 @@ while True:
         L('UcError', e, 'pc', hex(stat(eip)))
         if not args.exc or 'vector' in crashinfo: break
         vec = {UC_ERR_INSN_INVALID: 6, UC_ERR_EXCEPTION: 0}.get(e.errno, 0xd if e.errno in (UC_ERR_FETCH_PROT, UC_ERR_READ_PROT, UC_ERR_WRITE_PROT) else 0xe)
-        crashinfo.update({'vector': vec, 'error': str(e), 'pc': hex(stat(eip)), 'eip': hex(eip),
-                          'regs': {n: hex(mu.reg_read(r)) for n, r in (('eax', UC_X86_REG_EAX), ('ebx', UC_X86_REG_EBX), ('ecx', UC_X86_REG_ECX), ('edx', UC_X86_REG_EDX), ('esi', UC_X86_REG_ESI), ('edi', UC_X86_REG_EDI), ('ebp', UC_X86_REG_EBP), ('esp', UC_X86_REG_ESP))},
-                          'flags': hex(mu.reg_read(UC_X86_REG_EFLAGS)), 'stack': stackstr(16)})
-        fault_snapshot('exception', None)
-        if vec not in EXC_HANDLERS: break
-        # DPMI 32-bit exception frame (return EIP, return CS, error code, EIP, CS, EFLAGS, ESP, SS) on the extender stack
-        fesp = mu.reg_read(UC_X86_REG_ESP)
-        frame = struct.pack('<8I', 0, 0, 0, eip, 0x160, mu.reg_read(UC_X86_REG_EFLAGS) & 0xffffffff, fesp, 0x168)
-        mu.mem_write(args.exc_esp, frame)
-        mu.reg_write(UC_X86_REG_ESP, args.exc_esp)
-        pc = live(EXC_HANDLERS[vec]); continue
+        pc = deliver_exc(vec, str(e))
+        if pc is None: break
+        continue
     except Exception as e:
         L('STOP', e); break
+    if pending_exc[0] is not None:  # an exception Unicorn reports as an interrupt hook call (#DE, #UD, #GP, #PF)
+        vec, pending_exc[0] = pending_exc[0], None
+        L('exception', vec, 'pc', hex(stat(mu.reg_read(UC_X86_REG_EIP))))
+        if 'vector' in crashinfo: break
+        pc = deliver_exc(vec, 'INT %x' % vec)
+        if pc is None: break
+        continue
     pc = mu.reg_read(UC_X86_REG_EIP)
     if 'text' in crashinfo: L('fatal error screen reached, code', crashinfo['code']); break
+    if crashinfo.get('kind') == 'wild': L('wild jump: landing', crashinfo['landing']); break
     if lh_pending[0]:
         if pc != live(0x14741): raise Exception('loop-head stop at %x' % stat(pc))
         loophead_events(); lh_skip[0] = True

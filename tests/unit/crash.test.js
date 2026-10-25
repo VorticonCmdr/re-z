@@ -72,6 +72,15 @@ for (const sc of CRASH_SCENARIOS) {
     assert.equal(r, 'crash', 'the port did not crash');
     const c = s.crash;
     const o = crashFixture(sc.name);
+    assert.equal(c.kind, o.kind, 'the kind of crash');
+    if (o.kind === 'wild') { // a jump into low memory: the landing address and the registers there (what runs from there is not claimed)
+      assert.equal(c.landing, hex(o.landing), 'the landing address');
+      const rest = classify(atFault, pokeFixture(`${sc.name}.fault.bin`));
+      assert.deepEqual(rest.slice(0, 16).map((a) => a.toString(16)), [], `${rest.length} unclassified bytes differ at the landing`);
+      for (const rg of REGS) if (c.regs[rg] !== null) assert.equal(c.regs[rg] >>> 0, hex(o.fault_regs[rg]), `register ${rg}`);
+      assert.equal(c.cells, null);
+      return;
+    }
     assert.equal(c.code, o.code, 'the error code byte [0xff330]');
     // the memory at the fault (before the handler writes) equals the oracle's
     const rest = classify(atFault, pokeFixture(`${sc.name}.fault.bin`));
