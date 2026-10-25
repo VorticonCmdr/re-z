@@ -53,7 +53,7 @@ export async function devStartState(fs) {
 
 
 // onDialog(name) names the dialog running (pause, quit, menu) or null; onExit(session, restart) is called when the level was left
-export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, strict = true, fs = null, env = null, sound = new SoundOutput() } = {}) {
+export function runGame(canvas, mem, { onError, onCrash, onStatus, onDialog, onExit, strict = true, fs = null, env = null, sound = new SoundOutput() } = {}) {
   // sound: rendered from the simulation's audio outputs once the player is enabled (a user
   // gesture); until then the output renders nothing
   const audio = new AudioPlayer(sound);
@@ -101,6 +101,12 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
         }
         if (onDialog) onDialog(session.inDialog ? session.g.dialog || 'dialog' : null, session);
         if (onStatus) onStatus(session);
+        if (r === 'crash') { // the original game dies here (src/game/crash.js): its fatal error screen is the outcome, the simulation stops
+          stopped = true;
+          if (onCrash) onCrash(session.crash, session);
+          else if (onError) onError(session.crash, session);
+          return;
+        }
         if (r === 'exit') {
           waiting = true;
           if (onExit) onExit(session, restart);
@@ -114,7 +120,8 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
       }
     } catch (err) {
       stopped = true;
-      if (onError) onError(err, session);
+      if (err && err.name === 'GameCrash' && onCrash) onCrash(err, session);
+      else if (onError) onError(err, session);
       return;
     }
     requestAnimationFrame(frame);
@@ -147,7 +154,7 @@ export function runGame(canvas, mem, { onError, onStatus, onDialog, onExit, stri
 // canvas); the level runs in a Session as in runGame. `audio` must be enabled from a user
 // gesture before (the films' sound). Callbacks: onError(err, state), onStatus(state),
 // onDialog(name), onEnded(state) when the program ended (Quit to DOS).
-export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves = null, onError, onStatus, onDialog, onEnded } = {}) {
+export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves = null, onError, onCrash, onStatus, onDialog, onEnded } = {}) {
   const input = new HostInput();
   const vga = new Vga();
   // saves (src/ui/saves.js): the files kept in the browser and the store for written ones
@@ -225,6 +232,12 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
             presenter.present();
           }
           if (onDialog) onDialog(s.inDialog ? s.g.dialog || 'dialog' : null, s);
+          if (r === 'crash') { // the original game dies here: its fatal error screen is shown, the simulation stops
+            state.mode = 'stopped';
+            state.crash = s.crash;
+            if (onCrash) onCrash(s.crash, state); else if (onError) onError(s.crash, state);
+            return;
+          }
           if (r === 'exit') { // back to the front end: teardown, menus, the next level (Ctrl+R: fade, the level loaded again)
             state.exits = (state.exits || 0) + 1;
             state.mode = 'front';
@@ -250,7 +263,9 @@ export function runFlow(canvas, { zedExe, fs, sound, audio, strict = true, saves
       if (onStatus) onStatus(state);
     } catch (err) {
       state.mode = 'stopped';
-      if (onError) onError(err, state);
+      if (err && err.name === 'GameCrash') state.crash = err;
+      if (err && err.name === 'GameCrash' && onCrash) onCrash(err, state);
+      else if (onError) onError(err, state);
       return;
     }
     requestAnimationFrame(frame);

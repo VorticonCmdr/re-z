@@ -52,6 +52,23 @@ const obj28 = (x, y) => [[0x1b1cec, le16(x) + le16(y)], [0x1b1cf0, '7c402d00']];
 // level 1 pass 4290: building 3 (the power station, type 8, box (688..752, 912..960)) owned by the player's team (its record pointer +0x1e = building 7's) and damaged / not
 const bld3own = [[0x17c0d8 + 3 * 0x50 + 0x1e, '5abf3700']];
 const bld3hurt = [...bld3own, [0x17c0d8 + 3 * 0x50 + 0x1c, 'e803']];
+// the explosion FUN_00082e0c of a beam (a record with +0x21 bit 6: the zero area 0x1c0000 stands in for the projectile record; [0x13c942] = 0xff and [0x13c96c] = 1 as FUN_000589df sets them):
+// 0x83227 / FUN_00083508 / FUN_000754c6 / FUN_0007e1e0 / FUN_00082cb4 [oracle at the call, poke beam-*]
+// The POPAD at 0x83227 pops one frame too many: the registers FUN_00083508 gets are the stack words above the explosion's return address (EDI = [0], ESI = [1], EBP = [2], EBX = [4],
+// EDX = [5], ECX = [6], EAX = [7]): in the call scenarios the words [2], [4] and [7] are poked (the stack sits at 0x4015a4 + 4 k = static 0x2035a4 + 4 k) to the beam point (x, y) and EBP' = 0x1c0000
+const beamCall = (x, y, dl, extra = [], ex = x, ey = y) => ({ start: 'l1_4290', passes: 30, pokes: [[0x1c0000 + 0x21, '40'], [0x13c942, 'ff'], [0x13c96c, '01'], [0x2035a4 + 8, le32(0x1c0000)], [0x2035a4 + 16, le32(y)], [0x2035a4 + 28, le32(x)], ...extra],
+  call: { entry: '82e0c', regs: `eax=${ex.toString(16)},ebx=${ey.toString(16)},edx=${dl.toString(16)},ebp=s1c0000`, fn: 'explosion', args: { ax: ex, bx: ey, dl, ebp: 0x1c0000, popped: { ax: x, bx: y, ebp: 0x1c0000 } } } });
+// building 3 (the power station, 1500 hit points at (688, 912), fire records at 0x170e54, 0x12 bytes each): damaged to 1000, two fire records (limits 500 and 100: the first stops burning)
+const bld3fire = [[0x17c0d8 + 3 * 0x50 + 0x1c, 'e803'], [0x170e54, '1000'], [0x170e54 + 0xa, 'f401'], [0x170e54 + 0xe, '02'], [0x170e54 + 0x12, '1000'], [0x170e54 + 0x12 + 0xa, '6400'], [0x170e54 + 0x12 + 0xe, '02']];
+const BEAM_SCENARIOS = [
+  { name: 'beam-building', ...beamCall(700, 930, 20, bld3fire), cover: ['beamBuilding'], what: 'a beam explosion on the damaged power station: +0x1c = 1000 + 20, the fire record with limit 500 stops burning (bit 1), the one with 100 keeps it, the explosion record with flag 2 and a spray particle' },
+  { name: 'beam-building-full', ...beamCall(700, 930, 20, [[0x17c0d8 + 3 * 0x50 + 0x1c, 'dc05']]), cover: ['beamBuilding'], what: 'the same on an undamaged building (+0x1c = +0x1a): nothing is repaired' },
+  { name: 'beam-building-cap', ...beamCall(700, 930, 200, [[0x17c0d8 + 3 * 0x50 + 0x1c, 'f405']]), cover: ['beamBuilding'], what: 'the repair is capped at +0x1a' },
+  { name: 'beam-object', ...beamCall(0x2d0, 0x440, 0, obj28(0x2d0, 0x440), 0x280, 0x500), cover: ['beamObject'], what: 'no building at the point (the explosion itself, at (0x280, 0x500), spares the object), an object of the near types: its record is freed and a smoke puff (FUN_0007e1e0) starts' },
+  { name: 'beam-none', ...beamCall(0x2a0, 0x3a0, 20), cover: ['beamRecord'], what: 'nothing at the point: only the explosion record of FUN_00083508 and the spray particle' },
+  { name: 'beam-none-call', ...beamCall(0x2a0, 0x3a0, 20), passes: 0, cover: ['beamRecord'], what: 'the same, the state right after the call (no passes)' },
+  { name: 'beam-splash', ...beamCall(0x2a0, 0x3a0, 20, [[0x16f3c4, '9c029c030000000001' + '00']]), cover: [], what: 'a splash record (flag 1) at the point ends FUN_00083508 at once' },
+];
 export const BASES = {
   l1_0: { level: 1, pass: 0 },
   l1_4290: { level: 1, pass: 4290 },
@@ -231,6 +248,7 @@ export const SCENARIOS = [
   { name: 'l18-trails', start: 'l18_4683', passes: 11, pokes: [], cover: [], what: 'level 18 from pass 4683 for 11 passes: the missile trails of the first rotated sprites (angle 0xff - [0x18134c], pass 4693), spans table of the rotozoom compared at the loop head after it' },
   { name: 'l7-late-ail', start: 'l7p_3280', passes: 2080, ail: true, pokes: [], cover: [], what: 'level 7 from pass 3280 (the port\'s loop head) to its level end (5364), the oracle replaying the port\'s sample handle answers (--ail-returns): channel table, pan and speech bytes equal' },
   { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
+  ...BEAM_SCENARIOS,
 ];
 
 // Scenarios in which the ORIGINAL crashes (a CPU exception, or its own fatal error JMP to FUN_00064a94): the oracle runs with --exc (tools/oracle/emu_m2.py: the exception is delivered

@@ -2334,7 +2334,7 @@ export function drawObjects(g) {
 }
 
 // FUN_0007e1e0: a smoke puff record (type 4) at (ax, bx) in the first free of the 20 at 0x17a9e0
-function puffAt(g, ax, bx) {
+export function puffAt(g, ax, bx) {
   const m = g.m;
   for (let n = 0, e = S(0x17a9e0); n < 0x14; n++, e += 6) {
     if (m.u16(e) !== 0xffff) continue;

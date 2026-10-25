@@ -135,3 +135,26 @@ test('crash negative controls: a missing order poke does not crash; the screen d
   const ob = crashFixture(b.name);
   assert.notEqual(hex(ob.fault_regs.ebp), a.s.crash.regs.ebp, 'the oracle differs too');
 });
+
+// the closed form of the 2^32-iteration stepper loop (projectiles.js bresenhamN) equals the plain loop for the lengths the loop can be run for
+import { bresenhamN } from '../../src/game/subsys/projectiles.js';
+test('bresenhamN equals the plain Bresenham loop (the LOOP with ECX = 0 runs 2^32 times)', () => {
+  const plain = (d, si, w6, n) => { let c = 0; for (let k = 0; k < n; k++) { d = (d - si) & 0xffff; if (d & 0x8000) { d = (d + w6) & 0xffff; c++; } } return { d, carries: c }; };
+  for (const [d, si, w6] of [[0, 5, 10], [100, 7, 300], [0x7fff, 0x1234, 0x2000], [3, 0, 5], [65535, 1, 1], [10, 300, 20], [0x8000, 9, 0x40]]) {
+    for (const n of [1, 2, 100, 70000, 200001, 333333]) assert.deepEqual(bresenhamN(d, si, w6, n), plain(d, si, w6, n), `d=${d} si=${si} w6=${w6} n=${n}`);
+  }
+  // 2^32 steps = 65536 * 65536: the state after the cycle structure is consistent: n and n + (a multiple of the period) agree
+  const a = bresenhamN(5, 7, 300, 4294967296), b = bresenhamN(5, 7, 300, 4294967296 - 65536 * 7), c = bresenhamN(5, 7, 300, 65536 * 7);
+  assert.ok(a.carries > b.carries && a.carries > c.carries);
+});
+
+// negative controls: a unit of another kind in the same place does not crash; state 0x48 is undefined behaviour (reported, [static])
+import { CRASH_ENV } from './pokescen.js';
+test('crash negative controls: another kind does not crash; unit state 0x48 reports undefined behaviour', async () => {
+  const sc = CRASH_SCENARIOS.find((x) => x.name === 'crash-draw26');
+  const other = await run(sc, (pk) => pk.map(([a, h]) => (h === '26' ? [a, '22'] : [a, h])));
+  assert.notEqual(other.r, 'crash', 'kind 0x22: drawn without a crash');
+  const s48 = await run({ start: 'l1_4290', passes: 3, pokes: [] }, () => [...CRASH_ENV, [0x162e54 + 0xb8 * 4 + 0x35, '48']]);
+  assert.equal(s48.r, 'crash');
+  assert.equal(s48.s.crash.kind, 'undefined');
+});

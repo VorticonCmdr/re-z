@@ -276,6 +276,12 @@ export function updateUnit(g, ebp) {
   const st = bl === undefined ? st0 : bl; // 0x5fa73 CALL [EBX*4 + 0x1391f4]
   const h = STATE_HANDLERS.get(st);
   if (!h) {
+    // State 0x48 (FUN_00063f98: +0x32 + 1, at 9 FUN_0007979d with ESI = the object record) is never stored, and neither is a state above 0x4a (the table at 0x1391f4 has 0x4b entries;
+    // the next dwords are the movement steppers' table) [static: tools/dev/state_writers.py, docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b"]: only a corrupted saved game gives
+    // a unit such a state. The ESI at the dispatch (0x5fa73) is not a fixed value: it is whatever the previous unit's sprite code left (oracle: --watch 0x7a5c4 shows another ESI
+    // for every unit), so the handler's effect (FUN_0007979d's object record) is undefined.
+    if (st >= 0x48) return g.crash({ undefined: { why: `Unit state 0x${st.toString(16)} is never stored by the game (state 0x48 would turn the unit into the vehicle of the object record that ESI points to).` },
+      where: `unit state 0x${st.toString(16)} handler (0x${(g.d(0x1391f4 + st * 4) - 0x20f000).toString(16)})` });
     g.unsupported(g.d(0x1391f4 + st * 4) - 0x20f000, `unit state 0x${st.toString(16)} handler`);
     return;
   }

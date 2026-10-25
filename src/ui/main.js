@@ -27,6 +27,17 @@ function fail(err) {
 window.addEventListener('error', (e) => fail(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => fail(e.reason));
 
+// the original game itself dies (src/game/crash.js GameCrash): its fatal error screen as text, as far as the evidence determines it
+function crashed(c, where) {
+  console.error(c);
+  const d = $('diag');
+  d.hidden = false;
+  d.className = 'crash';
+  d.textContent = `THE ORIGINAL GAME CRASHES HERE (${where}): ${c.message}\n\n${c.text}`;
+  window.__zError = String(c.message);
+  window.__zCrash = { kind: c.kind, code: c.code, eip: c.eip, vector: c.vector, text: c.text };
+}
+
 async function getProvider() {
   try {
     const r = await fetch('/__game/__index.json');
@@ -122,6 +133,7 @@ async function main() {
         window.__z.exits = (window.__z.exits || 0) + 1;
         $('hint').textContent = 'The level was left (the dev start state has no front end to return to).';
       },
+      onCrash: (c, s) => crashed(c, `after ${s.passes} passes`),
       onError: (err, s) => {
         window.__z.stoppedAt = { pass: s.passes, message: String(err.message || err) };
         fail(`stopped after ${s.passes} passes at an untranslated original path:\n${err.message || err}`);
@@ -218,6 +230,7 @@ async function startFlow(fs, provider, params) {
       window.__z.ended = true;
       $('hint').textContent = 'The game has ended (Quit to DOS). Reload the page to start again.';
     },
+    onCrash: (c, st) => crashed(c, st.session ? `after ${st.session.passes} passes` : 'in the front end'),
     onError: (err, st) => {
       window.__z.stoppedAt = { mode: st.mode, pass: st.session ? st.session.passes : 0, message: String(err.message || err) };
       fail(`stopped (${st.mode === 'stopped' && st.session ? `after ${st.session.passes} passes` : 'in the front end'}) at an untranslated original path:\n${err.message || err}`);

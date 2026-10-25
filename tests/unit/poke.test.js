@@ -14,7 +14,7 @@ import { Session } from '../../src/host/session.js';
 import { coverage, coverageReset } from '../../src/game/cover.js';
 import { SCENARIOS } from './pokescen.js';
 import { S } from '../../src/game/memory.js';
-import { blast } from '../../src/game/subsys/blast.js';
+import { blast, explosion } from '../../src/game/subsys/blast.js';
 import { buildingDamage } from '../../src/game/subsys/blast.js';
 import { remarkEvent } from '../../src/game/subsys/timers.js';
 import { fireShell } from '../../src/game/subsys/engage.js';
@@ -47,6 +47,7 @@ function classify(mem, o) {
 // the ported functions of the `call` scenarios (the oracle calls the original with the same registers, tools/dev/mkpoke.mjs)
 const CALLS = {
   blast: (g, a) => blast(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_00085003
+  explosion: (g, a) => { if (a.popped) g.beamPopped = a.popped; return explosion(g, a.ax, a.bx, a.dl, S(a.ebp)); }, // FUN_00082e0c
   buildingDamage: (g, a) => buildingDamage(g, a.ax, a.bx, a.dl, S(a.ebp)), // FUN_0003f7cb
   remarkEvent: (g) => remarkEvent(g), // FUN_00042fbc
   fireShell: (g, a) => fireShell(g, S(a.ebp)), // FUN_00058255
@@ -197,4 +198,13 @@ test('poke l7-late-ail: the sample channel / pan / speech bytes equal the oracle
   const stub = classify(s.g.m.u8a, pokeFixture('l7-late.emu.bin'));
   assert.ok(stub.counts.speechStub > 0, 'the stubbed oracle disagrees in the sample channel bytes');
   assert.deepEqual(stub.rest.slice(0, 8).map((a) => a.toString(16)), []);
+});
+
+// negative controls of the beam scenarios (FUN_00082e0c 0x83227..): without the damaged building / the near-type object the port's run leaves the oracle's state
+test('poke negative controls of the beam scenarios: a missing damaged building or object is detected', async () => {
+  for (const [name, drop] of [['beam-building', 6], ['beam-object', 6]]) {
+    const sc = SCENARIOS.find((x) => x.name === name);
+    const bad = await run(sc, (pk) => pk.filter((_, i) => i !== drop));
+    assert.ok(classify(bad.g.m.u8a, pokeFixture(`${name}.emu.bin`)).rest.length > 0, `${name}: the poke ${drop}`);
+  }
 });

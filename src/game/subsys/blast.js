@@ -20,6 +20,9 @@ import { barrelExplosion } from './barrel.js';
 import { cover } from '../cover.js';
 import { bridgeDamage } from './bridge.js';
 import { orderAtOwnPlace } from './walk.js';
+import { objectNear } from './probe.js';
+import { puffAt } from './draw.js';
+import { spawnParticles } from './particles.js';
 
 const s16 = (v) => (v << 16) >> 16;
 const w16 = (v) => v & 0xffff;
@@ -200,11 +203,133 @@ export function explosion(g, ax, bx, dl, ebp) {
   ground(g, cell, dl, ebp);
   if (g.b(0x13c940) !== 0) return;
   if (g.b(0x13c966) === 0 && g.b(0x13c942) !== 0 && (m.u8(ebp + 0x21) & 0x40)) {
-    g.unsupported(0x83227, 'explosion of a unit\'s shell at a building (0x83508..)');
-    return;
+    // The POPAD at 0x83227 has no PUSHAD of its own left: it pops the stack words above the explosion's return address, so FUN_00083508 gets EAX = [7], EBX = [4], EBP = [2] (docs/re/NOTES.md
+    // "Crashes of the original": the oracle's stack at a real beam impact). The caller of the beam impact (projectiles.js) records them in g.beamPopped
+    const p = g.beamPopped;
+    if (!p) return g.crash({ undefined: { why: 'An explosion of a +0x21 bit 6 record outside the beam impact: its POPAD at 0x83227 pops the caller\'s stack words, which the port does not model.' }, where: 'explosion at 0x83227' });
+    return beamImpact(g, p.ax, p.bx, p.ebp);
   }
   explosionRecord(g, ax, bx, dl, ebp);
 }
+
+// 0x83227..0x83329: the explosion of a beam (+0x21 bit 6, a type 0x26 unit's shot; [0x13c942] != 0, [0x13c966] = 0): no crater or explosion record. FUN_00083508 first
+// (a splash record (flag 1) at the point ends it; else a record with flag 2 and a spray particle; none free ends it), then a building at the point is repaired
+// by the strength [0xf3e99] (up to +0x1a, FUN_00082cb4 puts out its fire records), else an object of the seven near types at the point is destroyed (record freed,
+// FUN_0007e1e0 a puff) [static; oracle: poke beam-*]
+function beamImpact(g, ax, bx, ebp) {
+  const m = g.m;
+  ax &= 0xffff; // FUN_00083508's AX / BX (the callers' words; the sub-routines use the words)
+  bx &= 0xffff;
+  if (fn83508(g, ax, bx, ebp)) return;
+  const hit = buildingAt(g, ax, bx, false); // FUN_00028e6e (writes [0xf3e93] / [0xf3e95] and, on a hit, [0xf4154])
+  if (hit) {
+    cover('beamBuilding');
+    const b = g.d(0xf4154);
+    const max = m.u16(b + 0x1a);
+    if (s16(max) > s16(m.u16(b + 0x1c))) { // JLE 0x8329e
+      m.w16(b + 0x1c, m.u16(b + 0x1c) + g.b(0xf3e99));
+      if (s16(m.u16(b + 0x1c)) > s16(max)) m.w16(b + 0x1c, max);
+      repairEffects(g, m.u32(b + 0x16), w16(max - m.u16(b + 0x1c)));
+    }
+    return;
+  }
+  if (objectNear(g, ax, bx) === null) return; // FUN_000754c6 (CF = no hit)
+  cover('beamObject');
+  const esi = g.d(0xf4134);
+  const ox = m.u16(esi), oy = m.u16(esi + 2);
+  m.w16(esi, 0xffff);
+  puffAt(g, ox, oy); // FUN_0007e1e0
+}
+
+// FUN_00083508 (AX, BX the point, EBP the beam's record): CF = ended (a splash record at the point, or no free explosion record)
+function fn83508(g, ax, bx, ebp) {
+  const m = g.m;
+  // FUN_000835a6: [0xf4134] = AX, [0xf40c0] = BX; a splash record (flag 1) whose box (x .. x + 0x10, y .. y + 0x10) holds the point
+  g.setd(0xf4134, ax);
+  g.setd(0xf40c0, bx);
+  for (let n = 0, e = S(0x16f3c4); n < 0x32; n++, e += 0xa) {
+    if (m.u16(e) === 0xffff || !(m.u8(e + 8) & 1)) continue;
+    const x = m.u16(e), y = m.u16(e + 2);
+    if (ax >= x && ax <= x + 0x10 && bx >= y && bx <= y + 0x10) return true;
+  }
+  // FUN_000827ec: the first free explosion record
+  let edi = null;
+  for (let n = 0, e = S(0x16f3c4); n < 0x32; n++, e += 0xa) if (m.u16(e) === 0xffff) { edi = e; break; }
+  if (edi === null) return true;
+  cover('beamRecord');
+  m.w8(edi + 8, 2);
+  m.w16(edi, ax);
+  m.w16(edi + 2, bx);
+  m.w8(edi + 4, 0);
+  m.w8(edi + 5, 0);
+  if (ebp === 0xffffffff) { m.w8(edi + 6, 0xff); m.w8(edi + 7, 0xff); } else { m.w8(edi + 6, m.u8(ebp + 0x1e) & 3); m.w8(edi + 7, m.u8(ebp + 0x20)); }
+  g.setw(0xf3d47, w16(ax - 0xa0 + 8));
+  g.setw(0xf3d49, w16(bx - 0x5c + 8));
+  g.setw(0xf3ebf, 0x799);
+  g.setb(0xff32f, 0);
+  g.setb(0xff32d, 0xc);
+  g.setb(0xff32e, 0);
+  g.setb(0xff342, 7);
+  // FUN_0006bbc5: the spray, one particle (init 0x6bbe8; [0xff33a] is cleared around it)
+  const saved = g.b(0xff33a);
+  g.setb(0xff33a, 0);
+  g.setd(0xf409c, S(0x6bbe8));
+  spawnParticles(g, 1);
+  g.setb(0xff33a, saved);
+  return false;
+}
+
+// FUN_00082cb4 (EDI = the building's fire records, 0x12 bytes each, 50; AX = the missing hit points): a burning record (+0xe bit 1, not bit 2) whose limit
+// |+0xa| (not -2) is at least AX stops burning (bit 1 cleared); the first free record ends the list
+function repairEffects(g, edi, ax) {
+  const m = g.m;
+  g.setw(0x13c952, ax);
+  for (let n = 0x32; n > 0; n--, edi += 0x12) {
+    if (m.u16(edi) === 0xffff) return;
+    if ((m.u8(edi + 0xe) & 4) || !(m.u8(edi + 0xe) & 2)) continue;
+    let bx = m.u16(edi + 0xa);
+    if (bx === 0xfffe) continue;
+    if (bx & 0x8000) bx = w16(-bx);
+    if (ax > bx) continue; // JA
+    m.w8(edi + 0xe, m.u8(edi + 0xe) & 0xfd);
+  }
+}
+
+// 0x6bbe8: the init of the spray particle FUN_0006bbc5 spawns (FUN_0006beaf has stored the common start): +0x19 = rand & 3; the speed bytes +0xa / +0xb = (rand & 0xf)
+// + half of it - 10 (each byte), +0xc = - max(rand & 3, 1), +0xd = 1, +0xe = 3, expiry 0x6bb68, life 0x1f4, +0x20 = (rand & 0x3f) - 0x20, +0x1e = 0
+CODE_CALLBACKS.set(0x6bbe8, (g, { ebp }) => {
+  const m = g.m;
+  m.w8(ebp + 0x19, rand(g, 0x6bbed) & 3);
+  const v = rand(g, 0x6bbf7);
+  let al = v & 0xf, ah = (v >> 8) & 0xf;
+  al = (al + (al >> 1)) & 0xff;
+  ah = (ah + (ah >> 1)) & 0xff;
+  m.w8(ebp + 0xa, (al - 0xa) & 0xff);
+  m.w8(ebp + 0xb, (ah - 0xa) & 0xff);
+  let r = rand(g, 0x6bc16) & 3;
+  if (r === 0) r = 1;
+  m.w8(ebp + 0xc, -r & 0xff);
+  m.w8(ebp + 0xd, 1);
+  m.w8(ebp + 0xe, 3);
+  m.w32(ebp + 0x14, S(0x6bb68));
+  m.w16(ebp + 0x12, 0x1f4);
+  m.w16(ebp + 0x20, ((rand(g, 0x6bc3d) & 0x3f) - 0x20) & 0xffff);
+  m.w16(ebp + 0x1e, 0);
+});
+
+// 0x6bb68: the spray particle expires: smoke (FUN_0006bf68, sprite 0xb / flag 0x80) at its position, the record is freed (0xfc18)
+CODE_CALLBACKS.set(0x6bb68, (g, { ebp }) => {
+  const m = g.m;
+  g.setw(0xf3d47, w16(m.u16(ebp + 6) + g.w(0x1398c0) - 0xa0));
+  g.setw(0xf3d49, w16(m.u16(ebp + 8) + g.w(0x1398c2) - 0x5c));
+  g.setb(0xff32c, 0xb);
+  g.setb(0xff32f, 0x80);
+  g.setb(0xff32d, 0x80);
+  g.setb(0xff32e, 0);
+  g.setw(0xf3ebf, 0);
+  spawnSmoke(g); // FUN_0006bf68
+  m.w16(ebp, 0xfc18);
+});
 
 // 0x832a4: an explosion record (FUN_000827ec: first free of 50 at 0x16f3c4) at (AX, BX) of
 // size DL; spared team / attacker from EBP +0x1e & 3 / +0x20 (0xff with [0x13c967]); on

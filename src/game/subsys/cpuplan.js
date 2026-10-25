@@ -32,7 +32,7 @@ const FLAG_TYPES = [0xc8, 0x271, 0x2d5, 0x307, 0x20d, 0x226, 0x23f, 0x258, 0x339
 
 // FUN_0009a681 with its register results
 function leader(g, rec) {
-  const l = g.m.u8(group(rec) + 0x13);
+  const l = g.m.u8(group(g, rec) + 0x13);
   if (l === 0xff) return { cf: true, eax: 0xb8 };
   const u = UNITS + 0xb8 * l;
   return { cf: (g.m.u8(u + 0x31) & 3) !== 1, eax: u };
@@ -599,7 +599,7 @@ function fn97e6c(g, eax) {
 // FUN_00098171: CF when a member of the record's group has +0x87 bit 2 (walking to a flag)
 function memberToFlag(g, rec) {
   const m = g.m;
-  for (let i = 0, edi = group(rec) + 0x13; i < 0x15; i++, edi++) {
+  for (let i = 0, edi = group(g, rec) + 0x13; i < 0x15; i++, edi++) {
     if (m.u8(edi) === 0xff) continue;
     if (m.u8(S(0x162edb) + ((0xb8 * m.u8(edi)) & 0xffff)) & 4) return true;
   }
@@ -660,7 +660,7 @@ function arrive(g, rec) {
   }
   if (g.d(0xf4138) !== ebx) return;
   if (findState(g, 1, m.u32(rec + 0xc)) !== null) return;
-  if (m.u8(group(rec) + 0x10) !== 0) return;
+  if (m.u8(group(g, rec) + 0x10) !== 0) return;
   const l = leader(g, rec);
   if (l.cf) return;
   // FUN_000981a9: walk to the flag
@@ -748,7 +748,7 @@ export function fn98a90(g, rec, ebp) {
     resetRec(m, r, true);
   }
   const s = m.u8(rec + 0x11);
-  if (s !== 4 && s !== 0xff && s8(m.u8(group(rec) + 0x12)) <= 1) return false;
+  if (s !== 4 && s !== 0xff && s8(m.u8(group(g, rec) + 0x12)) <= 1) return false;
   if (m.u8(rec + 0x10) & 4) return false;
   if (!(m.u8(rec + 0x10) & 8)) return false;
   const esi = m.u32(rec);
@@ -861,7 +861,7 @@ function fn97720(g) {
     if (s !== 7 && !(m.u8(r + 0x10) & 0x10)) continue;
     const stop = () => m.w8(r + 0x14, 0);
     if (s === 0xff || s === 2) { stop(); continue; }
-    const grp = group(r);
+    const grp = group(g, r);
     if (m.u8(grp + 0x3a) !== 0 || queued(g, grp)) { stop(); continue; }
     const l = leader(g, r);
     if (l.cf) continue;

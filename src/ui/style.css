@@ -30,3 +30,4 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 #screen-wrap:fullscreen { display: flex; align-items: center; justify-content: center; background: #000;
   width: 100vw; height: 100vh; max-width: none; aspect-ratio: auto; }
 #screen-wrap:fullscreen #screen { width: min(100vw, 160vh); height: auto; aspect-ratio: 640 / 400; }
+#diag.crash { font-family: monospace; color: #ddd; background: #00a; border-color: #aaf; }

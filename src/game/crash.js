@@ -185,6 +185,7 @@ export function screenLines(cells) {
 export function crash(g, spec) {
   if (g.onCrashFault) g.onCrashFault(); // tests: the memory as the fault left it, before the handler writes
   if (spec.wild) return wildJump(g, spec);
+  if (spec.undefined) return undefinedBehaviour(g, spec);
   const regs = { ...spec.regs };
   const faultRegs = { ...spec.regs };
   let code;
@@ -261,4 +262,12 @@ export class ImpossibleDivide extends Error {
 }
 export function unreachableDivide(addr, proof) {
   throw new ImpossibleDivide(addr, proof);
+}
+
+// Code the original runs with a register the port does not (and in a game that works cannot) have: spec.undefined = { why }. The original does not fault at once, it continues
+// with whatever the register held, so there is no exception to report: the typed outcome says that the real behaviour is undefined (a corrupted saved game is the only way here).
+function undefinedBehaviour(g, spec) {
+  const lines = [`The original game derails here: ${spec.where ?? ''}`, spec.undefined.why, 'Its behaviour from here depends on a register left over from earlier code: not determined.'].filter(Boolean);
+  throw new GameCrash({ kind: 'undefined', vector: null, code: null, where: spec.where ?? null, eip: null, regs: {}, faultRegs: {}, cells: null, lines, text: lines.join('\n'),
+    message: `undefined behaviour (${spec.where ?? ''})` });
 }

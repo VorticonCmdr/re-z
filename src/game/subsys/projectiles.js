@@ -302,6 +302,28 @@ function initRecord(g, ebp, ax, bx, cx, dx, esi) {
   return rec;
 }
 
+// n steps of the Bresenham body (d = d - si; a negative result (bit 15) is a carry and adds w6) from the 16-bit state d: the final d and the number of carries (n up to 2^32:
+// the state sequence is periodic with a period of at most 65536 steps)
+export function bresenhamN(d, si, w6, n) {
+  const seen = new Int32Array(65536).fill(-1);
+  const cum = [];
+  let carries = 0;
+  for (let k = 0; k < n; k++) {
+    if (seen[d] >= 0 && cum !== null) {
+      const start = seen[d], len = k - start, cyc = carries - cum[start];
+      const full = Math.floor((n - k) / len);
+      carries += full * cyc;
+      for (let r = (n - k) % len; r > 0; r--) { d = (d - si) & 0xffff; if (d & 0x8000) { d = (d + w6) & 0xffff; carries++; } }
+      return { d, carries };
+    }
+    seen[d] = k;
+    cum[k] = carries;
+    d = (d - si) & 0xffff;
+    if (d & 0x8000) { d = (d + w6) & 0xffff; carries++; }
+  }
+  return { d, carries };
+}
+
 // 0x59b58 / 0x59bb8 / 0x59c18 / 0x59c78: up to the speed (+0x16, or +0x17 >> 4 when smaller)
 // Bresenham steps of the position 0xf3dbb / 0xf3dbd; returns ZF (no steps left)
 function step(g, ebp) {
@@ -314,11 +336,19 @@ function step(g, ebp) {
   let dl = m.u8(ebp + 0x17) >> 4;
   if (dl === 0 || !(s8(m.u8(ebp + 0x16)) > s8(dl))) dl = m.u8(ebp + 0x16);
   if (cx > dl) cx = dl;
-  if (cx === 0) g.unsupported(0x59ba1, 'projectile stepper with CX = 0 (LOOP wraps)');
   let d = m.u16(ebp + 8);
   const si = m.u16(ebp + 0xa);
   const xMajor = kind === 0 || kind === 4;
   const dir = kind < 4 ? 1 : -1;
+  if (cx === 0) {
+    // CX = 0 (no range left, +4 = 0): LOOP decrements ECX = 0 to 0xffffffff and the step body (0x59b8f, 0x59bef, 0x59c4f, 0x59caf) runs 2^32 times (the real game freezes for
+    // minutes while the 70 Hz timer keeps counting, then goes on; [oracle: poke beam-flight shows the loop at 0x59cc1]). The body is periodic in the 16-bit state d: the result is
+    // computed by cycle detection (tests/unit/crash.test.js checks bresenhamN against the plain loop)
+    const r = bresenhamN(d, si, m.u16(ebp + 6), 4294967296);
+    d = r.d;
+    if (xMajor) g.setw(0xf3dbd, g.w(0xf3dbd) + ax * r.carries); // bx += dir * 2^32 = 0 (mod 2^16)
+    else bx = (bx + dir * r.carries) & 0xffff; // [0xf3dbd] += ax * 2^32 = 0 (mod 2^16)
+  } else {
   for (let n = cx; n > 0; n--) {
     d = (d - si) & 0xffff;
     const carry = (d & 0x8000) !== 0;
@@ -330,6 +360,7 @@ function step(g, ebp) {
       if (carry) bx = (bx + dir) & 0xffff;
       g.setw(0xf3dbd, g.w(0xf3dbd) + ax);
     }
+  }
   }
   m.w16(ebp + 8, d);
   g.setw(0xf3dbb, bx);
@@ -547,7 +578,21 @@ function impact(g, ebp) {
   const m = g.m;
   g.setb(0xff33a, 0);
   let ax = g.w(0xf3dbb), bx = g.w(0xf3dbd);
-  if (m.u8(ebp + 0x21) & 0x40) { g.unsupported(0x589f9, 'impact of a +0x21 bit 6 projectile'); return; }
+  if (m.u8(ebp + 0x21) & 0x40) {
+    // 0x589f9: a beam (+0x21 bit 6): an explosion of half the size +0x19 at the position as it is (no -0xc / -0x18), [0x13c942] = 0xff and [0x13c966]-like silence
+    // [0x13c96c] = 1 around it (the sound is skipped); beamImpact (blast.js, 0x83227) does the rest; the record is freed
+    g.setb(0x13c942, 0xff);
+    g.setb(0x13c96c, 1);
+    // the stack words the explosion's extra POPAD (0x83227) pops: [2] = the pushed EBX (here BX), [4] = the pushed EBP (this record), [7] = the saved EBP of the projectile loop (the record)
+    g.beamPopped = { ax: ebp & 0xffff, bx: ebp & 0xffff, ebp: bx };
+    explosion(g, ax, bx, m.u8(ebp + 0x19) >> 1, ebp); // FUN_00082e0c
+    g.beamPopped = null;
+    g.setb(0x13c96c, 0);
+    g.setb(0x13c942, 0);
+    g.setb(0xff33a, 0);
+    m.w16(ebp, 0xffff);
+    return;
+  }
   ax = (ax - 0xc) & 0xffff;
   bx = (bx - 0x18) & 0xffff;
   let dl = m.u8(ebp + 0x19);
