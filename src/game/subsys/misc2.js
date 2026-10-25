@@ -442,7 +442,7 @@ function routeLinks(g) {
       const nb = m.u32(ebp);
       const ax = (nb - g.d(0xf40a8)) & 0xffff; // DIV DL divides AX
       const q = Math.floor(ax / 0x88);
-      if (q > 0xff) { g.unsupported(0x946f0, 'DIV DL overflow (neighbour outside the graph)'); return; }
+      if (q > 0xff) return g.divideError(0x946f0, 'route graph neighbour outside the graph (DIV DL 0x88)');
       const k = g.d(0x1f23e4);
       m.w8((esi + k + 0xa) >>> 0, q);
       const sq = (v) => { const a = (v << 16) >> 16; return Math.imul(a, a) >>> 0; }; // IMUL AX -> DX:AX

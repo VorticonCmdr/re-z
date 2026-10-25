@@ -281,7 +281,7 @@ export function selectUnit(g, ax) {
   ebp = selectedUnit(g);
   g.setb(0xff210, 0xf8);
   const off = (ebp - S(UNIT0)) >>> 0;
-  if (off > 0xffff || Math.floor(off / 0xb8) > 0xff) g.unsupported(0x69335, 'DIV CL overflow');
+  if (off > 0xffff || Math.floor(off / 0xb8) > 0xff) return g.divideError(0x69335, 'selected unit index (DIV CL 0xb8)');
   g.setw(0xf4048, Math.floor((off & 0xffff) / 0xb8) & 0xff);
   g.setb(0x1436c4, 1);
   issueCommand(g);

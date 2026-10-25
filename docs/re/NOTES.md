@@ -1104,7 +1104,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
     0x1fb3b0 holds the enemies the CPU leaders saw (FUN_0009c181, reset at every do_robots), so the
     oracle test pokes it at the call ('@9b671#1:poke:', port g.markHook); 9b721 and 9b7d9 run equal, 9b798 /
     9b988 [static] only.
-  - 0x9b1bf (a leader in a vehicle, JMP 0x646f2) stays gated: it is the coroutine switch of the pathfinder
+  - 0x9b1bf (a leader in a vehicle, JMP 0x646f2) stays gated: it is the coroutine switch of the pathfinder [Closed since: a typed crash outcome, "Crashes of the original".]
     (movement's).
 - Gated: 0x98b8c (flag pickup splits the group, FUN_00075bdb), 0x9b1bf (leader in a vehicle: JMP 0x646f2 coroutine switch).
   Translated but not oracle-executed (static only): parts of 9bb7a (0x9bc06), state-2
@@ -3385,11 +3385,11 @@ the original addresses the oracle must execute) and poke scenarios (tests/unit/p
   and every group member gets state 0x40 (stateLeaving, takeover.js) facing the other way around the object (+0x3c = 5, 11, 17 ...); the handler returns state 0x40 (CF without a free side: the state is kept). A gun (+0x79 = 2): FUN_0007ad8a
   (gunCrewBack) with FUN_00076cca: the group's saved template [group + 4] goes back to [group + 0]; a group without one (a gun that started the level manned: +4 = 0) takes the first suitable of 32 templates (FUN_00076d7b: used, class record
   +1 = 0; a last unused template gives CF) and +0x8a = 4 / +0x8b = 0 (crew.js findTemplate); the gun unit becomes the gun object again (FUN_00060c5b), +0x2e + 10, +0x30 = +0x8a, then FUN_000775fd (soldier stands) and +0x99 = the object's
-  index, state 1; no new object record would divide by zero (0x7b714, gated). Level 1's guns start with +0x4 = 0, so the template path is the one the fort guns take [oracle: gunhover]; gunhover2 patches a saved template.
+  index, state 1; no new object record would divide by zero (0x7b714, gated). Level 1's guns start with +0x4 = 0, so the template path is the one the fort guns take [oracle: gunhover]; gunhover2 patches a saved template. [Closed since: the #DE at 0x7b714 is a typed crash outcome equal to the oracle (poke crash-gund), "Crashes of the original".]
   The gun pointer is the select pointer on class-0x10 ground (the fort floor), so the scenarios move the gun to open ground (a synthetic state) and set its gunner flag (+0x31 bit 4).
 - Order 3 (FUN_0007b1e1, unitorders.js orderGoToUnit; no ported click issues it) [oracle: poke order3-walk, order3-there]: walk to the position of the unit whose index is +0x50 (FUN_000612c6 first; FUN_0007a04e CF = nothing to do: FUN_0007b3b5), else
   the order is pending (+0x5a negated), state 2. Orders 6, 7, 0xa, 0xe (FUN_0007ab5e, FUN_0007b3b2, FUN_0007ab5a, FUN_0007ab5c) are POP EBX / RET [oracle: order7-noop, orderE-noop]; orders 8, 9 and 0xb (0x7ab58, 0x7ab59, 0x7a6cb) are bare
-  RETs without the POP EBX of the order step: the return would go to the pushed state byte as an address (a crash), nothing issues them: stay gated.
+  RETs without the POP EBX of the order step: the return would go to the pushed state byte as an address (a crash), nothing issues them: stay gated. [Closed since: wild returns to the pushed state byte, typed outcome (poke crash-order8 / -9 / -b), "Crashes of the original".]
 - A gun against a gun (hud.js 0x19a4b..0x19adf) [oracle: gungun (in range of the selected gun: the attack pointer), gungunfar (beyond: the gun branch 0x19c38)].
 - The repair order 0x682e5 [oracle: repair15]: a damaged vehicle (record +8 != +0xa) clicked on the door of an own repair bay: FUN_00073008 with the order word 0xacb. A type 0x24 unit clicked on a repair bay that is not wrecked ends the click: its release() path calls orderTail with the map cursor, and orderTail's
   FUN_00028cce test compares the team byte with CL = ((+0x62 & 3) << 4) + 0x14 for a type-0 building, which never matches [static; the port's run of a first end24 version (an undamaged bay) made no order].
@@ -3400,7 +3400,7 @@ the original addresses the oracle must execute) and poke scenarios (tests/unit/p
   target where an object of the seven near types is (FUN_000754da), one random offset of table 0x13aacc with the range test FUN_00060098, then the 25 offsets in order; found: shoot there, none: the order ends with [0x13ad0e] = 2; else the
   target is a building record: none at the point: over, undamaged (+0x1a <= +0x1c): over with 2, damaged: shoot unless in state +0x6f bit 4 with the building's type byte != 1), and the shell: FUN_00058362 is NOT called for the type, FUN_0005968b
   (projectiles.js createBeam) makes a record of kind 0x42 (speed 0x10, angle - 0x40 in 1/256 turns). The type's composite sprite routine 0x7ce4d is a bare RET: a type 0x26 unit (+0x79 = 1) that is drawn pops the ECX pushed at
-  0x7c8df as the return address; the oracle ends with UC_ERR_INSN_INVALID at pc 0x10b (scenario fire26-flight, not kept). So the original cannot run such a unit in view: the stop at 0x7ce4d is the original's crash, and the click / aim / fire code
+  0x7c8df as the return address; the oracle ends with UC_ERR_INSN_INVALID at pc 0x10b (scenario fire26-flight, not kept). So the original cannot run such a unit in view: the stop at 0x7ce4d is the original's crash, and the click / aim / fire code [Closed since: the draw is a typed wild-jump outcome, poke crash-draw26, "Crashes of the original".]
   of the type 0x26 (orders.js click26, hud.js 0x19659) is checked at the call level only [oracle: poke ptr26-damaged / -undamaged / -object / -ground call FUN_000192e2 with a type 0x26 unit selected, click26-building / -object / -ground call FUN_00067d9a with the cursor type poked; 0 differing bytes, coverage marks ptr26:* / click26:*; the click scenarios pass EBP = the unit pointer: the partial-EBP write of 0x73113 takes its high word from it].
 - The order end marker of a type 0x24 unit (hud.js orderEndMarker, 0x4d42f): a path ending at an alive type-0 building (a repair bay) gets the marker 0xacb; otherwise the unit's own marker
   word, as for other kinds [oracle: end24, the 0x24 branch left at 0x4d43e; the branch taken at 0x4d43c: poke endmark24-*, "Static-only items under the oracle" below].
@@ -3453,8 +3453,8 @@ Translated anyway (crewfire.js stateBeam3c, registered for 0x3c and 0x3f): state
 (FUN_0005872b / 0x587ef) + the word pair 0x11deb8 [facing] (x) / 0x11deba (y), two beams FUN_0005968b (createBeam, size +0x76), +0x8e counts down (below 0x80: DEC, else bit 1 cleared); then a building-record target
 (+0x28 != 0x2084) with +0x1a == +0x1c ends the group's order (FUN_00057379 with EAX = [0xf3f84], +0x31 bit 4 cleared) [oracle: poke state3c-idle (40 passes), state3c-burst / -order-end / -damaged (3 passes: the beams
 are in flight; 0 bytes outside the classes), negative controls in poke.test.js]. Not translated: the beams' impact (kind 0x42 projectiles: 0x589f9 -> FUN_00082e0c with [0x13c942] = 0xff -> 0x83227 / FUN_00083508,
-FUN_0007e1e0, FUN_00082cb4: the beam adds its damage to a building's +0x1c up to +0x1a, a repair) stays gated (projectiles.js impact, blast.js explosion), as does the draw of such a unit. State 0x48 (FUN_00063f98: +0x32 + 1,
-at 9 FUN_0007979d = becomeVehicle with the dispatcher's ESI as the object record, which is not known) is never stored and stays gated.
+FUN_0007e1e0, FUN_00082cb4: the beam adds its damage to a building's +0x1c up to +0x1a, a repair) stays gated (projectiles.js impact, blast.js explosion), as does the draw of such a unit. State 0x48 (FUN_00063f98: +0x32 + 1, [Closed since: the beam impact 0x589f9 / 0x83227 / FUN_00083508 / FUN_00082cb4 and the 0x6bbe8 spray particle are translated and equal to the oracle at call level (poke beam-*), "Crashes of the original".]
+at 9 FUN_0007979d = becomeVehicle with the dispatcher's ESI as the object record, which is not known) is never stored and stays gated. [Closed since: state 0x48 is a typed undefined-behaviour outcome (ESI at the dispatch is a leftover), "Crashes of the original".]
 
 ## Static-only items under the oracle (poke endmark24-*, boarded-*, list-death-*; src/game/subsys/hud.js, orders.js, walk.js, territory.js)
 
@@ -3472,7 +3472,7 @@ at 9 FUN_0007979d = becomeVehicle with the dispatcher's ESI as the object record
   on an enemy group stays: the leader takes the group's order at 0x7b467); call-level, 0 passes, 0 bytes outside the classes; marks boarded:issue / :command / :groupOrder / :cpuIssue]. What the original does with
   such a unit one pass later: the order step reaches 0x7ae23 (order 5 for a gun: JMP 0x646f2, the fatal error screen) and the port keeps that gate. No click gives a gun command 5 (its attack click on an enemy gun in range
   is command 2, found by an input scenario that was not kept) and the box select never lists guns or kind 0x24 units (orders.js skips them), so the command only comes from the computer player's queue; in the original
-  it ends in the fatal error screen.
+  it ends in the fatal error screen. [Closed since: the fatal error screen is translated (src/game/crash.js), "Crashes of the original".]
 - A squad dying inside a selection list (orders.js groupLeavesList, 0x75f1c..0x76029, called from board.js groupEmpty 0x75e2c) [oracle: the enemy soldier unit 1 (state 3, frame 3) kills the player's soldier unit 4 (alone
   in group 1, 2 hit points) 12 pixels north of it, selection list 0 poked: list-death-next ({1, 2} and unit 4 selected: the list dissolves, DH = 2 -> group 2's leader is selected, FUN_00069200, FUN_0006d967),
   list-death-nearest ({1, 2, 4}: the nearest leader by squared distance, the jeep unit 5), list-death-unselected (the dying unit is not the selection: the group only leaves the list); 3 passes, 0 bytes outside the
@@ -3589,3 +3589,143 @@ Evidence tags as in "Verify phase". New tools: `tools/dev/det_cmp.py` (two runs 
 - Rebuild recipes (git-ignored captures, sha256 in the manifests): real_win2: `DUMPS=0,500,1000,2000,3000,4000,4100,4144,4200,4250,4300,4313 SHOTS=500 ENDKEY=KBD_enter python3 tools/dosbox/capture_game.py win1_new docs/evidence/scenarios/level1/win1.script 9000`
   (fresh DOSBox via bridge_start, about 30 minutes); real_dialogs: `python3 tools/dosbox/capture_dialog.py dlg5 100`; real_vgadialogs: `OPTIONS_SVGA0=1 DUMP0=1 python3 tools/dosbox/capture_dialog.py vgadlg 100`; then `python3 tools/dev/mk_real_manifest.py`.
   A re-recorded boot may land in another seed class (another game): then the manifests' hashes change and the test's pass numbers (win at 4313) must be re-derived with `node tools/dev/port_win.mjs local/captures/game/win1_new/tick0.mem docs/evidence/scenarios/level1/win1.script`.
+
+## Crashes of the original (src/game/crash.js; tests/unit/crash.test.js; poke CRASH_SCENARIOS and beam-*; tools/oracle/emu_m2.py --exc)
+
+Evidence tags as elsewhere. Principle: where the ORIGINAL dies (its own fatal-error JMP, a CPU exception, a jump into non-code) the port reports a typed outcome instead of `g.unsupported`:
+`Session.pass()` returns `'crash'`, `session.crash` is a `GameCrash` (`kind`, `code`, `vector`, `eip`, `regs`, `faultRegs`, the 80 x 50 text screen `cells` / `lines` / `text`), the simulation stops, the page shows the text (src/ui/main.js `crashed`).
+
+**The original's crash path** [static: tools/asmfn.py 0x651fa 0x646f2 0x64a94 0x64ae4 0x64fe7 0x64c6c; oracle: --exc runs these routines on the original code]. FUN_000651ee installs handlers through INT 31h/0203h for #UD (6, 0x6473d),
+#DE (0, 0x647a0), #PF (0xe, 0x64803) and #GP (0xd, 0x64866); the game's own checks JMP to the entries 0x64597 / 0x645e1 / 0x6462b / 0x64675 / 0x646b7 / 0x646f2 (codes 0x14 0x15 0x12 0xd 0xe 0xf). Every entry stores EAX..ESP at 0x671a0..,
+the exceptions also [0x6592c] = the faulting EIP (the DPMI frame's [ESP + 0xc]), set [0xff330] = the code (8 #UD, 9 #DE, 0xa #PF, 0xb #GP) and run FUN_00064a94: free the sound block, text mode 3 with the 8x8 font (80 x 50 cells at 0xb8000),
+the frame (FUN_00064fe7), the boxes and texts (FUN_00064ae4: "Last called:" / "Last Cpu :" with the strings at 0x67157 and [0x67193], the message of the table 0x14107c[code - 1] ("Gunner trying to wander off !" 0xf, "Error - invalid opcode" 8,
+"Error - divide overflow" 9, "Error - page fault" 0xa, "Error - General protection fault" 0xb, "Sprite number out of range!" 0xd, "Status panel value out of range!" 0xe ...), "addr:EIP rel:EIP - 0x1001f", the register dump of
+FUN_00064c6c with MAIN / DATA, four STACK template lines) and WAIT FOR A KEY (FUN_0006eac6, 0x64c5f). A key then continues at 0x5130d, the front end's main menu: the original does NOT exit, it loses the level. The port stops at the screen (the continuation is not modelled).
+The routines write their hex digits into their own code-object templates (0x652a9, 0x656fd ...); crash.js does the same in the memory.
+- [oracle] `emu_m2.py --exc`: a CPU exception of the original (UcError, or Unicorn's interrupt hook for #DE / #UD / #GP / #PF) is delivered with a DPMI 32-bit frame to the game's handler and the run stops at 0x64c5f; OUT.emu.json gets `crash` (registers at the fault,
+  the code byte, the register dump, the 8000 bytes of text screen) and OUT.fault.bin the memory at the fault (tools/dev/mkpoke.mjs keeps them as NAME.crash.json / NAME.fault.bin). The port equals the oracle in: the screen (char and attribute of all 4000 cells),
+  the code, the faulting EIP, the memory at the fault outside the classes and the registers the port tracks (tests/unit/crash.test.js: gun5 / gun5-b, gund, bld3, order8 / 9 / b, draw26, div-rand / -clock / -bar; negative controls). The port's boot now writes
+  0x65930 / 0x65934 / 0x6564c / 0x6592c as the real run has them [obs: tick0.mem of the DOSBox run]; the crash scenarios poke them into the older base dumps.
+- Registers. The dump shows registers that are leftovers of earlier code. The port tracks what is determined (EBP, EBX = 2 * order, ECX = the unit loop counter 0xf0 - index, ESP = [0xf4034] - const, EAX = 0 after XOR ...) and reports the rest as `null`,
+  drawn as eight '?' on the screen; the oracle test compares only the tracked ones. The exception handlers dump the ESP of the extender's exception stack: [obs] ESP = 0x3DC in a real DOS/4GW #GP (DOSBox 0.84, below), used for every exception
+  (the DPMI hosts deliver on one locked stack [static]).
+
+**Items.**
+1. Type 0x26 drawn (0x7ce4d, a bare RET): [oracle poke crash-draw26] the RET pops the ECX the unit update FUN_0005f92f saved (the unit loop counter, 0xeb for unit 5) and returns to that number as an address: a wild jump into the real-mode vector table.
+   Outcome kind `wild` with `landing` = 0xf0 - unit index and the registers there (EBP, ESP tracked). What runs from there is NOT claimed: the oracle's garbage execution is a Unicorn artefact in places (a LOCK prefix on an instruction that cannot take it is #UD in Unicorn
+   and ignored by DOSBox's CPU core; unmapped addresses and invalid selectors give #PF / #GP differently; the oracle faulted with #UD at 0x10b), and DOSBox may only be used for item 3. `compositeSprites` (the building panel's preview, CALL 0x7c8df) lands at the caller's ECX (not tracked: landing null).
+2. Orders 8, 9, 0xb (bare RETs 0x7ab58 / 0x7ab59 / 0x7a6cb) [oracle crash-order8 / -9 / -b]: the RET pops the pushed state byte (EBX of 0x5fa5f): landing = the state, registers EBX = 2 * order, ECX, EBP, ESP = [0xf4034] - 0x14. The landing state fully determines the
+   first fault in the oracle (75 states probed: #UD at 0x1f for most, #PF / #GP at 0x13 / 0x25 / 0x39 / 0x3b / 0x3c / 0x47 for others) but, as above, that is model-dependent: kind `wild`. No code gives a unit these orders [static, partial: the stores into +0x5a are the immediates
+   0 1 5 0xfb, NEG, and the command byte of FUN_00046a75 (0x46f93); the command set has no 8 / 9 / 0xb]. The divide by zero at 0x7b714 (order 0xd of a gun standing on class-0x10 ground: FUN_0007ad8a returns at once, no object record) is a clean #DE at EIP 0x7b714
+   [oracle crash-gund: screen, code 9, memory, EBX = [0xf3f84] (the group), ECX, EBP, ESP, EAX = 0 equal].
+3. Building type 3 destroyed (CALL [ECX * 4 + 0x402d1] at 0x3eafa, entry 3 = 0xffffffff): [oracle crash-bld3] the call faults at 0xffffffff (EBP the record, ECX = 3 tracked). [obs, DOSBox 0.84 + DOS/4GW, the one allowed run, tools/dosbox/crash_stop.py + the dosbox MCP tools: the call patched into the
+   loop head (FF 14 8D <0x402d1 + 0x20f000>) with ECX = 3] with the registers of the loop head (EAX = EBX = EDX = ESI = 0, EBP = 1): a #GP reaches the game's handler, screen "Error - General protection fault", addr 0x00700107 (the EIP the frame holds, not 0xffffffff:
+   DOSBox reads unmapped memory as 0xff and the CPU runs through garbage first), EAX 0x382CBE89, ESP 0x3DC. With another register set (EAX = 0x12345678, EBX = 0x22222222, EDX = 0x33333333, ESI = 0x44444444) and with the oracle's registers at the real CALL
+   (EAX 0x33, EBX 0x2fa797, ECX 3, ESI 0x278af6, EDI 0x2fa817, EBP 0x37a0d8, ESP 0x401550) the emulator never reached the game's handler: it stayed in DOS/4GW (cs 0x70, a loop on IN AL, DX / TEST AL, 0x20: a serial status wait of the extender's own fatal handler), the
+   program hung. So the real outcome depends on the registers: reported as kind `wild` (landing 0xffffffff). The DOSBox run also gave the exception stack ESP (0x3DC) and confirmed the screen format (the oracle's handler run prints the same lines).
+4. Gun order 5 (0x7ae23: JMP 0x646f2, code 0xf "Gunner trying to wander off !"): [oracle crash-gun5 / -b] translated: `kind: 'fatal'`, screen equal to the oracle's cell for cell (also "Last called: do_robots", "Last Cpu : check_ret", addr 0x00273866 = CODE(0x64866) as in the real run),
+   registers EBX = 0xa, ECX = loop counter, EBP, ESP tracked. The same entry from the attack walk (0x73864), a CPU leader (0x9b1bf), the gathering without partner (0x646b7 at 0x7952f) and the sprite range check (0x64675 at 0x7b89a) are [static] (registers untracked).
+   Jump tables without a bound check (shell / turret lead facing > 7, the status panel's face index > 4) are wild jumps through the dword after the table [static].
+5. DIV: every site now raises `g.divideError(addr, ...)` (kind `exception`, vector 0, EIP = the DIV, code 9) or, where the operands are bounded, `g.unreachableDivide(addr, proof)` (an internal error). Sites in the table below. [oracle: crash-div-rand (0x6f313), crash-div-clock (0x4219d), crash-div-bar
+   (0x2fcae), crash-gund (0x7b714): EIP, code, screen, memory equal.] The #DE gates are reachable only through operand values the game's own writers do not produce [static, not audited writer by writer], except where noted: object / unit / group / building / CPU-record
+   "index" quotients are pointer differences of table entries (a corrupted save is the only way to exceed 0xff); production counters / [0xf3d81] / maximum hit points are zero or negative only by corrupted state. Proven unreachable (assertions): Acc.scaled (0x96a0a ...: every add() counts, terms <= 0xffff * 0xff,
+   quotient <= 16711425 * 255 < 2^32), cpuplan.js idiv (0x96596 / 0x965b2: |k| <= 205, |v| <= 64 * 0xffff), units.js idiv8 (0x77e7b: |AL| / 10).
+6. State 0x48 (FUN_00063f98; also states > 0x4a, which jump into the steppers' table): never stored [static scan above]; the ESI at the dispatch (0x5fa73) is not a fixed value (oracle `--watch 0x7a5c4`: another ESI for every unit: the previous unit's sprite code leaves it), so FUN_0007979d's object record is undefined:
+   kind `undefined`. The type 0x26 beam: impact 0x589f9 (half the size +0x19, [0x13c942] = 0xff, [0x13c96c] = 1, no -0xc / -0x18, the record freed) and the explosion's tail 0x83227..0x83329 are translated: [oracle poke beam-building / -full / -cap / -object / -none / -none-call / -splash,
+   call level, 30 passes after, 0 bytes outside the classes, negative controls]. The POPAD at 0x83227 has no PUSHAD left: it pops the stack words above the explosion's return address, so FUN_00083508 gets EAX = EBX = the record's low word ([4] and [7]) and EBP = the BX argument as a POINTER
+   (the beam's position is ignored: an explosion record and a spray particle appear at (record low word, record low word); the oracle's stack at a real beam impact: tests/unit/pokescen.js beamCall). The spray particle (init 0x6bbe8, expiry 0x6bb68) and FUN_00082cb4 (fire records stop burning) are translated.
+   The type 0x26 position attack 0x7b14b (FUN_000754da, goAfter) is translated [static]. [oracle] The beam flight itself freezes the original: the second beam's range +4 is 0, so the stepper (0x59b8f .. 0x59caf) runs its LOOP with ECX = 0 = 2^32 times (an infinite-looking spin at 0x59cc1 in the oracle); the port
+   computes the loop's result in closed form (projectiles.js bresenhamN, checked against the plain loop in crash.test.js) and does not model the minutes of host time. The same closed form serves the bullets' lineStep (0x5a872).
+
+**Remaining (not crash-translatable here).** Gates `LOOP with ECX = 0` that scan memory (FUN_0006c651 at 0x6c667, route.js 0x6c8fb, draw.js 0x69ca7 / 0x69d23 / 0x69d93, unitsprites.js 0x7bad7, blast.js 0x44723, particles.js 0x6c1fe, shwing.js 0x3ec22): 2^32 iterations
+that run off the data and end in a fault whose address depends on the extender's segment limits (needs DOSBox, not allowed beyond item 3). Environment fatal exits (missing files, no VESA mode, sound handles, short reads of SPRITES.RSC): the original's error path prints its own messages; they depend on the user's files and stay gated.
+
+DIV / IDIV sites (EIP of the instruction, port location, what raises it; `site` = a parameter of the helper; rows with "cannot" are assertions):
+
+| EIP | port | operand condition |
+|---|---|---|
+| 0x1b241 | game/subsys/hud.js:1023 | show_resource: credits * scale / 0xdd above 32 bits |
+| 0x1b282 | game/subsys/hud.js:1033 | show_resource: CDQ makes the DIV overflow |
+| 0x26a83 | game/subsys/building.js:564 | DIV by zero ([0xf3d81]) |
+| 0x26a8d | game/subsys/building.js:561 | progress counter negative: CDQ makes the DIV overflow |
+| 0x26a8d | game/subsys/building.js:566 | DIV by zero (item time 0) |
+| 0x26a8d | game/subsys/building.js:568 | progress quotient above 32 bits |
+| 0x26bca | game/subsys/building.js:339 | damaged building bar: maximum hit points 0 (DIV EBX) |
+| 0x26e8b | game/subsys/building.js:290 | DIV by [0xf3d81] = 0 |
+| 0x2aa56 | game/subsys/bridge.js:248 | bridge cell row (DIV BL 0x80) |
+| 0x3f827 | game/subsys/blast.js:769 | FUN_0003f7cb: building with max health 0 |
+| 0x3f830 | game/subsys/blast.js:773 | FUN_0003f7cb: health percentage (DIV BL 10) |
+| 0x416ff | game/subsys/repairbay.js:84 | repair bay: DIV by [0xf3d81] = 0 |
+| 0x41741 | game/subsys/draw.js:1230 | production time: DIV by [0xf3d81] = 0 |
+| 0x41c8a | game/subsys/draw.js:811 | production rate: DIV by zero (hit points +0x1a) |
+| 0x41c8a | game/subsys/draw.js:813 | production rate: quotient above 16 bits |
+| 0x41c8a | render/playfield.js:701 | production rate: quotient above 16 bits |
+| 0x41ca1 | game/subsys/draw.js:816 | production rate: DIV BL |
+| 0x41ca1 | render/playfield.js:704 | production rate: DIV BL |
+| 0x41d94 | game/subsys/draw.js:779 | DIV BL by zero |
+| 0x41d94 | game/subsys/draw.js:781 | DIV BL |
+| 0x4219d | game/subsys/draw.js:1707 | negative production counter (CDQ makes the DIV overflow) |
+| 0x4219d | game/subsys/draw.js:853 | negative production counter (CDQ makes the DIV overflow) |
+| 0x4219d | render/playfield.js:693 | negative production counter (CDQ makes the DIV overflow) |
+| 0x421b5 | game/subsys/draw.js:826 | clock minutes above 8 bits |
+| 0x421b5 | render/playfield.js:712 | clock minutes above 8 bits |
+| 0x43d6c | game/levelstate.js:647 | DIV DL |
+| 0x43d6c | game/subsys/speech.js:288 | speech: unit index (DIV DL 0xb8) |
+| 0x446ae | game/subsys/blast.js:592 | FUN_0004469c: DIV BX |
+| 0x49403 | game/subsys/draw.js:996 | object type index (DIV BL 0x19) |
+| 0x49472 | game/subsys/bridge.js:128 | object type index (DIV BL 0x19) |
+| 0x4e6a9 | game/levelstate.js:337 | level start: credits * 0xdd / [0xf3d81] (DIV dword) |
+| 0x51296 | game/frontend.js:279 | gamma bar: DIV BL |
+| 0x59996 | game/subsys/projectiles.js:87 | arc table divisor 0 |
+| 0x59996 | game/subsys/projectiles.js:89 | arc DIV overflow |
+| 0x63113 | game/subsys/levelunits.js:410 | object type index (DIV BL 0x19) |
+| 0x639dd | game/subsys/walk.js:1005 | object type index (DIV BL 0x19) |
+| 0x63b89 | game/subsys/takeover.js:252 | object type index (DIV BL 0x19) |
+| 0x63be4 | game/subsys/takeover.js:264 | object type index (DIV BL 0x19) |
+| 0x68d56 | game/subsys/orders.js:1059 | selection group mask: group index (DIV BL 0x48) |
+| 0x69335 | game/subsys/orders.js:284 | selected unit index (DIV CL 0xb8) |
+| 0x6c87d | game/subsys/particles.js:559 | rotozoom: IDIV EBX |
+| 0x6d772 | game/subsys/orders.js:601 | command 0x${dl.toString(16)} in FUN_0006d5fc: XOR EAX, EAX / XOR EDX, EDX / DIV EAX (0x6d76e) |
+| 0x6f313 | game/levelstate.js:735 | FUN_0006f2f1: random number in a range of 0 (DIV CX) |
+| 0x6f313 | game/subsys/fxcommon.js:23 | FUN_0006f2f1: random number in a range of 0 (DIV CX) |
+| 0x6f313 | game/territory.js:628 | FUN_0006f2f1: random number in a range of 0 (DIV CX) |
+| 0x6f322 | game/levelstate.js:737 | FUN_0006f2f1: range of one value (DIV CX) |
+| 0x6f322 | game/subsys/fxcommon.js:26 | FUN_0006f2f1: range of one value (DIV CX) |
+| 0x6f322 | game/territory.js:630 | FUN_0006f2f1: range of one value (DIV CX) |
+| 0x748f3 | game/subsys/engage.js:1099 | shell lead (DIV byte [0xff302]) |
+| 0x74a3e | game/subsys/engage.js:1152 | turret lead (DIV byte [0xff302]) |
+| 0x75c38 | game/subsys/board.js:374 | unit index (DIV BL 0xb8) |
+| 0x75cd7 | game/subsys/board.js:406 | unit index (DIV BL 0xb8) |
+| 0x76102 | game/subsys/board.js:295 | unit index (DIV BL 0xb8) |
+| 0x77e7b | game/units.js:22 | |AL| / 10 <= 12 |
+| 0x781bc | game/subsys/flags.js:251 | fort capture: group size 0 (DIV byte [ESI + 0x12]) |
+| 0x795ed | game/subsys/board.js:34 | object type index (DIV BL 0x19) |
+| 0x83b87 | game/subsys/blast.js:664 | object type index (DIV BL 0x19) |
+| 0x83c19 | game/subsys/blast.js:703 | object index (DIV BL 0x28) |
+| 0x8546c | game/subsys/damage.js:189 | FUN_000853f5: DIV CL 0x64 |
+| 0x88245 | game/subsys/birds.js:387 | bird step: IDIV BL |
+| 0x8f36d | game/subsys/savegame.js:520 | save list: DIV BL |
+| 0x8f6f7 | game/subsys/savegame.js:770 | load list: DIV BL |
+| 0x8f769 | game/frontend.js:679 | dialog row: DIV BL |
+| 0x946f0 | game/subsys/misc2.js:445 | route graph neighbour outside the graph (DIV DL 0x88) |
+| 0x96a0a | game/territory.js:559 | strength average: n >= 1 and the quotient < 2^32 |
+| 0x96e48 | game/territory.js:689 | FUN_00096d9c: object type index |
+| 0x97f67 | game/subsys/cpuplan.js:240 | defence share: percentage quotient above 32 bits |
+| 0x97f67 | game/subsys/draw.js:1348 | negative [0x143844] * 100 (CDQ makes the DIV overflow) |
+| 0x97f7b | game/subsys/cpuplan.js:243 | defence share: value quotient above 32 bits |
+| 0x97f7b | game/subsys/draw.js:1352 | territory share quotient above 32 bits |
+| 0x99cb2 | game/territory.js:450 | attack budget (FUN_00099c..): DIV ECX |
+| 0x99f76 | game/subsys/cpuplayer.js:128 | FUN_00099f59: building index |
+| 0x9a689 | game/territory.js:191 | FUN_0009a681: CPU record index |
+| 0x9a6c1 | game/subsys/cpuplayer.js:26 | FUN_0009a6b9: CPU record index |
+| site | game/levelend.js:439 | score: IDIV by zero |
+| site | game/levelend.js:441 | score: IDIV overflow |
+| site | game/subsys/building.js:262 | production counter negative: CDQ makes the DIV overflow |
+| site | game/subsys/control.js:304 | radar click: DIV word |
+| site | game/subsys/cpuplan.js:110 | |k| <= 205, |v| <= 64 * 0xffff |
+| site | game/subsys/draw.js:1333 | computer player pick: no strength on the map |
+| site | game/subsys/draw.js:1335 | computer player pick: quotient above 32 bits |
+| site | game/subsys/panel.js:1232 | selection bar: maximum 0 or quotient above 32 bits |
+| site + 8 | game/subsys/building.js:264 | time quotient >= 2^31: CDQ makes the DIV overflow |
+| where | game/subsys/gamemenu.js:403 | slider: DIV BL |
+| where | game/subsys/gamemenu.js:593 | volume slider: DIV BL |

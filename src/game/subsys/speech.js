@@ -285,7 +285,7 @@ function speakerSetup(g) {
   if (sp !== 0) {
     const off = (sp - S(0x162e54)) & 0xffff;
     const q = Math.floor(off / 0xb8);
-    if (q > 0xff) g.unsupported(0x43d6c, 'DIV DL overflow');
+    if (q > 0xff) return g.divideError(0x43d6c, 'speech: unit index (DIV DL 0xb8)');
     g.setw(0xf3ce1, q + 1);
     g.setw(0xf3deb, q + 1);
   }

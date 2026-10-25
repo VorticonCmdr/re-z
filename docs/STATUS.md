@@ -1,5 +1,6 @@
 # Current status
 
+_Last updated: 2026-10-25 (the original's crashes as typed outcomes: fatal-error screen, #DE at every DIV site, wild jumps; the type 0x26 beam impact; docs/re/NOTES.md "Crashes of the original")._
 _Last updated: 2026-10-24 (verify phase: the port and the oracle against real DOSBox runs, docs/re/NOTES.md "Verify phase")._
 _Last updated: 2026-10-24 (0x577de closed for unit / group / door targets; state 0x3c translated; oracle coverage of the boarded-command, selection-list-death and 0x24 end-marker items; docs/re/NOTES.md "Static-only items under the oracle")._
 _Last updated: 2026-10-22 (level 1 whole games: a scripted player wins and loses level 1 in strict play, equal to the oracle; docs/re/NOTES.md "Level 1 whole games")._
@@ -206,11 +207,20 @@ Closed since (docs/re/NOTES.md "Gates in unit states and callbacks closed agains
 idle-states-a / -b, idle-state-16*, tank-burst, building-damage-t5 / t6 / t7, kind24-*): 0x577de for every record target (ground point, unit / group words, the repair-bay door of a non-own bay: the differing search was FUN_00028baf at 0x74bfa taking the entry AX / BX, the unit's position, not the target; poke veh-aim-*, input attack15), 0x629dd (the join walk's end:
 the walk step's CX), 0x45c97 after the attack notice, the particle life expiry callbacks 0x6b734 / 0x6b87f (the previous iteration's AX / BX), unit state 3 (FUN_00060835, melee) and the RET states 0xb..0xe, the idle
 animation states 0x1e 0x24 0x27 0x28 0x2c 0x30 0x10 0x11 0x12 6 0x16 (a real bug found: the parked-vehicle check FUN_00057150 was inverted), the tank burst FUN_0001f6b8 (the high word of EBX), building types 5 / 6 / 7
-(type 3's table entry is 0xffffffff: the original crashes), unit kind 0x24 leaving its record FUN_00077f57 (team 0 and the computer player's command queue FUN_000965f4), the selected worker's release 0x77f47.
+(type 3's table entry is 0xffffffff: the original crashes: now a typed wild-call outcome), unit kind 0x24 leaving its record FUN_00077f57 (team 0 and the computer player's command queue FUN_000965f4), the selected worker's release 0x77f47.
 Closed since (docs/re/NOTES.md "Late-level divergences"): level 16 (FUN_00062935 takes AL left by the water test), level 18 and SVGA 18 / VGA 20 effects (missile trail angle EBP + 0x18 = 0x18134c), level 7 late (oracle stub, not a port bug; fixture with --ail-returns), SVGA level 6 mark row, SVGA level 5 click scenario (no longer reproduces); tests poke.test.js, lateframes.test.js, videoscenarios svga_l5.
 Open, in priority order: (1)-(2) closed (see the line above); (3) closed (particle life expiry); (4) kind 0x26: closed (its shell / aim / pointer / click equal the oracle at the call, 0x7ce4d is the original's crash: docs/re/NOTES.md "Level 1 input gates closed");
 (5) 0x577de: closed (the jeep-on-a-bay divergence was the door probe's registers, docs/re/NOTES.md "0x577de closed"); (6) states 0x3c / 0x3f / 0x48 / 0x4b: 0x3c / 0x3f translated (type 0x26 only: no level, object record or production makes such a unit; the beam's impact 0x589f9 / 0x83227 stays gated), 0x48 and 0x4b are never stored [static, exhaustive scan: docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b"]; remaining register leaks: a join walk of a member with +0x67 bit 3, a melee kill of a unit with a stat record, the computer player's command queue full at a worker's leave, the particle loop's BX after a rotozoom call. Captures wanted (DOSBox): a crewed type-0x20 vehicle firing its burst at the ground, a bridge destroyed by a shell
 (frames and the speech), level 16 / 18 after 2900 / 7100 passes.
+
+### Crashes of the original (docs/re/NOTES.md "Crashes of the original"; src/game/crash.js; tests/unit/crash.test.js)
+
+Where the original game itself dies the port no longer stops with `g.unsupported`: `Session.pass()` returns `'crash'`, `session.crash` (a `GameCrash`: kind `fatal` / `exception` / `wild` / `undefined`, code, EIP, registers, the 80 x 50 text screen) and the page shows the original's
+fatal-error screen as text; the simulation stops (the original waits for a key and returns to the front end's menu: not modelled). Translated from the original's handlers (0x651fa, 0x646f2, 0x64a94 ...) and equal to the oracle (tools/oracle/emu_m2.py `--exc` delivers the exception
+to the game's handler): gun order 5 "Gunner trying to wander off !" (0x7ae23), the #DE at 0x7b714, every DIV / IDIV site (`g.divideError`; 85 sites, table in NOTES; three proven impossible), the other fatal-error entries ([static]). Wild jumps (type 0x26 drawn, orders 8 / 9 / 0xb,
+building type 3's table entry 0xffffffff, jump tables past their end) are reported as the jump with its landing address and tracked registers; what runs from there is not determined (one real DOSBox run: a #GP screen with one register set, a hang in DOS/4GW with another).
+The type 0x26 beam impact (0x589f9, 0x83227, FUN_00083508, FUN_00082cb4, the spray particle) is translated and equal to the oracle at call level (poke beam-*); the beam's flight makes the original loop 2^32 times (closed form in projectiles.js). State 0x48 / > 0x4a: undefined (ESI is a leftover).
+Remaining gates of this family: the `LOOP with ECX = 0` scans of memory (outcome depends on the extender's segment limits) and the environment fatal exits (missing files, VESA, sound handles).
 
 ### Level 1 whole games (docs/re/NOTES.md "Level 1 whole games", docs/evidence/levels.md)
 
@@ -221,10 +231,10 @@ screen and level 2's first loop head, pointer shapes). The input gates that were
 (FUN_000773d5 hands a passenger AX = BX = 0: no leaked EAX; poke passenger-spot), the crew leaving a vehicle or gun (orders 0xd and 3, FUN_00063da5, FUN_0007ad8a, FUN_00076cca;
 input scenarios crewout / gunhover / gunhover2, poke order3-*), the pointer over the selected kind 0x20 (0x194c4: kind20 / kind20free / kind20obj), a gun against a gun (0x19a4b:
 gungun / gungunfar), the repair order 0x682e5 (repair15), the move onto an object that is not a hulk (0x7307c: objmove) and the blocked target 0x73113 (blockedobj), all equal to
-the oracle. Vehicle orders of kinds 6 / 0x18 / 0x19 / 0x1e / 0x22 (0x68221) were already covered by jeep9 / tank3 / medium14 / armour15. Left: the type 0x26 unit (a bare RET composite
+the oracle. Vehicle orders of kinds 6 / 0x18 / 0x19 / 0x1e / 0x22 (0x68221) were already covered by jeep9 / tank3 / medium14 / armour15. Left (closed since, "Crashes of the original"): the type 0x26 unit (a bare RET composite
 sprite routine: the original CRASHES when a type 0x26 unit with +0x79 = 1 is drawn [oracle: UC_ERR_INSN_INVALID], so the type cannot exist in a working game; its shell / aim code
 FUN_0007533e / FUN_0005968b and its pointer / click code are translated and equal to the oracle at the call (poke fire26-*, ptr26-*, click26-*), but never run over passes), the end marker of a type 0x24 unit whose order ends at an alive type-0
-building (0x4d43c, [static]), orders 8 / 9 / 0xb (bare RETs: a crash in the original, never issued). Level 2..20 idle stops: table above.
+building (0x4d43c, [static]), orders 8 / 9 / 0xb (bare RETs: a crash in the original, never issued: now typed wild-jump outcomes, see "Crashes of the original"). Level 2..20 idle stops: table above.
 Captures wanted (DOSBox, final verify phase): a real human win of level 1 (fort capture, results screen picture + DAC, \hiscore\hisc.dat as written), the pointer shapes of
 the grenade squad (cursor types 0..8 at the twelve targets), the production panel of a captured vehicle / robot factory with the item list (items 8 6 4 18 13 1 9 10 14 2 at
 (688, 912)), a tank boarded and ordered (the order cursor, the speech), the fort gun's kill (frames).

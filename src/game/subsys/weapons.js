@@ -10,6 +10,7 @@ import { callCode, CODE_CALLBACKS, randRange, mapCell, s16, s8 } from './fxcommo
 import { drawBoundary, videoCall, spawnDebris } from './particles.js';
 import { critterDeathAt } from './fx.js';
 import { bulletHitsUnit } from './damage.js';
+import { bresenhamN } from './projectiles.js';
 
 // ---------------------------------------------------------------- bullets
 // 200 records of 0x1c bytes at 0x17fd54: +0 x (0xffff = free), +2 y, +4 team (low 2 bits) /
@@ -26,9 +27,16 @@ function lineStep(g, ebp, xMajor, dir) {
   let cx = m.u16(ebp + 0x10);
   const dl = m.u8(ebp + 0xc);
   if (cx > dl) cx = dl;
-  if (cx === 0) g.unsupported(0x5a872, 'bullet step with CX = 0 (LOOP wraps)');
   let dx = m.u16(ebp + 0x14);
   const si = m.u16(ebp + 0x16);
+  if (cx === 0) {
+    // CX = 0: LOOP wraps to 2^32 iterations of the pure step body (the real game freezes for minutes): the closed form of projectiles.js bresenhamN [static]
+    const r = bresenhamN(dx, si, m.u16(ebp + 0x12), 4294967296);
+    dx = r.d;
+    if (xMajor) g.setw(0xf3dbd, g.w(0xf3dbd) + ax * r.carries); // bx += dir * 2^32 = 0 (mod 2^16)
+    else bx = (bx + dir * r.carries) & 0xffff; // [0xf3dbd] += ax * 2^32 = 0 (mod 2^16)
+    cx = 0;
+  }
   for (let n = cx; n > 0; n--) {
     dx = (dx - si) & 0xffff;
     if (xMajor) {

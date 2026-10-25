@@ -336,7 +336,7 @@ function damage(g, ebp, eax, ebx) {
   const hp = m.u16(ebp + 0x1c), max = m.u16(ebp + 0x1a);
   if (hp !== max) {
     if (g.b(0xff352) === 0) { g.unsupported(0x7fb23, 'damaged building bar in VGA (planar box fill)'); return; }
-    if (max === 0) { g.unsupported(0x26bca, 'damaged building with maximum 0 (#DE)'); return; }
+    if (max === 0) return g.divideError(0x26bca, 'damaged building bar: maximum hit points 0 (DIV EBX)');
     const pct = Math.floor((hp * 100) / max); // 0x26bbc
     g.setd(0xf4138, pct);
     const dl = (10 - Math.floor(pct / 10)) & 0xf;

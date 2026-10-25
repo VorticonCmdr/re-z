@@ -186,7 +186,7 @@ function statThresholds(g, ebp, edi, ax) {
   const scale = (a) => {
     const p = m.u8(a) * pct;
     const q = Math.floor(p / 0x64);
-    if (q > 0xff) g.unsupported(0x8546c, 'DIV CL overflow in FUN_000853f5');
+    if (q > 0xff) return g.divideError(0x8546c, 'FUN_000853f5: DIV CL 0x64');
     m.w8(a, q);
   };
   scale(edi + 7);

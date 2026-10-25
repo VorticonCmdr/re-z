@@ -18,6 +18,7 @@ import { boxRecordPlain, objectBox, terrainClass } from './ordercheck.js';
 import { groupSum78d2a } from './control.js';
 import { losPoints } from './targeting.js';
 import { speechRequest } from './speech.js';
+import { objectNear } from './probe.js';
 
 const w16 = (v) => v & 0xffff;
 
@@ -161,7 +162,9 @@ function positionAttack(g, ebp, orderMove) {
   const bx = m.u16(ebp + 0x54);
   g.setd(0xf4138, ax);
   g.setd(0xf413c, bx);
-  if (m.u8(ebp + 0x30) === 0x26) { g.unsupported(0x7b14b, 'position attack of a type 0x26 unit (FUN_000754da)'); return; }
+  if (m.u8(ebp + 0x30) === 0x26) { // 0x7b14b: a type 0x26 unit aims at an object of the near types at the point (FUN_000754da, EDI = [0xf4134]): goAfter (0x7ae78) [static: the type does not occur, docs/re/NOTES.md]
+    if (objectNear(g, ax, bx) !== null) return goAfter(g, ebp, ax, bx, orderMove);
+  }
   // 0x7b15c: a plain box record counts as class 1; else the terrain class (FUN_00019e97)
   let al;
   if (boxRecordPlain(g, ax, bx)) al = 1; // FUN_0002ac6c CF
