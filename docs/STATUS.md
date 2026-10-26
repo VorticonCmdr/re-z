@@ -331,9 +331,7 @@ A strict run stops at a gate with `unsupported original code path at ADDR: ...`;
 
 **2. Untranslated or unverified, and reachable by a player (the list to work from)**
 - the followed unit's lock marker (0x5ebf9: `[0xf3de9]` set while nothing is selected, FUN_0004e4ac / FUN_00076213 write it; reachability not established);
-- a ground attack click by random input: SVGA level 9, `node tools/dev/fuzz_video.mjs svga 9 30 300` seed 18 (`EMIT=18` prints the script): the port leaves the oracle at loop head 227 (the target point 0x2f1 / 0x41b against the oracle's 0x310 / 0x440; memory
-  equal at 226): an open divergence in a [static]-only branch (NOTES "Display gates"); the group order check of a vehicle / gun at a position (0x7b60b), reached by three of those seeds, is translated [static];
-- the fuzz found no other gate: 30 seeds x 300 loop heads on VGA levels 2, 4, 9, 12, 17 and SVGA levels 2, 4, 12, 17.
+- (none open from the random-input fuzz: see "Differential fuzz" below.)
 
 **3. Gates of the loop-head renderer (src/render/*, 36 `unsupported` sites: the DOSBox snapshot tests and `?devstate`)** The live game never uses them: the simulation's own drawing code writes the video models (the radar-mode gate is gone).
 They stop on: animated objects in view 0x49c18, a powered / producing / destroyed factory in view 0x4185b / 0x41343, a full sprite list 0x49bba and the object list overflow 0x49bb1, the combat effect drawers
@@ -342,7 +340,7 @@ They stop on: animated objects in view 0x49c18, a powered / producing / destroye
 
 **4. Translated but with weaker evidence than an oracle run [static] / [approx]**
 - [static] only (no oracle scenario reaches them): the route planner's failure 0x4bac1, the move order onto a building / fort entrance cell, a single squad's ground attack, the gun's order words (commands 2 / 4),
-  the order path's alternative chain and state 8, the multi-sample accumulation and clamping copy of the mixer, the random gun-placement search's DL / CX, the group order check at a position 0x7b60b, the menu font's special characters
+  the order path's alternative chain and state 8, the multi-sample accumulation and clamping copy of the mixer, the random gun-placement search's DL / CX, the menu font's special characters
   (FUN_0005be6a, 31 characters), the second pan add of the VGA box fill (`[0xf3d41]` is 0 in the level), the middle button's deselect EBX (equal in three oracle scenarios), parts of the type 0x24 / 0x20 trip code listed in NOTES.
 - [approx]: the OPL3 translation of the SBPRO2.MDI driver (no register recording), the sound card's DMA clock, the first frame after an in-game load, the pointer save-under at the clipped screen edge, the front end's
   frame waits (one 70 Hz tick of host time), the JV films played with Scenes On (not covered by the oracle), the front end's Load Game (port round trip only).

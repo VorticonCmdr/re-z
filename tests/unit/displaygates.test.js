@@ -58,6 +58,8 @@ function fixture(name) {
   return new Uint8Array(b.buffer, b.byteOffset, b.length);
 }
 const NAMES = Object.keys(INGAME_CLASSES);
+// the sample channel bytes the oracle's stubbed Miles never updates (the speechStub class of tests/unit/poke.test.js, as videoscenarios.test.js lists 11d730)
+const STUB_BYTES = ['11d730', '11d738'];
 const hex = (a) => (a >= 0x2ce000 ? a - 0x1fe000 : a - 0x20f000).toString(16);
 const wanted = (w) => new Map(Buffer.from(fixture(w.hash)).toString('utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).map(([n, h]) => [Number(n) + 1, h]));
 
@@ -82,7 +84,7 @@ for (const name of ['radar_svga_l2', 'radar_vga_l2', 'radar_svga_l5', 'radar_vga
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
     void modes;
   });
 }
@@ -119,7 +121,7 @@ for (const name of ['rdrag_svga_l2', 'rdrag_vga_l2', 'rdrag_clamp_svga_l2']) {
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
   });
 }
 
@@ -166,7 +168,7 @@ for (const [name, keys] of [['factory_destroyed_svga_l2', ['draw:factoryInView',
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
   });
 }
 
@@ -244,7 +246,7 @@ for (const [name, marks] of [['building_damaged_vga_l2', ['building:damageBarVga
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
   });
 }
 
@@ -273,7 +275,7 @@ for (const name of ['object_names_special_svga_l2', 'object_names_special_vga_l2
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
   });
 }
 
@@ -325,7 +327,7 @@ for (const [name, marks] of [['middle_select_svga_l2', ['middle:reselect']], ['m
     assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
     const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
     assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
-    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
   });
 }
 
@@ -338,4 +340,28 @@ test('middle button: negative controls (no middle press: the unit stays deselect
     assert.ok(!coverage.get('middle:reselect') && !coverage.get('middle:deselect'));
     assert.ok(differing(w, hashes).length > 0, `${name}: without the press the frames differ`);
   }
+});
+
+// ---- random player input, differential (tools/dev/fuzz_video.mjs: the script of a seed, run in the oracle and the port) -------------
+// fuzz_svga9_s18: SVGA level 9, 300 loop heads: found the ground attack click on a class 0x2b box record (FUN_0002a233 leaves the box's centre in AX / BX: the order target; the port kept the
+// click point) and reaches the group order check of a vehicle or gun at a position (0x7b60b)
+for (const [name, marks] of [['fuzz_svga9_s18', ['attackclick:boxMarker', 'ordercheck:groupPosition']]]) {
+  test(`scenario ${name}: random input equals the oracle at every loop head and in memory, and reaches ${marks.join(', ')}`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until);
+    for (const k of marks) assert.ok((coverage.get(k) || 0) > 0, `never reached ${k} (${JSON.stringify([...coverage])})`);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(STUB_BYTES.includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('fuzz_svga9_s18: negative control (without the click of loop head 227 the pictures and memory leave the oracle\'s)', async () => {
+  const w = fixtureMeta().scenarios.fuzz_svga9_s18;
+  coverageReset();
+  const { hashes } = await runScenario(w.kind, w.level, w.passes, w.script.replace(/L227:mouse:2,1,\d+,\d+;/, ''), 240);
+  assert.ok(differing(w, hashes).length > 0, 'a missing click differs');
 });

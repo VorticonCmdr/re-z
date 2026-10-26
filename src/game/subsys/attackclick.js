@@ -3,6 +3,7 @@
 // clicked ground / building for groups with +0x95 units), guns and vehicles FUN_00072cbb (not
 // translated). Static addresses in comments; untranslated branches stop with g.unsupported. [static]
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { selectedUnit, unitAtCursor, setOrderCursor, issueCommand, unlock, orderMarker, orderSpeech, randomUnusedBit, mapCursor, click24, click26 } from './orders.js';
 import { terrainClass, objectBox } from './ordercheck.js';
 import { buildingAt } from './unitsprites.js';
@@ -129,7 +130,7 @@ function gunOrder(g) {
     return;
   }
   // 0x72e02: a command 2 on the point, the marker and the speech
-  boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
+  [ax, bx] = boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 2);
   setOrderCursor(g, ebp, 0xadf);
@@ -221,7 +222,7 @@ function groundAttack(g) {
   }
   if (!go) return true; // 0x7283b STC
   // 0x7283d
-  boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
+  [ax, bx] = boxMarker(g, ebp, esi, ax, bx); // FUN_0002a233
   g.setd(0xf4048, ebp);
   g.setb(0xff210, 5);
   g.setw(0xf3e0f, 0xd80);
@@ -292,9 +293,11 @@ function buildingAtAlive(g, ax, bx) {
 
 // FUN_0002a233 (ESI = the terrain class word): the class 0x2b (a bridge construction box): the order marker at
 // the middle of the box record holding (ax, bx) ([0xfe962] = 1)
+// Returns [AX, BX] as the routine leaves them (no PUSHAD): the box's centre or middle line for the terrain class 0x2b (a marked box record under the point), else the point itself
+// [oracle: SVGA level 9 fuzz seed 18, a ground attack click on a class 0x2b box: the order target is the box's centre]
 function boxMarker(g, ebp, esi, ax, bx) {
   const m = g.m;
-  if (esi !== 0x2b) return;
+  if (esi !== 0x2b) return [ax, bx];
   for (let i = 0, e = S(0xff3d4); i < 0xc; i++, e += 0x1a) {
     if (ax < m.u16(e)) continue;
     if (bx < m.u16(e + 2)) continue;
@@ -313,8 +316,10 @@ function boxMarker(g, ebp, esi, ax, bx) {
     g.setw(0xfe958, mx - 8);
     g.setw(0xfe95a, my - 8);
     g.setb(0xfe962, 1);
-    return;
+    cover('attackclick:boxMarker');
+    return [mx, my];
   }
+  return [ax, bx];
 }
 
 // FUN_000728e9: CF = the selected squad (alone in its selection list) is more than twice as weak
