@@ -1,6 +1,6 @@
 # Current status
 
-_Last updated: 2026-10-26 (docs audit against the source: stale gate lists replaced, "Remaining gaps" added; before that 2026-10-25 the original's crashes as typed outcomes, 2026-10-24 the verify phases against real DOSBox runs, 2026-10-22 level 1 whole games, 2026-10-21 every pass of every level's video equal to the oracle in SVGA and VGA, 2026-10-19 the in-game UI)._
+_Last updated: 2026-10-26 (display gates: radar modes, right-drag frames, drawing cases, VGA building panel, small font specials, middle button / Space with a held gun, docs/re/NOTES.md "Display gates"; docs audit against the source: stale gate lists replaced, "Remaining gaps" added; before that 2026-10-25 the original's crashes as typed outcomes, 2026-10-24 the verify phases against real DOSBox runs, 2026-10-22 level 1 whole games, 2026-10-21 every pass of every level's video equal to the oracle in SVGA and VGA, 2026-10-19 the in-game UI)._
 
 ### Verify phase against real DOSBox (docs/re/NOTES.md "Verify phase"; tests/unit/realmix.test.js; manifests docs/evidence/scenarios/real_*.json)
 
@@ -103,8 +103,8 @@ equal with no classified byte, through the fight: rifle and machine-gun fire, gr
 | RNG (main and secondary streams, debug ring) | FUN_0006f215 / 0006f178 | done | byte-exact inside the spawn capture |
 | level-start unit spawning | FUN_0004f7c0 chain, create_robot 0x50582 | done | routine capture `spawn_units` byte-exact (+ negative control) |
 | level load / level start init | 0x5637a, 0x56018..0x14741 | done for all campaign levels 1..20 (all five planets; building types 0..8) | captures `level_load`, `level_start` (level 1, DOSBox); levels 1..20 equal the oracle outside classified bytes (tests/unit/levels.test.js, docs/evidence/levels.md) |
-| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done: the simulation's own drawing code writes the SVGA / VGA models at draw time (frames equal the oracle at every pass of every level, both modes); the loop-head renderer (src/render, DOSBox snapshot tests and `?devstate` only) still gates the combat drawers, factories / animated objects in view and the radar modes | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
-| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers; the radar tooltip, the production rings and every selection kind are written into the buffers by the simulation); the VGA (low-res) copy is translated (VGA long runs); multiplayer and the other radar modes gated in the live path, the loop-head renderer gates low-res too | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
+| playfield rendering (draw state at a loop head) | main-loop draw subsystems | done: the simulation's own drawing code writes the SVGA / VGA models at draw time (frames equal the oracle at every pass of every level, both modes); the loop-head renderer (src/render, DOSBox snapshot tests and `?devstate` only) still gates the combat drawers and factories / animated objects in view | 0 px mismatch on 6 passes + select_move 199..260 full frame (docs/evidence/playfield.md) |
+| panels on the screen (control panel, bottom bar) | panel copy 0x2e5df (0x2e6d6, 0x2e746) | done (from the loop-head panel buffers; the radar tooltip, the production rings and every selection kind are written into the buffers by the simulation); the VGA (low-res) copy and all four radar modes are translated (VGA long runs, tests/unit/displaygates.test.js); multiplayer gated; the loop-head renderer still gates low-res | full 640x400 frame 0 px on 125 loop heads without a selection and on the 9 select_move loop heads with a selection / order marker (docs/evidence/playfield.md, Panels, Selection drawers) |
 | per-pass simulation: harness | main loop 0x14741..0x17d93 (124 steps, markers incl. the single-write variant, keyboard drain, head/tail) | done | segment harness on `p200` |
 | per-pass simulation: subsystems | all 124 steps registered (a missing one would stop strict mode): unit upkeep, do_robots (states 0, 1, 2, 7, 0x33 and the sprite producer), effects/critters/sound (24), drawing/HUD state effects (~40), timers, territory, team colours, cheat checks, swap_wait | byte-exact segment cases on p200 and p400 (idle), select_move 200/230 where applicable | `tests/unit/segments.test.js` |
 | computer player turn | FUN_00099740 (every second pass) and its planning block (every 290 passes) | per-pass part byte-exact; planning block equal to a real DOSBox pass (p289: tests/unit/fullpass.test.js) and the oracle | `tests/unit/cpuplayer.test.js` (p001, select_move 200/205/230), docs/re/NOTES.md |
@@ -116,7 +116,7 @@ equal with no classified byte, through the fight: rifle and machine-gun fire, gr
 | leaving a level, keyboard commands | tail 0x17a01 dispatch, Ctrl+Q 0x178a0, quit dialog 0x8b317, pause 0x180ed, teardown 0x892cf, new-game loop head 0x13ae4 -> front end -> New Game -> level set-up | byte-exact against DOSBox (outside classified pixel inputs, VGA registers, stack, unmodelled stdio, mixer last-call statics): Ctrl+Q/Enter/New Game to the new level's loop head 2, Ctrl+Q/Esc and P/P to loop head 123; Ctrl+R (restart box, level loaded again) against the oracle | tests/unit/quitreplay.test.js (captures quit120, esc120, pause120), tests/unit/leave.test.js (docs/re/NOTES.md "Leaving a level") |
 | front end on the screen | VGA video code (sprites 0x5a9cd/0x5ace1, IFF rows, page fill/copy/flip, pointer save-under, mode X set-up), menu loop and all 11 hot spots, options panel, High Score 0x5175e, list dialog 0x93062 (Load Game / Replay Level), Quit to Dos 0x5450c/0x69542, JV decoders 0x21bba/0x21bd8/0x21b93 | done (Load Game loads a saved game: 0x88ee1 / 0x143ab); Multi-Player 0x519b1, the shutdown FUN_0006e3e6 gated / not translated | first menu = DOSBox menu.png in all 64000 pixels (tests/unit/frontend.test.js); High Score, list dialog and 8 film frames = oracle VGA pictures (docs/re/NOTES.md "Front end on the screen") |
 | in-game menu and dialogs | menu 0x8a832, Game Control 0x8bcf4, Sound Control 0x8cdea, quit box 0x8b317, pause sign 0x180ed, save 0x8e206 / load 0x8dbeb dialogs, writer 0x1c5f8 / reader 0x1d1a1, L / S keys | done, also the front end's Load Game (SVGA->VGA switch in Game Control, failed writes gated) | dialog frames = oracle SVGA pages; SAVE0.Z byte-identical to the oracle's; a load gives the oracle's tables (tests/unit/dialogs.test.js, savegame.test.js) |
-| player input | production panel 0x25974 / clicks, drag box, A, Space, Delete, selection lists, order path, F1..F5 0x18793.., panel / bottom-bar hot spots, radar click 0x6735b, tooltip 0x35b51, rings 0x4cb2f, edge scrolling, clipped pointer save-under | done, with gun placement (queue 0x424eb, Ok 0xf7, held gun 0x4d79b, grid 0x4d639, placement 0xfc); gated: fort-slot placement in multiplayer 0x4dcd8, the middle mouse button 0x18ed8, Space with a held gun 0x18df1 (vehicle orders and the other squads' list commands are translated) | frames and memory = in-game oracle (tests/unit/production.test.js, selection.test.js, fkeys.test.js, panelbuttons.test.js, gunplace.test.js) |
+| player input | production panel 0x25974 / clicks, drag box, A, Space, Delete, selection lists, order path, F1..F5 0x18793.., panel / bottom-bar hot spots, radar click 0x6735b, tooltip 0x35b51, rings 0x4cb2f, edge scrolling, clipped pointer save-under | done, with gun placement (queue 0x424eb, Ok 0xf7, held gun 0x4d79b, grid 0x4d639, placement 0xfc); gated: fort-slot placement in multiplayer 0x4dcd8 (vehicle orders, the other squads' list commands, the middle mouse button and Space with a held gun are translated) | frames and memory = in-game oracle (tests/unit/production.test.js, selection.test.js, fkeys.test.js, panelbuttons.test.js, gunplace.test.js) |
 | economy | production completion (squad, vehicle, fort factory), the computer player's item choice (first and later) and gun placement, finished-gun queue, repair facility (bay entry, steps, send-off, orders), building damage effects, destruction (per-type debris routines generated from the listing), rebuilding, wreck on blocked ground, barrels, gun objects | done (types 5 / 6 / 7 destroy routines and barrel pieces landing in view are oracle-equal, type 3 is the original's crash; the random gun-placement search is [static] for DL / CX of FUN_0004db9f) | `tests/unit/economy.test.js` [oracle] (ten level runs to their combat gates, scenarios with poked state, function calls), docs/re/NOTES.md "Economy" |
 | misc remaining steps, level init | all 124 steps and the level set-up of levels 1..20 | done | see the rows above |
 
@@ -245,6 +245,7 @@ Details: `docs/re/NOTES.md`.
 |---|---|---|
 | `npm test` | routine/segment | LZSS/JMP2 (every archive entry), the LEVELS/MAP parsers (all 36 maps), OPTIONS gamma, fade-from-black of gamma(PAL) equal to the captured VGA DAC (2 captures), terrain cells vs DOSBox frames (exact counts + negative controls), playfield viewport vs DOSBox loop-head frames (0 mismatching pixels on 6 full-palette passes + negative controls), the whole 640x400 frame incl. panels (0 px on 125 loop heads; panels alone with a selection; panel copy invariant on segmented passes and loop-head pairs), LE image vs live code, RNG, spawn routine capture, file layer uniqueness, CD hashes, the front end (first menu = menu.png pixel for pixel, every menu button with host input, film frames = oracle hashes, the VGA model changes no game memory) |
 | `npm test` (long video runs) | frames / VGA / dialogs / mode switch / scenarios | the displayed picture and DAC of every level's whole strict run at every pass against the oracle, SVGA and VGA (frameslong1..5, vgalong1..5), VGA dialogs, Game Control's mode switch both ways, input scenarios mid-level (scenarios), the loading screen stepping (loadscreen); fixtures `local/captures/oracle/frames_long` and `vga_long` (docs/evidence/video-long.md) |
+| `npm test` (display gates) | frames / DAC / memory / crashes | tests/unit/displaygates.test.js: the radar modes, right-button drag, destroyed factory, sprite list overflow (and its VGA crash), the VGA building panel, small font special characters, the middle button and Space with a held gun against the oracle (fixtures `local/captures/oracle/display_gates`, recipes in docs/re/NOTES.md "Display gates"); poke.test.js viewswitch-* |
 | `npm run test:browser` | browser acceptance | Vite dev server + Chromium: Replay Level starts level 12 and runs strictly; boots without errors, the browser palette equals the DAC, the canvas terrain matches the capture (524/782 exact cells, the same count as the unit test), keyboard input reaches the view; the game page: Start, Esc through the films, the drawn menu on the canvas equals menu.png (outside the pointer), New Game clicked on the canvas, selection and move order, pause / quit dialog / leaving the level and New Game on the drawn menu again |
 | `npm run verify` | all of the above + asset hashes | exits non-zero on any failure, skip or zero-test run |
 
@@ -302,22 +303,22 @@ local/captures/oracle/input via tools/dev/input_fixture.mjs, scenarios tools/dev
 Remaining gates for level 1: none of the simulation gates the input reached is open any more (the old list, 0x45c97, 0x57f0b / 0x57e4f, 0x850e9, the gun's turret 0x74ab9 / 0x76af4 / 0x76888, unit states
 0x20 / 0x2c / 0x43 / 0x47, 0x629dd, 0x60a9d, 0x83192, is closed: "Late-level gates" above), and player input is closed (docs/re/NOTES.md "Level 1 whole games", "Level 1 input gates closed"; crew leaving, 0x194c4,
 0x794af, gun against gun); the three static-only items are oracle-checked ("Static-only items under the oracle"): the command 5 / 0xfb for a boarded unit (0x46b88, 0x7587c: FUN_00075882 is NOP / RET; poke
-boarded-*), a squad dying inside a selection list (0x75f1c; poke list-death-*), the type 0x24 end marker inside a type-0 building (0x4d43c; poke endmark24-*). Still gated for a player: the middle mouse button
-(0x18ed8) and Space with a held gun (0x18df1), see "Remaining gaps". Captures wanted: DOSBox: a gun manned by a soldier (a player-placed gun) and the click on it (cursor type 5, order 0xd: the oracle has it only
+boarded-*), a squad dying inside a selection list (0x75f1c; poke list-death-*), the type 0x24 end marker inside a type-0 building (0x4d43c; poke endmark24-*). The middle mouse button (0x18ed8) and Space with a held gun (0x18df1) are
+translated ("Closed 2026-10-26"). Captures wanted: DOSBox: a gun manned by a soldier (a player-placed gun) and the click on it (cursor type 5, order 0xd: the oracle has it only
 for the fort gun poked as manned, scenario gunhover), a crewed type-0x20 vehicle selected with the pointer over it (cursor 5) and the click (the crew steps out), a damaged vehicle ordered onto a repair bay's
 door (the marker 0xacb and the speech). Unit states 0x3c / 0x3f / 0x48 / 0x4b: docs/re/NOTES.md "States 0x3c / 0x3f / 0x48 / 0x4b": 0x3c / 0x3f are the type 0x26 routine (translated; a kind no level creates),
 0x48 and 0x4b are never stored (0x4b is not a state).
 
-## Remaining gaps (audited 2026-10-26 against `g.unsupported(` in src/game: 473 sites, and src/render: the loop-head renderer's own gates)
+## Remaining gaps (audited 2026-10-26 against `g.unsupported(` in src/game: about 465 sites, and src/render: the loop-head renderer's own gates)
 
 A strict run stops at a gate with `unsupported original code path at ADDR: ...`; `?demo` skips it and lists it. What is NOT done, by kind:
 
 **1. Untranslated, not reachable in single player or by a normal player [static]**
 - Multiplayer, the serial link and the replay / recorder (about 85 sites: every `[0xfe91e]` test, the Multi-Player set-up screen 0x519b1, level-start network messages, `[0x1a4709]` recording and 0x95d6e playback,
-  the recorder icon 0x17da5 / 0x17ddb, Ctrl+D 0x184d0, the chat line `[0x11587b]`: only its toggle FUN_0004cc60 sets it and that returns unless `[0xfe91e]`, the kind buttons while it is edited 0x4cd87).
-  The double-size small font (`[0x1d5b1c]` = 1 / 2, 0x5bd39, 0x5bbf8, 0x5bdd6) is only switched on by FUN_00043280 (returns at once in single player) and by FUN_0004366e for the chat line: not reachable [static].
-- Debug displays: unit / object values (0x1aef7 / 0x2bcef), building debug bars (0x3f4e4 / 0x3f4f1), sprite-memory debug bars 0x6a3fb, line-of-sight drawing 0x6cacd: their flags (0x11d638, 0xff376, 0xff356, 0xff30f; 0x11d636 has no writer at all)
-  have only dead writers ("Frames" below).
+  the recorder icon 0x17da5 / 0x17ddb, Ctrl+D 0x184d0, the chat line `[0x11587b]`: only FUN_0004cdf9 / FUN_0004cc60 set it and those need `[0xfe91e]`, the kind buttons while it is edited 0x4cd87, the message records 0x1c4734: empty in every
+  single-player state checked, Up / Down 0x43749). The double-size small font (`[0x1d5b1c]` = 1 / 2, 0x5bd39, 0x5bbf8, 0x5bdd6) is only switched on by FUN_00043280 (returns at once in single player) and by FUN_0004366e for the chat line.
+- Debug displays: unit / object values (0x1aef7 / 0x2bcef), building debug bars (0x3f4e4 / 0x3f4f1), waypoint box 0x18cf1, sprite-memory debug bars 0x6a3fb, line-of-sight drawing 0x6cacd: their flags (0x11d638, 0xff376, 0x11d633, 0xff30f,
+  0xff356; 0x11d636 has no writer at all) have only dead writers ("Frames" below).
 - The building panel of the "placement preview" (EBP = 0x12345678: 0x25c9c / 0x26d0d / 0x26dc8): nothing loads that constant into EBP [static: the dword occurs only in the three comparisons and in FUN_00021b65's VRAM test,
   `MOV EBP` never takes it]. Not probed: the production panel's preview of a unit of type 0x24 (0x271c5; no item list of a campaign factory was checked for that kind).
 - Environment and fatal exits (about 105 sites): boot options and DOS/4GW / Windows variants (boot.js), missing files, archives and languages other than English (0x139fe, 0x43ca3, 0x94239), a missing high-score or
@@ -325,33 +326,52 @@ A strict run stops at a gate with `unsupported original code path at ADDR: ...`;
   prefix / timbre callbacks, channel locks, MDI event traps), a failed save write 0x8e3f3, the front end's idle time-out demo 0x55e20 (`[0xff312]`), Esc with `[0x1cd2f6]`, memory beyond DOSBox's low memory
   (`env.lowMemory`: 0x9c370, 0x85ded, 0x8353a, 0x9b9b0; typed `undefined`/gated where the original reads the real-mode vector table).
 - Register leaks and counter wraps where the original reads a leftover and the port cannot know it (about 35 sites, [static] unless noted): the DL / CX / ESI / EBX of an early exit that nothing set (0x629dd without
-  a CX load, 0x614f1 / 0x61eda / 0x57bf5 DL of FUN_00077515, 0x7b4a7 / 0x7b57b ESI, 0x18e19 EBX of the tail, 0x4d374 / 0x4d2b3 order path leftovers, 0x74d7f / 0x74fc2 `[0x6593e]`), `DEC ECX / JNZ` wraps over
-  constants (panel 0x2e741 / 0x2d4d6 / 0x2d2ac / 0x34679, 0x6bf60): candidates for typed `undefined` outcomes, none reachable by input, and the particle sound's AX / BX candidates (0x82d00).
+  a CX load, 0x614f1 / 0x61eda / 0x57bf5 DL of FUN_00077515, 0x7b4a7 / 0x7b57b ESI, 0x4d374 / 0x4d2b3 order path leftovers, 0x74d7f / 0x74fc2 `[0x6593e]`), `DEC ECX / JNZ` wraps over
+  constants (panel 0x2e741 / 0x2d4d6 / 0x2d2ac / 0x34679 / 0x33bc5, 0x6bf60) and a VGA box narrower than its left byte column (0x7fbc3): candidates for typed `undefined` outcomes, none reachable by input, and the particle sound's AX / BX candidates (0x82d00).
 
-**2. Untranslated and reachable by a player (the list to work from)**
-- the middle mouse button (0x18ed8, FUN_00018de1: the same routine as Space, which is translated except for a held object and the selection's EBX), Space while a gun is held (0x18df1, FUN_000686d4);
-- the damaged building's bar in the VGA mode (0x7fb23, planar box fill); loading a saved game made in the other video mode (0x8a7e1, FUN_000671f0);
-- the radar mode buttons' other renderers (0x351b4: FUN_00033669 / 0x34681 / 0x33bcd) and, in the loop-head renderer only, the gates below.
+**2. Untranslated or unverified, and reachable by a player (the list to work from)**
+- the followed unit's lock marker (0x5ebf9: `[0xf3de9]` set while nothing is selected, FUN_0004e4ac / FUN_00076213 write it; reachability not established);
+- a ground attack click by random input: SVGA level 9, `node tools/dev/fuzz_video.mjs svga 9 30 300` seed 18 (`EMIT=18` prints the script): the port leaves the oracle at loop head 227 (the target point 0x2f1 / 0x41b against the oracle's 0x310 / 0x440; memory
+  equal at 226): an open divergence in a [static]-only branch (NOTES "Display gates"); the group order check of a vehicle / gun at a position (0x7b60b), reached by three of those seeds, is translated [static];
+- the fuzz found no other gate: 30 seeds x 300 loop heads on VGA levels 2, 4, 9, 12, 17 and SVGA levels 2, 4, 12, 17.
 
-**3. Gates of the loop-head renderer (src/render/*, 36 `unsupported` sites: the DOSBox snapshot tests and `?devstate`)** The live game never uses them: the simulation's own drawing code writes the video models.
+**3. Gates of the loop-head renderer (src/render/*, 36 `unsupported` sites: the DOSBox snapshot tests and `?devstate`)** The live game never uses them: the simulation's own drawing code writes the video models (the radar-mode gate is gone).
 They stop on: animated objects in view 0x49c18, a powered / producing / destroyed factory in view 0x4185b / 0x41343, a full sprite list 0x49bba and the object list overflow 0x49bb1, the combat effect drawers
-(pixelFx, bullets, trails, projectiles, shwing), object name / cursor object / waypoints / messages, the low-res panel copy, the radar modes, right-button scrolling and the keyboard commands (loophead.js).
+(pixelFx, bullets, trails, projectiles, shwing), object name / cursor object / waypoints / messages, the low-res panel copy, right-button scrolling and the keyboard commands (loophead.js). The cases themselves are closed in the simulation
+("Closed 2026-10-26" below).
 
 **4. Translated but with weaker evidence than an oracle run [static] / [approx]**
 - [static] only (no oracle scenario reaches them): the route planner's failure 0x4bac1, the move order onto a building / fort entrance cell, a single squad's ground attack, the gun's order words (commands 2 / 4),
-  the order path's alternative chain and state 8, the multi-sample accumulation and clamping copy of the mixer, the random gun-placement search's DL / CX, parts of the type 0x24 / 0x20 trip code listed in NOTES.
+  the order path's alternative chain and state 8, the multi-sample accumulation and clamping copy of the mixer, the random gun-placement search's DL / CX, the group order check at a position 0x7b60b, the menu font's special characters
+  (FUN_0005be6a, 31 characters), the second pan add of the VGA box fill (`[0xf3d41]` is 0 in the level), the middle button's deselect EBX (equal in three oracle scenarios), parts of the type 0x24 / 0x20 trip code listed in NOTES.
 - [approx]: the OPL3 translation of the SBPRO2.MDI driver (no register recording), the sound card's DMA clock, the first frame after an in-game load, the pointer save-under at the clipped screen edge, the front end's
   frame waits (one 70 Hz tick of host time), the JV films played with Scenes On (not covered by the oracle), the front end's Load Game (port round trip only).
 - Tick placement: the port applies a pass's ticks at swap_wait, the original asynchronously (one pass of speech-countdown skew, the fort pool's shade phase: "Verify phase 2").
 
 **5. No real (DOSBox) comparison.** The oracle is the original's code under Unicorn with Miles stubbed; real DOSBox runs cover level 1 only (the verify phases). Never compared with a real run: levels 2..20 in play,
 repair facility and factory completion, building destruction, a bridge shell, levels 16 and 18 late, a crewed type-0x20 burst, the production panel of a captured factory, the boarded tank's order cursor as frames,
-a human (not scripted) game, and everything under "Open follow-ups".
+a human (not scripted) game, the display gates below (oracle only), and everything under "Open follow-ups".
+
+### Closed 2026-10-26 (display gates; docs/re/NOTES.md "Display gates"; tests/unit/displaygates.test.js, fixtures local/captures/oracle/display_gates)
+
+| item | reachable by a player? | result |
+|---|---|---|
+| (a) radar mode buttons: units only 0x33669, terrain image 0x33bcd, zone outlines over the terrain 0x34681 | yes (three buttons beside the radar) | translated, SVGA + VGA, levels 2 and 5, 31 loop heads each: pictures, DAC, memory equal to the oracle; the loop-head renderer's gate removed |
+| (b) low-res (VGA): building panel portrait (`[0xf4370]` RET) and the damaged building's planar box fill 0x7fb23 | yes (VGA mode, F3 / click on a building) | translated; aligned and shifted box, SVGA control: equal to the oracle (21 loop heads each); a random-input VGA fuzz finds no further gate |
+| (b) loading a game saved in the other video mode 0x8a7e1 (FUN_000671f0) | yes (save in SVGA, SVGA Off, load) | translated, [oracle at the call: poke viewswitch-*, six scenarios incl. the clamps] |
+| (c) unit / object / building debug displays (0x11d638, 0xff376, ...) | no: only dead key handlers write the flags [static] | stay gated (unreachable) |
+| (c) right-button drag scrolling 0x695e8 / 0x69740 / 0x69836 | yes | already translated; now frame-level equal to the oracle in SVGA and VGA incl. the clamp at the map edge |
+| (d) double-size small font 0x5bd39 / 0x1d5b1c | no: multiplayer chat only [static] | stays gated (unreachable) |
+| (d) small font special characters 0x5c44d (font 0x1252), 0x5bde3 (font 0x12ea) | only with such characters in a drawn text (none in the English texts; save names accept letters, digits, '.', ',' and ' ') | translated from generated tables (the chains have 15 shadowed duplicate blocks); all 43 characters of font 0x1252 equal to the oracle in SVGA and VGA, font 0x12ea [static] |
+| (e) animated objects in view 0x49c18, powered / producing factory in view 0x4185b | yes | the simulation draws them; frames equal the oracle in the long runs (coverage: factories on SVGA levels 2, 4, 8, 12, 16, 17, 18 and VGA level 2, animated objects on levels 12 and 18) |
+| (e) destroyed factory in view 0x41343, sprite list full 0x49bba, object list overflow 0x49bb1 | extreme scenes only | poke scenarios equal to the oracle in SVGA (the list overruns its end word); in VGA the original dies at the swap wait's code check: typed crash (fatal error 0x15), screen and registers equal |
+| (e) barrel pieces landing in view | yes (a barrel destroyed near the view) | closed earlier by the oracle poke scenarios (particle landing BX), mark `barrel:landsNearView` |
+| middle mouse button 0x18ed8, Space with a held gun 0x18df1 | yes | translated: held gun (memory equal at the end of a placement run), re-select / deselect equal to the oracle in SVGA and VGA |
 
 ## Known limitations / approximations
 
-- Keys and buttons whose original paths are not translated stop the strict game with the diagnostic (not a crash): the radar mode buttons' other renderers, Up/Down with a message line,
-  the middle mouse button, Space with a held gun, multiplayer buttons (the complete list: "Remaining gaps").
+- Keys and buttons whose original paths are not translated stop the strict game with the diagnostic (not a crash): multiplayer buttons and the chat line, Up/Down with a message line (no
+  record exists in single player), the front end's idle time-out demo (the complete list: "Remaining gaps").
 - Saved games: the first frame after an in-game load shows the rendered pass where the
   original shows the page left by the video mode switch [approx]; the front end's Load Game
   path is checked by a port round trip only (no oracle run of the front end).
@@ -415,7 +435,7 @@ a human (not scripted) game, and everything under "Open follow-ups".
   flags 0x11d638 / 0xff376 / 0xff356 / 0xff30f, whose only writers are NOT instructions (0x18736, 0x186bc, 0x19efa, 0x19f10) inside blocks of key handlers (0x1869b..0x18758, 0x19efa..0x19f1b) that no jump, call or table reaches
   [static: tools/xref.py has no fixup reference to any entry of the blocks, a capstone sweep of the code object finds no branch into them]; the flags are 0 in the initial image and lie in no block of the saved-game
   format (src/game/subsys/savegame.js STEPS), so they stay 0 in the original and the gates are unreachable code. Right-button drag scrolling (0x695e8 / 0x69740 / 0x6982d) is
-  translated (src/game/subsys/tail.js) and equal to the oracle [oracle: input scenario rdrag, docs/re/NOTES.md "Level 1 player input"]; only the loop-head renderer (src/render/loophead.js) still stops on it.
+  translated (src/game/subsys/tail.js) and equal to the oracle in memory [oracle: input scenario rdrag, docs/re/NOTES.md "Level 1 player input"] and in pictures + DAC in SVGA and VGA [oracle: tests/unit/displaygates.test.js rdrag_*]; only the loop-head renderer (src/render/loophead.js) still stops on it.
   The pointers for selected vehicles and other unit classes (0x19579 etc.) are translated (docs/re/NOTES.md "Player input gates closed").
 - Captures wanted (DOSBox, only to cross-check the oracle video models, which agree with ~90 SVGA frames and the verify phases' frames): a level 12 / one per planet SVGA frame with units, the radar with a production
   ring (level 4 near pass 330), the first frame of a level, the loading screen; Game Control switching SVGA Off then On in a level (frames + DAC of the first 14 loop heads after each switch); a drag box in SVGA at

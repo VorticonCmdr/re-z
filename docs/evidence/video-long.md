@@ -127,3 +127,22 @@ scenarios: svga_l2 (level 2), vga_l2 (level 2), vga_l5 (level 5), svga_l2_fort (
 ## Late parts after the divergences were closed (tests/unit/lateframes.test.js)
 
 Per-pass picture + DAC hashes equal the oracle's for SVGA level 6 to 6116 (was 5837), SVGA level 18 to 5400 (was 4684), VGA level 20 to 5209 (was 3346): the effects were the missile trail angle (EBP + 0x18 = 0x18134c, docs/re/NOTES.md "Late-level divergences"); the level 6 mark row follows the same fix. Oracle runs: emu_m2.py --framehash from the port's start states (SVGA 6 and 18 with --ail-returns), fixtures local/captures/oracle/frames_late (tools/dev/mklate.py). The SVGA level 5 input scenario (svga_l5) equals the oracle at all 140 heads.
+
+
+## Display gates (tests/unit/displaygates.test.js; fixtures local/captures/oracle/display_gates)
+
+Scenarios of the same kind as "Scenario repro" above, in their own fixture directory (the shared vga_long fixtures stay untouched): `meta.json` holds `scenarios` (video scenarios: kind, level, passes, until, script, optional `poke` = a function of
+tests/unit/displaypokes.js applied to the port's state after the passes), `crashes` (an oracle `--exc` run: the fatal error screen, registers, memory at the fault) and `ingame` (a run capture dump with the oracle's memory at the end).
+Scenarios: radar_{svga,vga}_{l2,l5} (the four radar renderers by button clicks), rdrag_* (right-button drag scrolling, clamp), factory_destroyed_svga_l2, sprite_list_full_svga_l2 and the crash sprite_list_full_vga (VGA: fatal error 0x15),
+building_damaged_{vga,shifted_vga,svga}_l2, object_names_special_{svga,vga}_l2 (the 43 special characters), middle_{select,deselect}_*, ingame_space_held.
+Recipe for one scenario (all paths under a scratch directory OUT):
+```
+POKE=NAME node tools/dev/scenario_start.mjs svga|vga LEVEL PASSES OUT/x          # OUT/x.mem + .vram (svga) | .vga (vga); the sha256 of the .mem is the scenario's start
+emu_m2.py --image IMAGE --svga --vram OUT/x.vram | --vga --vgaswap --vgainit OUT/x.vga --start-mem OUT/x.mem --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 \
+  --framehash --script 'SCRIPT' --stop 14741#N --out OUT/x_o                       # (--exc for a crash: OUT/x_o.emu.json + .fault.bin)
+POKE=NAME node tools/dev/scenario_cmp.mjs svga|vga LEVEL PASSES 'SCRIPT' N OUT/x_o  # every loop head's hash and the memory outside the classes; expect 0 differ, unclassified 0
+ln -s x.mem OUT/x_o.start.mem
+FIXTURE_DIR=local/captures/oracle/display_gates POKE=NAME node tools/dev/mkscenario_fixtures.mjs SCENARIO svga|vga LEVEL PASSES N 'SCRIPT' OUT/x_o
+```
+Crash: `tools/dev/mk_display_crash.mjs`; in-game run from a dump: `tools/dev/mk_display_ingame.mjs`. Script events: `L<k>:mouse:AX,BX,CX,DX` (AX = event mask: 1 move, 2 / 4 left press / release, 8 / 0x10 right, 0x20 / 0x40 middle; BX = the
+buttons held; CX / DX the driver position: pixel * 4 in SVGA, * 8 in VGA), `L<k>:make:SCAN` / `brk`. Tools for finding a divergence: `emu_m2.py --headsnaps N,..` (loop-head memory), `--watch ADDR`, `--blocks`; the random-input fuzz tools/dev/fuzz_video.mjs.

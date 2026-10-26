@@ -2128,7 +2128,7 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   (0xf9: FUN_00017f57, the in-game menu FUN_0008a832, gated) / 0x471e9 (0xfa: FUN_000180ed
   pause) for this player ([0xf3e0f] = [0xfe91d]; other players 0x48ade/0x48aff gated); nothing
   happens during a fort sequence ([0xf3f68] != 0). [static]
-  [Closed since: F1..F5, A, Space (not with a held gun or the middle button), Delete, M, L / S, P, Ctrl+R and Esc are translated and oracle- or replay-checked ("Leaving a level", "F-keys, panel and bottom-bar buttons ..."); Ctrl+D is a no-op outside multiplayer.]
+  [Closed since: F1..F5, A, Space (also with a held gun) and the middle button, Delete, M, L / S, P, Ctrl+R and Esc are translated and oracle- or replay-checked ("Leaving a level", "F-keys, panel and bottom-bar buttons ..."); Ctrl+D is a no-op outside multiplayer.]
 - Ctrl+Q path 0x178a0: [0x1d5b05] = 1 (level clock stopped), [0xf3db7] = 0, FUN_00017ee0
   (stop samples FUN_000180c4, pointer off, CALL [0xf433c], SVGA: copy the displayed page to
   the draw page through the 1 KB buffer 0x1a4208 FUN_0003dc2c and centre the dialogs
@@ -3753,3 +3753,56 @@ DIV / IDIV sites (EIP of the instruction, port location, what raises it; `site` 
 | site + 8 | game/subsys/building.js:264 | time quotient >= 2^31: CDQ makes the DIV overflow |
 | where | game/subsys/gamemenu.js:403 | slider: DIV BL |
 | where | game/subsys/gamemenu.js:593 | volume slider: DIV BL |
+
+## Display gates: radar modes, drawing cases, VGA building panel, small font specials, right-drag, debug flags (2026-10-26; tests/unit/displaygates.test.js, tests/unit/displaypokes.js, tools/dev/mkscenario_fixtures.mjs)
+
+Evidence tags as elsewhere; fixtures in the git-ignored local/captures/oracle/display_gates (meta.json; `FIXTURE_DIR=local/captures/oracle/display_gates` for tools/dev/mkscenario_fixtures.mjs / mk_display_crash.mjs / mk_display_ingame.mjs).
+Recipe of a scenario fixture (docs/evidence/video-long.md "Scenario repro"): `[POKE=name] node tools/dev/scenario_start.mjs svga|vga LEVEL PASSES OUT` (the port's state, with the pokes of tests/unit/displaypokes.js), the oracle
+`emu_m2.py --svga --vram OUT.vram | --vga --vgaswap --vgainit OUT.vga --start-mem OUT.mem --lo 21f000 --entry 14741 --ingame --swapticks 4 --tickins 2000000 --framehash --script SCRIPT --stop 14741#N`,
+`[POKE=name] node tools/dev/scenario_cmp.mjs ...` (per-head hashes, memory outside the classes), then mkscenario_fixtures.mjs.
+
+- **Which gates are real.** The `g.unsupported` sites of src/render/* (36) belong to the loop-head renderer (DOSBox snapshot tests, `?devstate`): `Panels.checkGates` is called only by `Panels.render`, the object / factory drawers
+  of src/render/playfield.js only run without the SVGA / VGA model; the browser starts every game with `svga: 'seed' | 'empty'` (src/ui/game.js), so the simulation's own drawing code (src/game/subsys/draw.js, panel.js, vgadraw.js)
+  draws, and that is what the oracle comparisons cover. [static: callers] The gates that matter are those in src/game.
+- **Radar modes** (0x351a2: sel = ((`[0x12e9f4]` ^ 1) << 1) | `[0x12e9f6]`): 1 zones + units (FUN_00033c05, translated before), 0 the unit layer `[0x129f40]` alone (FUN_00033669), 2 the terrain image `[0x129f2c]` (FUN_00033bcd, REP MOVS rows),
+  3 the zone outline map `[0x129f34]` (the back copy `[0x129f3c]` on odd passes of a blink `[0x12a960]`) over the terrain image through the table 0x12a350 (six rows of 256: team colour + 1 for the four teams, 0, identity; index
+  AH * 256 + AL = outline byte, terrain byte; FUN_00034681 via FUN_00036a9c). The unrolled bodies are entered through jump tables whose operand is biased by one entry (entry 0 lies in the operand of the JMP in front of the table: SVGA
+  FUN_00033669's entry 0 is the last low-res entry, a 43-pixel body; the low-res entry 0 of FUN_00033669 / SVGA entry 0 of 0x34681 / 0x33c05 are wild jumps; low-res entry 0 of 0x34681 and 0x33c05 is the 86-pixel body): src/game/subsys/panel.js
+  radarUnits / radarTerrain / radarOutlines gate widths whose entry is a wild jump. Radar widths follow the map: 60..86 in SVGA (levels 1..20), at most 43 in VGA [static: screen-hud.js]. The three buttons (SVGA hot spots (548..572 | 582..606 | 612..636, 262..282), VGA the
+  same driver units) toggle f4 / f5 / f6; one click sequence on the first and third button visits all four modes. [oracle: radar_svga_l2 / radar_vga_l2 / radar_svga_l5 / radar_vga_l5, 31 loop heads each, pictures + DAC + memory]
+  Negative controls: no clicks, the clicks in another order, a changed outline-map byte (differs in mode 3 only), a changed terrain byte (modes 2 and 3). The loop-head renderer's `radarRenderer` gate is removed: its copy transfers the buffer as it is.
+- **Right-button drag scrolling** (tail.js 0x69740 / 0x695e8 / 0x6982d) was translated and memory-equal before ("Level 1 player input"); frame level now: press at (300, 200), the pointer is warped to the centre
+  (driver 640 x 400 in SVGA, 1280 x 800 in VGA: `mouseWarp` shifts by `[0xff352]`), moves relative to it scroll the view, release warps back; an extra scenario drags to the map's left edge (view start clamped to 0). [oracle: rdrag_svga_l2 /
+  rdrag_vga_l2 / rdrag_clamp_svga_l2, pictures + DAC + memory; controls: no right press (button state bits matter: the moves carry BX = 2), released at once, a shorter drag]
+- **Debug displays** (unit values 0x1aef7, object values 0x2bcef, building bars 0x3f4e4 / 0x3f4f1, waypoint box 0x18cf1, sprite-memory bars 0x6a3fb, line-of-sight 0x6cacd): the flags 0x11d638, 0xff376, 0x11d633, 0xff30f, 0xff356 are written only by NOT
+  instructions in two blocks of key handlers (0x1869b..0x18758, 0x19efa..0x19f1b) that nothing jumps to [static: tools/xref.py has no fixup reference to any entry, a capstone sweep of the code object finds no branch, call or table
+  entry into them], lie in no block of the saved-game format and are 0 in the initial image: unreachable. 0x11d636 (show_resource) has no writer at all (translated before).
+- **Drawing cases the loop-head renderer gates** (animated objects 0x49c18, powered / producing / destroyed factory 0x4185b / 0x41343, sprite list full 0x49bba, object list overflow 0x49bb1, barrel pieces landing in view): the simulation
+  draws all of them (draw.js drawObject / building4106f / listFull). Coverage marks (src/game/cover.js `draw:*`) over the compared passes of the long runs (every pass equal to the oracle): factory in view and owned: SVGA levels 2, 4, 8, 12, 16, 17, 18
+  (34251 passes), producing (23343), VGA level 2 (5600); animated objects in view on a tick pass: SVGA levels 12 (37) and 18 (60), wrapping explosions (0x49f6f) 25. Not reached by those runs and covered by poke scenarios instead:
+  a destroyed factory in view (hit points poked to 0: the destroyed sprite 0x41343, no effects) and 153 burning objects overflowing the sprite list (400 entries of 8 bytes; a burning object adds six, the capacity test 0x49bba only guards
+  the start of its entries): SVGA equal to the oracle at every head and in memory, including the overrun past the list's end word (no check in the SVGA swap wait 0x816a4). [oracle: factory_destroyed_svga_l2, sprite_list_full_svga_l2]
+  In the VGA mode the swap wait FUN_00081712 compares the end words `[0xf55f8]` / `[0xf68ba]` with 0x2084 after the pointer redraw: the overrun overwrote one and the original dies with its fatal error code 0x15 (JMP 0x645e1 at 0x817b6; 0x6462b / code 0x12
+  for the chain records): now `g.crash({ entry })` in screen.js vgaPresent, screen, registers (EAX 0, EBX 0xfffffd44) and memory at the fault equal to the oracle (`--exc`). [oracle: sprite_list_full_vga crash scenario] Barrel pieces landing
+  near the view: "Gates in unit states and callbacks closed against the oracle" (poke particle-life-*) and economy barrel-pieces; mark `barrel:landsNearView`.
+- **Low-res (VGA) paths.** The VGA building panel (F3 / a click on an own factory, fort or vehicle factory) stopped at the sprite conversion entry `[0xf4370]` (0x3c5e1 in SVGA, a RET stub in VGA: the face sprite
+  written plane by plane stays planar and the VGA sprite cores draw planar data) and, for a damaged building, at the bar's box fill: FUN_0007faa0 clips and calls `[0xf4318]`, in VGA FUN_0007fb23 (src/game/subsys/vgadraw.js vgaBoxFill): the left partial
+  byte column (map mask `(0xff << (x & 3)) & 0xf`), whole bytes (mask 0xf, STOSB.REP), the right partial column (`0xf >> (4 - (x2 & 3))`), rows y2 - y1, row stride 0x52, right and bottom edge excluded (the SVGA fill includes them), AX gets `[0xf3d41]`
+  added a second time (the wrapper already added it; the byte address uses the sum, the masks the wrapper's AX: no effect while the pan is 0, [static] otherwise). A box narrower than one byte column right of the left partial column wraps
+  CX (gated). [oracle: building_damaged_vga_l2 (aligned box), building_damaged_shifted_vga_l2 (the factory moved by 2 pixels: the left partial column), building_damaged_svga_l2; 21 loop heads, pictures + DAC + memory]. Loading a game saved in the
+  other video mode (FUN_0008a7d0 / FUN_000671f0: the view +- (0xa0, 0x64), clamped to the map by the view size 0x220 x ([0xf412c] - 0x20) in SVGA, 0x110 x 0xb8 in VGA) is translated [oracle at the call: poke viewswitch-*; the clamps by cover marks].
+  A random-input fuzz of VGA levels 2, 4, 9, 12, 17 (30 seeds each, 300 loop heads from pass 1500, tools/dev/fuzz_video.mjs) reaches no further gate.
+- **Small fonts.** The double-size font (`[0x1d5b1c]` = 1 / 2, font 0x1aeb / 0x1b40, FUN_0005e3a4: 0x5bd39, 0x5bdd6, 0x5bbf8) is set only by FUN_00043280 (`[0xfe91e]` multiplayer messages: it returns at once otherwise) and FUN_0004366e (the chat line:
+  it sets the flag, draws only if `[0x11587b]` and clears it); `[0x11587b]` is set by FUN_0004cdf9 (no fixup reference; team buttons) and toggled by FUN_0004cc60 (multiplayer only): unreachable in single player [static]; the gates stay.
+  The special characters (FUN_0005c439 for font 0x1252, FUN_0005be6a for the menu font 0x12ea: accents and symbols drawn as sprites of their own, y offset `[0x1cce99]`, advance `[0x1d59bd]`) are translated from tables generated
+  from the listing (tools/gen_fontspecial.py -> src/game/subsys/fontspecial.js): each chain has 15 DUPLICATE blocks that the first CMP shadows (0x85 is [1, 4, 0x12ed], a later block would give [1, 5, 0x12e1]: a last-wins table drew it wrong, found by
+  the oracle). Font 0x1252: all 43 characters, three object names of 15 characters (a type's name field ends at +0x11, the flags follow: a longer name overwrites them and the original dies drawing sprite 0x9c7c) hovered in turn, SVGA and VGA
+  [oracle: object_names_special_svga_l2 / _vga_l2]; font 0x12ea (31 characters, the save dialog's name field and menu texts, which only accept letters, digits, '.', ',' and ' ' when typed): [static] only. The label's width function is the
+  different FUN_0005bba6 (it stops at the first character >= 0x80).
+- **Space with a held gun, the middle button.** FUN_00018de1 (the routine behind Space and the middle button): a held object (`[0xff37d + team]` != 0xff): FUN_000686d4 centres the view target on the held object's building
+  (`[0x1ee584 + team * 4]`), then minus (0x40, 0x20) [oracle: ingame_space_held, the r260 gun placement run, memory at loop head 30]; no selection: the last selected unit `[0xf3deb]` is selected again; a selection: deselected with the speech
+  request's EBX (the tail's `ebx43e0d` for Space; the middle button's step has the EBX the steps before it left, the same value in the scenarios checked) [oracle: middle_select_svga_l2 / _vga_l2, middle_deselect_svga_l2 / _svga_l5 / _vga_l2].
+- **Found by the random-input fuzz (open).** `node tools/dev/fuzz_video.mjs svga 9 30 300`: seeds 18, 19, 28 stopped at 0x7b60b (the group order check of a vehicle or gun at a position, FUN_0007b546 -> FUN_0007509f): translated now from the listing
+  (aimPointSearch; [static]: ordercheck.js `ordercheck:groupPosition`). Seed 18 (`EMIT=18 node tools/dev/fuzz_video.mjs svga 9 18 300` prints its script) DIVERGES from the oracle earlier, at loop head 227 (memory equal at 226): after the left
+  click at pointer (297, 19) with the view at (456, 1032) the command target registers `[0xf3d4d]` / `[0xf3e11]` / `[0xf3e13]` and the unit words they feed hold the port's unsnapped point (0x2f1, 0x41b) and the oracle's (0x310, 0x440) [oracle]; the
+  cause is not found (a [static]-only branch of the ground attack click, "Level 1 player input" ground attack of a single squad). The pass-250 gate above is reached only after that divergence.
