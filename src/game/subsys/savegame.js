@@ -8,6 +8,7 @@
 // original's: the port's memory has the original's layout, so the blocks are the same bytes.
 // Static addresses in comments and tables; live = S(static).
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { shiftKeysHeld } from '../input.js';
 import { dos } from '../dos.js';
 import * as sys from '../boot-sys.js';
@@ -730,12 +731,40 @@ function* loadInGame(g) {
   screen.fn5f74e(g);
 }
 
-// FUN_0008a7d0: the view moved by (0xa0, 0x64) when the saved game's video mode ([0x1c543a],
-// the reader's copy of [0xff352]) differs from the current one
-function fn8a7d0(g) {
+// FUN_0008a7d0: the view moved by (0xa0, 0x64) when the saved game's video mode ([0x1c543a], the
+// reader's copy of [0xff352]) differs from the current one: SVGA (the game was saved in VGA): minus,
+// VGA: plus, then clamped by FUN_000671f0 [oracle: poke viewswitch-*, at the call]
+export function fn8a7d0(g) {
   const al = g.b(0xff352);
   if (g.b(0x1c543a) === al) return;
-  g.unsupported(0x8a7e1, 'loaded game saved in the other video mode (FUN_000671f0)');
+  cover(al !== 0 ? 'save:viewToSvga' : 'save:viewToVga');
+  const d = al !== 0 ? -1 : 1;
+  const [ax, bx] = fn671f0(g, (g.w(0xf3f60) + d * 0xa0) & 0xffff, (g.w(0xf3f64) + d * 0x64) & 0xffff);
+  g.setw(0xf3f60, ax);
+  g.setw(0xf3f64, bx);
+}
+
+// FUN_000671f0: the view start (AX, BX) kept inside the map for the current mode's view size: negative values become 0, the right / bottom edge by the map's size [0xf3d17] / [0xf3d19]
+// minus the view (0x220 x [0xf412c] - 0x20 in SVGA, 0x110 x 0xb8 in VGA); [0x13529b] / [0x13529d] receive the result
+function fn671f0(g, ax, bx) {
+  const s16 = (v) => (v << 16) >> 16;
+  g.setw(0x13529b, ax);
+  g.setw(0x13529d, bx);
+  if (s16(ax) < 0) { ax = 0; cover('save:clampXmin'); }
+  if (s16(bx) < 0) { bx = 0; cover('save:clampYmin'); }
+  if (g.b(0xff352) !== 0) {
+    if (!(s16((g.w(0xf3d17) - ax) & 0xffff) > 0x220)) { ax = (g.w(0xf3d17) - 0x220) & 0xffff; cover('save:clampXmax'); }
+    g.setw(0x13529b, ax);
+    const dx = (g.d(0xf412c) - 0x20) & 0xffff;
+    if (!(s16((g.w(0xf3d19) - bx) & 0xffff) > s16(dx))) { bx = (g.w(0xf3d19) - g.d(0xf412c) - 0x20) & 0xffff; cover('save:clampYmax'); }
+    g.setw(0x13529d, bx);
+  } else {
+    if (!(s16((g.w(0xf3d17) - ax) & 0xffff) > 0x110)) { ax = (g.w(0xf3d17) - 0x110) & 0xffff; cover('save:clampXmax'); }
+    g.setw(0x13529b, ax);
+    if (!(s16((g.w(0xf3d19) - bx) & 0xffff) >= 0xb8)) { bx = (g.w(0xf3d19) - 0xb8) & 0xffff; cover('save:clampYmax'); }
+    g.setw(0x13529d, bx);
+  }
+  return [g.w(0x13529b), g.w(0x13529d)];
 }
 
 // FUN_0008f418 / FUN_0008f484: Up / Down to the previous / next used slot (none: unchanged

@@ -22,6 +22,7 @@ import { drawCursorType, orderEndMarker } from '../../src/game/subsys/hud.js';
 import { playfieldLeftClick, issueCommand } from '../../src/game/subsys/orders.js';
 import { fn46a75 } from '../../src/game/territory.js';
 import { orderDone } from '../../src/game/subsys/walk.js';
+import { fn8a7d0 } from '../../src/game/subsys/savegame.js';
 import { pokeFixture, pokeStart, pokeNow } from './pokefix.js';
 
 const D3 = 0x1fe000;
@@ -57,6 +58,7 @@ const CALLS = {
   orderDone: (g, a) => orderDone(g, S(a.ebp)), // FUN_0007b3b5
   endMarker: (g, a) => orderEndMarker(g, S(a.ebp), a.ax, a.bx), // FUN_0004d424
   click: (g) => playfieldLeftClick(g), // FUN_00067d9a
+  fn8a7d0: (g) => fn8a7d0(g), // FUN_0008a7d0 (+ FUN_000671f0)
 };
 
 let exe;
@@ -214,4 +216,14 @@ test('poke negative controls of the beam scenarios: a missing damaged building o
     const bad = await run(sc, (pk) => pk.filter((_, i) => i !== drop));
     assert.ok(classify(bad.g.m.u8a, pokeFixture(`${name}.emu.bin`)).rest.length > 0, `${name}: the poke ${drop}`);
   }
+});
+
+// negative controls of the video-mode view switch (FUN_0008a7d0): the saved mode byte left equal to the current one moves nothing and leaves the oracle's state; a view not near the edges is not clamped
+test('poke negative controls: viewswitch without the mode difference, and the clamp scenarios against the plain one', async () => {
+  const sc = SCENARIOS.find((x) => x.name === 'viewswitch-svga');
+  const none = await run(sc, (pk) => pk.map(([a, h]) => (a === 0x1c543a ? [a, '02'] : [a, h])));
+  assert.ok(classify(none.g.m.u8a, pokeFixture('viewswitch-svga.emu.bin')).rest.length > 0, 'no mode difference: the view stays');
+  const min = SCENARIOS.find((x) => x.name === 'viewswitch-svga-min');
+  const plain = await run(min, (pk) => pk.filter(([a]) => a !== 0xf3f60 && a !== 0xf3f64));
+  assert.ok(classify(plain.g.m.u8a, pokeFixture('viewswitch-svga-min.emu.bin')).rest.length > 0, 'without the corner view the clamp differs');
 });

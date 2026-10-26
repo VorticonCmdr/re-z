@@ -252,6 +252,13 @@ export const SCENARIOS = [
   { name: 'l7-late-ail', start: 'l7p_3280', passes: 2080, ail: true, pokes: [], cover: [], what: 'level 7 from pass 3280 (the port\'s loop head) to its level end (5364), the oracle replaying the port\'s sample handle answers (--ail-returns): channel table, pan and speech bytes equal' },
   { name: 'l4-late', start: 'l4_2690', passes: 3050, pokes: [], cover: [], what: 'level 4 from pass 2690 to its level end (5749)' },
   ...BEAM_SCENARIOS,
+  // loading a game saved in the other video mode: FUN_0008a7d0 moves the view by (0xa0, 0x64) and clamps it (FUN_000671f0) [oracle at the call]
+  { name: 'viewswitch-svga', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '00']], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: ['save:viewToSvga'], what: 'saved in VGA, loaded in SVGA: the view minus (0xa0, 0x64)' },
+  { name: 'viewswitch-svga-min', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '00'], [0xf3f60, le32(0x50)], [0xf3f64, le32(0x30)]], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: ['save:viewToSvga', 'save:clampXmin', 'save:clampYmin'], what: 'the same near the map corner: negative values become 0' },
+  { name: 'viewswitch-svga-max', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '00'], [0xf3f60, le32(0x3f0)], [0xf3f64, le32(0x540)]], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: ['save:viewToSvga', 'save:clampXmax', 'save:clampYmax'], what: 'the same near the far map edge: the view is kept inside (0x220 / [0xf412c] - 0x20)' },
+  { name: 'viewswitch-vga', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '02'], [0xff352, '00']], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: ['save:viewToVga'], what: 'saved in SVGA, loaded in VGA: the view plus (0xa0, 0x64)' },
+  { name: 'viewswitch-vga-max', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '02'], [0xff352, '00'], [0xf3f60, le32(0x3f0)], [0xf3f64, le32(0x540)]], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: ['save:viewToVga', 'save:clampXmax', 'save:clampYmax'], what: 'the same near the far map edge: the VGA view size 0x110 x 0xb8' },
+  { name: 'viewswitch-same', start: 'l1_4290', passes: 0, pokes: [[0x1c543a, '02']], call: { entry: '8a7d0', regs: 'eax=0', fn: 'fn8a7d0', args: {} }, cover: [], what: 'the same video mode: nothing moves' },
 ];
 
 // Scenarios in which the ORIGINAL crashes (a CPU exception, or its own fatal error JMP to FUN_00064a94): the oracle runs with --exc (tools/oracle/emu_m2.py: the exception is delivered
