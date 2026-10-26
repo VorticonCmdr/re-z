@@ -15,6 +15,10 @@
 // (the planar box fill FUN_0007fb23 behind the clipping wrapper FUN_0007faa0; the factory moved by two pixels makes the box start inside a byte column: the left partial column); SVGA as the
 // control that the bar was already right there.
 //
+// object_names_special_*: the small font's special characters (FUN_0005c439, font 0x1252: accents and symbols drawn as sprites of their own): the names of three object types made of all 43 of
+// them (the label over a hovered object, FUN_00019256), in SVGA and VGA. The generated table (tools/gen_fontspecial.py) keeps the FIRST block of a character: the chain has 15 later duplicates
+// that the original never reaches (0x85 would be [1, 5, 0x12e1] instead of [1, 4, 0x12ed]).
+//
 // radar_*: the radar mode buttons (FUN_0004ce9f / 0x4cee1, SVGA hot spots at (548..572, 262..282) and (612..636, 262..282), VGA the same driver units) clicked in turn: the four renderers
 // (f4, f6) = (1, 1) zones + units (FUN_00033c05), (0, 1) zone outlines over the terrain (FUN_00034681), (0, 0) the terrain image (FUN_00033bcd), (1, 0) the unit layer (FUN_00033669).
 import { test } from 'node:test';
@@ -250,4 +254,36 @@ test('building panel in VGA: negative controls (undamaged building: no bar and a
   // another damage percentage: another bar height, another picture
   const { hashes: h2 } = await runScenario(w.kind, w.level, w.passes, w.script, 14, new Set(), DISPLAY_POKES.building_damaged_low);
   assert.ok(differing(w, h2).length > 0, 'a 7 % bar differs from the 60 % bar');
+});
+
+// ---- the small font's special characters --------------------------------------------------------
+for (const name of ['object_names_special_svga_l2', 'object_names_special_vga_l2']) {
+  test(`scenario ${name}: the labels made of the 43 special characters equal the oracle at every loop head and in memory`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until, new Set(), DISPLAY_POKES[w.poke]);
+    assert.ok((coverage.get('hud:specialChar') || 0) >= 3 * 43, `special characters drawn: ${coverage.get('hud:specialChar')}`);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('special characters: negative controls (plain names: no special sprite and other labels; one character changed: another picture; the table keeps the first block)', async () => {
+  const w = fixtureMeta().scenarios.object_names_special_svga_l2;
+  coverageReset();
+  const plain = (s) => DISPLAY_POKES.object_names_special(s).filter((_, i) => i >= 3); // the objects moved, the names kept
+  const { hashes } = await runScenario(w.kind, w.level, w.passes, w.script, 22, new Set(), plain);
+  assert.ok(!coverage.get('hud:specialChar'), 'no special character in the plain names');
+  assert.ok(differing(w, hashes).length > 0, 'plain names differ from the oracle\'s labels');
+  // 0x85 replaced by 0x83 in the first name: another sprite, another picture at the first label
+  const swapped = (s) => DISPLAY_POKES.object_names_special(s).map(([a, h]) => [a, h.replace('85', '83')]);
+  const { hashes: h2 } = await runScenario(w.kind, w.level, w.passes, w.script, 8, new Set(), swapped);
+  assert.ok(differing(w, h2).length > 0, 'another character, another label');
+  const { FONT_1252_SPECIAL, FONT_12EA_SPECIAL } = await import('../../src/game/subsys/fontspecial.js');
+  assert.deepEqual(FONT_1252_SPECIAL.get(0x85), [1, 4, 0x12ed], 'the first block of 0x85 (a later one, [1, 5, 0x12e1], is never reached)');
+  assert.equal(FONT_1252_SPECIAL.size, 43);
+  assert.equal(FONT_12EA_SPECIAL.size, 31);
 });

@@ -33,7 +33,24 @@ function damaged(s, pct) {
   return pokes;
 }
 
+// the name of an object type (record +2, up to 22 characters and the NUL) replaced by bytes
+const typeName = (rec, bytes) => [stat(rec) + 2, [...bytes, 0].map((b) => b.toString(16).padStart(2, '0')).join('')];
+// the characters FUN_0005c439 draws as sprites of their own (font 0x1252), 43 of them in two names of 22 characters
+const SPECIALS_A = [0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c, 0x93, 0x96, 0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80];
+const SPECIALS_B = [0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae, 0xaf, 0xa8, 0xad, 0xa5, 0xa4, 0x02, 0x23, 0x24, 0x5f, 0x26, 0x7e, 0x5e, 0x5c, 0x7c, 0x9c];
+
 export const DISPLAY_POKES = {
+  // the labels of three named objects (level 2: the Gatling object 16, the Jeep object 11 and a Grenades object 18; a type's name field holds 15 characters before the flags at +0x12) made of the
+  // 43 special characters, the three objects moved into the view (at (40, 50), (110, 90) and (180, 130) of it): the pointer hovers each in turn
+  object_names_special: (s) => {
+    const g = s.g, m = g.m;
+    const rec = (i) => m.u32(S(0x1b188c) + i * 0x28 + 4);
+    const all = [...SPECIALS_A, ...SPECIALS_B];
+    const vx = g.w(0xf3f60), vy = g.w(0xf3f64);
+    const at = (i, x, y) => [stat(S(0x1b188c) + i * 0x28), le16(vx + x) + le16(vy + y)];
+    return [typeName(rec(16), all.slice(0, 15)), typeName(rec(11), all.slice(15, 30)), typeName(rec(18), all.slice(30)), at(16, 40, 50), at(11, 110, 90), at(18, 180, 130)];
+  },
+
   // the player's buildings at 60 % of their hit points: a panel (F3 / the click on one) shows the bar of the damage (FUN_00026bae, the box fill 0x7faa0 -> [0xf4318])
   building_damaged: (s) => damaged(s, 60),
   building_damaged_low: (s) => damaged(s, 7),

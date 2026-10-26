@@ -15,6 +15,7 @@ import * as sys from '../boot-sys.js';
 import { sprite, text, hotspots, copyPages, swap, confirmQuit } from './leave.js';
 import { saveDialog, loadDialog } from './savegame.js';
 import { toSvga } from '../frontend.js';
+import { FONT_1252_SPECIAL } from './fontspecial.js';
 
 const at = (g, x, y) => [(x + g.d(0x140f72)) >>> 0, (y + g.d(0x140f76)) >>> 0];
 const BUTTONS = [0x140f20, 0x140f21, 0x140f22, 0x140f23, 0x140f24];
@@ -29,18 +30,20 @@ export function textWidth(g, esi, ecx) {
   for (;;) {
     let al = m.u8(esi++);
     if (al === 0) return bp;
-    // FUN_0005c439 (special characters of the 0x1252 font)
+    // FUN_0005c439 (special characters of the 0x1252 font): the sprite's advance (0x5bcc0: [0x1d59bd])
     g.setd(0x1cce99, 0);
     g.setd(0x1d59bd, 0);
-    if (SPECIAL_1252.has(al)) { g.unsupported(0x5bc92, `text width of special character 0x${al.toString(16)}`); return bp; }
+    const sp = FONT_1252_SPECIAL.get(al);
+    if (sp) {
+      g.setd(0x1cce99, sp[0]);
+      g.setd(0x1d59bd, sp[1]);
+      bp = (bp + sp[1]) & 0xffff;
+      continue;
+    }
     if (((al << 24) >> 24) > 0x5a) al = (al - 6) & 0xff;
     bp = (bp + g.b(0x138e02 + al)) & 0xffff;
   }
 }
-const SPECIAL_1252 = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c, 0x93, 0x96, 0xa3,
-  0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae, 0xaf, 0xa8, 0xad, 0xa5, 0xa4,
-  0x02, 0x23, 0x24, 0x5f, 0x26, 0x7e, 0x5e, 0x5c, 0x7c, 0x9c]);
-
 // FUN_0008ec78: the dialog box (frame 0x18af, title ECX at +0x1c/+5, Cancel 0x18b2/3 at
 // 0x50/0x8e unless [0x1c5186], Ok 0x18b0/1 at 0x8a/0x8e unless [0x140f6d]; a pressed button shows
 // while its counter 0x140f1e / 0x140f1f runs down)

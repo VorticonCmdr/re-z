@@ -613,14 +613,8 @@ function textWidth(g, esi) {
   }
 }
 
-// characters FUN_0005c439 draws from extra sprites (accents, symbols): not translated
-const SMALL_FONT_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c,
-  0x93, 0x96, 0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae,
-  0xaf, 0xa8, 0xad, 0xa5, 0xa4, 0x02, 0x23, 0x24, 0x5f, 0x26, 0x7e, 0x5e, 0x5c, 0x7c, 0x9c]);
-
-// characters FUN_0005be6a draws with sprites of their own (CMP DL chain 0x5be7e..0x5c41b)
-const FONT_12EA_SPECIAL = new Set([0x84, 0x94, 0x81, 0x85, 0x83, 0x87, 0x82, 0x8a, 0x88, 0x8b, 0x8c, 0x93, 0x96,
-  0xa3, 0x91, 0xa0, 0xa1, 0xa2, 0x95, 0x97, 0x92, 0x80, 0x8e, 0x99, 0x9a, 0xf8, 0xe1, 0xae, 0xaf, 0xa8, 0xad]);
+// the characters FUN_0005c439 (font 0x1252) and FUN_0005be6a (font 0x12ea) draw as sprites of their own (accents, symbols): tables generated from the listing (tools/gen_fontspecial.py)
+import { FONT_1252_SPECIAL, FONT_12EA_SPECIAL } from './fontspecial.js';
 
 // FUN_0005bd14: text at (EAX, EBX) with the font ECX - 0x20 (0x138dcc), stopping past
 // EAX + EDX (0x138dd0); character count 0x138de5, last position 0x138de1/0x138de3
@@ -648,22 +642,24 @@ export function smallText(d, eax, ebx, esi, ecx, edx) {
       g.unsupported(0x5bdd6, `small font 0x${font.toString(16)}`);
       return;
     }
-    if (font === 0x12ea) {
-      // FUN_0005be6a: the menu font's special characters (accents) are drawn by own sprites
+    const special = font === 0x12ea ? FONT_12EA_SPECIAL : font === 0x1252 ? FONT_1252_SPECIAL : null;
+    if (special) {
+      // FUN_0005be6a / FUN_0005c439: [0x1cce99] = the y offset, [0x1d59bd] += the advance, ECX = the sprite; CF set: 0x5be3e draws it
       g.setd(0x1cce99, 0);
       g.setd(0x1d59bd, 0);
-      if (FONT_12EA_SPECIAL.has(dl)) {
-        g.unsupported(0x5be6a, `menu font special character 0x${dl.toString(16)}`);
-        return;
-      }
-    }
-    if (font === 0x1252) {
-      // FUN_0005c439
-      g.setd(0x1cce99, 0);
-      g.setd(0x1d59bd, 0);
-      if (SMALL_FONT_SPECIAL.has(dl)) {
-        g.unsupported(0x5c44d, `small font special character 0x${dl.toString(16)}`);
-        return;
+      const sp = special.get(dl);
+      if (sp) {
+        cover('hud:specialChar');
+        g.setd(0x1cce99, sp[0]);
+        g.setd(0x1d59bd, sp[1]);
+        d.sprite(0xf42ec, eax, (ebx - sp[0]) >>> 0, sp[2]);
+        eax = (eax + sp[1]) >>> 0;
+        if (g.b(0x1d5b1c) === 2) eax = (eax + sp[1]) >>> 0;
+        g.setw(0x138de5, g.w(0x138de5) + 1);
+        g.setw(0x138de1, eax);
+        g.setw(0x138de3, ebx);
+        if (!((eax | 0) < (g.d(0x138dd0) | 0))) return;
+        continue;
       }
     }
     if (((dl << 24) >> 24) > 0x5a) dl -= 6;
