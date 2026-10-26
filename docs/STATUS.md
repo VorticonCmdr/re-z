@@ -333,6 +333,10 @@ A strict run stops at a gate with `unsupported original code path at ADDR: ...`;
 - the followed unit's lock marker (0x5ebf9: `[0xf3de9]` set while nothing is selected, FUN_0004e4ac / FUN_00076213 write it; reachability not established);
 - (none open from the random-input fuzz: see "Differential fuzz" below.)
 
+**Differential fuzz (tools/dev/fuzz_video.mjs, 2026-10-26).** Random player input (pointer moves, clicks, right drags, F1..F5, A, Space, Delete, Enter) from pass 1500 of a level, port against the oracle at every loop head (pictures, DAC) and in memory:
+SVGA level 9 seeds 18 / 19 / 28 (300 heads), levels 2, 12 (250), VGA levels 2, 12 (250): 0 differing heads; seed 1 of every level stops at loop head 122 in an in-game dialog (the port's `modal` result; 122 heads equal). Seed 18 found two things, both fixed:
+the box marker's AX / BX (a [static]-only branch) and the group order check 0x7b60b (fixture fuzz_svga9_s18). Strict-port-only fuzz (no oracle) on VGA levels 2, 4, 9, 12, 17 and SVGA levels 2, 4, 12, 17 (30 seeds x 300 heads) reaches no other gate. Not run as a differential: other seeds, levels 5..8, 10, 11, 13..20.
+
 **3. Gates of the loop-head renderer (src/render/*, 36 `unsupported` sites: the DOSBox snapshot tests and `?devstate`)** The live game never uses them: the simulation's own drawing code writes the video models (the radar-mode gate is gone).
 They stop on: animated objects in view 0x49c18, a powered / producing / destroyed factory in view 0x4185b / 0x41343, a full sprite list 0x49bba and the object list overflow 0x49bb1, the combat effect drawers
 (pixelFx, bullets, trails, projectiles, shwing), object name / cursor object / waypoints / messages, the low-res panel copy, right-button scrolling and the keyboard commands (loophead.js). The cases themselves are closed in the simulation
