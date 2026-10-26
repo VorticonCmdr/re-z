@@ -8,6 +8,10 @@ Evidence tags: **[obs]** observed in DOSBox, **[static]** inferred from code,
 **[reg]** covered by a regression test, **[approx]** approximation, **[?]** unknown,
 **[oracle]** the original run under the Unicorn oracle (tools/oracle, see "In-game oracle runs").
 
+**How to read this file.** It is an append-only log: a section records what was known when it was written, so a "gated" / "still gated" / "not translated" statement is true of its own section only
+(many carry a "[Closed since: ...]" note, added in the 2026-10-26 audit). The current list of what is untranslated, [static]-only or uncompared is docs/STATUS.md "Remaining gaps"; the current gates are
+`grep "unsupported(" src/game src/render`.
+
 ## Executable and runtime
 
 - MZ stub plus a DOS/4GW LE image. The game code is 32-bit flat protected mode, built with
@@ -231,6 +235,7 @@ heap pointers equal the original's.
   remap 0xd0008/0xff324, rotozoom scratch 0x1e6898). Modelled since for the bullet 2x2 dot
   and the particle plots/sprites (see "Combat orders" below); trails, the rotated bullet
   and shwing parts are still gated. [static]
+  [Closed since: every draw goes through the SVGA / VGA models at draw time ("Video: the oracle's SVGA and VGA models", "Combat completion"); trails, rotated bullets and shwing parts are drawn and equal the oracle's frames; the draw-boundary gate only guards an unknown driver entry.]
 - Unit sprite-list producer (tail of FUN_0005f92f at 0x7b8cc): every active unit without
   +0x67 bit 6 appends its entry after its update; units on certain terrain classes get a
   chain record clipped at a building (0x28e6e) or fort (0x7c77f) edge; wading units
@@ -480,6 +485,8 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   (0x4d1f7), the gun placement grid (0x4d639), the held object (0x4d79b), names
   of objects, the drag box, the building panel (0x25974), the waypoint debug display, the
   debug value displays (0x1aeea, 0x2bce2, 0xff376 bars, display_sprmem), show_resource (VGA).
+  [Closed since: every item is translated or is unreachable dead code except the small-font special characters (0x5c44d, 0x5be6a) and the followed unit's lock marker 0x5ebf9; the debug value displays, the waypoint display
+  (flag 0x11d633) and display_sprmem (0xff30f) are behind flags that only dead key-handler blocks write [static, docs/STATUS.md "Frames"]; show_resource (VGA) is translated; docs/STATUS.md "Remaining gaps".]
 ## Player input, selection and orders (src/game/input.js, subsys/control.js, orders.js, unitorders.js, route.js)
 
 - Mouse callback 0x11ec3 (INT 33h function 0Ch): with [0x10d361] = 0 it stores AX/BX/CX/DX
@@ -799,6 +806,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   seg_200), selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
+  [Closed since: see "Panels on the screen" and the note at the second copy of this list below.]
 
 ## Boot: main to the start-level call (src/game/boot-main.js, jv.js, frontend.js; docs/evidence/boot.md)
 
@@ -971,6 +979,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   set-up screen), loading a saved game 0x88ee1, the in-game VGA mode after SVGA Off (the level is
   set up; its first pass stops at 0x14bf3, the VGA terrain step 0x7e544), the demo time-out
   0x55e20, the intro film of [0xf3e63] 0x55f45, the multiplayer menu.
+  [Closed since: loading a saved game (0x88ee1) and the in-game VGA mode are translated ("Front end on the screen"); the demo time-out 0x55e20, the intro film of [0xf3e63] 0x55f45 and the multiplayer menu are still gated.]
 ## First passes of level 1: route-graph router, face switch, fort-factory item choice
 
 - multi_frame_router 0x943b0 builds the **next-hop table of the route graph** [0xf40a8]
@@ -1038,6 +1047,7 @@ call (0x3cf5a and its thunks for sprites, 0x3d673/0x3d70d for lines, 0x69ae2 = R
   - Gated: the computer player's later choice (+6 bit 1 set, +0xc > 1000: FUN_00097f41,
     FUN_00027779, FUN_00027748, list 0x1437ea / FUN_0009c791), production completion
     (0x41710 + 0x41aa6 unit creation, unchanged gate). [static]
+  [Closed since: "Economy".]
 ## Computer player turn (FUN_00099740; src/game/subsys/cpuplayer.js, cpuplan.js, cpuorders.js)
 
 Evidence tag **[oracle]**: the Unicorn development oracle (tools/oracle, run on a pass-capture
@@ -1122,6 +1132,7 @@ state at the 0x15692 CALL) agrees with the port byte for byte; not a DOSBox capt
 - Gated in the panel: selection kinds other than 0 and 4, the radar renderers other than 0x33c05, the
   radar hover tooltip 0x35b51, production rings of own type-8 buildings (0x4cb2f), the
   low-res panel copy 0x2dc69, multiplayer parts.
+  [Closed since: the tooltip, the production rings, the selection panels of every kind and the VGA (low-res) panel copy FUN_0002dc69 are translated; the radar renderers other than 0x33c05 and multiplayer parts stay gated: docs/STATUS.md "Remaining gaps".]
 ## Miles sample API, speech start, pointer with a selection (src/game/ail.js, subsys/speech.js, hud.js)
 
 - The AIL API is linked into ZED.EXE: one wrapper per AIL_* name (0x9f74f..0xa4000; +1/-1 on
@@ -2117,6 +2128,7 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   (0xf9: FUN_00017f57, the in-game menu FUN_0008a832, gated) / 0x471e9 (0xfa: FUN_000180ed
   pause) for this player ([0xf3e0f] = [0xfe91d]; other players 0x48ade/0x48aff gated); nothing
   happens during a fort sequence ([0xf3f68] != 0). [static]
+  [Closed since: F1..F5, A, Space (not with a held gun or the middle button), Delete, M, L / S, P, Ctrl+R and Esc are translated and oracle- or replay-checked ("Leaving a level", "F-keys, panel and bottom-bar buttons ..."); Ctrl+D is a no-op outside multiplayer.]
 - Ctrl+Q path 0x178a0: [0x1d5b05] = 1 (level clock stopped), [0xf3db7] = 0, FUN_00017ee0
   (stop samples FUN_000180c4, pointer off, CALL [0xf433c], SVGA: copy the displayed page to
   the draw page through the 1 KB buffer 0x1a4208 FUN_0003dc2c and centre the dialogs
@@ -2362,6 +2374,7 @@ FUN_00013614 on all 15 idle_long vehicle passes minus the blocks of 58 runs on p
   queued items (+0x4b, command 0xf7, 0x26888), type 0x24 previews, replay recording of panel
   events ([0x1a4709] = 1), production completing (draw.js 'production complete', the unit
   appears: no oracle run yet).
+  [Closed since: the production completion, queued items, damaged-building percentage and the production panel are translated and oracle-equal ("Economy", "Production"); still gated: the placement preview (nothing loads EBP = 0x12345678 [static]), the building panel preview of a type 0x24 unit, replay recording; docs/STATUS.md "Remaining gaps".]
 - The factory handler 0x4106f in view (needed as soon as the view moves in level 1): base
   [0x1328a8 + frame * 4], light 0x83b/0x83c by +0x10 (advanced before its draw), level badge
   0x3f5b3 (low word of +0xc / 1000 + [0x1330c2] - 1, offsets table 0x132fc5), chimney 0x82b +
@@ -2714,6 +2727,7 @@ rows, local/captures/oracle/play/NN_pN.emu.bin); [static] = listing only.
   0x57bf5 / 0x57c01 / 0x5763c / 0x577de (vehicle fire: combat), 0x7dc5d (type-0x22 exhaust: unreachable
   while the frame is reset), 0x4bc15 (a pool record freed to -1 inside the route chain: the original
   reads at 0xffffffff and faults), 0x7952f (fatal register dump of the original), 0x629dd.
+  [Closed since: 0x794d0, 0x7a568, 0x791a0, 0x57e4f / 0x57f0b, the vehicle fire 0x5763c / 0x577de and the attack-order completion are translated; 0x4bc15 and 0x7952f are the original's own faults (typed crash outcomes, "Crashes of the original").]
 ### Combat completion: vehicle and gun fire, rockets, explosion damage, effect drawing
 
 Evidence kinds: [oracle] = tools/oracle/emu_m2.py --ingame from a level's loop head, compared
@@ -2925,6 +2939,7 @@ Evidence and results: docs/evidence/playfield.md "SVGA model", docs/evidence/vga
   takeover: FUN_00063f27, FUN_00077f20, FUN_0006dae1, FUN_00075c99), 0x781f5 / 0x78287 terrain handlers
   (fort capture helpers FUN_00012832 / 12935 / 12a3a / 12b38: level flow), 0x57e4f / 0x57f0b, 0x7ae1d (the
   attack order handler FUN_0007ae1d: combat), FUN_0007509f.
+  [Closed since: all of these are translated ("Attack orders, state 8, ...", "Late-level gates", "Gates in unit states ..."); the strict stops of every level are level ends (docs/STATUS.md "Campaign levels").]
 - FUN_000646f2 / 0x6473d / 0x647a0.. (JMP targets of 0x9b1bf and others) are not a coroutine switch: each saves EAX..ESP at
   0x671a0..0x671bc, loads the main stack ([0xf4034]), sets the error code [0xff330] (0xf here; 8, 9, 0xa for the
   siblings) and jumps to 0x64a94, the fatal error screen (register dump, text by FUN_00064dbc from the table
@@ -3126,6 +3141,7 @@ of tests/unit/economy.test.js: tests/unit/levels.js INGAME_CLASSES + the stubbed
   explosion sample once per pass near the view, a blast of 0x28; on water freed, else a puff 0x1d9 with sparks and debris). The landing callback near the
   view needs the particle loop's BX at the landing (not modelled: gated at 0x6b886 like the fort debris 0x6b739). Object type 0x1f destroyed (FUN_00083c05): the
   units with state 0x3e or +0x87 bit 5 whose +0xaf is its index die.
+  [Closed since: the landing BX of barrel pieces and fort debris is kept (g.particleBx) and oracle-equal, "Gates in unit states and callbacks closed against the oracle", STATUS "Late-level gates".]
 - Port inaccuracy [approx]: the production completion of a building drawn this pass stores the sprite blitter's ESI in [0x136354] in the original (a pointer
   behind the last sprite's pixels); the port stores the type record (correct when the building is not drawn). Only the 4 bytes differ (test class scratchEsi);
   nothing reads them after the level start. Environment, not port: a build-up record never used before has +0x10 = 0, so the completion speech

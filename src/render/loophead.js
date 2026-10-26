@@ -268,9 +268,10 @@ export function drawStateFromLoopHead(mem, sprites, opts = {}) {
   // after swap_wait only by input-driven paths: the right-click deselect 0x69a31
   // (right_button_deselects 0x1b12a), the right-button drag of check_rbut (0x695e8, 0x69740,
   // 0x69836) and the keyboard commands from 0x17a01 (e.g. the follow toggle 0x67a4c, the menu
-  // 0x17ee0). All are gated in the simulation (src/game/subsys/tail.js, pass.js), so a strict
-  // run never changes them after the draw; when they are ported, their post-draw writes must be
-  // handled here. [static]
+  // 0x17ee0). They are translated in the simulation now (src/game/subsys/tail.js, leave.js), which
+  // draws into the video models itself; this loop-head renderer serves the input-free DOSBox
+  // captures only, where none of them runs after the draw, and would have to handle their post-draw
+  // writes if it were ever used for a session with input. [static]
 
   // Not derivable, deliberately not flagged (it would be flagged in every quiet pass): the
   // message box of 0x4366e (0x1c5177) counts down to 0 after its test, so a loop-head 0 hides

@@ -362,8 +362,8 @@ arms the marker: 0x17 before the call, 0x16 after). [reg]
   0xfe974/0x10d361, 0x135281) are written only by input-driven paths: the right-click deselect
   0x69a31 (right_button_deselects, release after >= 15 ticks), check_rbut's right-button drag
   (0x695e8, 0x69740, 0x69836) and the keyboard commands from 0x17a01 (follow toggle 0x67a4c,
-  menu 0x17ee0, ...). All of them are gated in the simulation, so a strict run never changes
-  these after the draw; the captures have no input in those passes. Direct-call reachability
+  menu 0x17ee0, ...). (They were gated in the simulation when this was written; all are translated now, so a
+  session with input does change these after the draw: the loop-head renderer, for which this note was written, only serves the captures, which have no input in those passes.) Direct-call reachability
   from the tail is useless here (it reaches ~1900 functions through the error/exit paths); the
   paths were read from the tail's steps. [static]
 

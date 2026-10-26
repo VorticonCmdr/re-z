@@ -8,7 +8,7 @@
 // svga_l2_fort: with every unit selected the pointer moves over the own fort area (FUN_00029090's inside branch: the "no" pointer or the
 // move pointer by the plane-1 cell class and the unit's terrain table; translated for this).
 // Fixtures local/captures/oracle/vga_long (meta.json "scenarios"; tools/dev/mkscenario_fixtures.mjs). Right-button drag scrolling
-// (check_rbut 0x69740) is not translated and is not in the scripts.
+// (check_rbut 0x69740, tail.js) is translated and oracle-equal in memory (input scenario rdrag); it is not in these scripts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

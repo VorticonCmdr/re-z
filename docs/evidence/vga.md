@@ -55,9 +55,10 @@ and dragged (the dotted polyline, FUN_000804c2 in VGA), all frames and the memor
 
 ## Not translated (gated, each at its address)
 
-Right-button drag scrolling (check_rbut 0x695e8 / 0x69740 / 0x69836), the pointer for selected units of other classes (0x19579, 0x1977b,
-0x19659) and the vehicle squad spread (0x6d3bb): input, not drawing (see the scenario gates in docs/STATUS.md). The unit / object debug
-displays (flags 0x11d638, 0xff376). Everything the picture needs in VGA and in the mode switch is translated.
+Nothing the picture needs in VGA and in the mode switch is left untranslated except the damaged building's bar in the building panel (0x7fb23, planar box fill) and loading a game saved in the
+other video mode (0x8a7e1): docs/STATUS.md "Remaining gaps". (Earlier versions of this file listed right-button drag scrolling, the pointers of selected units of other classes (0x19579, 0x1977b,
+0x19659), the vehicle squad spread (0x6d3bb) and the unit / object debug displays: the first three are translated and oracle-equal (input scenario rdrag, "Player input gates closed"); the debug displays
+are behind flags 0x11d638 / 0xff376 that only unreachable key-handler blocks write [static].)
 
 ## Fixtures
 
