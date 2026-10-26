@@ -1,7 +1,8 @@
 // EXPLORATORY: adds an input scenario to local/captures/oracle/vga_long (tests/unit/videoscenarios.test.js) from the files of the oracle
 // run (emu_m2.py --framehash [--svga --vram | --vga --vgainit] --start-mem OUT.start.mem, see tools/dev/scenario_start.mjs):
 // OUT.framehash.txt, OUT.emu.bin (memory at the stop) and OUT.start.mem (the start state). Usage:
-//   node tools/dev/mkscenario_fixtures.mjs NAME svga|vga LEVEL PASSES UNTIL 'SCRIPT' OUTPREFIX
+//   [FIXTURE_DIR=local/captures/oracle/display_gates] node tools/dev/mkscenario_fixtures.mjs NAME svga|vga LEVEL PASSES UNTIL 'SCRIPT' OUTPREFIX
+// FIXTURE_DIR (relative to the data root; default local/captures/oracle/vga_long) keeps new scenarios apart from the shared fixtures (a missing directory / meta.json is created).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -10,10 +11,11 @@ const R = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const { runScenario } = await import(R + '/tests/unit/scenarios.js');
 const { classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');
 const [name, kind, level, passes, until, script, src] = process.argv.slice(2);
-const DEST = path.join(process.env.Z_DATA_ROOT || R, 'local/captures/oracle/vga_long');
+const DEST = path.join(process.env.Z_DATA_ROOT || R, process.env.FIXTURE_DIR || 'local/captures/oracle/vga_long');
+fs.mkdirSync(DEST, { recursive: true });
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const metaFile = path.join(DEST, 'meta.json');
-const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : { files: {} };
 meta.scenarios = meta.scenarios || {};
 const { s, hashes } = await runScenario(kind, Number(level), Number(passes), script, Number(until));
 const want = new Map(fs.readFileSync(`${src}.framehash.txt`, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).map(([n, h]) => [Number(n) + 1, h]));

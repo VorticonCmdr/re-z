@@ -486,6 +486,61 @@ function radarGlyphs(g, eax, ebx, esi, edx) {
   }
 }
 
+// FUN_00033669: the unit layer [0x129f40] alone, w bytes per row (unrolled copies entered through the jump tables 0x33752 (SVGA, widths 1..0x56) / 0x336a6 (widths 1..0x2b;
+// entry 0 is the operand of the JMP before the table: a wild jump)). The buffers do not overlap, so the copy order does not matter.
+function radarUnits(g) {
+  const w = g.d(0x12a970);
+  if (svga(g) ? (w < 1 || w > 0x56) : (w < 1 || w > 0x2b)) g.unsupported(0x33689, `radar width ${w} (FUN_00033669 jump table)`);
+  const rows = g.d(0x12a974);
+  if (rows === 0) g.unsupported(0x33bc5, 'radar height 0 (DEC ECX / JNZ wraps)');
+  const m = g.m;
+  let ebp = g.d(0x129f40);
+  let edi = (g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  for (let r = 0; r < rows; r++) {
+    for (let j = w - 1; j >= 0; j--) m.w8((edi + j) >>> 0, m.u8((ebp + j) >>> 0));
+    ebp = (ebp + w) >>> 0;
+    edi = (edi + g.d(0x12a954)) >>> 0;
+  }
+}
+
+// FUN_00033bcd: the terrain image [0x129f2c] (REP MOVSD / MOVSB of w bytes per row, the source runs on without a gap)
+function radarTerrain(g) {
+  const w = g.d(0x12a970);
+  const rows = g.d(0x12a974);
+  if (rows === 0) g.unsupported(0x33c02, 'radar height 0 (DEC EDX / JNZ wraps)');
+  const m = g.m;
+  let esi = g.d(0x129f2c);
+  let edi = (g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  for (let r = 0; r < rows; r++) {
+    for (let j = 0; j < w; j++) m.w8((edi + j) >>> 0, m.u8((esi + j) >>> 0));
+    esi = (esi + w) >>> 0;
+    edi = (edi + g.d(0x12a954)) >>> 0;
+  }
+}
+
+// FUN_00034681: the zone outline map (FUN_00036a9c: [0x129f34], or the back copy [0x129f3c] on the odd passes of a blink [0x12a960]) over the terrain image [0x129f2c]
+// through the table 0x12a350 (six rows of 256: team colours + 1, 0, identity): AL = table[AH * 256 + AL] with AH = the outline byte and AL = the terrain byte. Jump tables 0x346c9
+// (SVGA, widths 1..0x56) and 0x34821 (widths 0..0x2b: entry 0 is the 86-pixel entry, as in FUN_00033c05; SVGA entry 0 is the JMP's operand: a wild jump).
+function radarOutlines(g) {
+  let esi = g.d(0x129f34);
+  if (g.d(0x12a960) !== 0 && (g.d(0x12a960) & 1)) esi = g.d(0x129f3c);
+  const w0 = g.d(0x12a970);
+  if (svga(g) ? (w0 < 1 || w0 > 0x56) : (w0 > 0x2b)) g.unsupported(0x346ac, `radar width ${w0} (FUN_00034681 jump table)`);
+  const n = w0 === 0 ? 0x56 : w0; // low-res entry 0 is the 86-pixel entry
+  const rows = g.d(0x12a974);
+  if (rows === 0) g.unsupported(0x34ef3, 'radar height 0 (DEC ECX / JNZ wraps)');
+  const m = g.m;
+  const tab = S(0x12a350);
+  let ebp = g.d(0x129f2c);
+  let edi = (g.d(0x12a95c) + g.d(0x12a964)) >>> 0;
+  for (let r = 0; r < rows; r++) {
+    for (let j = n - 1; j >= 0; j--) m.w8((edi + j) >>> 0, m.u8(tab + ((m.u8((esi + j) >>> 0) << 8) | m.u8((ebp + j) >>> 0))));
+    esi = (esi + w0) >>> 0;
+    ebp = (ebp + w0) >>> 0;
+    edi = (edi + g.d(0x12a954)) >>> 0;
+  }
+}
+
 // exported for tests (radar lines vs a loop-head panel buffer)
 export function radar(g) {
   if (g.d(0x12a960) !== 0) g.setd(0x12a960, g.d(0x12a960) - 1); // FUN_00036a8c
@@ -498,9 +553,13 @@ export function radar(g) {
       g.d(0x12a95c));
   }
   radarBlink(g);
+  // 0x351a2: the radar mode buttons ([0x12e9f4], [0x12e9f6]) select the renderer: 0 units only (FUN_00033669), 1 zones + units (FUN_00033c05),
+  // 2 the terrain image (FUN_00033bcd), 3 zone outlines on the terrain (FUN_00034681)
   const sel = (((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff;
   if (sel === 1) radarCompose(g);
-  else g.unsupported(0x351b4, `radar renderer ${sel} (FUN_00033669 / 0x34681 / 0x33bcd)`);
+  else if (sel === 0) radarUnits(g);
+  else if (sel === 2) radarTerrain(g);
+  else radarOutlines(g);
   radarMarkers(g);
   radarLines(g);
   const xt = (i) => g.d(0x12a982 + i * 4);

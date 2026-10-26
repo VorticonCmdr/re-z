@@ -282,7 +282,7 @@ Pointer: the save-under restore (0x812b7) erases the old pointer on the page it 
 | multiplayer | lower panel from [0x129f18] (0x2e75f) | [0xfe91e] != 0 |
 | barRestore | restore_barbit / restore_all_bar / [0xf436c] | not the RET stub 0x69ae2 |
 | productionRings | 0x4cb0c -> 0x4cf6c (straight to the screen) | [0xf3f68] = 0 and an own type-8 building |
-| radarRenderer | 0x33669 / 0x34681 / 0x33bcd | radar mode other than the compose 0x33c05 |
+| radarRenderer | 0x33669 / 0x34681 / 0x33bcd | (gate removed: the simulation composes the radar in all four modes, equal to the oracle, tests/unit/displaygates.test.js; the copy transfers the buffer as it is) |
 | radarTooltip | 0x35513 -> 0x35b51 | hover mode with the pointer over the radar |
 | selectionKind | 0x2e85a selection panels | [0xf3d6b] not 0 or 4 |
 

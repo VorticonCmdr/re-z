@@ -55,8 +55,8 @@ export function panelGates(g) {
     barRestore: () => [0xf435c, 0xf4368, 0xf436c].some((p) => codeTarget(g, p) !== RET_STUB),
     // (FUN_0004cb0c's production rings are drawn into the radar buffer by the simulation:
     // src/game/subsys/panel.js productionRings)
-    // radar renderers other than the compose 0x33c05 (0x33669, 0x34681, 0x33bcd)
-    radarRenderer: () => ((((g.b(0x12e9f4) ^ 1) << 1) | g.b(0x12e9f6)) & 0xff) !== 1,
+    // (the radar renderers 0x33669 / 0x34681 / 0x33bcd / 0x33c05 all write the whole radar rectangle of the always-copied strip into the panel buffer, which the copy transfers
+    // as it is: no gate for the radar mode; the simulation's translation of all four equals the oracle: tests/unit/displaygates.test.js)
     // (FUN_00035513's radar tooltip is drawn into the radar buffer by the simulation)
     // (FUN_0002e85a's selection panels of every kind are composed into the panel buffers by the
     // simulation: src/game/subsys/panel.js selectionPanel, 0x2e88d)
