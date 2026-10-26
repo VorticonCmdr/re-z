@@ -5,6 +5,8 @@
 import { S } from '../memory.js';
 import { setGroupOrderWord } from '../spawn.js';
 import { groupSum78d2a } from './control.js';
+import { aimPointSearch } from './turretpos.js';
+import { cover } from '../cover.js';
 
 const UNITS = S(0x162e54);
 const GROUPS = S(0x1857a4);
@@ -157,8 +159,9 @@ export function groupOrderStays(g, ebp) {
       if (!(m.u8(u + 0x31) & 4)) return complete();
       return team(g, ebp) === team(g, u) ? complete() : true;
     }
-    g.unsupported(0x7b60b, 'group order check of a robot at a position (FUN_0007509f)');
-    return false;
+    // 0x7b602: FUN_0007509f for the position (AX, BX) = the group order's words +0x2e / +0x30 (EBX pushed and restored): CF = an aim point was found: the order stays
+    cover('ordercheck:groupPosition');
+    return aimPointSearch(g, ebp, w52, w54) ? true : complete();
   }
   if (w50 !== 0xd80) {
     const o50 = m.u32(ebp + 0x50); // the unit's words are replaced for the call and restored
