@@ -19,6 +19,12 @@
 // them (the label over a hovered object, FUN_00019256), in SVGA and VGA. The generated table (tools/gen_fontspecial.py) keeps the FIRST block of a character: the chain has 15 later duplicates
 // that the original never reaches (0x85 would be [1, 5, 0x12e1] instead of [1, 4, 0x12ed]).
 //
+// middle_*: the middle mouse button (check_middle_button 0x18ebd -> FUN_00018de1, the routine behind Space): selecting all (A), Space (deselect), then the middle button selects the last
+// selected unit again; and the middle button with a selection deselects it (the speech request's EBX is the tail's value in every scenario checked).
+//
+// ingame_space_held: Space while a produced gun waits to be placed (FUN_00018de1 0x18df1: the view target goes to the held object's building and back by (0x40, 0x20)); from the r260 dump 100 with
+// the factory poked as in gunplace.test.js [oracle: memory at loop head 30, outside the classes].
+//
 // radar_*: the radar mode buttons (FUN_0004ce9f / 0x4cee1, SVGA hot spots at (548..572, 262..282) and (612..636, 262..282), VGA the same driver units) clicked in turn: the four renderers
 // (f4, f6) = (1, 1) zones + units (FUN_00033c05), (0, 1) zone outlines over the terrain (FUN_00034681), (0, 0) the terrain image (FUN_00033bcd), (1, 0) the unit layer (FUN_00033669).
 import { test } from 'node:test';
@@ -29,7 +35,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { DATA_ROOT } from './fixtures.js';
 import { scenarioStart, pictureHash, runScenario } from './scenarios.js';
-import { runScript } from './ingame.js';
+import { runScript, sessionAtDump, dumpPath } from './ingame.js';
 import { classifyIngame, INGAME_CLASSES } from './levels.js';
 import { DISPLAY_POKES } from './displaypokes.js';
 import { coverage, coverageReset } from '../../src/game/cover.js';
@@ -286,4 +292,50 @@ test('special characters: negative controls (plain names: no special sprite and 
   assert.deepEqual(FONT_1252_SPECIAL.get(0x85), [1, 4, 0x12ed], 'the first block of 0x85 (a later one, [1, 5, 0x12e1], is never reached)');
   assert.equal(FONT_1252_SPECIAL.size, 43);
   assert.equal(FONT_12EA_SPECIAL.size, 31);
+});
+
+// ---- Space with a held gun ---------------------------------------------------------------------
+async function ingame(name, mutateScript) {
+  const w = fixtureMeta().ingame[name];
+  const s = await sessionAtDump(dumpPath(w.run, w.dump), { poke: w.poke.split(',').map((p) => p.split('=').map((x) => parseInt(x, 16))) });
+  coverageReset();
+  const r = runScript(s, mutateScript ? mutateScript(w.script) : w.script, w.until, { ticks: 4, maxFrames: 500 });
+  return { w, s, r };
+}
+test('ingame space_held: Space with a held gun recentres the view target as the original does (memory equal to the oracle at loop head 30)', async () => {
+  const { w, s } = await ingame('space_held');
+  assert.ok((coverage.get('space:held') || 0) > 0, 'the held-object branch was reached');
+  const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+  assert.deepEqual(r.rest.map(hex), [], 'memory outside the classes');
+  // negative control: without the Space press the view target mirror 0xf3ce7 differs from the oracle's
+  const { s: s2 } = await ingame('space_held', (sc) => sc.replace(';L26:make:0x39;L27:brk:0xb9', ''));
+  assert.ok(!coverage.get('space:held'));
+  const r2 = classifyIngame(s2.g.m.u8a, fixture(w.mem), NAMES);
+  assert.ok(r2.rest.length > 0 && r2.rest.map(hex).includes('f3ce7'), `without Space: ${r2.rest.map(hex)}`);
+});
+
+// ---- the middle mouse button --------------------------------------------------------------------
+for (const [name, marks] of [['middle_select_svga_l2', ['middle:reselect']], ['middle_select_vga_l2', ['middle:reselect']], ['middle_deselect_svga_l2', ['middle:deselect']], ['middle_deselect_svga_l5', ['middle:deselect']], ['middle_deselect_vga_l2', ['middle:deselect']]]) {
+  test(`scenario ${name}: the middle button equals the oracle at every loop head and in memory, and reaches ${marks.join(', ')}`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until);
+    for (const k of marks) assert.ok((coverage.get(k) || 0) > 0, `never reached ${k} (${JSON.stringify([...coverage])})`);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('middle button: negative controls (no middle press: the unit stays deselected / selected and the pictures differ)', async () => {
+  for (const name of ['middle_select_svga_l2', 'middle_deselect_svga_l2']) {
+    const w = fixtureMeta().scenarios[name];
+    const script = w.script.replace(/;L\d+:mouse:(32|64),\d,1200,800/g, '');
+    coverageReset();
+    const { hashes } = await runScenario(w.kind, w.level, w.passes, script, w.until);
+    assert.ok(!coverage.get('middle:reselect') && !coverage.get('middle:deselect'));
+    assert.ok(differing(w, hashes).length > 0, `${name}: without the press the frames differ`);
+  }
 });

@@ -4,7 +4,7 @@
 // 0xff35b (middle). Drawing is only reproduced for its memory effects (SVGA bank state).
 import { S, D_CODE } from '../memory.js';
 import { shiftKeysHeld } from '../input.js';
-import { register, checkQuitKeys } from '../pass.js';
+import { register, checkQuitKeys, TAIL } from '../pass.js';
 import { buildingAt } from './unitsprites.js';
 import { gunFinished } from './gunplace.js';
 import { playfieldLeftClick, unlock, selectedUnit, dragSelect } from './orders.js';
@@ -401,7 +401,7 @@ function checkMiddleButton(g) {
   if (g.b(0xff35a) === 2) return;
   if (!(g.b(0xfe968) & 4)) return;
   if (g.b(0xff35b) !== 0) return;
-  g.unsupported(0x18ed8, 'middle button press FUN_00018de1');
+  TAIL.spaceCommand(g, true); // FUN_00018de1, the routine behind Space too (leave.js spaceKey); EBX at this call is what the previous step left
   g.setb(0xff35b, 1);
 }
 

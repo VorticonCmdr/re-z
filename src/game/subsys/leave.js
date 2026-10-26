@@ -23,7 +23,8 @@ import { selectUnit, deselect, deleteKey } from './orders.js';
 import { swapWaitWith, swapWaitVga } from './frame.js';
 import { nameField, saveDialog, loadDialog } from './savegame.js';
 import { fKey } from './fkeys.js';
-import { closePanel } from './building.js';
+import { closePanel, centreOnBuilding } from './building.js';
+import { cover } from '../cover.js';
 import { pointerSaveUnder } from './present.js';
 import { timePoint } from '../timepoint.js';
 import { drive } from '../flow.js';
@@ -562,16 +563,27 @@ function messageStep(g, dir) {
 }
 
 // FUN_00018de1 (Space, the middle button): the held object, the selection or the last pointed unit
-function spaceKey(g) {
+function spaceKey(g, middle = false) {
   const team = g.b(0xfe91d);
-  if (g.b(0xff37d + team) !== 0xff) { g.unsupported(0x18df1, 'Space with a held object (FUN_000686d4)'); return; }
+  if (g.b(0xff37d + team) !== 0xff) { // 0x18df1: a gun / building waits to be placed: the view goes to it (FUN_000686d4), then back by (0x40, 0x20)
+    cover('space:held');
+    centreOnBuilding(g, g.d(0x1ee584 + team * 4));
+    g.setw(0xf3ce3, (g.w(0xf3ce3) - 0x40) & 0xffff);
+    g.setw(0xf3ce5, (g.w(0xf3ce5) - 0x20) & 0xffff);
+    return;
+  }
   if (g.w(0xf3ce1) !== 0) {
-    // FUN_00069a31 with the EBX that set_distortion_level 0x43e0d left (src/game/subsys/timers.js)
-    if (g.ebx43e0d === null || g.ebx43e0d === undefined) { g.unsupported(0x18e19, 'Space with a selection: EBX of the tail unknown'); return; }
+    // FUN_00069a31 with the EBX that set_distortion_level 0x43e0d left (src/game/subsys/timers.js). The middle button's call (check_middle_button, a main loop step) gets the EBX the steps
+    // before it left: the same value in the oracle in the scenarios checked (displaygates.test.js middle_*: the speech request's words 0xf4168 / 0xf41bc equal) [oracle, three scenarios]
+    if (middle) cover('middle:deselect');
+    if (g.ebx43e0d === null || g.ebx43e0d === undefined) { g.unsupported(0x18e19, middle ? 'the middle button with a selection: EBX unknown' : 'Space with a selection: EBX of the tail unknown'); return; }
     deselect(g, g.ebx43e0d);
     return;
   }
-  if (g.w(0xf3deb) !== 0 && g.d(0xf3f68) === 0) selectUnit(g, g.w(0xf3deb));
+  if (g.w(0xf3deb) !== 0 && g.d(0xf3f68) === 0) {
+    if (middle) cover('middle:reselect');
+    selectUnit(g, g.w(0xf3deb));
+  }
 }
 
 // FUN_00067a4c: drop the pointed unit (follow mode)
@@ -650,5 +662,6 @@ function* panelF3(g) {
 
 TAIL.quitKeys = quitKeys;
 TAIL.keyCommand = keyCommand;
+TAIL.spaceCommand = spaceKey;
 TAIL.menuCommand = (g) => playerCommand(g, 0xf9);
 TAIL.panelF3 = panelF3;
