@@ -11,6 +11,10 @@
 // sprite list holds (0x49bba sets the overflow flag [0x1c4c6c], 0x49bb1 skips the later producers; in SVGA the list simply overruns its end word, as the original does).
 // sprite_list_full_vga: the same in the VGA mode, where the swap wait's code check finds the end word overwritten and the original dies (fatal error code 0x15, typed crash).
 //
+// building_damaged_*: the building panel (F3 twice: the player's damaged factory) in the VGA mode: its portrait (the VGA sprite stays in planes: [0xf4370] is a RET there) and the damage bar
+// (the planar box fill FUN_0007fb23 behind the clipping wrapper FUN_0007faa0; the factory moved by two pixels makes the box start inside a byte column: the left partial column); SVGA as the
+// control that the bar was already right there.
+//
 // radar_*: the radar mode buttons (FUN_0004ce9f / 0x4cee1, SVGA hot spots at (548..572, 262..282) and (612..636, 262..282), VGA the same driver units) clicked in turn: the four renderers
 // (f4, f6) = (1, 1) zones + units (FUN_00033c05), (0, 1) zone outlines over the terrain (FUN_00034681), (0, 0) the terrain image (FUN_00033bcd), (1, 0) the unit layer (FUN_00033669).
 import { test } from 'node:test';
@@ -217,4 +221,33 @@ test('sprite_list_full_vga: the original dies at the swap wait\'s code check (fa
   let r2 = 'continue';
   for (let p = 0; p < 6 && r2 !== 'crash'; p++) { s2.addTicks(4); r2 = s2.pass(); }
   assert.notEqual(r2, 'crash', 'a list that does not fill up does not crash');
+});
+
+// ---- the building panel in the VGA mode ---------------------------------------------------------
+for (const [name, marks] of [['building_damaged_vga_l2', ['building:damageBarVga', 'vga:boxFillMiddle', 'vga:boxFillRight']], ['building_damaged_shifted_vga_l2', ['building:damageBarVga', 'vga:boxFillLeft', 'vga:boxFillMiddle', 'vga:boxFillRight']], ['building_damaged_svga_l2', ['building:damageBar']]]) {
+  test(`scenario ${name}: the building panel with the damaged building's bar equals the oracle at every loop head and in memory, and reaches ${marks.join(', ')}`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until, new Set(), DISPLAY_POKES[w.poke]);
+    for (const k of marks) assert.ok((coverage.get(k) || 0) > 0, `never reached ${k} (${JSON.stringify([...coverage])})`);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('building panel in VGA: negative controls (undamaged building: no bar and another picture; the unshifted factory never takes the left partial column)', async () => {
+  const w = fixtureMeta().scenarios.building_damaged_vga_l2;
+  coverageReset();
+  const { hashes } = await runScenario(w.kind, w.level, w.passes, w.script, 14, new Set(), () => []);
+  assert.ok(!coverage.get('building:damageBarVga'), 'no damage: no bar');
+  assert.ok(differing(w, hashes).length > 0, 'the undamaged panel differs from the oracle\'s damaged one');
+  coverageReset();
+  await runScenario(w.kind, w.level, w.passes, w.script, 14, new Set(), DISPLAY_POKES[w.poke]);
+  assert.ok(!coverage.get('vga:boxFillLeft'), 'the aligned box has no left partial column');
+  // another damage percentage: another bar height, another picture
+  const { hashes: h2 } = await runScenario(w.kind, w.level, w.passes, w.script, 14, new Set(), DISPLAY_POKES.building_damaged_low);
+  assert.ok(differing(w, h2).length > 0, 'a 7 % bar differs from the 60 % bar');
 });

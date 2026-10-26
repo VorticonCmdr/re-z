@@ -9,6 +9,7 @@
 // The panel is drawn straight onto the draw page after the playfield (Draw { screen: true }:
 // the host's screen layer, see src/game/subsys/draw.js screenTarget).
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { register, IMPL } from '../pass.js';
 import { Draw, digits69cfe, productionRate, productionTime, itemRecord, itemValue, unitLimit, gunLimit, gunCheck } from './draw.js';
 import { speechStart, compMessage } from './speech.js';
@@ -317,6 +318,7 @@ function clock(g, eax, ebx) {
 
 // FUN_0007faa0 + [0xf4318] (SVGA FUN_0003d449): the clipped box (AX + [0xf3d41], BX)..(CX, DX) filled with colour `col`, a row
 // of FUN_0003d673 each (the compare of BX with the right edge [0xf4104] is the original's, not a typo of ours) [static]
+// In the VGA mode [0xf4318] is FUN_0007fb23 (planar, the right and bottom edges excluded: src/game/subsys/vgadraw.js vgaBoxFill) [oracle: tests/unit/displaygates.test.js building_damage_vga]
 function boxFill(g, d, x1, y1, x2, y2, col) {
   const s16 = (v) => (v << 16) >> 16;
   let ax = s16(x1 + g.w(0xf3d41)), bx = s16(y1), cx = s16(x2), dx = s16(y2);
@@ -327,6 +329,7 @@ function boxFill(g, d, x1, y1, x2, y2, col) {
   if (!(bx > T)) bx = T;
   if (!(dx < B)) dx = B;
   if (ax >= cx || bx >= dx) return;
+  if (g.b(0xff352) === 0) { g.vgaBoxFill(ax, bx, cx, dx, col); return; }
   for (let y = bx; y <= dx; y++) d.hline(ax, y, cx - ax + 1, col);
 }
 
@@ -335,8 +338,8 @@ function damage(g, ebp, eax, ebx) {
   const m = g.m;
   const hp = m.u16(ebp + 0x1c), max = m.u16(ebp + 0x1a);
   if (hp !== max) {
-    if (g.b(0xff352) === 0) { g.unsupported(0x7fb23, 'damaged building bar in VGA (planar box fill)'); return; }
     if (max === 0) return g.divideError(0x26bca, 'damaged building bar: maximum hit points 0 (DIV EBX)');
+    cover(g.b(0xff352) === 0 ? 'building:damageBarVga' : 'building:damageBar');
     const pct = Math.floor((hp * 100) / max); // 0x26bbc
     g.setd(0xf4138, pct);
     const dl = (10 - Math.floor(pct / 10)) & 0xf;
@@ -440,6 +443,7 @@ function faceSprite(g) {
 function deplanar(g, esi) {
   const m = g.m;
   const t = (g.d(0xf4370) - S(0x10000) + 0x10000) >>> 0;
+  if (t === 0x69ae2) return; // VGA ([0xff352] = 0): the entry is a RET, the sprite stays in planes (the VGA sprite cores draw planar data)
   if (t !== 0x3c5e1) { g.unsupported(0xf4370, `sprite conversion entry 0x${t.toString(16)}`); return; }
   const f = S(0x1dccf0) + g.w(0xf3e53);
   if (m.u8(f) !== 0) return;

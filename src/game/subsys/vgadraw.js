@@ -11,6 +11,7 @@ import { vgaOf } from '../vga.js';
 import { addVideoTarget, callPtr, mapMask, fn81513, vgaPresent } from '../screen.js';
 import { loadSprite } from '../sprites.js';
 import { Game } from '../core.js';
+import { cover } from '../cover.js';
 
 // the renderer-side Playfield draws through the driver table in VGA mode (src/render/playfield.js vgaDraw)
 // the simulation's modules reach the driver table through the game object (screen.js must not be
@@ -18,6 +19,7 @@ import { Game } from '../core.js';
 Game.prototype.vgaCallPtr = function vgaCallPtr(ptr, ...args) { return callPtr(this, ptr, ...args); };
 Game.prototype.vgaPresent = function vgaPresentMethod() { return vgaPresent(this); };
 Game.prototype.vgaCall = function vgaCall(ptr, ax, bx, cx) { return callPtr(this, ptr, ax, bx, cx); };
+Game.prototype.vgaBoxFill = function vgaBoxFillMethod(ax, bx, cx, dx, bp) { return vgaBoxFill(this, ax, bx, cx, dx, bp); };
 
 const s16 = (v) => (v << 16) >> 16;
 const ROW = 0xd0208; // byte offset of pixel row y (82 * y), dwords
@@ -300,6 +302,45 @@ function vline(g, eax, ebx, ecx, edx) {
   v.out(0x3ce, (bl << 8) | 4, 2);
   mapMask(g, 1 << bl);
   for (let i = 0; i < (cx & 0xffff); i++) v.write8(edi + i * 0x52, edx & 0xff);
+}
+
+// FUN_0007fb23 ([0xf4318] in VGA, called by the clipping wrapper FUN_0007faa0 for the box (AX, BX)..(CX, DX), AX = BX < DX and AX < CX after the clipping): the box filled with the colour
+// BP as planes: the left partial byte column (plane mask of the pixels from AX & 3 on), whole bytes (map mask 0xf, 4 pixels per STOSB), the right partial column; the right and the bottom
+// edge are excluded. AX gets [0xf3d41] added once more here (the wrapper already added it: the original's double pan; the byte address uses the sum, the masks the wrapper's AX).
+// The row stride is 0x52 bytes. A box narrower than one byte column to the right of its left partial column makes CX wrap (REP STOSB with 0xffff): gated, no caller makes one.
+function vgaBoxFill(g, eax, ebx, ecx, edx, bp) {
+  const w = (v) => v & 0xffff;
+  const ax0 = w(eax), bx0 = w(ebx), cx0 = w(ecx), dx0 = w(edx);
+  const axPan = w(ax0 + g.w(0xf3d41));
+  callPtr(g, 0xf436c);
+  const v = vgaOf(g);
+  if (!v) return;
+  let edi = (pageBase(g) + rowOfs(g, bx0) + (s16(axPan) >> 2)) >>> 0;
+  const col = bp & 0xff;
+  let ax = ax0;
+  if (ax & 3) { // 0x7fb5f: the left partial column
+    cover('vga:boxFillLeft');
+    mapMask(g, (0xff << (ax & 3)) & 0xf);
+    const rows = w(dx0 - bx0);
+    for (let i = 0, e = edi; i < rows; i++, e += 0x52) v.write8(e, col);
+    edi++;
+    ax = w((ax & 0xfffc) + 4);
+  }
+  { // 0x7fb9e: the whole bytes
+    const n = w(s16(w(cx0 - ax)) >> 2);
+    const rows = w(dx0 - bx0);
+    if (s16(w(cx0 - ax)) < 0) g.unsupported(0x7fbc3, 'VGA box narrower than the left column: CX wraps (REP STOSB with 0xffff)');
+    mapMask(g, 0xf);
+    cover('vga:boxFillMiddle');
+    if (n !== 0) for (let r = 0, e = edi; r < (rows & 0xff); r++, e += 0x52) for (let k = 0; k < n; k++) v.write8(e + k, col);
+    // 0x7fbd9: the right partial column
+    if (cx0 & 3) {
+      cover('vga:boxFillRight');
+      edi = (edi + (s16(w(cx0) - w(ax)) >> 2)) >>> 0; // SAR ECX,2 of the 32-bit difference
+      mapMask(g, 0xf >> (4 - (cx0 & 3)));
+      for (let i = 0, e = edi; i < rows; i++, e += 0x52) v.write8(e, col);
+    }
+  }
 }
 
 // the dots: x AX (+ [0xf3d41] for FUN_00080009), y BX, colour DL

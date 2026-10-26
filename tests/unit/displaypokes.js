@@ -20,7 +20,34 @@ function factoryInView(s) {
   throw new Error('no factory in view');
 }
 
+// every building of the player's team damaged to a percentage of its hit points
+function damaged(s, pct) {
+  const g = s.g, m = g.m;
+  const pokes = [];
+  for (let i = 0; i < 0x23; i++) {
+    const a = S(0x17c0d8) + i * 0x50;
+    if (m.u16(a) === 0xffff || m.u8(m.u32(a + 0x1e) + 8) !== 0) continue;
+    pokes.push([stat(a) + 0x1c, le16(Math.floor((m.u16(a + 0x1a) * pct) / 100))]);
+  }
+  if (!pokes.length) throw new Error('no building of the player');
+  return pokes;
+}
+
 export const DISPLAY_POKES = {
+  // the player's buildings at 60 % of their hit points: a panel (F3 / the click on one) shows the bar of the damage (FUN_00026bae, the box fill 0x7faa0 -> [0xf4318])
+  building_damaged: (s) => damaged(s, 60),
+  building_damaged_low: (s) => damaged(s, 7),
+  // the same with the factory moved two pixels to the right: the panel box and its damage bar start inside a byte column (the left partial column of the planar box fill)
+  building_damaged_shifted: (s) => {
+    const m = s.g.m;
+    const pokes = damaged(s, 40);
+    for (let i = 0; i < 0x23; i++) {
+      const a = S(0x17c0d8) + i * 0x50;
+      if (m.u16(a) !== 0xffff && m.u8(m.u32(a + 0x1e) + 8) === 0 && m.u8(a + 4) === 4) pokes.push([stat(a), le16(m.u16(a) + 2)]);
+    }
+    return pokes;
+  },
+
   // the factory in view has no hit points: the destroyed branch of FUN_0004106f (0x41343) draws no effects, no production
   factory_destroyed: (s) => [[stat(factoryInView(s)) + 0x1c, '0000']],
 
