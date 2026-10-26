@@ -3,6 +3,7 @@
 // with the common start FUN_0006aa34, landing callback 0x6b87f). Static addresses [static;
 // oracle: tests/unit/economy.test.js "barrel"].
 import { S } from '../memory.js';
+import { cover } from '../cover.js';
 import { rand } from '../core.js';
 import { CODE_CALLBACKS, mapCell } from './fxcommon.js';
 import { spawnParticles, spawnSparks, spawnDebris } from './particles.js';
@@ -77,6 +78,7 @@ CODE_CALLBACKS.set(0x6b833, (g, { ebp }) => {
 CODE_CALLBACKS.set(0x6b87f, (g, { ebp, ax, bx }) => {
   const m = g.m;
   if (nearViewRegs(g, ax, bx, 0x6b87f) && g.b(0x107dc8) === 0) { // 0x6b886: FUN_00082d00 CLC; the sample 0x1e once per pass
+    cover('barrel:landsNearView');
     g.setb(0x134471, 0xff);
     if (g.b(0x13446b) !== 0) g.setb(0x134471, playSample(g, 0x1e));
     g.setb(0x107dc8, 1);

@@ -17,7 +17,9 @@ const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const metaFile = path.join(DEST, 'meta.json');
 const meta = fs.existsSync(metaFile) ? JSON.parse(fs.readFileSync(metaFile, 'utf8')) : { files: {} };
 meta.scenarios = meta.scenarios || {};
-const { s, hashes } = await runScenario(kind, Number(level), Number(passes), script, Number(until));
+const poke = process.env.POKE || null; // a poke scenario of tests/unit/displaypokes.js (recorded in the meta)
+const pokeFn = poke ? (await import(R + '/tests/unit/displaypokes.js')).DISPLAY_POKES[poke] : null;
+const { s, hashes } = await runScenario(kind, Number(level), Number(passes), script, Number(until), new Set(), pokeFn);
 const want = new Map(fs.readFileSync(`${src}.framehash.txt`, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).map(([n, h]) => [Number(n) + 1, h]));
 for (const [k, h] of hashes) if (want.get(k) !== h) throw new Error(`loop head ${k} differs from the oracle`);
 const NAMES = Object.keys(INGAME_CLASSES);
@@ -30,6 +32,6 @@ fs.writeFileSync(path.join(DEST, hf), zlib.gzipSync(raw, { level: 9 }));
 fs.writeFileSync(path.join(DEST, mf), zlib.gzipSync(Buffer.from(mem), { level: 6 }));
 meta.files[hf] = sha(raw);
 meta.files[mf] = sha(Buffer.from(mem));
-meta.scenarios[name] = { kind, level: Number(level), passes: Number(passes), until: Number(until), script, start: sha(fs.readFileSync(`${src}.start.mem`)), hash: hf, mem: mf, rest: c.rest };
+meta.scenarios[name] = { ...(poke ? { poke } : {}), kind, level: Number(level), passes: Number(passes), until: Number(until), script, start: sha(fs.readFileSync(`${src}.start.mem`)), hash: hf, mem: mf, rest: c.rest };
 fs.writeFileSync(metaFile, JSON.stringify(meta, null, 1));
 console.log(`scenario ${name}: ${hashes.size} loop heads`);

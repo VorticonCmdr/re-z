@@ -1516,9 +1516,13 @@ function building4106f(g, d, ebp) {
   const bx = s16((m.u16(ebp + 2) - g.w(0xf3f64)) & 0xffff);
   if (!(ax > s16(g.w(0xf4104)) || bx > s16(g.w(0xf4108)) || ax <= -0x40 || bx <= -0x70)) {
     if (!baseSprite(g, d, ebp, ax, bx, 0x1328a8, 0x1330c5, 0x10, 0x40)) {
+      cover('draw:factoryDestroyed'); // 0x41343: no hit points, the destroyed sprite
       buildingEffects(g, m.u32(ebp + 0x16), 0xfffe); // 0x4139b
       return;
     }
+    cover('draw:factoryInView');
+    if (m.u8(m.u32(ebp + 0x1e) + 8) <= 3) cover('draw:factoryInViewOwned');
+    if (m.u8(ebp + 0xa) !== 0 && m.u8(ebp + 0xa) !== 0xff) cover('draw:factoryInViewProducing');
     factoryParts(g, d, ebp);
   }
   if (g.b(0x1dc2b7) === 0) {
@@ -2217,6 +2221,7 @@ function buildingDigits(g, ebp) {
 // write pointer; a full list sets 0x1c4c6c
 function listFull(g, edi) {
   if (g.b(0x1c4c6c) !== 0 || (edi | 0) >= S(0xf55f8) || !((g.d(0xf401c) | 0) < S(0xf68ba))) {
+    cover(g.b(0x1c4c6c) !== 0 ? 'draw:listOverflowFlag' : 'draw:listFull');
     g.setb(0x1c4c6c, 1);
     return true;
   }
@@ -2366,6 +2371,7 @@ function bridgeBox(g, ax, bx) {
 // teams' units, and the object's +0x22 loses 8 (negative: the object is freed with a last puff)
 function objectWrap(g, esi, ebp) {
   const m = g.m;
+  cover('draw:objAnimatedWrap');
   if ((rand(g, 0x49fc8) & 7) === 7) puffAt(g, m.u16(esi), m.u16(esi + 2)); // 0x7e1e0
   g.setb(0x134f58, m.u8(esi + 0x26));
   const ax = m.u16(esi), bx = m.u16(esi + 2);
@@ -2405,6 +2411,7 @@ function drawObject(g, d, esi, edi) {
   if (listFull(g, edi)) return edi;
   if (g.b(0xfe91b) === 0) {
     if (OBJ_ANIMATED.has(base)) {
+      cover('draw:objAnimated');
       // 0x49f6f
       if (base === 0x22d || base === 0x16d8 || base === 0x16de) {
         const v = m.u8(esi + 0x12) + 1;
@@ -2440,6 +2447,7 @@ function drawObject(g, d, esi, edi) {
   if (x <= -0x20 || x >= (g.d(0xf4104) | 0)) return edi;
   const y = (m.u16(esi + 2) - g.d(0xf3f64)) | 0;
   if (y <= -0x20 || y >= (g.d(0xf4108) | 0)) return edi;
+  if (OBJ_ANIMATED.has(m.u16(m.u32(esi + 4)))) cover(g.b(0xfe91b) === 0 ? 'draw:objAnimatedInViewTick' : 'draw:objAnimatedInView');
   m.w16(edi, x);
   m.w16(edi + 2, y);
   ebp = m.u32(esi + 4);

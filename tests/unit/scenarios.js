@@ -9,8 +9,10 @@ import { nodeSyncFS } from './nodefs.js';
 import { vgaLevel } from './vgaroute.js';
 import { Session } from '../../src/host/session.js';
 import { runScript } from './ingame.js';
+import { pokeNow } from './pokefix.js';
 
-export async function scenarioStart(kind, level, passes) {
+// pokeFn(session) -> [[static address, hex bytes], ...] (tests/unit/pokefix.js): changes to the memory after the passes, for scenarios that force a rare drawing state (tests/unit/displaypokes.js)
+export async function scenarioStart(kind, level, passes, pokeFn = null) {
   let s, h = null;
   if (kind === 'svga') {
     const { c, error } = await levelSetupFromCapture(level);
@@ -23,6 +25,7 @@ export async function scenarioStart(kind, level, passes) {
     s = r.s;
   }
   for (let p = 0; p < passes; p++) { s.addTicks(4); s.pass(); }
+  if (pokeFn) pokeNow(s.g.m, pokeFn(s));
   return { s, h };
 }
 
@@ -47,8 +50,8 @@ export function pictureBytes(kind, s, h) {
 
 // runs the script from the start state to loop head `until`, returns the hashes by head (k = 1 the start); `keep`: heads whose
 // picture bytes are kept in `pictures`
-export async function runScenario(kind, level, passes, script, until, keep = new Set()) {
-  const { s, h } = await scenarioStart(kind, level, passes);
+export async function runScenario(kind, level, passes, script, until, keep = new Set(), pokeFn = null) {
+  const { s, h } = await scenarioStart(kind, level, passes, pokeFn);
   const hashes = new Map();
   const pictures = new Map();
   const note = (k) => {

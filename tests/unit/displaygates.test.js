@@ -6,6 +6,11 @@
 // rdrag_*: right-button drag scrolling (check_rbut 0x69740 / 0x695e8 / 0x6982d: press at (300, 200), the pointer is warped to the centre, moves relative to it scroll the view, release); the clamp
 // scenario drags to the map's left edge (the view start clamps to 0). In both video modes (the warp target differs: driver units 640 x 400 in SVGA, 1280 x 800 in VGA).
 //
+// factory_destroyed_* / sprite_list_full_*: the drawing cases the loop-head renderer (src/render/playfield.js) gates and the simulation (src/game/subsys/draw.js) draws, forced by pokes
+// (tests/unit/displaypokes.js; the oracle starts from the poked memory): a factory in view without hit points (the destroyed branch 0x41343), and more burning objects in view than the
+// sprite list holds (0x49bba sets the overflow flag [0x1c4c6c], 0x49bb1 skips the later producers; in SVGA the list simply overruns its end word, as the original does).
+// sprite_list_full_vga: the same in the VGA mode, where the swap wait's code check finds the end word overwritten and the original dies (fatal error code 0x15, typed crash).
+//
 // radar_*: the radar mode buttons (FUN_0004ce9f / 0x4cee1, SVGA hot spots at (548..572, 262..282) and (612..636, 262..282), VGA the same driver units) clicked in turn: the four renderers
 // (f4, f6) = (1, 1) zones + units (FUN_00033c05), (0, 1) zone outlines over the terrain (FUN_00034681), (0, 0) the terrain image (FUN_00033bcd), (1, 0) the unit layer (FUN_00033669).
 import { test } from 'node:test';
@@ -18,6 +23,8 @@ import { DATA_ROOT } from './fixtures.js';
 import { scenarioStart, pictureHash, runScenario } from './scenarios.js';
 import { runScript } from './ingame.js';
 import { classifyIngame, INGAME_CLASSES } from './levels.js';
+import { DISPLAY_POKES } from './displaypokes.js';
+import { coverage, coverageReset } from '../../src/game/cover.js';
 
 const DIR = path.join(DATA_ROOT, 'local/captures/oracle/display_gates');
 let meta;
@@ -132,4 +139,82 @@ test('right-drag scenarios scroll the view (and clamp at the edge); negative con
   const shorter = await track('rdrag_svga_l2', base.w.script.replace('L11:mouse:1,2,400,520;L14:mouse:1,2,640,400;', ''));
   assert.notEqual(shorter.view.at(-1), base.view.at(-1));
   assert.ok(differing(base.w, shorter.hashes).length > 0);
+});
+
+// ---- poked drawing cases ------------------------------------------------------------------------
+for (const [name, keys] of [['factory_destroyed_svga_l2', ['draw:factoryInView', 'draw:factoryDestroyed']], ['sprite_list_full_svga_l2', ['draw:listFull', 'draw:listOverflowFlag']]]) {
+  test(`scenario ${name}: the poked drawing case equals the oracle at every loop head and in memory, and reaches ${keys.join(', ')}`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until, new Set(), DISPLAY_POKES[w.poke]);
+    for (const k of keys) assert.ok((coverage.get(k) || 0) > 0, `never reached ${k} (${JSON.stringify([...coverage])})`);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('poked drawing cases: negative controls (without the poke the frames differ and the marks are not reached; a smaller object count does not fill the list)', async () => {
+  for (const [name, mark] of [['factory_destroyed_svga_l2', 'draw:factoryDestroyed'], ['sprite_list_full_svga_l2', 'draw:listFull']]) {
+    const w = fixtureMeta().scenarios[name];
+    coverageReset();
+    const { hashes } = await runScenario(w.kind, w.level, w.passes, w.script, 12);
+    assert.ok(!coverage.get(mark), `${mark} without the poke`);
+    assert.ok(differing(w, hashes).length > 0, `${name}: the unpoked game differs from the oracle's poked run`);
+  }
+  // fewer burning objects than the list holds: no overflow
+  const w = fixtureMeta().scenarios.sprite_list_full_svga_l2;
+  coverageReset();
+  const few = (s) => DISPLAY_POKES.sprite_list_full(s).filter((_, i) => i < 1 + 8 * 20);
+  await runScenario(w.kind, w.level, w.passes, w.script, 8, new Set(), few);
+  assert.ok(!coverage.get('draw:listFull'), 'twenty burning objects do not fill the list');
+});
+
+// ---- the original's crash: the sprite list overruns its end word in the VGA mode ----------------
+test('sprite_list_full_vga: the original dies at the swap wait\'s code check (fatal error 0x15); the port\'s typed crash equals the oracle\'s screen, registers and memory', async () => {
+  const c = fixtureMeta().crashes.sprite_list_full_vga;
+  const o = JSON.parse(Buffer.from(fixture(c.json)).toString('utf8'));
+  const faultMem = fixture(c.fault);
+  const { s } = await scenarioStart(c.kind, c.level, c.passes, DISPLAY_POKES[c.poke]);
+  let atFault = null;
+  s.g.onCrashFault = () => { atFault = s.g.m.u8a.slice(); };
+  let r = 'continue', pass = 0;
+  for (; pass < 5 && r !== 'crash'; pass++) { s.addTicks(4); r = s.pass(); }
+  assert.equal(r, 'crash');
+  assert.equal(pass, 1, 'the first pass: the list overruns before its end');
+  const cr = s.crash;
+  assert.equal(cr.kind, 'fatal');
+  assert.equal(cr.code, o.code, 'the error code byte [0xff330]');
+  assert.equal(cr.code, 0x15);
+  const hx = (v) => parseInt(v, 16) >>> 0;
+  for (const rg of ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp', 'esp']) if (cr.faultRegs[rg] !== null) assert.equal(cr.faultRegs[rg] >>> 0, hx(o.fault_regs[rg]), `register ${rg} at the fault`);
+  assert.equal(hx(o.eip_word), s.g.d(0x6592c) >>> 0, 'the EIP word [0x6592c]');
+  // memory at the fault: outside the environment classes equal (the video memory and the pointer's save-under are not in this range)
+  const LO = 0x21f000, cls = new Int8Array(faultMem.length).fill(-1);
+  NAMES.forEach((k, i) => { for (const [a, b] of INGAME_CLASSES[k]) cls.fill(i, Math.max(a, LO) - LO, Math.max(Math.min(b, LO + faultMem.length) - LO, 0)); });
+  const bad = [];
+  for (let i = 0; i < faultMem.length; i++) if (atFault[LO + i] !== faultMem[i] && cls[i] < 0) bad.push(LO + i);
+  assert.deepEqual(bad.slice(0, 16).map(hex), [], `${bad.length} unclassified bytes differ at the fault`);
+  // the text screen, cell by cell, except the digits of the registers the port does not track
+  const skip = new Set();
+  ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp', 'esp'].forEach((rg, i) => {
+    if (cr.regs[rg] !== null) return;
+    const row = 21 + (i >> 2), col = 14 + 13 * (i & 3) + 4;
+    for (let k = 0; k < 8; k++) skip.add(row * 80 + col + k);
+  });
+  const text = Buffer.from(o.text, 'hex');
+  const diff = [];
+  for (let i = 0; i < 4000; i++) {
+    if (skip.has(i)) continue;
+    const w = text[2 * i] | (text[2 * i + 1] << 8);
+    if (cr.cells[i] !== w) diff.push(`cell ${i}: port 0x${cr.cells[i].toString(16)} oracle 0x${w.toString(16)}`);
+  }
+  assert.deepEqual(diff.slice(0, 8), [], `${diff.length} screen cells differ`);
+  // negative control: twenty burning objects do not overrun the list: no crash in these passes
+  const { s: s2 } = await scenarioStart(c.kind, c.level, c.passes, (ss) => DISPLAY_POKES[c.poke](ss).filter((_, i) => i < 1 + 8 * 20 || i >= DISPLAY_POKES[c.poke](ss).length - 4));
+  let r2 = 'continue';
+  for (let p = 0; p < 6 && r2 !== 'crash'; p++) { s2.addTicks(4); r2 = s2.pass(); }
+  assert.notEqual(r2, 'crash', 'a list that does not fill up does not crash');
 });

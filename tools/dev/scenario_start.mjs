@@ -9,7 +9,9 @@ import crypto from 'node:crypto';
 const R = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const { scenarioStart } = await import(R + '/tests/unit/scenarios.js');
 const [kind, level, passes, out] = process.argv.slice(2);
-const { s, h } = await scenarioStart(kind, Number(level), Number(passes));
+// POKE=name: a poke scenario of tests/unit/displaypokes.js applied after the passes (the oracle starts from the poked memory)
+const pokeFn = process.env.POKE ? (await import(R + '/tests/unit/displaypokes.js')).DISPLAY_POKES[process.env.POKE] : null;
+const { s, h } = await scenarioStart(kind, Number(level), Number(passes), pokeFn);
 const mem = s.g.m.u8a.subarray(0x21f000, 0x860000);
 fs.writeFileSync(`${out}.mem`, mem);
 if (kind === 'svga') fs.writeFileSync(`${out}.vram`, s.svga.vram);

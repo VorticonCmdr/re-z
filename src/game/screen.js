@@ -613,8 +613,12 @@ export function vgaPresent(g) {
   callPtr(g, 0xf433c, 0, 0xfffffd44);
   g.setb(0xfe976, 0);
   callPtr(g, 0xf4360);
-  if (g.w(0xf55f8) !== 0x2084) { g.unsupported(0x817b6, 'code check 0xf55f8 (JMP 0x645e1)'); return false; }
-  if (g.w(0xf68ba) !== 0x2084) { g.unsupported(0x817c6, 'code check 0xf68ba (JMP 0x6462b)'); return false; }
+  // the end words of the sprite list (0xf55f8) and of the chain records (0xf68ba) hold 0x2084: a producer that wrote past its end (the capacity test 0x49bba only guards the start of an object's
+  // entries: a burning object adds six) overwrote one and the original dies here with its fatal error (VGA mode only: the SVGA swap wait 0x816a4 has no such check)
+  // [oracle: tests/unit/displaygates.test.js sprite_list_full_vga_crash]. EAX = 0 and EBX = 0xfffffd44 are the swap's own values (0x8178e / 0x81792); the others are what the pointer routines left.
+  const regs = { eax: 0, ebx: 0xfffffd44, ecx: null, edx: null, esi: null, edi: null, ebp: null, esp: null };
+  if (g.w(0xf55f8) !== 0x2084) return g.crash({ entry: 0x645e1, where: 'swap_wait code check 0xf55f8: the sprite list overran its end word (JMP 0x645e1 at 0x817b6)', regs });
+  if (g.w(0xf68ba) !== 0x2084) return g.crash({ entry: 0x6462b, where: 'swap_wait code check 0xf68ba: the chain records overran their end word (JMP 0x6462b at 0x817c6)', regs });
   return true;
 }
 

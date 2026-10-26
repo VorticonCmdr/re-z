@@ -7,7 +7,8 @@ const { runScenario } = await import(R + '/tests/unit/scenarios.js');
 const { classifyIngame, INGAME_CLASSES } = await import(R + '/tests/unit/levels.js');
 const [kind, level, passes, script, until, prefix] = process.argv.slice(2);
 const keep = new Set((process.env.SHOTS || '').split(',').filter(Boolean).map(Number)); // heads whose pictures are compared pixel by pixel with OUT.shot_<k - 1>.bin
-const { s, hashes, pictures, r } = await runScenario(kind, Number(level), Number(passes), script, Number(until), keep);
+const pokeFn = process.env.POKE ? (await import(R + '/tests/unit/displaypokes.js')).DISPLAY_POKES[process.env.POKE] : null; // as scenario_start.mjs
+const { s, hashes, pictures, r } = await runScenario(kind, Number(level), Number(passes), script, Number(until), keep, pokeFn);
 console.log(JSON.stringify(r));
 const want = new Map(fs.readFileSync(`${prefix}.framehash.txt`, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).map(([n, h]) => [Number(n) + 1, h]));
 const bad = [];
