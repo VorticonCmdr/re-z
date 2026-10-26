@@ -3,6 +3,9 @@
 // (tools/oracle/emu_m2.py --svga / --vga --framehash) runs the same script from the port's state. Fixtures local/captures/oracle/display_gates (meta.json "scenarios"; made with
 // FIXTURE_DIR=local/captures/oracle/display_gates tools/dev/mkscenario_fixtures.mjs, recipes in docs/evidence/video-long.md "Display gates").
 //
+// rdrag_*: right-button drag scrolling (check_rbut 0x69740 / 0x695e8 / 0x6982d: press at (300, 200), the pointer is warped to the centre, moves relative to it scroll the view, release); the clamp
+// scenario drags to the map's left edge (the view start clamps to 0). In both video modes (the warp target differs: driver units 640 x 400 in SVGA, 1280 x 800 in VGA).
+//
 // radar_*: the radar mode buttons (FUN_0004ce9f / 0x4cee1, SVGA hot spots at (548..572, 262..282) and (612..636, 262..282), VGA the same driver units) clicked in turn: the four renderers
 // (f4, f6) = (1, 1) zones + units (FUN_00033c05), (0, 1) zone outlines over the terrain (FUN_00034681), (0, 0) the terrain image (FUN_00033bcd), (1, 0) the unit layer (FUN_00033669).
 import { test } from 'node:test';
@@ -85,4 +88,48 @@ test('radar scenarios visit all four renderers; negative controls: no clicks, th
   assert.ok(badO.length > 0, 'a changed outline byte differs in mode 3');
   const terrain = await run(name, { mutate: (s) => { for (let i = 0; i < 64; i++) layerByte(s, 0x129f2c, 100 + 7 * i); } });
   assert.ok(differing(w, terrain.hashes).length > 0, 'a changed terrain byte differs in modes 2 / 3');
+});
+
+for (const name of ['rdrag_svga_l2', 'rdrag_vga_l2', 'rdrag_clamp_svga_l2']) {
+  test(`scenario ${name}: right-button drag scrolling equals the oracle at every loop head and in memory`, async () => {
+    const w = fixtureMeta().scenarios[name];
+    const { s, hashes } = await runScenario(w.kind, w.level, w.passes, w.script, w.until);
+    assert.equal(hashes.size, w.until, 'every loop head compared');
+    assert.deepEqual(differing(w, hashes), [], 'pictures + DAC');
+    const r = classifyIngame(s.g.m.u8a, fixture(w.mem), NAMES);
+    assert.deepEqual(r.rest.map(hex), w.rest.map(hex), 'the differing bytes outside the classes are the listed ones');
+    for (const a of r.rest) assert.ok(['11d730'].includes(hex(a)), `unlisted byte ${hex(a)}`);
+  });
+}
+
+test('right-drag scenarios scroll the view (and clamp at the edge); negative controls: no right press, a press released at once, a shorter drag differ', async () => {
+  const track = async (name, script) => {
+    const w = fixtureMeta().scenarios[name];
+    const { s, h } = await scenarioStart(w.kind, w.level, w.passes);
+    const view = [], hashes = new Map();
+    const note = (k) => { view.push(`${s.g.w(0xf3f60)},${s.g.w(0xf3f64)}`); hashes.set(k, pictureHash(w.kind, s, h)); };
+    note(1);
+    runScript(s, script ?? w.script, w.until, { ticks: 4, maxFrames: 500, at: note });
+    return { w, view, hashes };
+  };
+  const base = await track('rdrag_svga_l2');
+  assert.deepEqual(differing(base.w, base.hashes), []);
+  assert.ok(new Set(base.view).size > 10, 'the view moved');
+  const clamp = await track('rdrag_clamp_svga_l2');
+  assert.deepEqual(differing(clamp.w, clamp.hashes), []);
+  assert.ok(clamp.view.some((v) => v.startsWith('0,')), 'the view start clamped to the left edge');
+  const vga = await track('rdrag_vga_l2');
+  assert.ok(new Set(vga.view).size > 10, 'the view moved in VGA');
+  // no right press: the moves are plain pointer moves, the view does not scroll
+  const noPress = await track('rdrag_svga_l2', base.w.script.replace('L3:mouse:8,2,1200,800;', '').replaceAll('mouse:1,2,', 'mouse:1,0,'));
+  assert.equal(new Set(noPress.view).size, 1);
+  assert.ok(differing(base.w, noPress.hashes).length > 5);
+  // pressed and released at once: no scrolling either
+  const quick = await track('rdrag_svga_l2', base.w.script.replace('L17:mouse:16,0,640,400', 'L4:mouse:16,0,1200,800').replaceAll('mouse:1,2,', 'mouse:1,0,'));
+  assert.equal(new Set(quick.view).size, 1);
+  assert.ok(differing(base.w, quick.hashes).length > 5);
+  // a drag that stops early ends at another view
+  const shorter = await track('rdrag_svga_l2', base.w.script.replace('L11:mouse:1,2,400,520;L14:mouse:1,2,640,400;', ''));
+  assert.notEqual(shorter.view.at(-1), base.view.at(-1));
+  assert.ok(differing(base.w, shorter.hashes).length > 0);
 });
